@@ -1,7 +1,9 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart';
 import '../l10n/l10n.dart';
+import 'map_start.dart';
 
 class LocationService {
   /// The newest fix any live stream (home map, navigation, rental) delivered.
@@ -34,10 +36,18 @@ class LocationService {
     return getCurrentLocation();
   }
 
+  /// A fix to remember for the next start's map (see [LastFix]).
+  static Position? _keep(Position? p) {
+    if (p != null) unawaited(LastFix.remember(p.latitude, p.longitude));
+    return p;
+  }
+
   // Robust location fetch:
   // (1) ensure GPS service is on (2) request permission (3) try cached lastKnownPosition for instant UI
   // (4) fetch fresh high-accuracy fix with 10s timeout. Returns cached on timeout, null on deny.
-  static Future<Position?> getCurrentLocation() async {
+  static Future<Position?> getCurrentLocation() async => _keep(await _currentLocation());
+
+  static Future<Position?> _currentLocation() async {
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
@@ -109,7 +119,7 @@ class LocationService {
     String? notificationText,
   }) =>
       _stream(background, distanceFilter, notificationTitle ?? 'Gora Captain', notificationText ?? 'Tracking your ride'.tr)
-          .map((p) { _lastStreamed = p; return p; });
+          .map((p) { _lastStreamed = p; _keep(p); return p; });
 
   static Stream<Position> _stream(bool background, int distanceFilter, String notificationTitle, String notificationText) {
     if (background && Platform.isAndroid) {

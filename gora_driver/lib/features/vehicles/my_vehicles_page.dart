@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../l10n/l10n.dart';
@@ -16,6 +17,11 @@ import 'vehicles_api.dart';
 /// refuses a switch or deleting the active vehicle during a ride, and deleting
 /// the last vehicle. A banner says when someone tried to add one of this
 /// driver's plates to another account.
+///
+/// Shift taxis (one car, two drivers): an own vehicle can be shared with up to
+/// three co-drivers by mobile number, and a co-driver taken off again. A
+/// vehicle someone shared with this driver says whose it is, and once the
+/// owner removes the access it can only be deleted.
 class MyVehiclesPage extends StatefulWidget {
   static const route = '/vehicles';
   const MyVehiclesPage({super.key});
@@ -107,9 +113,12 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Delete this vehicle?'.tr),
-        content: Text(v.active
-            ? '{plate} is the vehicle you drive now. Your next vehicle will become active.'.trf({'plate': formatPlate(v.registrationNumber)})
-            : '{plate} will be removed from your vehicles.'.trf({'plate': formatPlate(v.registrationNumber)})),
+        content: Text([
+          v.active
+              ? '{plate} is the vehicle you drive now. Your next vehicle will become active.'.trf({'plate': formatPlate(v.registrationNumber)})
+              : '{plate} will be removed from your vehicles.'.trf({'plate': formatPlate(v.registrationNumber)}),
+          if (v.sharedWith.isNotEmpty) 'Your co-drivers will lose access to it.'.tr,
+        ].join('\n\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
           TextButton(
@@ -152,7 +161,82 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
     if (!mounted) return;
     await _load();
     if (added is Map && mounted) {
-      _toast('Vehicle added. Tap "Set active" to drive it.'.tr);
+      final v = MyVehicle.fromJson(added);
+      _toast(v.owned
+          ? 'Vehicle added. Tap "Set active" to drive it.'.tr
+          : 'Vehicle added — shared by {owner}. Tap "Set active" to drive it.'.trf({'owner': ownerName(v)}));
+    }
+  }
+
+  /// Share an own vehicle: the co-driver's number in a sheet, which reports
+  /// a refusal there so the number can be fixed.
+  Future<void> _share(MyVehicle v) async {
+    if (_busyId != null) return;
+    if (!v.canShareMore) {
+      _toast(shareRefusalText(const {'code': 'SHARE_LIMIT'}), error: true);
+      return;
+    }
+    final r = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Cap.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => ShareVehicleSheet(vehicle: v),
+    );
+    if (r == null || !mounted) return;
+    final before = v.sharedWith.map((c) => c.id).toSet();
+    final list = VehicleList.fromJson(r);
+    setState(() => _list = list);
+    CoDriver? added;
+    for (final x in list.vehicles) {
+      if (x.id != v.id) continue;
+      for (final c in x.sharedWith) {
+        if (!before.contains(c.id)) added = c;
+      }
+    }
+    final plate = formatPlate(v.registrationNumber);
+    _toast(added != null && added.name.isNotEmpty
+        ? 'Shared with {name}. They can now add {plate} in their app.'.trf({'name': added.name, 'plate': plate})
+        : 'Vehicle shared. Your co-driver can now add {plate} in their app.'.trf({'plate': plate}));
+  }
+
+  Future<void> _unshare(MyVehicle v, CoDriver c) async {
+    if (_busyId != null) return;
+    final name = c.name.isNotEmpty ? c.name : 'this co-driver'.tr;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove {name}?'.trf({'name': name})),
+        content: Text('{name} will no longer be able to drive {plate} on Gora.'
+            .trf({'name': name, 'plate': formatPlate(v.registrationNumber)})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
+          TextButton(
+            key: const ValueKey('vehicle-unshare-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.red),
+            child: Text('Remove'.tr),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busyId = v.id);
+    try {
+      final r = await VehiclesApi.unshare(v.id, c.id);
+      if (!mounted) return;
+      if (r['success'] == true && r['vehicles'] is List) {
+        setState(() { _list = VehicleList.fromJson(r); _busyId = null; });
+        _toast('Co-driver removed'.tr);
+      } else {
+        setState(() => _busyId = null);
+        _toast(_refusal(r, 'Could not remove the co-driver'), error: true);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _busyId = null);
+        _toast('Could not remove the co-driver'.tr, error: true);
+      }
     }
   }
 
@@ -247,6 +331,8 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
           canDelete: _list.vehicles.length > 1,
           onActivate: () => _activate(v),
           onDelete: () => _delete(v),
+          onShare: () => _share(v),
+          onUnshare: (c) => _unshare(v, c),
         ),
     ];
   }
@@ -294,7 +380,8 @@ class _AlertBanner extends StatelessWidget {
 class _VehicleCard extends StatelessWidget {
   final MyVehicle v;
   final bool busy, disabled, canSwitch, canDelete;
-  final VoidCallback onActivate, onDelete;
+  final VoidCallback onActivate, onDelete, onShare;
+  final ValueChanged<CoDriver> onUnshare;
   const _VehicleCard({
     super.key,
     required this.v,
@@ -304,6 +391,8 @@ class _VehicleCard extends StatelessWidget {
     required this.canDelete,
     required this.onActivate,
     required this.onDelete,
+    required this.onShare,
+    required this.onUnshare,
   });
 
   @override
@@ -352,6 +441,10 @@ class _VehicleCard extends StatelessWidget {
             ]),
           ),
         ]),
+        if (!v.owned) ...[
+          const SizedBox(height: 10),
+          _SharedBy(v: v),
+        ],
         const SizedBox(height: 10),
         Row(children: [
           if (!v.active)
@@ -360,10 +453,11 @@ class _VehicleCard extends StatelessWidget {
                 height: 42,
                 child: OutlinedButton.icon(
                   key: ValueKey('vehicle-activate-${v.id}'),
-                  onPressed: busy || disabled || !canSwitch ? null : onActivate,
+                  // A borrowed vehicle the owner took back cannot be driven.
+                  onPressed: busy || disabled || !canSwitch || v.accessRemoved ? null : onActivate,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Cap.accent,
-                    side: BorderSide(color: canSwitch ? Cap.accent : Cap.divider),
+                    side: BorderSide(color: canSwitch && !v.accessRemoved ? Cap.accent : Cap.divider),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   icon: busy
@@ -372,6 +466,11 @@ class _VehicleCard extends StatelessWidget {
                   label: Text('Set active'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
               ),
+            )
+          else if (v.accessRemoved)
+            Expanded(
+              child: Text('Set another vehicle active to go online'.tr,
+                  style: Cap.body(size: 12.5, weight: FontWeight.w700, color: AppColors.red)),
             )
           else
             Expanded(
@@ -386,7 +485,274 @@ class _VehicleCard extends StatelessWidget {
             icon: Icon(Icons.delete_outline_rounded, color: canDelete ? AppColors.red : Cap.muted),
           ),
         ]),
+        if (v.owned) _CoDrivers(v: v, enabled: !busy && !disabled, onShare: onShare, onRemove: onUnshare),
       ]),
+    );
+  }
+}
+
+/// "Shared by Ramesh", and once the owner took it back, why it cannot be driven.
+class _SharedBy extends StatelessWidget {
+  final MyVehicle v;
+  const _SharedBy({required this.v});
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(key: ValueKey('vehicle-shared-by-${v.id}'), children: [
+          Icon(Icons.people_alt_outlined, size: 17, color: Cap.accent),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text('Shared by {owner}'.trf({'owner': ownerName(v)}),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Cap.body(size: 13, weight: FontWeight.w700, color: Cap.accent)),
+          ),
+        ]),
+        if (v.accessRemoved) ...[
+          const SizedBox(height: 8),
+          Container(
+            key: ValueKey('vehicle-access-removed-${v.id}'),
+            padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+            decoration: BoxDecoration(
+              color: AppColors.red.withValues(alpha: AppColors.dark ? 0.16 : 0.07),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.red.withValues(alpha: 0.35)),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.block_rounded, size: 18, color: AppColors.red),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Access removed by the owner'.tr,
+                      style: Cap.body(size: 13.5, weight: FontWeight.w800, color: AppColors.red)),
+                  const SizedBox(height: 2),
+                  Text('You can no longer drive this vehicle. You can delete it.'.tr,
+                      style: Cap.body(size: 12.5, weight: FontWeight.w600).copyWith(height: 1.3)),
+                ]),
+              ),
+            ]),
+          ),
+        ],
+      ]);
+}
+
+/// An own vehicle's co-drivers (each with a remove button) and "Share with a co-driver".
+class _CoDrivers extends StatelessWidget {
+  final MyVehicle v;
+  final bool enabled;
+  final VoidCallback onShare;
+  final ValueChanged<CoDriver> onRemove;
+  const _CoDrivers({required this.v, required this.enabled, required this.onShare, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SizedBox(height: 4),
+        Divider(height: 1, color: Cap.divider.withValues(alpha: 0.7)),
+        if (v.sharedWith.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text('CO-DRIVERS'.tr, style: Cap.overline()),
+          for (final c in v.sharedWith)
+            Padding(
+              key: ValueKey('vehicle-codriver-${v.id}-${c.id}'),
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(children: [
+                CapAvatar(name: c.name, radius: 16),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(c.name.isNotEmpty ? c.name : 'Co-driver'.tr,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.body(size: 13.5, weight: FontWeight.w800)),
+                    if (c.phoneMasked.isNotEmpty)
+                      Text(c.phoneMasked, maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 12)),
+                  ]),
+                ),
+                IconButton(
+                  key: ValueKey('vehicle-unshare-${v.id}-${c.id}'),
+                  tooltip: 'Remove'.tr,
+                  onPressed: enabled ? () => onRemove(c) : null,
+                  icon: Icon(Icons.person_remove_outlined, size: 20, color: enabled ? AppColors.red : Cap.muted),
+                ),
+              ]),
+            ),
+        ],
+        const SizedBox(height: 4),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: ValueKey('vehicle-share-${v.id}'),
+            onPressed: enabled ? onShare : null,
+            style: TextButton.styleFrom(foregroundColor: Cap.accent, padding: const EdgeInsets.symmetric(horizontal: 6)),
+            icon: const Icon(Icons.person_add_alt_1_outlined, size: 19),
+            label: Text(
+              v.canShareMore ? 'Share with a co-driver'.tr : 'Up to {n} co-drivers'.trf({'n': VehiclesApi.maxCoDrivers}),
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+      ]);
+}
+
+/// The owner's name for "Shared by …" ('the owner' when the server sent none).
+String ownerName(MyVehicle v) => v.sharedFromName.isNotEmpty ? v.sharedFromName : 'the owner'.tr;
+
+/// A refused share, in the app's language when it is one we know.
+String shareRefusalText(Map<String, dynamic> r) {
+  switch (r['code']) {
+    case 'DRIVER_NOT_FOUND':
+      return 'No Gora Captain has this number. Ask them to sign up first.'.tr;
+    case 'SELF':
+      return "That is your own number. Enter your co-driver's number.".tr;
+    case 'NOT_OWNER':
+      return 'Only the owner can share this vehicle.'.tr;
+    case 'SHARE_LIMIT':
+      return 'A vehicle can be shared with up to {n} co-drivers. Remove one to add another.'.trf({'n': VehiclesApi.maxCoDrivers});
+    case 'ALREADY_SHARED':
+      return 'This vehicle is already shared with this driver.'.tr;
+    case 'BAD_PHONE':
+      return 'Enter a valid 10-digit phone number'.tr;
+    case 'RATE_LIMITED':
+      return 'Too many tries. Please try again later.'.tr;
+  }
+  final e = (r['error'] ?? '').toString().trim();
+  return e.isNotEmpty ? e : 'Could not share the vehicle'.tr;
+}
+
+/// An Indian mobile number to share with: 10 digits starting 6–9 (a +91 / 0
+/// prefix is dropped), or null.
+String? shareablePhone(String input) {
+  var d = input.replaceAll(RegExp(r'\D'), '');
+  if (d.length == 12 && d.startsWith('91')) d = d.substring(2);
+  if (d.length == 11 && d.startsWith('0')) d = d.substring(1);
+  return RegExp(r'^[6-9]\d{9}$').hasMatch(d) ? d : null;
+}
+
+/// "Share with a co-driver": the co-driver's mobile number → POST share. Pops
+/// with the new vehicle list; a refusal stays on the sheet to fix the number.
+class ShareVehicleSheet extends StatefulWidget {
+  final MyVehicle vehicle;
+  const ShareVehicleSheet({super.key, required this.vehicle});
+
+  @override
+  State<ShareVehicleSheet> createState() => _ShareVehicleSheetState();
+}
+
+class _ShareVehicleSheetState extends State<ShareVehicleSheet> {
+  final _phone = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    final phone = shareablePhone(_phone.text);
+    if (phone == null) {
+      setState(() => _error = 'Enter a valid 10-digit phone number'.tr);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final r = await VehiclesApi.share(widget.vehicle.id, phone);
+      if (!mounted) return;
+      if (r['success'] == true && r['vehicles'] is List) {
+        Navigator.pop(context, r);
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = shareRefusalText(r);
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not share the vehicle. Check your internet and try again.'.tr;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = widget.vehicle;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const CapSheetHandle(),
+            const SizedBox(height: 14),
+            Text('Share with a co-driver'.tr, style: Cap.title(size: 19)),
+            const SizedBox(height: 8),
+            Align(alignment: AlignmentDirectional.centerStart, child: _Plate(text: formatPlate(v.registrationNumber))),
+            const SizedBox(height: 10),
+            Text(
+                'Your co-driver adds this vehicle in their Gora Captain app and drives it in their shift. Only one of you can be online with it at a time.'
+                    .tr,
+                style: Cap.caption(size: 13).copyWith(height: 1.35)),
+            const SizedBox(height: 16),
+            Text("Co-driver's mobile number".tr, style: Cap.body(size: 13.5, weight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                height: 52,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: Cap.tile,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Cap.divider),
+                ),
+                alignment: Alignment.center,
+                child: Text('+91', style: Cap.body(size: 16, weight: FontWeight.w800)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('vehicle-share-phone'),
+                  controller: _phone,
+                  autofocus: true,
+                  keyboardType: TextInputType.phone,
+                  style: Cap.body(size: 17, weight: FontWeight.w700).copyWith(letterSpacing: 1.2),
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  onSubmitted: (_) => _submit(),
+                  decoration: Cap.input(hint: 'Mobile number'.tr),
+                ),
+              ),
+            ]),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Row(key: const ValueKey('vehicle-share-error'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.error_outline_rounded, size: 18, color: AppColors.red),
+                const SizedBox(width: 6),
+                Expanded(child: Text(_error!, style: Cap.body(size: 13, weight: FontWeight.w700, color: AppColors.red))),
+              ]),
+            ],
+            const SizedBox(height: 18),
+            CapButton(
+              key: const ValueKey('vehicle-share-submit'),
+              label: 'Share'.tr,
+              icon: Icons.person_add_alt_1_rounded,
+              loading: _busy,
+              onPressed: _submit,
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

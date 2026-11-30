@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart' show Geolocator;
 import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
+import '../../../services/map_start.dart';
 import 'peak_areas.dart';
 import 'zone_map.dart';
 
@@ -105,6 +106,9 @@ class HomeMapFeed extends ChangeNotifier with WidgetsBindingObserver {
       if (m != null) {
         _zoneMap = m;
         _zoneFailed = false;
+        // Other maps (a ride's) can start there before GPS answers.
+        final own = m.zone;
+        if (own != null) MapStart.zoneCentre = MapStart.centreOf(own.polygon);
         _fetchedAt = at;
         if (at == null && _position != null) _refetchHere = true;
       } else {

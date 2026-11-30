@@ -35,6 +35,36 @@ class VehiclesApi {
   /// The "someone tried to add your vehicle" alerts were seen.
   static Future<Map<String, dynamic>> dismissAlerts() =>
       DriverApiService.post('/auth/driver/vehicles/alerts/seen', {}, auth: true);
+
+  /// Shift taxis: share an OWN vehicle with another Gora Captain (by their
+  /// mobile number), who can then add the plate in their own list. Only one
+  /// of them can be online with it at a time.
+  /// {...list} · 404 DRIVER_NOT_FOUND · 400 SELF / BAD_PHONE · 409 NOT_OWNER /
+  /// SHARE_LIMIT ([maxCoDrivers]) / ALREADY_SHARED · 429 RATE_LIMITED.
+  static Future<Map<String, dynamic>> share(String id, String phone) =>
+      DriverApiService.post('/auth/driver/vehicles/$id/share', {'phone': phone}, auth: true);
+
+  /// Takes a co-driver's access to an own vehicle away. {...list}
+  static Future<Map<String, dynamic>> unshare(String id, String driverId) =>
+      DriverApiService.delete('/auth/driver/vehicles/$id/share/$driverId');
+
+  /// The most co-drivers one vehicle can be shared with (the server's MAX_CO_DRIVERS).
+  static const maxCoDrivers = 3;
+}
+
+/// A co-driver an own vehicle is shared with.
+class CoDriver {
+  final String id;
+  final String name;
+  /// "98•••••12" — the server never sends the full number back.
+  final String phoneMasked;
+  const CoDriver({required this.id, required this.name, this.phoneMasked = ''});
+
+  factory CoDriver.fromJson(Map m) => CoDriver(
+        id: (m['id'] ?? m['_id'] ?? '').toString(),
+        name: (m['name'] ?? '').toString().trim(),
+        phoneMasked: (m['phoneMasked'] ?? '').toString().trim(),
+      );
 }
 
 /// One vehicle of the driver's list.
@@ -50,6 +80,17 @@ class MyVehicle {
   final DateTime? addedAt;
   /// The vehicle type ({_id, name, imageUrl, category …}) for its photo, or null.
   final Map<String, dynamic>? vehicleType;
+  /// False: another driver (the owner, [sharedFromName]) shared it with this
+  /// one. A reply from before sharing existed has no `owned`: the driver's own.
+  final bool owned;
+  /// Own vehicle: the co-drivers it is shared with (up to [VehiclesApi.maxCoDrivers]).
+  final List<CoDriver> sharedWith;
+  /// Borrowed vehicle: the owner.
+  final String sharedFromId;
+  final String sharedFromName;
+  /// Borrowed vehicle: false once the owner removed this driver's access —
+  /// it can no longer be driven (nor made active), only deleted.
+  final bool shareActive;
 
   const MyVehicle({
     required this.id,
@@ -62,11 +103,19 @@ class MyVehicle {
     this.source = 'app',
     this.addedAt,
     this.vehicleType,
+    this.owned = true,
+    this.sharedWith = const [],
+    this.sharedFromId = '',
+    this.sharedFromName = '',
+    this.shareActive = true,
   });
 
   factory MyVehicle.fromJson(Map m) {
     final y = m['year'];
     final vt = m['vehicleType'];
+    final from = m['sharedFrom'];
+    final withList = m['sharedWith'];
+    final owned = m['owned'] != false && from is! Map;
     return MyVehicle(
       id: (m['id'] ?? m['_id'] ?? '').toString(),
       vehicleTypeId: (m['vehicleTypeId'] ?? '').toString(),
@@ -78,11 +127,22 @@ class MyVehicle {
       source: (m['source'] ?? 'app').toString(),
       addedAt: DateTime.tryParse('${m['addedAt'] ?? ''}'),
       vehicleType: vt is Map ? Map<String, dynamic>.from(vt) : null,
+      owned: owned,
+      sharedWith: owned && withList is List ? withList.whereType<Map>().map(CoDriver.fromJson).toList() : const [],
+      sharedFromId: from is Map ? (from['id'] ?? from['_id'] ?? '').toString() : '',
+      sharedFromName: from is Map ? (from['name'] ?? '').toString().trim() : '',
+      shareActive: owned || m['shareActive'] != false,
     );
   }
 
   /// What VehicleTypeImage needs: the type, or at least its name.
   Map<String, dynamic> get typeForImage => vehicleType ?? {'name': vehicleTypeName};
+
+  /// A borrowed vehicle whose owner took the access back: delete only.
+  bool get accessRemoved => !owned && !shareActive;
+
+  /// Room for one more co-driver.
+  bool get canShareMore => owned && sharedWith.length < VehiclesApi.maxCoDrivers;
 }
 
 /// "Someone tried to add your vehicle … to another account."

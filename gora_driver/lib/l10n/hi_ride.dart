@@ -348,6 +348,8 @@ const Map<String, String> hiRide = {
   'Extra hours': 'ज़्यादा घंटे',
   'Extra km': 'ज़्यादा km',
   'Night charge': 'रात का चार्ज',
+  'Food allowance': 'खाने का भत्ता',
+  'Overnight stay': 'रात रुकने का चार्ज',
   '{h} hr · {km} km used of {ph} hr · {pkm} km': '{ph} घंटे · {pkm} किमी में से {h} घंटे · {km} किमी इस्तेमाल',
   'Booked fare': 'बुक किया किराया',
   'Overtime ({h} hr)': 'ओवरटाइम ({h} घंटे)',

@@ -109,6 +109,11 @@ class RideRecord {
   num get hireActualHours => _n('hireActualHours');
   num get hirePerHour => _n('hirePerHour');
   num get hireExtraCharge => _n('hireExtraCharge');
+  /// A hire's extras once it ended: night driving, the driver's food
+  /// allowance (per day), an overnight stay. 0 / missing on older rides.
+  num get hireNightCharge => _n('hireNightCharge');
+  num get hireFoodCharge => _n('hireFoodCharge');
+  num get hireOvernightCharge => _n('hireOvernightCharge');
   String get transmission => _s('transmission');
   String get senderName => _s('senderName');
   String get receiverName => _s('receiverName');

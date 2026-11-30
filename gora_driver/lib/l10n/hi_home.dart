@@ -28,6 +28,12 @@ const Map<String, String> hiHome = {
   'You are still offline: the online service could not start. Please try again.':
       'आप अभी भी ऑफ़लाइन हैं: ऑनलाइन सर्विस शुरू नहीं हो पाई। फिर कोशिश करें।',
   'Could not go online. Please try again.': 'ऑनलाइन नहीं जा सके। फिर कोशिश करें।',
+  // A shared vehicle (shift taxi) refused at GO.
+  'You are still offline': 'आप अभी भी ऑफ़लाइन हैं',
+  'Another driver is online with this vehicle right now. Go online once they go offline, or switch vehicles in My vehicles.':
+      'इस गाड़ी के साथ अभी कोई दूसरा ड्राइवर ऑनलाइन है। उनके ऑफ़लाइन होने के बाद ऑनलाइन जाएं, या "मेरी गाड़ियाँ" में गाड़ी बदलें।',
+  'The owner has removed your access to this vehicle. Choose another vehicle in My vehicles.':
+      'मालिक ने इस गाड़ी पर आपकी पहुँच हटा दी है। "मेरी गाड़ियाँ" में दूसरी गाड़ी चुनें।',
 
   // ── Online notification (background) ──
   'Tap to open Gora Captain · waiting for ride requests': 'Gora Captain खोलने के लिए दबाएं · राइड रिक्वेस्ट का इंतज़ार',

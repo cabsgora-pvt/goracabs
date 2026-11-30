@@ -42,6 +42,7 @@ import 'account_host_page.dart';
 import 'background_location_disclosure.dart';
 import 'map_placeholder.dart';
 import 'rides_tab.dart';
+import '../../vehicles/my_vehicles_page.dart';
 
 /// The home screen: the live map (Home tab) and the bookings this driver got
 /// (Rides tab). Account opens from the avatar, Earnings from the island and
@@ -234,6 +235,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // Refresh so the red hold banner shows on the map too.
       context.read<DriverProvider>().loadProfile();
       showAccountHoldDialog(context, state.message);
+    } else if (state is GoOnlineFailedState && state.code != null) {
+      // About the vehicle (shared with another driver who is online with it,
+      // or taken back by its owner): the server's own words, and the way out.
+      showVehicleOnlineRefusal(context, state.message);
     } else if (state is GoOnlineFailedState) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         key: const ValueKey('go_online_failed'),
@@ -325,6 +330,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 }
+
+/// Going online was refused over the vehicle: [message] as the server worded
+/// it, with "My vehicles" to switch to another vehicle.
+Future<void> showVehicleOnlineRefusal(BuildContext context, String message) => showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('vehicle_online_refused'),
+        icon: const Icon(Icons.no_crash_outlined, color: Cap.red, size: 34),
+        title: Text('You are still offline'.tr),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text('OK'.tr)),
+          FilledButton(
+            key: const ValueKey('vehicle_online_refused_vehicles'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.pushNamed(context, MyVehiclesPage.route);
+            },
+            child: Text('My vehicles'.tr),
+          ),
+        ],
+      ),
+    );
 
 class _HomeTab extends StatefulWidget {
   final HomeBloc homeBloc;
@@ -967,7 +995,11 @@ class _RidePollerState extends State<_RidePoller> {
     try {
       final pos = await LocationService.getCurrentLocation();
       final fresh = isFreshFix(pos);
-      await DriverApiService.setOnline(true, fresh ? pos!.latitude : null, fresh ? pos!.longitude : null);
+      final res = await DriverApiService.setOnline(true, fresh ? pos!.latitude : null, fresh ? pos!.longitude : null);
+      // A shared vehicle another driver went online with meanwhile (or one
+      // its owner took back): retrying every minute cannot help — offline,
+      // and the driver is told why.
+      if (mounted && vehicleOnlineRefusal(res) != null) context.read<HomeBloc>().add(OnlineRefusedEvent(res));
     } catch (_) {}
   }
 

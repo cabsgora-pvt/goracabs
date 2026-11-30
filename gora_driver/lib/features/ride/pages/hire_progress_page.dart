@@ -203,6 +203,7 @@ class _HireProgressPageState extends State<HireProgressPage> {
   void _showBill(Map<String, dynamic> h) {
     final finalFare = (h['finalFare'] as num?) ?? 0;
     final extra = (h['extraCharge'] as num?) ?? 0;
+    final extras = hireExtras(h);
     showModalBottomSheet(context: context, isDismissible: false, enableDrag: false, isScrollControlled: true,
       backgroundColor: AppColors.white,
       builder: (sheet) => Padding(padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: 20 + MediaQuery.of(sheet).viewPadding.bottom),
@@ -214,9 +215,13 @@ class _HireProgressPageState extends State<HireProgressPage> {
           const Divider(),
           // Was the formatted fare string with "₹ " stripped, which printed
           // "₹1,24,999" for some fares and "₹₹ 600" for others.
-          // Booked hours plus the base fee — not just a base.
-          _row('Booked fare'.tr, '₹${(finalFare - extra).round()}'),
+          // Booked hours plus the base fee — not just a base. The total also
+          // holds the night / food / overnight extras, each on its own line.
+          _row('Booked fare'.tr, '₹${hireBookedFare(h).round()}'),
           if (extra > 0) _row('Overtime ({h} hr)'.trf({'h': h['extraHours']}), '₹${extra.round()}', color: AppColors.orange),
+          if (extras.night > 0) _row('Night charge'.tr, '₹${extras.night.round()}'),
+          if (extras.food > 0) _row('Food allowance'.tr, '₹${extras.food.round()}'),
+          if (extras.overnight > 0) _row('Overnight stay'.tr, '₹${extras.overnight.round()}'),
           const Divider(),
           _row('Total'.tr, '₹${finalFare.round()}', bold: true),
           const SizedBox(height: 18),

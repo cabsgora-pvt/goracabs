@@ -9,6 +9,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../l10n/l10n.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
+import '../../../services/map_start.dart';
 import '../../../utils/polyline_utils.dart';
 import 'nav_engine.dart';
 import 'nav_puck.dart';
@@ -348,7 +349,11 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
       _ctrl?.animateCamera(
         _navigating
             ? CameraUpdate.newCameraPosition(_navCamera(me))
-            : CameraUpdate.newLatLng(me),
+            // The first fix also zooms in: the camera may have started on
+            // the zone or all of India.
+            : first
+                ? CameraUpdate.newLatLngZoom(me, 15)
+                : CameraUpdate.newLatLng(me),
       );
     }
 
@@ -564,7 +569,10 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final leg = widget.leg;
     final dest = leg.target;
-    final start = _me ?? dest ?? const LatLng(23.0225, 72.5714);
+    // Before GPS answers (and with no destination): the last fix this phone
+    // had, else the driver's zone, else all of India — never a made-up city.
+    final near = _me ?? dest;
+    final start = near != null ? CameraPosition(target: near, zoom: 15) : MapStart.initial();
     final step = _progress?.activeStep;
     // What the banner shows: the turn ahead, or the destination on the last
     // stretch — never the turn that led onto this road.
@@ -590,7 +598,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
           onPointerUp: (_) => _mapPointers = math.max(0, _mapPointers - 1),
           onPointerCancel: (_) => _mapPointers = math.max(0, _mapPointers - 1),
           child: GoogleMap(
-          initialCameraPosition: CameraPosition(target: start, zoom: 15),
+          initialCameraPosition: start,
           onMapCreated: (c) {
             _ctrl = c;
             if (_me != null) c.animateCamera(CameraUpdate.newLatLngZoom(_me!, 16));

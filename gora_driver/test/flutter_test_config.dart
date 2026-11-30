@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gora_driver/services/map_start.dart';
 import 'package:gora_driver/services/token_store.dart';
 
 /// Runs before every test file.
@@ -20,6 +21,9 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   setUp(() {
     final store = <String, String>{};
     TokenStore.resetForTest();
+    // Where the maps start: no fix remembered from an earlier test.
+    LastFix.resetForTest();
+    MapStart.zoneCentre = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_secureChannel, (c) async {
       final args = (c.arguments as Map?) ?? const {};
       final key = args['key'] as String?;

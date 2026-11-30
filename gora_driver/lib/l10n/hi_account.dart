@@ -301,6 +301,8 @@ const Map<String, String> hiAccount = {
   'Extra hours': 'ज़्यादा घंटे',
   'Extra km': 'ज़्यादा km',
   'Night charge': 'रात का चार्ज',
+  'Food allowance': 'खाने का भत्ता',
+  'Overnight stay': 'रात रुकने का चार्ज',
   'Driver for {h} h': '{h} घंटे के लिए ड्राइवर',
   'Hire charge': 'हायर चार्ज',
   'Ride fare': 'राइड किराया',
@@ -340,6 +342,9 @@ const Map<String, String> hiAccount = {
   'Added by Gora': 'Gora ने जोड़े',
   'Deducted by Gora': 'Gora ने काटे',
   'Transaction': 'लेन-देन',
+  'Fleet owner share': 'फ़्लीट मालिक का हिस्सा',
+  'Cancellation fee': 'रद्द करने की फ़ीस',
+  'Incentive bonus': 'इंसेंटिव बोनस',
 
   // ── Dates ──
   'Jan': 'जन', 'Feb': 'फ़र', 'Mar': 'मार्च', 'Apr': 'अप्रैल', 'May': 'मई', 'Jun': 'जून',

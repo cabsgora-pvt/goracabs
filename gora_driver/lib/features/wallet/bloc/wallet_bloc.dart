@@ -96,6 +96,12 @@ String _walletTypeLabelEn(String t) {
     case 'admin_credit': return 'Added by Gora';
     case 'admin_debit': return 'Deducted by Gora';
     case 'subscription': return 'Captain Pass';
+    // A ride in a fleet owner's vehicle: the owner's share of the earning.
+    case 'fleet_share': return 'Fleet owner share';
+    // The driver's share of the fee a rider paid for cancelling late.
+    case 'cancellation_fee': return 'Cancellation fee';
+    // An incentive target reached: the bonus paid in.
+    case 'incentive': return 'Incentive bonus';
     default: return t.isEmpty ? 'Transaction' : t;
   }
 }

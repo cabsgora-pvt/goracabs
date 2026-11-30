@@ -6,15 +6,13 @@ import 'package:provider/provider.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/location_service.dart';
+import '../../../services/map_start.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../ride/widgets/map_styles.dart' show kMapStyleNight;
 import '../../ride/widgets/nav_puck.dart';
 import '../logic/home_map_feed.dart';
 import '../logic/peak_areas.dart';
 import '../logic/zone_map.dart';
-
-// Fallback position — Ahmedabad
-const _fallbackPos = LatLng(23.0225, 72.5714);
 
 /// Whether the home map follows the driver's position.
 ///
@@ -146,8 +144,12 @@ class MapPlaceholder extends StatefulWidget {
 
 class _MapPlaceholderState extends State<MapPlaceholder> {
   GoogleMapController? _ctrl;
-  LatLng _pos = _fallbackPos;
-  bool _hasFix = false;
+  /// The driver's position; null until GPS answers. Before that the camera
+  /// sits on [_startCamera] and no vehicle is drawn (it used to stand in
+  /// Ahmedabad, wherever the driver was).
+  LatLng? _pos;
+  /// The camera was put on the zone's centre (no fix, none stored).
+  bool _onZone = false;
   double _heading = 0;
   StreamSubscription<Position>? _sub;
   late MapFollow _follow;
@@ -165,6 +167,15 @@ class _MapPlaceholderState extends State<MapPlaceholder> {
     super.initState();
     _attachFollow();
     widget.feed?.addListener(_onFeed);
+    // Started before the stored fix was read (main() reads it first): move
+    // there once it is, unless GPS answered meanwhile.
+    if (LastFix.current == null) {
+      LastFix.load().then((p) {
+        if (p == null || !mounted || _pos != null) return;
+        setState(() {});
+        _ctrl?.moveCamera(CameraUpdate.newCameraPosition(_startCamera));
+      });
+    }
     _initLocation();
     // Foreground only: while waiting for requests the marker should follow the
     // driver, but a background stream here would hold a location notification
@@ -194,14 +205,25 @@ class _MapPlaceholderState extends State<MapPlaceholder> {
   }
 
   void _onFeed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    // No fix yet and none stored: the driver's zone, once its border is in.
+    if (_pos == null && !_onZone && LastFix.current == null && widget.feed?.zoneMap?.zone != null) {
+      _onZone = true;
+      _ctrl?.moveCamera(CameraUpdate.newCameraPosition(_startCamera));
+    }
   }
+
+  /// Where the camera is before the first fix: the last fix this phone had,
+  /// else the driver's zone, else all of India (see MapStart).
+  CameraPosition get _startCamera => MapStart.initial(zone: widget.feed?.zoneMap?.zone?.polygon);
 
   void _onFollow() {
     if (!mounted) return;
     if (_follow.recenters != _seenRecenters) {
       _seenRecenters = _follow.recenters;
-      _ctrl?.animateCamera(CameraUpdate.newLatLng(_pos));
+      final p = _pos;
+      if (p != null) _ctrl?.animateCamera(CameraUpdate.newLatLng(p));
     }
     setState(() {});
   }
@@ -222,23 +244,24 @@ class _MapPlaceholderState extends State<MapPlaceholder> {
 
   Future<void> _initLocation() async {
     final p = await LocationService.getCurrentLocation();
-    if (p != null && mounted) {
-      _onPosition(p);
-      _ctrl?.animateCamera(CameraUpdate.newLatLng(_pos));
-    }
+    if (p != null && mounted) _onPosition(p);
   }
 
   void _onPosition(Position p) {
     if (!mounted) return;
+    final first = _pos == null;
+    final here = LatLng(p.latitude, p.longitude);
     setState(() {
-      _pos = LatLng(p.latitude, p.longitude);
-      _hasFix = true;
+      _pos = here;
       // A heading of 0 from a stationary fix is noise, not north.
       if (p.heading > 0 && p.speed > 1) _heading = p.heading;
     });
-    widget.feed?.setPosition(_pos);
-    // Follow the puck unless the driver is looking around the map.
-    if (_follow.following) _ctrl?.animateCamera(CameraUpdate.newLatLng(_pos));
+    widget.feed?.setPosition(here);
+    // Follow the puck unless the driver is looking around the map. The first
+    // fix also zooms in: the camera may have started on the zone or India.
+    if (_follow.following) {
+      _ctrl?.animateCamera(first ? CameraUpdate.newLatLngZoom(here, MapStart.fixZoom) : CameraUpdate.newLatLng(here));
+    }
   }
 
   @override
@@ -254,6 +277,7 @@ class _MapPlaceholderState extends State<MapPlaceholder> {
   @override
   Widget build(BuildContext context) {
     final feed = widget.feed;
+    final pos = _pos;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Listener(
       // Any finger on the map means the driver is looking around: stop
@@ -262,10 +286,11 @@ class _MapPlaceholderState extends State<MapPlaceholder> {
       onPointerUp: (_) => _follow.touchEnd(),
       onPointerCancel: (_) => _follow.touchEnd(),
       child: GoogleMap(
-        initialCameraPosition: CameraPosition(target: _pos, zoom: 15),
+        initialCameraPosition: pos != null ? CameraPosition(target: pos, zoom: MapStart.fixZoom) : _startCamera,
         onMapCreated: (c) {
           _ctrl = c;
-          _ctrl?.animateCamera(CameraUpdate.newLatLng(_pos));
+          c.moveCamera(CameraUpdate.newCameraPosition(
+              _pos != null ? CameraPosition(target: _pos!, zoom: MapStart.fixZoom) : _startCamera));
         },
         padding: widget.padding,
         // Dark mode gets the night basemap (a white map under a dark sheet
@@ -280,15 +305,16 @@ class _MapPlaceholderState extends State<MapPlaceholder> {
             own: dark ? const Color(0xFF7EA6FF) : Cap.navy, other: dark ? Colors.white : const Color(0xFF475569)),
         circles: feed == null ? const {} : peakCircles(feed.peaks),
         markers: {
-          Marker(
-            markerId: const MarkerId('driver'),
-            position: _pos,
-            rotation: _heading,
-            flat: true,
-            anchor: const Offset(0.5, 0.5),
-            icon: _vehicleIcon ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
-            infoWindow: InfoWindow(title: _hasFix ? 'You are here'.tr : null),
-          ),
+          if (pos != null)
+            Marker(
+              markerId: const MarkerId('driver'),
+              position: pos,
+              rotation: _heading,
+              flat: true,
+              anchor: const Offset(0.5, 0.5),
+              icon: _vehicleIcon ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+              infoWindow: InfoWindow(title: 'You are here'.tr),
+            ),
         },
       ),
     );

@@ -188,9 +188,9 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
                 ),
               ),
             if (_otherAccount)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 14),
-                child: _OtherAccountCard(),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: _OtherAccountCard(addMode: _addMode),
               ),
             if (_problems.isNotEmpty)
               Padding(
@@ -389,9 +389,12 @@ class _NotEligibleCard extends StatelessWidget {
       );
 }
 
-/// 409 VEHICLE_ON_OTHER_ACCOUNT: the plate is on another account.
+/// 409 VEHICLE_ON_OTHER_ACCOUNT: the plate is on another account. Adding a
+/// vehicle (not registering) also says how a shift driver gets the owner's
+/// car: the owner shares it, then the plate can be added here.
 class _OtherAccountCard extends StatelessWidget {
-  const _OtherAccountCard();
+  final bool addMode;
+  const _OtherAccountCard({this.addMode = false});
 
   @override
   Widget build(BuildContext context) => Container(
@@ -412,6 +415,12 @@ class _OtherAccountCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text('We have told the driver of that account. Once they remove it from their account, you can add it here.'.tr,
                   style: Cap.body(size: 13, weight: FontWeight.w600).copyWith(height: 1.35)),
+              if (addMode) ...[
+                const SizedBox(height: 6),
+                Text('Drive this car in shifts? Ask its owner to share it with you from their My vehicles, then add it again.'.tr,
+                    key: const ValueKey('vehicle_other_account_share_hint'),
+                    style: Cap.caption(size: 12.5).copyWith(height: 1.35)),
+              ],
             ]),
           ),
         ]),

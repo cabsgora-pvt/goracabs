@@ -62,6 +62,9 @@ List<FareLine> fareLinesOf(RideRecord r, {bool english = false}) {
       out.add(FareLine(
           r.hireHours > 0 ? _tf('Driver for {h} h', {'h': _n(r.hireHours)}, en) : _t('Hire charge', en), r.fare, FareLineKind.charge));
       if (r.hireExtraCharge > 0) out.add(FareLine(_t('Extra hours', en), r.hireExtraCharge, FareLineKind.charge));
+      if (r.hireNightCharge > 0) out.add(FareLine(_t('Night charge', en), r.hireNightCharge, FareLineKind.charge));
+      if (r.hireFoodCharge > 0) out.add(FareLine(_t('Food allowance', en), r.hireFoodCharge, FareLineKind.charge));
+      if (r.hireOvernightCharge > 0) out.add(FareLine(_t('Overnight stay', en), r.hireOvernightCharge, FareLineKind.charge));
     default:
       out.add(FareLine(_t('Ride fare', en), r.billable, FareLineKind.charge));
   }

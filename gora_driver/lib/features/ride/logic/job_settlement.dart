@@ -171,12 +171,29 @@ String rentalUsage(Map<String, dynamic> bill) =>
       'pkm': bill['packageKm'] ?? 0,
     });
 
+/// A hire's extras besides overtime in its 'end' bill: night driving, the
+/// driver's food allowance, an overnight stay (the server's nightCharge /
+/// foodCharge / overnightCharge; 0 when not charged).
+({num night, num food, num overnight}) hireExtras(Map<String, dynamic> h) =>
+    (night: _n(h['nightCharge']), food: _n(h['foodCharge']), overnight: _n(h['overnightCharge']));
+
+/// The booked part of a hire's bill: finalFare less overtime and the extras.
+num hireBookedFare(Map<String, dynamic> h) {
+  final x = hireExtras(h);
+  final booked = _n(h['finalFare']) - _n(h['extraCharge']) - x.night - x.food - x.overnight;
+  return booked < 0 ? 0 : booked;
+}
+
 /// A hire's 'end' bill as lines under the ride fare.
 List<FareLine> hireFareLines(Map<String, dynamic> h) {
   final total = _n(h['finalFare']), extra = _n(h['extraCharge']);
+  final x = hireExtras(h);
   return [
-    if (total > 0) FareLine('Booked fare'.tr, total - extra),
+    if (total > 0) FareLine('Booked fare'.tr, hireBookedFare(h)),
     if (extra > 0) FareLine('Overtime ({h} hr)'.trf({'h': h['extraHours'] ?? 0}), extra, extra: true),
+    if (x.night > 0) FareLine('Night charge'.tr, x.night),
+    if (x.food > 0) FareLine('Food allowance'.tr, x.food),
+    if (x.overnight > 0) FareLine('Overnight stay'.tr, x.overnight),
   ];
 }
 

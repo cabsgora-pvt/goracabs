@@ -17,6 +17,14 @@ class ToggleOnlineEvent extends HomeEvent {
   @override List<Object?> get props => [isOnline];
 }
 class LoadHomeDataEvent extends HomeEvent {}
+/// The server refused to keep this driver online while the app said online
+/// (the home screen re-asserting "online" after a server timeout got a 409
+/// VEHICLE_IN_USE / VEHICLE_SHARE_REMOVED): go offline here too and say why.
+class OnlineRefusedEvent extends HomeEvent {
+  final Map<String, dynamic> res;
+  OnlineRefusedEvent(this.res);
+  @override List<Object?> get props => [res];
+}
 
 abstract class HomeState extends Equatable {
   @override List<Object?> get props => [];
@@ -54,8 +62,11 @@ class GoOnlineFailedState extends HomeState {
   final String message;
   /// Bumped per failure, so the same reason shows again on the next try.
   final int seq;
-  GoOnlineFailedState(this.message, {this.seq = 0});
-  @override List<Object?> get props => [message, seq];
+  /// The server's refusal code when it is about the vehicle
+  /// (VEHICLE_IN_USE / VEHICLE_SHARE_REMOVED): the screen then offers My vehicles.
+  final String? code;
+  GoOnlineFailedState(this.message, {this.seq = 0, this.code});
+  @override List<Object?> get props => [message, seq, code];
 }
 
 /// Why going online failed, for the driver.
@@ -63,9 +74,29 @@ const goOnlineNoNetworkText = 'Could not reach Gora, so you are still offline. C
 const goOnlineNoServiceText =
     'You are still offline: ride alerts need location access. Allow location (and notifications) for Gora Captain, then go online again.';
 
+/// A refusal of going online that is about the vehicle, not the driver:
+/// 409 VEHICLE_IN_USE (a shared car another driver is online with right now)
+/// or VEHICLE_SHARE_REMOVED (its owner took this driver's access away).
+String? vehicleOnlineRefusal(Map<String, dynamic> res) {
+  final c = (res['code'] ?? '').toString();
+  return c == 'VEHICLE_IN_USE' || c == 'VEHICLE_SHARE_REMOVED' ? c : null;
+}
+
 /// The line for a server refusal of going online.
+///
+/// The two vehicle refusals are shown as the server words them — it names the
+/// plate and who is driving it ("RJ19AB1234 is being driven by Ramesh right
+/// now …") — not behind "Could not go online:". The server writes English, so
+/// Hindi gets the same meaning in Hindi.
 String goOnlineRefusedText(Map<String, dynamic> res) {
   final e = (res['error'] ?? '').toString().trim();
+  final own = !L10n.isHindi && e.isNotEmpty;
+  switch (vehicleOnlineRefusal(res)) {
+    case 'VEHICLE_IN_USE':
+      return own ? e : 'Another driver is online with this vehicle right now. Go online once they go offline, or switch vehicles in My vehicles.'.tr;
+    case 'VEHICLE_SHARE_REMOVED':
+      return own ? e : 'The owner has removed your access to this vehicle. Choose another vehicle in My vehicles.'.tr;
+  }
   return e.isEmpty ? 'Could not go online. Please try again.'.tr : 'Could not go online: {e}'.trf({'e': e});
 }
 
@@ -100,6 +131,13 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   HomeBloc() : super(HomeInitial()) {
     on<LoadHomeDataEvent>(_onLoad);
     on<ToggleOnlineEvent>(_onToggle);
+    on<OnlineRefusedEvent>(_onRefused);
+  }
+
+  Future<void> _onRefused(OnlineRefusedEvent e, Emitter emit) async {
+    if (!isOnline) return;
+    await _goOfflineLocally();
+    emit(GoOnlineFailedState(goOnlineRefusedText(e.res), seq: ++_failSeq, code: vehicleOnlineRefusal(e.res)));
   }
 
   Future<void> _onLoad(LoadHomeDataEvent e, Emitter emit) async {
@@ -165,6 +203,14 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         }
         return;
       }
+      // Reopened while online, but the shared vehicle is with another driver
+      // now (or no longer shared with this one): offline, and say why.
+      final vehicle = vehicleOnlineRefusal(res);
+      if (vehicle != null) {
+        await _goOfflineLocally();
+        emit(GoOnlineFailedState(goOnlineRefusedText(res), seq: ++_failSeq, code: vehicle));
+        return;
+      }
     } catch (_) {/* network blip: the service still polls, and the next toggle re-posts */}
     if (!await _startService()) {
       // No alerts could arrive: say so instead of showing "online".
@@ -209,7 +255,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         }
         if (res['error'] != null) {
           // Refused, or no answer (an HTML error page, a 5xx): still offline.
-          emit(GoOnlineFailedState(goOnlineRefusedText(res), seq: ++_failSeq));
+          emit(GoOnlineFailedState(goOnlineRefusedText(res), seq: ++_failSeq, code: vehicleOnlineRefusal(res)));
           return;
         }
         final z = (res['zoneChangedTo'] ?? '').toString();
