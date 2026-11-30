@@ -310,14 +310,18 @@ void main() {
     'DocumentUpload with error': (build: () => const DocumentUploadPage(), args: {'error': _longError},
         profile: false, interact: null),
     'SubmitApplication': (build: () => const SubmitApplicationPage(), args: null, profile: false, interact: null),
-    'FaceCaptureChrome': (build: () => FaceCaptureChrome(stepIndex: 1, stepShort: 'Turn to one side',
-        instruction: 'Turn your head to one side', onCapture: () {}), args: null, profile: false, interact: null),
-    'FaceCaptureChrome error': (build: () => FaceCaptureChrome(stepIndex: 3, stepShort: 'Tilt your head',
-        instruction: 'Tilt your head up or down slightly',
-        error: 'No single clear face found — make sure only your face is in frame.', onCapture: () {}),
+    'FaceCaptureChrome': (build: () => FaceCaptureChrome(
+        instruction: 'Look straight at the camera', onCapture: () {}), args: null, profile: false, interact: null),
+    'FaceCaptureChrome error': (build: () => FaceCaptureChrome(
+        instruction: 'Look straight at the camera',
+        error: 'Come a little closer, so your face fills the oval. Keep your face in the middle of the oval.', onCapture: () {}),
         args: null, profile: false, interact: null),
-    'FaceCaptureChrome saving': (build: () => FaceCaptureChrome(stepIndex: 3, stepShort: 'Tilt your head',
-        instruction: 'Tilt your head up or down slightly', saving: true, onCapture: () {}),
+    'FaceCaptureChrome saving': (build: () => FaceCaptureChrome(
+        instruction: 'Look straight at the camera', saving: true, onCapture: () {}),
+        args: null, profile: false, interact: null),
+    'FaceCaptureChrome re-verify': (build: () => FaceCaptureChrome(registrationHeader: false,
+        title: 'Identity check', subtitle: 'Look straight at the camera to continue this ride', secondsLeft: 12,
+        instruction: 'Look straight at the camera', error: 'Keep your eyes open.', onCapture: () {}),
         args: null, profile: false, interact: null),
     'KycSuccess': (build: () => const KycSuccessPage(), args: null, profile: false, interact: null),
     'KycPending': (build: () => const KycPendingPage(), args: null, profile: false, interact: null),
@@ -378,6 +382,7 @@ void main() {
   group('registration - 320x568 with text scale 1.3, no overflow', () {
     const regScreens = [
       'PersonalDetails', 'FaceCapture', 'FaceCaptureChrome', 'FaceCaptureChrome error', 'FaceCaptureChrome saving',
+      'FaceCaptureChrome re-verify',
       'VehicleSelection', 'VehicleDetails', 'VehicleDetails with image', 'DocumentUpload', 'DocumentUpload with error',
       'DocumentDetail empty', 'DocumentDetail filled', 'SubmitApplication', 'KycSuccess', 'KycPending', 'Rejection',
     ];

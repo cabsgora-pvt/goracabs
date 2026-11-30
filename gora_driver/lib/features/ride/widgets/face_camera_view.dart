@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import '../../../l10n/l10n.dart';
 
 /// Front-camera preview + still capture, shared by every face-capture screen
 /// (registration, mid-ride re-check, standalone re-verify). Handles its own
@@ -9,6 +10,11 @@ import 'package:flutter/material.dart';
 class FaceCameraView extends StatefulWidget {
   final Widget Function(BuildContext context, Future<XFile?> Function() capture) builder;
   const FaceCameraView({super.key, required this.builder});
+
+  /// Test hook (widget tests have no camera plugin): when set, no camera is
+  /// opened and [builder] gets this as its capture, over a black preview.
+  @visibleForTesting
+  static Future<XFile?> Function()? debugCapture;
   @override
   State<FaceCameraView> createState() => FaceCameraViewState();
 }
@@ -21,14 +27,14 @@ class FaceCameraViewState extends State<FaceCameraView> with WidgetsBindingObser
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _init();
+    if (FaceCameraView.debugCapture == null) _init();
   }
 
   Future<void> _init() async {
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
-        if (mounted) setState(() => _error = 'No camera found on this device.');
+        if (mounted) setState(() => _error = 'No camera found on this device.'.tr);
         return;
       }
       final front = cameras.firstWhere(
@@ -46,7 +52,7 @@ class FaceCameraViewState extends State<FaceCameraView> with WidgetsBindingObser
         _error = null;
       });
     } catch (_) {
-      if (mounted) setState(() => _error = 'Could not open the camera. Check camera permission in Settings.');
+      if (mounted) setState(() => _error = 'Could not open the camera. Check camera permission in Settings.'.tr);
     }
   }
 
@@ -81,6 +87,13 @@ class FaceCameraViewState extends State<FaceCameraView> with WidgetsBindingObser
 
   @override
   Widget build(BuildContext context) {
+    final fake = FaceCameraView.debugCapture;
+    if (fake != null) {
+      return Stack(fit: StackFit.expand, children: [
+        const ColoredBox(color: Colors.black),
+        widget.builder(context, fake),
+      ]);
+    }
     if (_error != null) {
       return Center(
         child: Padding(

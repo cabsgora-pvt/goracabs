@@ -4,6 +4,7 @@ import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import 'zone_page.dart' show shortDate;
+import '../../../l10n/l10n.dart';
 
 // Asks the admin to delete this account, with a reason. Nothing is deleted
 // here: the admin reviews the request, and it can be withdrawn until then.
@@ -38,7 +39,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     try {
       res = await DriverApiService.getAccountRequests();
     } catch (_) {
-      res = {'error': 'Could not reach the server. Check your connection.'};
+      res = {'error': 'Could not reach the server. Check your connection.'.tr};
     }
     if (!mounted) return;
     setState(() {
@@ -64,15 +65,15 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete your account?'),
-        content: const Text('We will send your request to the admin. Your account is deleted only after '
-            'they review and approve it. You can withdraw the request until then.'),
+        title: Text('Delete your account?'.tr),
+        content: Text('We will send your request to the admin. Your account is deleted only after '
+            'they review and approve it. You can withdraw the request until then.'.tr),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Yes, request deletion', style: TextStyle(color: Colors.white)),
+            child: Text('Yes, request deletion'.tr, style: const TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -83,7 +84,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     try {
       res = await DriverApiService.createAccountRequest({'kind': 'delete', 'reason': reason, 'note': _note.text.trim()});
     } catch (_) {
-      res = {'error': 'Could not reach the server'};
+      res = {'error': 'Could not reach the server'.tr};
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -91,7 +92,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
       _snack(res['error'].toString(), color: AppColors.red);
       return;
     }
-    _snack('Deletion requested. The admin will review it.', color: AppColors.green);
+    _snack('Deletion requested. The admin will review it.'.tr, color: AppColors.green);
     if (res['request'] is Map) {
       setState(() => _pending = Map<String, dynamic>.from(res['request'] as Map));
     } else {
@@ -106,7 +107,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     try {
       res = await DriverApiService.withdrawAccountRequest(id);
     } catch (_) {
-      res = {'error': 'Could not reach the server'};
+      res = {'error': 'Could not reach the server'.tr};
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -114,25 +115,25 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
       _snack(res['error'].toString(), color: AppColors.red);
       return;
     }
-    _snack('Request withdrawn. Your account stays active.', color: AppColors.green);
+    _snack('Request withdrawn. Your account stays active.'.tr, color: AppColors.green);
     setState(() { _pending = null; _reason = null; _note.clear(); });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: blueAppBar('Delete account'),
+      appBar: blueAppBar('Delete account'.tr),
       backgroundColor: Cap.tile,
       body: _loading
           ? const AppLoader()
           : _error != null
               ? CapEmpty(
                   icon: Icons.cloud_off_rounded,
-                  title: 'Could not load',
+                  title: 'Could not load'.tr,
                   message: _error,
                   action: SizedBox(
                     width: 180,
-                    child: CapButton(label: 'Try again', height: 46, onPressed: () {
+                    child: CapButton(label: 'Try again'.tr, height: 46, onPressed: () {
                       setState(() { _loading = true; _error = null; });
                       _load();
                     }),
@@ -150,23 +151,25 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
       CapBanner(
         icon: Icons.hourglass_top_rounded,
         tone: CapTone.warning,
-        title: 'Deletion requested${date.isNotEmpty ? ' on $date' : ''} — waiting for admin',
+        title: date.isNotEmpty
+            ? 'Deletion requested on {date} — waiting for admin'.trf({'date': date})
+            : 'Deletion requested — waiting for admin'.tr,
         text: 'The admin reviews your request before the account is deleted. '
-            'Changed your mind? Withdraw the request and your account stays as it is.',
+            'Changed your mind? Withdraw the request and your account stays as it is.'.tr,
       ),
       if ((_pending!['reason'] ?? '').toString().isNotEmpty) ...[
         const SizedBox(height: 12),
         CapCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Reason', style: Cap.caption(size: 12)),
+            Text('Reason'.tr, style: Cap.caption(size: 12)),
             const SizedBox(height: 2),
-            Text(_pending!['reason'].toString(), style: Cap.body(size: 14.5, weight: FontWeight.w700)),
+            Text(_pending!['reason'].toString().tr, style: Cap.body(size: 14.5, weight: FontWeight.w700)),
           ]),
         ),
       ],
       const SizedBox(height: 20),
       CapButton(
-        label: 'Withdraw request',
+        label: 'Withdraw request'.tr,
         icon: Icons.undo_rounded,
         tone: CapButtonTone.outline,
         loading: _busy,
@@ -179,13 +182,13 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     return Column(children: [
       Expanded(
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 16), children: [
-          const CapBanner(
+          CapBanner(
             icon: Icons.info_outline_rounded,
-            title: 'The admin reviews this request',
+            title: 'The admin reviews this request'.tr,
             text: 'Your account is not deleted straight away. Our team checks your request first, '
-                'and you can withdraw it until then.',
+                'and you can withdraw it until then.'.tr,
           ),
-          const CapSectionTitle('Why are you leaving?'),
+          CapSectionTitle('Why are you leaving?'.tr),
           Container(
             decoration: BoxDecoration(
               color: Cap.surface,
@@ -200,24 +203,25 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
                   RadioListTile<String>(
                     value: r,
                     activeColor: Cap.accent,
-                    title: Text(r, style: Cap.body(size: 14.5)),
+                    // The English reason is what is sent; only its label is translated.
+                    title: Text(r.tr, style: Cap.body(size: 14.5)),
                   ),
               ]),
             ),
           ),
           const SizedBox(height: 16),
-          const CapLabel('Anything else? (optional)'),
+          CapLabel('Anything else? (optional)'.tr),
           TextField(
             controller: _note,
             maxLength: 500,
             maxLines: 3,
-            decoration: Cap.input(hint: 'Tell us more'),
+            decoration: Cap.input(hint: 'Tell us more'.tr),
           ),
         ]),
       ),
       CapBottomBar(
         child: CapButton(
-          label: 'Request account deletion',
+          label: 'Request account deletion'.tr,
           tone: CapButtonTone.danger,
           loading: _busy,
           onPressed: _reason == null ? null : _submit,

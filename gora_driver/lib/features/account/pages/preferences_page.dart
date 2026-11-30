@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../l10n/l10n.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../service_prefs.dart';
 
-/// Trip preferences, full page: a two-per-row grid of services (big image,
-/// name, a blue check on the ones this driver takes), the admin-defined ride
-/// preferences, for a higher tier (Prime SUV) a switch to also take its
-/// category's lower-tier rides (Cab, Prime Sedan), and a sticky Save. Saved
-/// with POST /auth/driver/preferences.
+/// Ride preferences, full page: a two-per-row grid of the services the
+/// driver's OWN vehicle type offers (VehicleType.services — a Bike shows Taxi
+/// and Parcel only), of which the driver picks ONE (radio style: tapping
+/// another switches to it) — the server then offers only that service. A
+/// service the admin has not allowed is greyed out and locked. Below: the
+/// admin-defined ride preferences, for a higher tier (Prime SUV) a switch to
+/// also take its category's lower-tier rides (Cab, Prime Sedan), and a sticky
+/// Save. Saved with POST /auth/driver/preferences {activeService, …}.
 class PreferencesPage extends StatefulWidget {
   static const route = '/preferences';
   const PreferencesPage({super.key});
@@ -18,10 +22,14 @@ class PreferencesPage extends StatefulWidget {
 }
 
 class _PreferencesPageState extends State<PreferencesPage> {
-  // Service opt-ins
-  bool _rental = false, _outstation = false, _hireDriver = false, _delivery = false;
-  // Admin allow-gates (a disallowed service is shown greyed out, not pickable)
-  bool _allowTaxi = true, _allowRental = true, _allowOutstation = true, _allowHireDriver = true, _allowDelivery = true;
+  /// The profile as loaded (allow* flags, accepts*, activeService).
+  Map<String, dynamic> _d = const {};
+  /// The one service picked on screen; null = none can be shown selected.
+  String? _active;
+  /// What the server has (null = no single service yet: an older app saved).
+  String? _savedActive;
+  /// The services the driver's vehicle type offers; null = not known (all shown).
+  Set<String>? _vehicleServices;
   bool _loading = true, _saving = false;
   // Admin-defined ride preferences and the ones this driver offers
   List<RidePrefDef> _prefDefs = const [];
@@ -35,10 +43,19 @@ class _PreferencesPageState extends State<PreferencesPage> {
   String _savedSig = '';
 
   String get _sig => [
-        _rental, _outstation, _hireDriver, _delivery, (_ridePrefs.toList()..sort()).join(','),
+        _active, (_ridePrefs.toList()..sort()).join(','),
         _lowerTiers.isNotEmpty && _acceptLowerTiers,
       ].join('|');
+  String get _serverSig => [
+        _savedActive, _savedPrefs, _lowerTiers.isNotEmpty && _savedLower,
+      ].join('|');
+  String _savedPrefs = '';
+  bool _savedLower = false;
   bool get _dirty => !_loading && _sig != _savedSig;
+
+  bool _offered(String key) => _vehicleServices == null || _vehicleServices!.contains(key);
+  bool _allowed(String key) => serviceAllowedFor(_d, key);
+  bool _usable(String key) => _offered(key) && _allowed(key);
 
   @override
   void initState() {
@@ -52,21 +69,16 @@ class _PreferencesPageState extends State<PreferencesPage> {
       final res = await DriverApiService.getProfile();
       // Accept both shapes: { driver: {...} } or the driver object directly.
       final d = (res['driver'] ?? res) as Map?;
-      if (d != null && mounted) {
-        setState(() {
-          _ridePrefs = ridePrefKeysOf(d['ridePreferences']);
-          _outstation = d['acceptsOutstation'] == true;
-          _rental = d['acceptsRental'] == true;
-          _hireDriver = d['acceptsHireDriver'] == true;
-          _delivery = d['acceptsDelivery'] == true;
-          _allowTaxi = d['allowTaxi'] != false;
-          _allowRental = d['allowRental'] != false;
-          _allowOutstation = d['allowOutstation'] != false;
-          _allowHireDriver = d['allowHireDriver'] != false;
-          _allowDelivery = d['allowDelivery'] != false;
-          _lowerTiers = lowerTierNames(d['lowerTiers']);
-          _acceptLowerTiers = d['acceptLowerTiers'] == true;
-        });
+      if (d != null) {
+        _d = Map<String, dynamic>.from(d);
+        _vehicleServices = await loadVehicleServices(vehicleTypeNameOf(_d));
+        _ridePrefs = ridePrefKeysOf(d['ridePreferences']);
+        _lowerTiers = lowerTierNames(d['lowerTiers']);
+        _acceptLowerTiers = d['acceptLowerTiers'] == true;
+        _savedActive = activeServiceOf(_d);
+        _active = _savedActive != null
+            ? (_usable(_savedActive!) ? _savedActive : null)
+            : defaultSingleService(_d, _usable);
       }
     } catch (_) {}
     final loadedDefs = await defs;
@@ -75,19 +87,20 @@ class _PreferencesPageState extends State<PreferencesPage> {
       setState(() {
         _prefDefs = loadedDefs;
         _loading = false;
-        _savedSig = _sig;
+        _savedPrefs = (_ridePrefs.toList()..sort()).join(',');
+        _savedLower = _acceptLowerTiers;
+        _savedSig = _serverSig;
       });
     }
   }
 
   Future<void> _savePrefs() async {
+    final active = _active;
+    if (active == null) return;
     setState(() => _saving = true);
     try {
       final res = await DriverApiService.updatePreferences({
-        'acceptsOutstation': _outstation,
-        'acceptsRental': _rental,
-        'acceptsHireDriver': _hireDriver,
-        'acceptsDelivery': _delivery,
+        ...singleServiceBody(active),
         // Only sent once the list loaded, so a failed load never clears them.
         if (_prefDefs.isNotEmpty) 'ridePreferences': _ridePrefs.toList(),
         // Only when the switch is on screen.
@@ -95,50 +108,48 @@ class _PreferencesPageState extends State<PreferencesPage> {
       });
       if (!mounted) return;
       if (res['error'] != null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: ${res['error']}'), backgroundColor: AppColors.red));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Save failed: {e}'.trf({'e': res['error']})), backgroundColor: AppColors.red));
         return;
       }
       final prefs = res['preferences'] as Map<String, dynamic>?;
       setState(() {
-        _outstation = (prefs?['acceptsOutstation'] as bool?) ?? _outstation;
-        _rental = (prefs?['acceptsRental'] as bool?) ?? _rental;
-        _hireDriver = (prefs?['acceptsHireDriver'] as bool?) ?? _hireDriver;
-        _delivery = (prefs?['acceptsDelivery'] as bool?) ?? _delivery;
+        // A server from before single choice sends no activeService back.
+        _savedActive = activeServiceOf(prefs) ?? active;
+        _active = _savedActive;
         if (prefs?['ridePreferences'] is List) _ridePrefs = ridePrefKeysOf(prefs?['ridePreferences']);
         if (prefs?['lowerTiers'] is List) _lowerTiers = lowerTierNames(prefs?['lowerTiers']);
         _acceptLowerTiers = (prefs?['acceptLowerTiers'] as bool?) ?? _acceptLowerTiers;
-        _savedSig = _sig;
+        _savedPrefs = (_ridePrefs.toList()..sort()).join(',');
+        _savedLower = _acceptLowerTiers;
+        _savedSig = _serverSig;
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Preferences saved'), backgroundColor: AppColors.green));
+      syncSavedService(context, _savedActive!);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Preferences saved'.tr), backgroundColor: AppColors.green));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Network error: $e'), backgroundColor: AppColors.red));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Could not reach the server. Check your internet and try again.'.tr), backgroundColor: AppColors.red));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  bool _valueOf(String key) =>
-      key == 'rental' ? _rental : key == 'outstation' ? _outstation : key == 'hire_driver' ? _hireDriver : _delivery;
-  bool _allowOf(String key) =>
-      key == 'rental' ? _allowRental : key == 'outstation' ? _allowOutstation : key == 'hire_driver' ? _allowHireDriver : _allowDelivery;
-  void _setValue(String key, bool v) => setState(() {
-        if (key == 'rental') {
-          _rental = v;
-        } else if (key == 'outstation') {
-          _outstation = v;
-        } else if (key == 'hire_driver') {
-          _hireDriver = v;
-        } else {
-          _delivery = v;
-        }
-      });
-
   @override
   Widget build(BuildContext context) {
-    final picked = kServiceDefs.where((s) => _allowOf(s.key) && _valueOf(s.key)).length + (_allowTaxi ? 1 : 0);
+    final shown = kAllServiceDefs.where((s) => _offered(s.key)).toList();
+    final current = _active == null ? null : kAllServiceDefs.where((s) => s.key == _active).firstOrNull;
+    // The saved service is no longer offered (vehicle changed / admin turned it off).
+    final lost = _savedActive != null && !_usable(_savedActive!);
+    final (String stateText, Color stateColor, IconData stateIcon) = _active == null
+        ? ('Pick one service to get ride requests'.tr, AppColors.orange, Icons.touch_app_rounded)
+        : _savedActive == null
+            ? ('Choose one service and tap Save'.tr, AppColors.orange, Icons.edit_note_rounded)
+            : _dirty
+                ? ('You have unsaved changes'.tr, AppColors.orange, Icons.edit_note_rounded)
+                : ('All changes saved'.tr, AppColors.green, Icons.cloud_done_rounded);
     return Scaffold(
-      appBar: blueAppBar('Trip preferences'),
+      appBar: blueAppBar('Ride preferences'.tr),
       backgroundColor: Cap.bg,
       body: _loading
           ? const AppLoader()
@@ -147,12 +158,25 @@ class _PreferencesPageState extends State<PreferencesPage> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 sliver: SliverToBoxAdapter(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('SERVICES', style: Cap.caption(size: 11).copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.6)),
+                    Text('SERVICE'.tr, style: Cap.caption(size: 11).copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.6)),
                     const SizedBox(height: 4),
-                    Text('Choose the trips you want', style: Cap.title(size: 24)),
+                    Text('Choose the rides you want'.tr, style: Cap.title(size: 24)),
                     const SizedBox(height: 4),
-                    Text('Tap a card to turn it on or off · $picked selected',
-                        key: const ValueKey('prefs_selected_count'), style: Cap.caption(size: 13)),
+                    Text(
+                        current == null
+                            ? 'Pick one — you get ride requests only for that service'.tr
+                            : 'Pick one — now: {name}'.trf({'name': current.title.tr}),
+                        key: const ValueKey('prefs_selected_count'),
+                        style: Cap.caption(size: 13)),
+                    if (lost) ...[
+                      const SizedBox(height: 10),
+                      CapBanner(
+                        key: const ValueKey('prefs_lost'),
+                        icon: Icons.warning_amber_rounded,
+                        tone: CapTone.warning,
+                        text: 'Your saved service is not available for your vehicle or account any more. Pick another one.'.tr,
+                      ),
+                    ],
                     const SizedBox(height: 14),
                   ]),
                 ),
@@ -163,24 +187,15 @@ class _PreferencesPageState extends State<PreferencesPage> {
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.82),
                   delegate: SliverChildListDelegate([
-                    ServiceGridCard(
-                      key: const ValueKey('svc_card_taxi'),
-                      title: 'Taxi / Cab',
-                      sub: 'Always on',
-                      image: kTaxiImage,
-                      selected: _allowTaxi,
-                      allowed: _allowTaxi,
-                      alwaysOn: true,
-                    ),
-                    for (final s in kServiceDefs)
+                    for (final s in shown)
                       ServiceGridCard(
                         key: ValueKey('svc_card_${s.key}'),
-                        title: s.title,
-                        sub: s.sub,
+                        title: s.title.tr,
+                        sub: s.sub.tr,
                         image: s.image,
-                        selected: _allowOf(s.key) && _valueOf(s.key),
-                        allowed: _allowOf(s.key),
-                        onTap: _saving || !_allowOf(s.key) ? null : () => _setValue(s.key, !_valueOf(s.key)),
+                        selected: _active == s.key,
+                        allowed: _allowed(s.key),
+                        onTap: _saving || !_allowed(s.key) ? null : () => setState(() => _active = s.key),
                       ),
                   ]),
                 ),
@@ -220,21 +235,19 @@ class _PreferencesPageState extends State<PreferencesPage> {
                 ),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(_dirty ? Icons.edit_note_rounded : Icons.cloud_done_rounded,
-                        size: 16, color: _dirty ? AppColors.orange : AppColors.green),
+                    Icon(stateIcon, size: 16, color: stateColor),
                     const SizedBox(width: 6),
                     Flexible(
-                      child: Text(_dirty ? 'You have unsaved changes' : 'All changes saved',
+                      child: Text(stateText,
                           key: const ValueKey('prefs_save_state'),
                           maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: Cap.caption(size: 12.5, color: _dirty ? AppColors.orange : AppColors.green)
-                              .copyWith(fontWeight: FontWeight.w700)),
+                          style: Cap.caption(size: 12.5, color: stateColor).copyWith(fontWeight: FontWeight.w700)),
                     ),
                   ]),
                   const SizedBox(height: 8),
                   PrimaryButton(
-                    label: _saving ? 'Saving...' : 'Save Preferences',
-                    onTap: _saving ? null : _savePrefs,
+                    label: _saving ? 'Saving...'.tr : 'Save Preferences'.tr,
+                    onTap: _saving || _active == null ? null : _savePrefs,
                   ),
                 ]),
               ),
@@ -250,9 +263,9 @@ List<String> lowerTierNames(Object? raw) => raw is List
     : const [];
 
 /// "Also take Cab, Prime Sedan rides".
-String lowerTiersTitle(List<String> tiers) => 'Also take ${tiers.join(', ')} rides';
+String lowerTiersTitle(List<String> tiers) => 'Also take {tiers} rides'.trf({'tiers': tiers.join(', ')});
 
-const lowerTiersSubtitle = "More trips when it's busy. You earn the fare of the ride the rider booked.";
+String get lowerTiersSubtitle => "More rides when it's busy. You earn the fare of the ride the rider booked.".tr;
 
 /// A higher-tier driver's opt-in to rides booked for the lower tiers of the
 /// same category: a card with a blue switch.
@@ -270,15 +283,15 @@ class LowerTiersCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Cap.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: value ? AppColors.primary : Cap.divider, width: value ? 2 : 1),
+        border: Border.all(color: value ? Cap.accent : Cap.divider, width: value ? 2 : 1),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4))],
       ),
       child: Row(children: [
         Container(
           width: 42,
           height: 42,
-          decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.10), shape: BoxShape.circle),
-          child: const Icon(Icons.layers_rounded, color: AppColors.primary, size: 22),
+          decoration: BoxDecoration(color: Cap.accent.withValues(alpha: 0.10), shape: BoxShape.circle),
+          child: Icon(Icons.layers_rounded, color: Cap.accent, size: 22),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -293,7 +306,7 @@ class LowerTiersCard extends StatelessWidget {
           key: const ValueKey('prefs_lower_tiers_switch'),
           value: value,
           onChanged: onChanged,
-          activeTrackColor: AppColors.primary,
+          activeTrackColor: Cap.accent,
         ),
       ]),
     );
@@ -326,7 +339,7 @@ class ServiceGridCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Cap.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: on ? AppColors.primary : Cap.divider, width: on ? 2 : 1),
+        border: Border.all(color: on ? Cap.accent : Cap.divider, width: on ? 2 : 1),
         boxShadow: [
           BoxShadow(
               color: (on ? AppColors.primary : Colors.black).withValues(alpha: on ? 0.16 : 0.05),
@@ -346,7 +359,7 @@ class ServiceGridCard extends StatelessWidget {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: (on ? AppColors.primary : Cap.muted).withValues(alpha: on ? 0.08 : 0.06),
+                      color: (on ? Cap.accent : Cap.muted).withValues(alpha: on ? 0.08 : 0.06),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     padding: const EdgeInsets.all(8),
@@ -357,8 +370,8 @@ class ServiceGridCard extends StatelessWidget {
                                 width: 64,
                                 height: 64,
                                 decoration: BoxDecoration(
-                                    color: AppColors.primary.withValues(alpha: 0.12), shape: BoxShape.circle),
-                                child: const Icon(Icons.local_taxi_rounded, size: 34, color: AppColors.primary),
+                                    color: Cap.accent.withValues(alpha: 0.12), shape: BoxShape.circle),
+                                child: Icon(Icons.local_taxi_rounded, size: 34, color: Cap.accent),
                               ),
                             )),
                   ),
@@ -366,7 +379,7 @@ class ServiceGridCard extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.body(size: 15, weight: FontWeight.w900)),
                 const SizedBox(height: 2),
-                Text(allowed ? sub : 'Not enabled by admin',
+                Text(allowed ? sub : 'Not enabled by admin'.tr,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Cap.caption(size: 11.5, color: allowed ? null : AppColors.red)),
@@ -387,8 +400,8 @@ class ServiceGridCard extends StatelessWidget {
                   color: !allowed
                       ? Cap.muted
                       : on
-                          ? AppColors.primary
-                          : Cap.divider,
+                          ? Cap.accent
+                          : Cap.muted.withValues(alpha: 0.7),
                 ),
               ),
             ),
@@ -400,7 +413,7 @@ class ServiceGridCard extends StatelessWidget {
       button: onTap != null,
       selected: on,
       enabled: allowed,
-      label: '$title${alwaysOn ? ', always on' : ''}${allowed ? '' : ', not enabled by admin'}',
+      label: '$title${alwaysOn ? ', ${'always on'.tr}' : ''}${allowed ? '' : ', ${'not enabled by admin'.tr}'}',
       child: Opacity(opacity: allowed ? 1 : 0.5, child: card),
     );
   }

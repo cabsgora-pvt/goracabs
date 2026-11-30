@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/app_config.dart';
 import '../services/driver_api_service.dart';
+import '../l10n/l10n.dart';
 
 class DriverProvider extends ChangeNotifier {
   Map<String, dynamic>? _data;
@@ -30,7 +31,9 @@ class DriverProvider extends ChangeNotifier {
     final m = (h['message'] ?? '').toString();
     if (m.isNotEmpty) return m;
     final r = (h['reason'] ?? '').toString();
-    return r.isNotEmpty ? 'Your account is on hold: $r' : 'Your account is on hold. Please contact support.';
+    return r.isNotEmpty
+        ? 'Your account is on hold: {r}'.trf({'r': r})
+        : 'Your account is on hold. Please contact support.'.tr;
   }
 
   String get name => _data?['name'] as String? ?? '';
@@ -85,6 +88,14 @@ class DriverProvider extends ChangeNotifier {
 
   void setData(Map<String, dynamic> d) {
     _data = Map<String, dynamic>.from(d);
+    notifyListeners();
+  }
+
+  /// Puts just-saved fields (e.g. activeService) into the loaded profile so
+  /// every screen reading it updates at once. Nothing loaded yet → no-op.
+  void mergeData(Map<String, dynamic> fields) {
+    if (_data == null) return;
+    _data = {..._data!, ...fields};
     notifyListeners();
   }
 

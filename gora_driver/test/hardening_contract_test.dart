@@ -208,7 +208,7 @@ void main() {
         await slideAccept(tester);
         await pumpFor(tester, 300);
         expect(find.text(acceptMessages['RIDE_TAKEN']!), findsOneWidget);
-        expect(find.text('New trip request'), findsOneWidget, reason: 'one card left');
+        expect(find.text('New ride request'), findsOneWidget, reason: 'one card left');
         await teardown(tester);
       });
     });
@@ -416,9 +416,12 @@ void main() {
       await shell.teardown(tester);
     });
 
-    test('arrived too far: "You are X km from pickup"', () {
+    test('arrived too far: "You are X from the pickup"', () {
+      // An older server sends km only; v1.8 sends metres (distanceM).
       expect(rideActionError({'error': 'x', 'code': 'TOO_FAR_FROM_PICKUP', 'distanceKm': 2.345}),
-          'You are 2.3 km from pickup. Get closer to mark arrived.');
+          'You are 2.3 km from the pickup. Reach within 100 m to mark arrived.');
+      expect(rideActionError({'error': 'x', 'code': 'TOO_FAR_FROM_PICKUP', 'distanceM': 243, 'distanceKm': 0.24}),
+          'You are 240 m from the pickup. Reach within 100 m to mark arrived.');
       expect(rideActionError({'error': 'x', 'code': 'STOP_NOT_REACHED'}), 'Mark the stop as reached first.');
       expect(rideActionError({'error': 'plain server text'}), 'plain server text');
     });
@@ -465,10 +468,10 @@ void main() {
       await withApi(() async {
         await tester.pumpWidget(app(const HistoryPage()));
         await pumpFor(tester, 300);
-        expect(find.text('Load more trips'), findsOneWidget);
-        await tester.tap(find.text('Load more trips'));
+        expect(find.text('Load more rides'), findsOneWidget);
+        await tester.tap(find.text('Load more rides'));
         await pumpFor(tester, 300);
-        expect(find.text('Load more trips'), findsNothing, reason: 'no more pages');
+        expect(find.text('Load more rides'), findsNothing, reason: 'no more pages');
         expect(find.text('Rider 4'), findsOneWidget);
         await teardown(tester);
       });

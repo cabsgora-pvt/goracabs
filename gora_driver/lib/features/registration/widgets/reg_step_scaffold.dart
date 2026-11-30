@@ -37,6 +37,9 @@ class RegStepScaffold extends StatelessWidget {
   final bool staggerChildren;
   /// Extra content on the hero under the stepper (e.g. a progress ring).
   final Widget? heroExtra;
+  /// The "Step 2 of 4" pill and the numbered stepper. Off when the same page
+  /// is used outside registration (My vehicles → Add vehicle).
+  final bool showSteps;
 
   const RegStepScaffold({
     super.key,
@@ -51,6 +54,7 @@ class RegStepScaffold extends StatelessWidget {
     this.showBack = true,
     this.staggerChildren = true,
     this.heroExtra,
+    this.showSteps = true,
   });
 
   /// Entrance index of the first child — the header takes 0 and 1.
@@ -64,7 +68,7 @@ class RegStepScaffold extends StatelessWidget {
         Row(children: [
           if (showBack) RegHeroBack(onPressed: onBack ?? () => Navigator.maybePop(context)) else const SizedBox(height: 40),
           const Spacer(),
-          Semantics(label: stepLabel, child: RegStepPill(step: step)),
+          if (showSteps) Semantics(label: stepLabel, child: RegStepPill(step: step)),
         ]),
         const SizedBox(height: 14),
         RegEntrance(
@@ -87,8 +91,10 @@ class RegStepScaffold extends StatelessWidget {
             ]),
           ),
         ),
-        const SizedBox(height: 20),
-        RegEntrance(index: 1, child: RegStepper(step: step)),
+        if (showSteps) ...[
+          const SizedBox(height: 20),
+          RegEntrance(index: 1, child: RegStepper(step: step)),
+        ],
         if (heroExtra != null) ...[
           const SizedBox(height: 18),
           RegEntrance(index: 1, child: heroExtra!),

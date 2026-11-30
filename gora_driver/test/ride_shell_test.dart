@@ -188,7 +188,7 @@ Future<List<String>> openScreen(
 /// Opens the trip details, folded while driving so the map leads — as a driver
 /// does, with the sheet's handle. Does nothing when they are already open.
 Future<void> showDetails(WidgetTester tester) async {
-  final handle = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Show trip details');
+  final handle = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Show ride details');
   if (handle.evaluate().isEmpty) return;
   await tester.tap(handle.first);
   await tester.pump();
@@ -378,7 +378,7 @@ void main() {
     testWidgets('the return leg navigates back to the start, not to the destination', (tester) async {
       await openScreen(tester, onRide: ride(service: 'outstation', tripType: 'round_trip', status: 'ongoing',
           progress: const RideProgress(outstationPhase: 'returning')));
-      expect(find.text('RETURN TRIP'), findsOneWidget);
+      expect(find.text('RETURN RIDE'), findsOneWidget);
       expect(tester.widget<NavMapPanel>(find.byType(NavMapPanel)).leg.label, 'Start point');
       await teardown(tester);
     });
@@ -449,7 +449,7 @@ void main() {
           override: (req) async => req.url.path.endsWith('/phase')
               ? http.Response(jsonEncode({'error': 'Ride not found'}), 404) : null);
       await act(() => swipe(tester, 'Swipe at your destination'));
-      expect(find.text('Could not update the trip: Ride not found'), findsOneWidget);
+      expect(find.text('Could not update the ride: Ride not found'), findsOneWidget);
       expect(find.text('Swipe at your destination'), findsOneWidget);
       await teardown(tester);
     });

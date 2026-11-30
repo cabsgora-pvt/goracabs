@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../providers/driver_provider.dart';
 import '../../services/driver_api_service.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
+import '../../l10n/l10n.dart';
 
 // Shared definitions + UI for the driver's service preferences, used by the
 // "Preference" top-sheet (opened from the home bar) and the Preferences page.
@@ -17,12 +20,109 @@ class ServiceDef {
 // Taxi is always on and shown separately; these are the opt-in services.
 const kServiceDefs = <ServiceDef>[
   ServiceDef('rental', 'Rental', 'Hourly rental packages', 'assets/images/services/rental.png'),
-  ServiceDef('outstation', 'Outstation', 'City-to-city long trips', 'assets/images/services/outstation.png'),
+  ServiceDef('outstation', 'Outstation', 'City-to-city long rides', 'assets/images/services/outstation.png'),
   ServiceDef('hire_driver', 'Hire a Driver', "Drive customer's own car", 'assets/images/services/hire_driver.png'),
   ServiceDef('delivery', 'Parcel Delivery', 'Pick up & deliver packages', 'assets/images/services/delivery.png'),
 ];
 
 const kTaxiImage = 'assets/images/services/taxi.png';
+
+// ── One service at a time (driver app 1.5.3) ────────────────────────────────
+// Trip preferences is single choice: the driver takes rides of ONE service —
+// Taxi or one of the opt-ins — sent as `activeService` (the server then
+// offers only that service). The accepts* flags go along so a server from
+// before single choice still gets the nearest thing.
+
+const kTaxiDef = ServiceDef('taxi', 'Taxi / Cab', 'Point-to-point city rides', kTaxiImage);
+
+/// Every service a driver can pick, Taxi first.
+const kAllServiceDefs = <ServiceDef>[kTaxiDef, ...kServiceDefs];
+
+const _allowField = {
+  'taxi': 'allowTaxi', 'rental': 'allowRental', 'outstation': 'allowOutstation',
+  'hire_driver': 'allowHireDriver', 'delivery': 'allowDelivery',
+};
+const _acceptsField = {
+  'rental': 'acceptsRental', 'outstation': 'acceptsOutstation',
+  'hire_driver': 'acceptsHireDriver', 'delivery': 'acceptsDelivery',
+};
+
+/// Whether the admin lets this driver take [key] (profile allow* flags; a
+/// missing flag is allowed).
+bool serviceAllowedFor(Map d, String key) => d[_allowField[key]] != false;
+
+/// The driver's saved single service (`activeService`), or null when the
+/// server has none (older app / server: taxi + every opted-in service).
+String? activeServiceOf(Map? d) {
+  final v = d?['activeService']?.toString();
+  return v != null && _allowField.containsKey(v) ? v : null;
+}
+
+/// Tells the shared profile what was just saved, so home's "Ride preferences"
+/// card shows the new service without a reload. A screen built without the
+/// provider above it (some tests) is simply skipped.
+void syncSavedService(BuildContext context, String service) {
+  try {
+    Provider.of<DriverProvider>(context, listen: false).mergeData({'activeService': service});
+  } on ProviderNotFoundException {
+    // No shared profile above this screen — nothing to update.
+  }
+}
+
+/// The service to show selected when the server has no single service yet:
+/// Taxi when it can be taken, else the first opted-in one, else the first
+/// that can be taken.
+String? defaultSingleService(Map d, bool Function(String key) usable) {
+  if (usable('taxi')) return 'taxi';
+  for (final k in _acceptsField.keys) {
+    if (d[_acceptsField[k]] == true && usable(k)) return k;
+  }
+  for (final s in kAllServiceDefs) {
+    if (usable(s.key)) return s.key;
+  }
+  return null;
+}
+
+/// The body that saves [key] as the one service.
+Map<String, dynamic> singleServiceBody(String key) => {
+      'activeService': key,
+      for (final e in _acceptsField.entries) e.value: e.key == key,
+    };
+
+/// The services the driver's own vehicle type offers (GET /vehicles/types →
+/// `services` of the type named [typeName]; 'parcel' is the parcel service).
+/// Null when not known — no types, no such type, or no list — and then every
+/// service is shown, as before.
+Set<String>? servicesForVehicle(List<Map<String, dynamic>> types, String typeName) {
+  final name = typeName.trim().toLowerCase();
+  if (name.isEmpty) return null;
+  for (final t in types) {
+    if ((t['name'] ?? '').toString().trim().toLowerCase() != name) continue;
+    final list = t['services'];
+    if (list is! List || list.isEmpty) return null;
+    final out = <String>{};
+    for (final x in list) {
+      final k = x.toString() == 'parcel' ? 'delivery' : x.toString();
+      if (_allowField.containsKey(k)) out.add(k);
+    }
+    return out.isEmpty ? null : out;
+  }
+  return null;
+}
+
+/// [servicesForVehicle] from the server; null on any failure.
+Future<Set<String>?> loadVehicleServices(String typeName) async {
+  if (typeName.trim().isEmpty) return null;
+  try {
+    return servicesForVehicle(await DriverApiService.getVehicleTypes(), typeName);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// The driver's vehicle type name from a profile.
+String vehicleTypeNameOf(Map d) =>
+    (d['selectedVehicleTypeName'] ?? d['vehicleType'] ?? '').toString();
 
 // A premium service row: service image + title/subtitle + a switch
 // (or an "Always On" chip when [alwaysOn]).
@@ -30,6 +130,9 @@ class ServiceToggleTile extends StatelessWidget {
   final String title, sub, image;
   final bool value;
   final bool alwaysOn;
+  /// One of a single-choice group: a radio mark instead of a switch, and the
+  /// whole tile picks it.
+  final bool single;
   final ValueChanged<bool>? onChanged;
   const ServiceToggleTile({
     super.key,
@@ -38,13 +141,14 @@ class ServiceToggleTile extends StatelessWidget {
     required this.image,
     this.value = false,
     this.alwaysOn = false,
+    this.single = false,
     this.onChanged,
   });
 
   @override
   Widget build(BuildContext context) {
     final on = alwaysOn || value;
-    return Container(
+    final tile = Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -71,9 +175,22 @@ class ServiceToggleTile extends StatelessWidget {
         ])),
         const SizedBox(width: 6),
         alwaysOn
-            ? const CapChip('Always on', color: AppColors.green)
-            : Switch(value: value, onChanged: onChanged, activeTrackColor: AppColors.primary),
+            ? CapChip('Always on'.tr, color: AppColors.green)
+            : single
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Icon(value ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                        color: value ? Cap.accent : Cap.muted),
+                  )
+                : Switch(value: value, onChanged: onChanged, activeTrackColor: Cap.accent),
       ]),
+    );
+    if (!single) return tile;
+    return Semantics(
+      selected: value,
+      button: true,
+      label: title,
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onChanged == null ? null : () => onChanged!(true), child: tile),
     );
   }
 }
@@ -141,10 +258,10 @@ class RidePrefsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     if (defs.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const CapSectionTitle('Ride preferences you offer', padding: EdgeInsets.fromLTRB(2, 8, 2, 4)),
+      CapSectionTitle('Ride preferences you offer'.tr, padding: const EdgeInsets.fromLTRB(2, 8, 2, 4)),
       Padding(
         padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
-        child: Text('Riders who need these are matched with you first', style: Cap.caption(size: 12)),
+        child: Text('Riders who need these are matched with you first'.tr, style: Cap.caption(size: 12)),
       ),
       for (final d in defs) _RidePrefTile(
         def: d,
@@ -185,7 +302,7 @@ class _RidePrefTile extends StatelessWidget {
             ],
           ])),
           const SizedBox(width: 6),
-          Switch(value: value, onChanged: onChanged, activeTrackColor: AppColors.primary),
+          Switch(value: value, onChanged: onChanged, activeTrackColor: Cap.accent),
         ]),
       );
 }
@@ -197,7 +314,7 @@ Future<void> showServicePrefsTopSheet(BuildContext context) {
   return showGeneralDialog(
     context: context,
     barrierDismissible: true,
-    barrierLabel: 'Preferences',
+    barrierLabel: 'Preferences'.tr,
     barrierColor: Colors.black45,
     transitionDuration: const Duration(milliseconds: 260),
     pageBuilder: (_, __, ___) => const Align(alignment: Alignment.topCenter, child: _ServicePrefsSheet()),
@@ -216,9 +333,10 @@ class _ServicePrefsSheet extends StatefulWidget {
 }
 
 class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
-  bool _rental = false, _outstation = false, _hire = false, _delivery = false;
-  bool _allowTaxi = true, _allowRental = true, _allowOutstation = true, _allowHire = true, _allowDelivery = true;
+  Map<String, dynamic> _d = const {};
+  String? _active;
   bool _saving = false, _loaded = false;
+  Set<String>? _vehicleServices;
   List<RidePrefDef> _prefDefs = const [];
   Set<String> _ridePrefs = {};
 
@@ -228,31 +346,31 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
     _load();
   }
 
+  bool _usable(String key) =>
+      serviceAllowedFor(_d, key) && (_vehicleServices == null || _vehicleServices!.contains(key));
+
   Future<void> _load() async {
     final defs = loadRidePrefDefs();
     try {
       final res = await DriverApiService.getProfile();
       final d = (res['driver'] ?? res) as Map?;
-      if (d != null && mounted) {
-        setState(() {
-          _ridePrefs = ridePrefKeysOf(d['ridePreferences']);
-          _rental = d['acceptsRental'] == true;
-          _outstation = d['acceptsOutstation'] == true;
-          _hire = d['acceptsHireDriver'] == true;
-          _delivery = d['acceptsDelivery'] == true;
-          _allowTaxi = d['allowTaxi'] != false;
-          _allowRental = d['allowRental'] != false;
-          _allowOutstation = d['allowOutstation'] != false;
-          _allowHire = d['allowHireDriver'] != false;
-          _allowDelivery = d['allowDelivery'] != false;
-        });
+      if (d != null) {
+        _d = Map<String, dynamic>.from(d);
+        _vehicleServices = await loadVehicleServices(vehicleTypeNameOf(_d));
+        if (mounted) {
+          setState(() {
+            _ridePrefs = ridePrefKeysOf(d['ridePreferences']);
+            final saved = activeServiceOf(_d);
+            _active = saved != null && _usable(saved) ? saved : null;
+          });
+        }
       }
     } catch (_) {}
     final loadedDefs = await defs;
     if (mounted) setState(() { _prefDefs = loadedDefs; _loaded = true; });
   }
 
-  // Saved straight away, like the service switches above.
+  // Saved straight away, like the service choice above.
   Future<void> _toggleRidePref(String key, bool on) async {
     final before = Set<String>.from(_ridePrefs);
     setState(() {
@@ -263,7 +381,7 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
     try {
       res = await DriverApiService.updatePreferences({'ridePreferences': _ridePrefs.toList()});
     } catch (_) {
-      res = {'error': 'Could not reach the server'};
+      res = {'error': 'Could not reach the server'.tr};
     }
     if (!mounted) return;
     final p = res['preferences'] as Map?;
@@ -277,48 +395,42 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
     });
     if (res['error'] != null) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Not saved: ${res['error']}'), backgroundColor: AppColors.red));
+        SnackBar(content: Text('Not saved: {e}'.trf({'e': res['error']})), backgroundColor: AppColors.red));
     }
   }
 
-  bool _valueOf(String key) =>
-      key == 'rental' ? _rental : key == 'outstation' ? _outstation : key == 'hire_driver' ? _hire : _delivery;
-  bool _allowOf(String key) =>
-      key == 'rental' ? _allowRental : key == 'outstation' ? _allowOutstation : key == 'hire_driver' ? _allowHire : _allowDelivery;
-
-  Future<void> _toggle(String key, bool v) async {
-    setState(() {
-      if (key == 'rental') _rental = v;
-      else if (key == 'outstation') _outstation = v;
-      else if (key == 'hire_driver') _hire = v;
-      else _delivery = v;
-      _saving = true;
-    });
+  /// Picks [key] as the one service and saves it at once.
+  Future<void> _pick(String key) async {
+    if (key == _active) return;
+    final before = _active;
+    setState(() { _active = key; _saving = true; });
     Map<String, dynamic> res = {};
     try {
-      res = await DriverApiService.updatePreferences({
-        'acceptsRental': _rental,
-        'acceptsOutstation': _outstation,
-        'acceptsHireDriver': _hire,
-        'acceptsDelivery': _delivery,
-      });
-    } catch (_) {}
+      res = await DriverApiService.updatePreferences(singleServiceBody(key));
+    } catch (_) {
+      res = {'error': 'Could not reach the server'.tr};
+    }
     if (!mounted) return;
     final p = res['preferences'] as Map?;
     setState(() {
-      if (p != null) {
-        _rental = p['acceptsRental'] == true;
-        _outstation = p['acceptsOutstation'] == true;
-        _hire = p['acceptsHireDriver'] == true;
-        _delivery = p['acceptsDelivery'] == true;
+      if (res['error'] != null) {
+        _active = before;
+      } else if (p != null && activeServiceOf(p) != null) {
+        _active = activeServiceOf(p);
       }
       _saving = false;
     });
+    if (res['error'] == null && _active != null) syncSavedService(context, _active!);
+    if (res['error'] != null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Not saved: {e}'.trf({'e': res['error']})), backgroundColor: AppColors.red));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
+    final shown = kAllServiceDefs.where((s) => _usable(s.key)).toList();
     return Material(
       color: Colors.transparent,
       child: Container(
@@ -329,20 +441,20 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
         decoration: BoxDecoration(
           color: Cap.surface,
           borderRadius: BorderRadius.circular(22),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 20, offset: const Offset(0, 6))],
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 20, offset: const Offset(0, 6))],
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Trip preferences', style: Cap.title(size: 19)),
+              Text('Ride preferences'.tr, style: Cap.title(size: 19)),
               const SizedBox(height: 2),
-              Text('Choose the ride types you accept', style: Cap.caption(size: 12.5)),
+              Text('Pick one service — you get requests only for it'.tr, style: Cap.caption(size: 12.5)),
             ])),
             if (_saving)
               Padding(padding: const EdgeInsets.only(right: 4),
                   child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Cap.accent)))
             else
-              CapRoundAction(icon: Icons.close_rounded, size: 36, tooltip: 'Close', onTap: () => Navigator.pop(context)),
+              CapRoundAction(icon: Icons.close_rounded, size: 36, tooltip: 'Close'.tr, onTap: () => Navigator.pop(context)),
           ]),
           const SizedBox(height: 16),
           if (!_loaded)
@@ -351,12 +463,12 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
             Flexible(
               child: SingleChildScrollView(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (_allowTaxi)
-                    const ServiceToggleTile(title: 'Taxi / Cab', sub: 'Regular point-to-point rides', image: kTaxiImage, alwaysOn: true),
-                  ...kServiceDefs.where((s) => _allowOf(s.key)).map((s) => ServiceToggleTile(
-                        title: s.title, sub: s.sub, image: s.image,
-                        value: _valueOf(s.key),
-                        onChanged: _saving ? null : (v) => _toggle(s.key, v),
+                  ...shown.map((s) => ServiceToggleTile(
+                        key: ValueKey('sheet_svc_${s.key}'),
+                        title: s.title.tr, sub: s.sub.tr, image: s.image,
+                        value: _active == s.key,
+                        single: true,
+                        onChanged: _saving ? null : (_) => _pick(s.key),
                       )),
                   RidePrefsSection(
                     defs: _prefDefs,

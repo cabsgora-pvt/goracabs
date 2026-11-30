@@ -3,6 +3,8 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
 import 'face_single_capture_page.dart';
+import '../../../l10n/l10n.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 /// Blocking screen shown when faceVerificationRequired is set — a mid-ride
 /// check came back mismatched or unanswered. The driver cannot go online
@@ -15,22 +17,22 @@ import 'face_single_capture_page.dart';
 ({bool cleared, String message}) reverifyOutcome(Map<String, dynamic> r) {
   if (r['cleared'] == true) return (cleared: true, message: '');
   if (r['adminHold'] == true) {
-    return (cleared: false, message: 'Your account is on hold. Please contact support.');
+    return (cleared: false, message: 'Your account is on hold. Please contact support.'.tr);
   }
   final status = r['_status'];
   if (status == 429 || r['code'] == 'RATE_LIMITED') {
-    return (cleared: false, message: 'Too many attempts. Please try again later or contact support.');
+    return (cleared: false, message: 'Too many attempts. Please try again later or contact support.'.tr);
   }
   if (r['code'] == 'PHOTO_REQUIRED') {
-    return (cleared: false, message: 'The photo did not upload. Please try again.');
+    return (cleared: false, message: 'The photo did not upload. Please try again.'.tr);
   }
   if (r['error'] != null) return (cleared: false, message: r['error'].toString());
   if (r['matched'] == true) {
     // Matched, but there was nothing the check could clear.
-    return (cleared: false, message: 'Verified, but your account still needs a check by support. Please contact support.');
+    return (cleared: false, message: 'Verified, but your account still needs a check by support. Please contact support.'.tr);
   }
   return (cleared: false,
-      message: "That didn't match our records. Please try again, or contact support if this keeps happening.");
+      message: "That didn't match our records. Please try again, or contact support if this keeps happening.".tr);
 }
 
 class FaceReverifyPage extends StatefulWidget {
@@ -50,8 +52,8 @@ class _FaceReverifyPageState extends State<FaceReverifyPage> {
     setState(() { _checking = true; _lastError = null; });
     final result = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(
       builder: (_) => FaceSingleCapturePage(
-        title: 'Verify your identity',
-        subtitle: 'Look straight at the camera to go back online',
+        title: 'Verify your identity'.tr,
+        subtitle: 'Look straight at the camera to go back online'.tr,
         submit: (embedding, photoUrl) => DriverApiService.reverifyFace(embedding, photoUrl),
       ),
     ));
@@ -76,14 +78,14 @@ class _FaceReverifyPageState extends State<FaceReverifyPage> {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.verified_user_outlined, size: 72, color: AppColors.primary),
+              Icon(Icons.verified_user_outlined, size: 72, color: Cap.accent),
               const SizedBox(height: 20),
-              Text('Identity check required', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.textDark), textAlign: TextAlign.center),
+              Text('Identity check required'.tr, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.textDark), textAlign: TextAlign.center),
               const SizedBox(height: 10),
               Text(
                 widget.reason == 'no_response'
-                    ? "A face check during your last ride went unanswered. For everyone's safety, please verify it's really you before going online again."
-                    : "A face check during your last ride didn't match. For everyone's safety, please verify it's really you before going online again.",
+                    ? "A face check during your last ride went unanswered. For everyone's safety, please verify it's really you before going online again.".tr
+                    : "A face check during your last ride didn't match. For everyone's safety, please verify it's really you before going online again.".tr,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: AppColors.textGrey),
               ),
@@ -92,7 +94,7 @@ class _FaceReverifyPageState extends State<FaceReverifyPage> {
                 Text(_lastError!, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.red, fontWeight: FontWeight.w600)),
               ],
               const SizedBox(height: 28),
-              SizedBox(width: double.infinity, child: PrimaryButton(label: 'Verify now', loading: _checking, onTap: _start)),
+              SizedBox(width: double.infinity, child: PrimaryButton(label: 'Verify now'.tr, loading: _checking, onTap: _start)),
             ]),
           ),
         ),

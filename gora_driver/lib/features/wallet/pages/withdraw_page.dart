@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../l10n/l10n.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 /// The body of a withdrawal: {amount, accountId?}. The payout account is one
 /// of the driver's SAVED accounts — the server takes the bank details from
@@ -27,14 +29,14 @@ Map<String, dynamic> withdrawalBody(num amount, Map<String, dynamic> bank) {
 String? withdrawalRefusal(Map<String, dynamic> res) {
   switch ((res['code'] ?? '').toString()) {
     case 'bankAccountRequired':
-      return 'Add a bank account to withdraw to.';
+      return 'Add a bank account to withdraw to.'.tr;
     case 'bankAccountNotFound':
-      return 'That bank account is no longer saved. Pick one of your accounts, or add it again.';
+      return 'That bank account is no longer saved. Pick one of your accounts, or add it again.'.tr;
     case 'notApproved':
-      return 'Withdrawals are available once your account is approved.';
+      return 'Withdrawals are available once your account is approved.'.tr;
     case 'accountHold':
       final e = (res['error'] ?? '').toString();
-      return e.isNotEmpty ? e : 'Your account is on hold, so withdrawals are paused. Please contact support.';
+      return e.isNotEmpty ? e : 'Your account is on hold, so withdrawals are paused. Please contact support.'.tr;
   }
   return null;
 }
@@ -110,10 +112,10 @@ class WithdrawalsInfo {
 
 /// Why [amount] cannot be asked for, or null when it can.
 String? withdrawalAmountProblem(double amount, {required double balance, int? min}) {
-  if (amount <= 0) return 'Enter a valid amount';
-  if (amount != amount.roundToDouble()) return 'Enter a whole amount';
-  if (min != null && amount < min) return 'Minimum withdrawal is ₹$min';
-  if (amount > balance) return 'You can withdraw up to ₹${balance.floor()}';
+  if (amount <= 0) return 'Enter a valid amount'.tr;
+  if (amount != amount.roundToDouble()) return 'Enter a whole amount'.tr;
+  if (min != null && amount < min) return 'Minimum withdrawal is ₹{n}'.trf({'n': min});
+  if (amount > balance) return 'You can withdraw up to ₹{n}'.trf({'n': balance.floor()});
   return null;
 }
 
@@ -169,11 +171,11 @@ class _WithdrawPageState extends State<WithdrawPage> {
         _selectedIndex = idx;
         _fetching = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() => _fetching = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to load bank accounts: $e'), backgroundColor: AppColors.red),
+        SnackBar(content: Text('Could not load your bank accounts. Check your internet and try again.'.tr), backgroundColor: AppColors.red),
       );
     }
   }
@@ -185,12 +187,12 @@ class _WithdrawPageState extends State<WithdrawPage> {
     String date(DateTime? d) {
       if (d == null) return '';
       const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      return '${d.day} ${m[d.month - 1]} ${d.year}';
+      return '${d.day} ${m[d.month - 1].tr} ${d.year}';
     }
     final details = [
       date(w.createdAt),
       if (w.bankName.isNotEmpty || w.accountLast4.isNotEmpty) '${w.bankName} •••• ${w.accountLast4}'.trim(),
-      if (w.status == 'approved' && w.payoutRef.isNotEmpty) 'Ref ${w.payoutRef}',
+      if (w.status == 'approved' && w.payoutRef.isNotEmpty) 'Ref {r}'.trf({'r': w.payoutRef}),
     ].where((x) => x.isNotEmpty).join(' · ');
     return Container(
       key: ValueKey('withdrawal_${w.id}'),
@@ -210,7 +212,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-          child: Text(w.statusLabel, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: color)),
+          child: Text(w.statusLabel.tr, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: color)),
         ),
       ]),
     );
@@ -233,7 +235,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -262,13 +264,13 @@ class _WithdrawPageState extends State<WithdrawPage> {
                 bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
               ),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Add Bank Account', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textDark)),
+                Text('Add bank account'.tr, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textDark)),
                 const SizedBox(height: 16),
-                field('Account holder name', holderCtrl),
-                field('Bank name', bankCtrl),
-                field('Account number', accountCtrl, type: TextInputType.number,
+                field('Account holder name'.tr, holderCtrl),
+                field('Bank name'.tr, bankCtrl),
+                field('Account number'.tr, accountCtrl, type: TextInputType.number,
                     fmt: [FilteringTextInputFormatter.allow(RegExp(r'\d'))]),
-                field('IFSC code', ifscCtrl,
+                field('IFSC code'.tr, ifscCtrl,
                     fmt: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')), UpperCaseTextFormatter()]),
                 if (errorText != null) ...[
                   Text(errorText!, style: const TextStyle(color: AppColors.red, fontSize: 12)),
@@ -276,7 +278,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
                 ],
                 const SizedBox(height: 4),
                 PrimaryButton(
-                  label: 'Save',
+                  label: 'Save'.tr,
                   loading: saving,
                   onTap: () async {
                     final holder = holderCtrl.text.trim();
@@ -284,7 +286,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
                     final account = accountCtrl.text.trim();
                     final ifsc = ifscCtrl.text.trim();
                     if (holder.isEmpty || bank.isEmpty || account.isEmpty || ifsc.isEmpty) {
-                      setSheet(() => errorText = 'Please fill in all fields');
+                      setSheet(() => errorText = 'Please fill in all fields'.tr);
                       return;
                     }
                     setSheet(() { saving = true; errorText = null; });
@@ -300,14 +302,14 @@ class _WithdrawPageState extends State<WithdrawPage> {
                         await _loadBanks(selectAccountNumber: account);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Bank account added'), backgroundColor: AppColors.green),
+                            SnackBar(content: Text('Bank account added'.tr), backgroundColor: AppColors.green),
                           );
                         }
                       } else {
-                        setSheet(() { saving = false; errorText = '${res['error'] ?? 'Failed to add bank account'}'; });
+                        setSheet(() { saving = false; errorText = '${res['error'] ?? 'Failed to add bank account'.tr}'; });
                       }
-                    } catch (e) {
-                      setSheet(() { saving = false; errorText = 'Failed to add bank account: $e'; });
+                    } catch (_) {
+                      setSheet(() { saving = false; errorText = 'Could not add the bank account. Check your internet and try again.'.tr; });
                     }
                   },
                 ),
@@ -336,7 +338,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
     }
     if (_selectedIndex < 0 || _selectedIndex >= _banks.length) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a bank account'), backgroundColor: AppColors.red),
+        SnackBar(content: Text('Select a bank account'.tr), backgroundColor: AppColors.red),
       );
       return;
     }
@@ -359,7 +361,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
           content: Text(withdrawalRefusal(res)!),
           backgroundColor: AppColors.orange,
           duration: const Duration(seconds: 6),
-          action: SnackBarAction(label: 'Add account', onPressed: _openAddBankSheet),
+          action: SnackBarAction(label: 'Add account'.tr, onPressed: _openAddBankSheet),
         ));
         await _loadBanks();
       } else if (withdrawalRefusal(res) != null) {
@@ -372,20 +374,20 @@ class _WithdrawPageState extends State<WithdrawPage> {
       } else if (res['_status'] == 409) {
         // One request at a time: the earlier one still holds its money.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${res['error'] ?? 'You already have a withdrawal request pending.'}'),
+          content: Text('${res['error'] ?? 'You already have a withdrawal request pending.'.tr}'),
           backgroundColor: AppColors.orange,
           duration: const Duration(seconds: 6),
         ));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${res['error'] ?? 'Withdrawal failed'}'), backgroundColor: AppColors.red),
+          SnackBar(content: Text('${res['error'] ?? 'Withdrawal failed'.tr}'), backgroundColor: AppColors.red),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Withdrawal failed: $e'), backgroundColor: AppColors.red),
+        SnackBar(content: Text('Withdrawal failed. Check your internet and try again.'.tr), backgroundColor: AppColors.red),
       );
     }
   }
@@ -394,9 +396,9 @@ class _WithdrawPageState extends State<WithdrawPage> {
   Widget build(BuildContext context) {
     final hasBanks = _banks.isNotEmpty;
     return Scaffold(
-      appBar: blueAppBar('Withdraw Earnings'),
+      appBar: blueAppBar('Withdraw Earnings'.tr),
       body: _fetching
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          ? Center(child: CircularProgressIndicator(color: Cap.accent))
           : SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -413,7 +415,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Available balance', style: TextStyle(color: AppColors.textGrey, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        Text('Available balance'.tr, style: TextStyle(color: AppColors.textGrey, fontSize: 12.5, fontWeight: FontWeight.w600)),
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
@@ -430,7 +432,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
                     Icon(Icons.person, size: 16, color: AppColors.textGrey),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text('Account holder: $_driverName',
+                      child: Text('Account holder: {name}'.trf({'name': _driverName}),
                           style: TextStyle(fontSize: 13, color: AppColors.textGrey, fontWeight: FontWeight.w600)),
                     ),
                   ]),
@@ -446,17 +448,17 @@ class _WithdrawPageState extends State<WithdrawPage> {
                       const Icon(Icons.hourglass_top_rounded, size: 18, color: AppColors.orange),
                       const SizedBox(width: 8),
                       Expanded(child: Text(
-                        '₹${_history.pendingHeld.toStringAsFixed(0)} is on hold for a withdrawal being processed '
-                        '(not in the balance above).',
+                        '₹{amt} is on hold for a withdrawal being processed (not in the balance above).'
+                            .trf({'amt': _history.pendingHeld.toStringAsFixed(0)}),
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textDark))),
                     ]),
                   ),
                 ],
                 const SizedBox(height: 28),
                 Row(children: [
-                  Expanded(child: Text('Enter amount', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textDark))),
+                  Expanded(child: Text('Enter amount'.tr, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textDark))),
                   if (_history.minWithdrawal != null)
-                    Text('Min ₹${_history.minWithdrawal}', key: const ValueKey('withdraw_min'),
+                    Text('Min ₹{n}'.trf({'n': _history.minWithdrawal}), key: const ValueKey('withdraw_min'),
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textGrey)),
                 ]),
                 const SizedBox(height: 12),
@@ -487,11 +489,11 @@ class _WithdrawPageState extends State<WithdrawPage> {
                 const SizedBox(height: 24),
                 // Bank Account header + add
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Flexible(child: Text('Bank account', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textDark))),
+                  Flexible(child: Text('Bank account'.tr, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textDark))),
                   TextButton.icon(
                     onPressed: _openAddBankSheet,
-                    icon: const Icon(Icons.add, size: 18, color: AppColors.primary),
-                    label: const Text('Add bank account', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700, fontSize: 13)),
+                    icon: Icon(Icons.add, size: 18, color: Cap.accent),
+                    label: Text('Add bank account'.tr, style: TextStyle(color: Cap.accent, fontWeight: FontWeight.w700, fontSize: 13)),
                     style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
                   ),
                 ]),
@@ -504,7 +506,7 @@ class _WithdrawPageState extends State<WithdrawPage> {
                     child: Row(children: [
                       Icon(Icons.info_outline, color: AppColors.textGrey, size: 20),
                       const SizedBox(width: 10),
-                      Expanded(child: Text('Add a bank account to withdraw',
+                      Expanded(child: Text('Add a bank account to withdraw'.tr,
                           style: TextStyle(color: AppColors.textGrey, fontSize: 13, fontWeight: FontWeight.w600))),
                     ]),
                   )
@@ -531,9 +533,9 @@ class _WithdrawPageState extends State<WithdrawPage> {
                         title: Text('${b['bankName'] ?? ''}',
                             style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark)),
                         subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('A/C: ${_mask('${b['accountNumber'] ?? ''}')}',
+                          Text('A/C: {n}'.trf({'n': _mask('${b['accountNumber'] ?? ''}')}),
                               style: TextStyle(color: AppColors.textGrey, fontSize: 12)),
-                          Text('IFSC: ${b['ifscCode'] ?? ''}',
+                          Text('IFSC: {code}'.trf({'code': b['ifscCode'] ?? ''}),
                               style: TextStyle(color: AppColors.textGrey, fontSize: 12)),
                         ]),
                       ),
@@ -541,13 +543,13 @@ class _WithdrawPageState extends State<WithdrawPage> {
                   }),
                 const SizedBox(height: 28),
                 PrimaryButton(
-                  label: 'Withdraw now',
+                  label: 'Withdraw now'.tr,
                   loading: _loading,
                   onTap: hasBanks ? _withdraw : null,
                 ),
                 if (_history.items.isNotEmpty) ...[
                   const SizedBox(height: 28),
-                  Text('Your withdrawals', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textDark)),
+                  Text('Your withdrawals'.tr, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textDark)),
                   const SizedBox(height: 8),
                   for (final w in _history.items.take(20)) _historyRow(w),
                 ],
@@ -566,6 +568,6 @@ class UpperCaseTextFormatter extends TextInputFormatter {
 
 /// "Withdrawal requested — ₹500 is on hold until it is paid out."
 String withdrawalHeldText(num amount, dynamic walletBalance) {
-  final bal = walletBalance is num ? ' Wallet balance: ₹${walletBalance.toStringAsFixed(0)}.' : '';
-  return 'Withdrawal requested — ₹${amount.toStringAsFixed(0)} is on hold until it is paid out.$bal';
+  final bal = walletBalance is num ? ' ${'Wallet balance: ₹{b}.'.trf({'b': walletBalance.toStringAsFixed(0)})}' : '';
+  return '${'Withdrawal requested — ₹{amt} is on hold until it is paid out.'.trf({'amt': amount.toStringAsFixed(0)})}$bal';
 }

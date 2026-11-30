@@ -7,6 +7,7 @@ import 'widgets/reg_motion.dart';
 import 'widgets/reg_ui.dart';
 import 'widgets/status_views.dart';
 import 'registration_draft.dart';
+import '../../l10n/l10n.dart';
 
 /// Opened for a driver resuming at server registrationStep 'bank': documents
 /// saved by an older app build that still asked for bank details. Bank details
@@ -65,10 +66,10 @@ class _SubmitApplicationPageState extends State<SubmitApplicationPage> {
             arguments: {'error': error, 'vehicleType': vehicleType});
         return;
       }
-      setState(() { _busy = false; _error = error ?? 'Could not submit your application. Please try again.'; });
+      setState(() { _busy = false; _error = error ?? 'Could not submit your application. Please try again.'.tr; });
     } catch (_) {
       if (mounted) {
-        setState(() { _busy = false; _error = "Couldn't reach Gora. Check your internet connection and try again."; });
+        setState(() { _busy = false; _error = "Couldn't reach Gora. Check your internet connection and try again.".tr; });
       }
     }
   }
@@ -91,8 +92,8 @@ class _SubmitApplicationPageState extends State<SubmitApplicationPage> {
             ),
           ),
         ),
-        title: _busy ? 'Submitting your application' : 'Not submitted yet',
-        subtitle: _busy ? 'Your documents are already saved. We are sending your application for review.' : null,
+        title: _busy ? 'Submitting your application'.tr : 'Not submitted yet'.tr,
+        subtitle: _busy ? 'Your documents are already saved. We are sending your application for review.'.tr : null,
       ),
       sheetChildren: [
         RegEntrance(
@@ -111,7 +112,7 @@ class _SubmitApplicationPageState extends State<SubmitApplicationPage> {
                 text: _error ?? '',
               ),
               const SizedBox(height: 18),
-              RegCta(label: 'Try again', trailing: Icons.refresh_rounded, onPressed: _submit),
+              RegCta(label: 'Try again'.tr, trailing: Icons.refresh_rounded, onPressed: _submit),
             ],
           ]),
         ),

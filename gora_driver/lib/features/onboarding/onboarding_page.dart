@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
 import '../auth/pages/login_page.dart';
+import '../../l10n/l10n.dart';
 
 class OnboardingPage extends StatefulWidget {
   static const route = '/onboarding';
@@ -19,7 +20,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
       image: 'assets/images/login_bg.png',
       alignment: Alignment(0, 0.55),
       title: 'Drive with Gora',
-      desc: 'Go online, get trip requests near you and accept them in a single tap.',
+      desc: 'Go online, get ride requests near you and accept them in a single tap.',
     ),
     _Slide(
       image: 'assets/images/services/delivery.png',
@@ -70,7 +71,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ))),
               const SizedBox(height: 18),
               CapButton(
-                label: last ? 'Get started' : 'Next',
+                label: last ? 'Get started'.tr : 'Next'.tr,
                 icon: last ? null : Icons.arrow_forward_rounded,
                 onPressed: () {
                   if (!last) {
@@ -128,9 +129,9 @@ class _SlideView extends StatelessWidget {
                     child: InkWell(
                       borderRadius: BorderRadius.circular(20),
                       onTap: onSkip,
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                        child: Text('Skip', style: TextStyle(color: Color(0xFF111111), fontWeight: FontWeight.w800, fontSize: 13)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        child: Text('Skip'.tr, style: const TextStyle(color: Color(0xFF111111), fontWeight: FontWeight.w800, fontSize: 13)),
                       ),
                     ),
                   ),
@@ -139,7 +140,7 @@ class _SlideView extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
-            child: CapHeading(slide.title, subtitle: slide.desc, size: 26),
+            child: CapHeading(slide.title.tr, subtitle: slide.desc.tr, size: 26),
           ),
         ]),
       );

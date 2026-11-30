@@ -2,15 +2,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:provider/provider.dart';
+import 'package:geolocator/geolocator.dart' show Geolocator;
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
+import '../../../l10n/l10n.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../widgets/online_bubble.dart';
 import '../../../providers/driver_provider.dart';
+import '../../account/service_prefs.dart' show activeServiceOf, kAllServiceDefs;
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/ride_alert_service.dart';
 import '../../../services/device_channel.dart';
 import '../../earnings/pages/earnings_page.dart';
-import '../../account/pages/account_page.dart';
+import '../../history/pages/trip_detail_page.dart';
+import '../../history/ride_record.dart';
+import '../../ride/pages/emergency_actions_page.dart';
 import '../../ride/pages/incoming_requests_page.dart';
 import '../../ride/logic/dismissed_requests.dart';
 import '../../ride/pages/on_ride_page.dart';
@@ -22,72 +28,258 @@ import '../../../models/models.dart';
 import '../../wallet/pages/wallet_page.dart';
 import '../../wallet/widgets/add_balance_sheet.dart';
 import '../widgets/driver_island.dart';
+import '../widgets/home_overlays.dart';
+import '../widgets/ride_check_sheet.dart';
 import '../../account/pages/face_reverify_page.dart';
 import '../../../services/location_ping.dart';
 import '../bloc/home_bloc.dart';
 import '../logic/feed_status.dart';
+import '../logic/home_map_feed.dart';
+import '../logic/home_sounds.dart';
+import '../logic/ride_check.dart';
+import '../logic/screen_awake.dart';
+import 'account_host_page.dart';
 import 'background_location_disclosure.dart';
 import 'map_placeholder.dart';
+import 'rides_tab.dart';
 
+/// The home screen: the live map (Home tab) and the bookings this driver got
+/// (Rides tab). Account opens from the avatar, Earnings from the island and
+/// from Account.
 class HomePage extends StatefulWidget {
   static const route = '/home';
   const HomePage({super.key});
+  /// Tests: forget that this launch already auto-opened the active ride.
+  @visibleForTesting
+  static void resetRideResume() => _ActiveRideResumerState._autoResumed = false;
   @override State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _tab = 0;
+  /// The Rides tab is built on first visit, and fresh on each visit after
+  /// (so a ride finished since shows).
+  bool _ridesBuilt = false;
+  int _ridesGen = 0;
+  late final HomeBloc _bloc;
+  late final HomeMapFeed _feed;
+  final MapFollow _follow = MapFollow();
+  Timer? _awakeTimer;
 
   @override
   void initState() {
     super.initState();
+    _bloc = HomeBloc()..add(LoadHomeDataEvent());
+    _feed = HomeMapFeed()..start();
+    WidgetsBinding.instance.addObserver(this);
+    ScreenAwake.reset();
+    // A ride screen opened over home (or closed) changes whether the screen
+    // must stay on; RideShell has no listener, so look every few seconds.
+    _awakeTimer = Timer.periodic(const Duration(seconds: 5), (_) => _syncAwake());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<DriverProvider>().loadProfile();
+      if (mounted) context.read<DriverProvider>().loadProfile();
     });
+    // The app is in front: no bubble, even one left from an earlier run.
+    unawaited(OnlineBubbleController.clearStale());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _awakeTimer?.cancel();
+    _feed.dispose();
+    _follow.dispose();
+    _bloc.close();
+    // Signed out / replaced: the screen may sleep and the bubble goes.
+    ScreenAwake.set(false);
+    unawaited(OnlineBubbleController.hide());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncAwake(state);
+    // Online and minimised: the floating bubble; back in front: gone.
+    unawaited(OnlineBubbleController.update(online: _bloc.isOnline, lifecycle: state));
+  }
+
+  void _syncAwake([AppLifecycleState? state]) {
+    ScreenAwake.update(
+      online: _bloc.isOnline,
+      onRide: RideShell.tripOpen,
+      lifecycle: state ?? WidgetsBinding.instance.lifecycleState,
+    );
   }
 
   void _openTab(int i) {
-    setState(() => _tab = i);
-    // Account tab shows rating / rides / wallet balance from the
-    // provider, which was only loaded once at startup — refresh it
-    // so a rating received this session (or a wallet change) shows.
-    if (i == 2) context.read<DriverProvider>().loadProfile();
+    setState(() {
+      if (i == 1 && (_tab != 1 || !_ridesBuilt)) {
+        _ridesBuilt = true;
+        _ridesGen++;
+      }
+      _tab = i;
+    });
+  }
+
+  // ── Actions shared by the tabs ────────────────────────────────────────────
+
+  Future<void> _toggleOnline(bool online) async {
+    // Before going online: explain why location is used in the background and
+    // only then show Android's "Allow all the time" prompt (Play policy).
+    if (online) await maybeAskBackgroundLocation(context);
+    if (!online) feedBlock.value = null;
+    _bloc.add(ToggleOnlineEvent(online));
+  }
+
+  /// The wallet's own top-up flow (Razorpay sheet), straight from home.
+  Future<void> _topUp() async {
+    final dp = context.read<DriverProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final newBalance = await showAddBalanceSheet(context, phone: dp.phone);
+    if (newBalance == null || !mounted) return;
+    await dp.loadProfile();
+    messenger.showSnackBar(SnackBar(
+      content: Text('Money added. Wallet balance ₹{amount}'.trf({'amount': newBalance.toStringAsFixed(2)})),
+      backgroundColor: Cap.green,
+    ));
+  }
+
+  void _openAccount() => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountHostPage()));
+  void _openEarnings() => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsPage()));
+  void _openWallet() => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletPage()));
+  /// Home SOS: opening the emergency screen alerts the safety team at once (as
+  /// on a ride), so off a ride — where a pocket tap is likelier than a real
+  /// emergency — it asks first.
+  Future<void> _openSos() async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('home_sos_confirm'),
+        icon: const Icon(Icons.sos_rounded, color: Colors.red, size: 36),
+        title: Text('Send an SOS alert?'.tr),
+        content: Text("Gora's safety team will see your location and call you.".tr),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
+          FilledButton(
+            key: const ValueKey('home_sos_send'),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Send SOS'.tr),
+          ),
+        ],
+      ),
+    );
+    if (go == true && mounted) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const EmergencyActionsPage()));
+    }
+  }
+  void _openRide(LastTrip last) {
+    final raw = last.ride;
+    if (raw == null) return;
+    Navigator.push(context, MaterialPageRoute(builder: (_) => TripDetailPage.record(ride: RideRecord(raw))));
+  }
+
+  void _explain(String id) {
+    final dp = context.read<DriverProvider>();
+    showIslandExplainer(context, id, rate: acceptanceRate(dp.data?['dispatchStats']), rating: dp.rating);
+  }
+
+  /// "Check if I can get rides".
+  Future<void> _openCheck() {
+    final dp = context.read<DriverProvider>();
+    return showRideCheck(
+      context,
+      env: RideCheckEnv(
+        health: probeHealth,
+        location: probeLocation,
+        isOnline: () => _bloc.isOnline,
+        feedBlockKind: () => feedBlock.value?.kind,
+        profile: () async {
+          await dp.loadProfile();
+          return dp.data;
+        },
+        walletBalance: () => dp.balanceLoaded ? dp.walletBalance : null,
+        walletRule: loadWalletRule,
+        zone: () async {
+          if (_feed.position == null) {
+            // No fix from the map yet: the last one the phone has, if any
+            // (nothing here turns GPS on or opens settings).
+            final p = LocationService.recentFix(maxAge: const Duration(minutes: 2)) ??
+                await Geolocator.getLastKnownPosition().catchError((_) => null);
+            if (p != null) _feed.setPosition(LatLng(p.latitude, p.longitude));
+          }
+          await _feed.refreshZone();
+          return (status: _feed.zoneStatus, map: _feed.zoneMap, hasPosition: _feed.position != null);
+        },
+      ),
+      actions: RideCheckActions(
+        goOnline: () {
+          _openTab(0);
+          _toggleOnline(true);
+        },
+        topUp: _topUp,
+        showMap: () {
+          _openTab(0);
+          _follow.recenter();
+        },
+        faceReason: (dp.data?['faceVerificationReason'] ?? 'mismatch').toString(),
+      ),
+    );
+  }
+
+  void _onState(BuildContext context, HomeState state) {
+    if (state is FaceVerificationLockedState) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => FaceReverifyPage(reason: state.reason)));
+    } else if (state is AccountHoldState) {
+      // Refresh so the red hold banner shows on the map too.
+      context.read<DriverProvider>().loadProfile();
+      showAccountHoldDialog(context, state.message);
+    } else if (state is GoOnlineFailedState) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('go_online_failed'),
+        content: Text(state.message.tr),
+        backgroundColor: Cap.red,
+        duration: const Duration(seconds: 6),
+      ));
+    } else if (state is OnlineStatusChanged && state.zoneChangedTo != null) {
+      context.read<DriverProvider>().loadProfile();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Your zone changed to {zone}'.trf({'zone': state.zoneChangedTo}))),
+      );
+    }
+    if (state is OnlineStatusChanged) {
+      // The chime once the change really happened — GO, "Go offline", or the
+      // ride check's "Go online".
+      unawaited(state.isOnline ? HomeSounds.playOnline() : HomeSounds.playOffline());
+      if (!state.isOnline) unawaited(OnlineBubbleController.hide());
+      if (state.isOnline && _feed.zoneStatus.isOutside && state.zoneChangedTo == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('online_outside_zone'),
+          content: Text("You're online, but outside every service zone. Move into your zone to get ride requests.".tr),
+          backgroundColor: Cap.red,
+          duration: const Duration(seconds: 6),
+        ));
+      }
+    }
+    _syncAwake();
+    // Online for the first time on this phone: ask (once, with the reason) to
+    // be left out of battery optimisation, so the online service keeps
+    // alerting requests with the screen off — then, once, for the bubble.
+    if (state is OnlineStatusChanged && state.isOnline) {
+      unawaited(() async {
+        await BatteryOptimisation.askOnce(context);
+        if (context.mounted) await OnlineBubbleController.askOnce(context);
+      }());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => HomeBloc()..add(LoadHomeDataEvent()),
+    return BlocProvider.value(
+      value: _bloc,
       child: BlocConsumer<HomeBloc, HomeState>(
-        listener: (context, state) {
-          if (state is FaceVerificationLockedState) {
-            Navigator.push(context, MaterialPageRoute(builder: (_) => FaceReverifyPage(reason: state.reason)));
-          } else if (state is AccountHoldState) {
-            // Refresh so the red hold banner shows on the map too.
-            context.read<DriverProvider>().loadProfile();
-            showAccountHoldDialog(context, state.message);
-          } else if (state is GoOnlineFailedState) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              key: const ValueKey('go_online_failed'),
-              content: Text(state.message),
-              backgroundColor: Cap.red,
-              duration: const Duration(seconds: 6),
-            ));
-          } else if (state is OnlineStatusChanged && state.zoneChangedTo != null) {
-            context.read<DriverProvider>().loadProfile();
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Your zone changed to ${state.zoneChangedTo}')),
-            );
-          }
-          // Online for the first time on this phone: ask (once, with the
-          // reason) to be left out of battery optimisation, so the online
-          // service keeps alerting requests with the screen off.
-          if (state is OnlineStatusChanged && state.isOnline) {
-            unawaited(BatteryOptimisation.askOnce(context));
-          }
-        },
+        listener: _onState,
         builder: (context, state) {
-          final homeBloc = context.read<HomeBloc>();
           return PopScope(
             // If we're not on Home tab, intercept back → switch to Home tab (index 0).
             // If we're already on Home → allow system to close app.
@@ -102,9 +294,28 @@ class _HomePageState extends State<HomePage> {
             },
             child: Scaffold(
               body: IndexedStack(index: _tab, children: [
-                _HomeTab(homeBloc: homeBloc, onOpenTab: _openTab),
-                const EarningsPage(),
-                AccountPage(),
+                _HomeTab(
+                  homeBloc: _bloc,
+                  feed: _feed,
+                  follow: _follow,
+                  onToggleOnline: _toggleOnline,
+                  onTopUp: _topUp,
+                  onOpenAccount: _openAccount,
+                  onOpenRides: () => _openTab(1),
+                  onOpenCheck: _openCheck,
+                  onSos: _openSos,
+                  islandActions: IslandActions(
+                    onEarnings: _openEarnings,
+                    onRides: () => _openTab(1),
+                    onWallet: _openWallet,
+                    onLastRide: _openRide,
+                    onExplain: _explain,
+                  ),
+                ),
+                if (_ridesBuilt)
+                  RidesTab(key: ValueKey('rides_$_ridesGen'), onCheck: _openCheck)
+                else
+                  const SizedBox.shrink(),
               ]),
               bottomNavigationBar: _BottomNav(tab: _tab, onTap: _openTab),
             ),
@@ -117,8 +328,27 @@ class _HomePageState extends State<HomePage> {
 
 class _HomeTab extends StatefulWidget {
   final HomeBloc homeBloc;
-  final ValueChanged<int> onOpenTab;
-  const _HomeTab({required this.homeBloc, required this.onOpenTab});
+  final HomeMapFeed feed;
+  final MapFollow follow;
+  final Future<void> Function(bool online) onToggleOnline;
+  final Future<void> Function() onTopUp;
+  final VoidCallback onOpenAccount;
+  final VoidCallback onOpenRides;
+  final VoidCallback onOpenCheck;
+  final VoidCallback onSos;
+  final IslandActions islandActions;
+  const _HomeTab({
+    required this.homeBloc,
+    required this.feed,
+    required this.follow,
+    required this.onToggleOnline,
+    required this.onTopUp,
+    required this.onOpenAccount,
+    required this.onOpenRides,
+    required this.onOpenCheck,
+    required this.onSos,
+    required this.islandActions,
+  });
   @override
   State<_HomeTab> createState() => _HomeTabState();
 }
@@ -126,28 +356,15 @@ class _HomeTab extends StatefulWidget {
 class _HomeTabState extends State<_HomeTab> {
   bool _statsOpen = false;
 
-  Future<void> _toggleOnline(bool online) async {
-    final bloc = context.read<HomeBloc>();
-    // Before going online: explain why location is used in the background and
-    // only then show Android's "Allow all the time" prompt (Play policy).
-    if (online) await maybeAskBackgroundLocation(context);
-    if (!online) feedBlock.value = null;
-    bloc.add(ToggleOnlineEvent(online));
+  void _closeStats() {
+    if (_statsOpen) setState(() => _statsOpen = false);
   }
 
-  /// The wallet's own top-up flow (Razorpay sheet), straight from home.
-  Future<void> _topUp(BuildContext context) async {
-    setState(() => _statsOpen = false);
-    final dp = context.read<DriverProvider>();
-    final messenger = ScaffoldMessenger.of(context);
-    final newBalance = await showAddBalanceSheet(context, phone: dp.phone);
-    if (newBalance == null || !mounted) return;
-    await dp.loadProfile();
-    messenger.showSnackBar(SnackBar(
-      content: Text('Money added. Wallet balance ₹${newBalance.toStringAsFixed(2)}'),
-      backgroundColor: Cap.green,
-    ));
-  }
+  /// Closes the island before going wherever one of its parts leads.
+  VoidCallback _fromIsland(VoidCallback? go) => () {
+        _closeStats();
+        go?.call();
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -159,6 +376,7 @@ class _HomeTabState extends State<_HomeTab> {
         final loaded = state is! HomeInitial && state is! HomeLoading;
         final dp = context.watch<DriverProvider>();
         final safeTop = MediaQuery.of(context).padding.top;
+        final a = widget.islandActions;
 
         return Scaffold(
           // StackFit.expand: every visible child here is Positioned, and the
@@ -167,24 +385,35 @@ class _HomeTabState extends State<_HomeTab> {
           // moment the driver went online, collapsing the map and both panels
           // to nothing — a blank home screen.
           body: Stack(fit: StackFit.expand, children: [
-            // Full-bleed live map
-            Positioned.fill(child: MapPlaceholder(padding: EdgeInsets.only(top: safeTop + 70, bottom: 230))),
+            // Full-bleed live map, with the zone border and peak areas.
+            Positioned.fill(
+              child: MapPlaceholder(
+                padding: EdgeInsets.only(top: safeTop + 70, bottom: 260),
+                feed: widget.feed,
+                follow: widget.follow,
+              ),
+            ),
             // Background poller for incoming ride requests (no visual change)
             if (isOnline) const _RidePoller(),
-            // Bottom: resume banner · GO button · status sheet
+            // Bottom: resume banner · map controls (+ GO) · status sheet
             Positioned(
               left: 0, right: 0, bottom: 0,
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 // Resume an in-progress ride (auto on reopen + tappable banner)
                 const _ActiveRideResumer(),
-                if (!isOnline) ...[
-                  Center(child: _GoButton(onTap: () => _toggleOnline(true))),
-                  const SizedBox(height: 14),
-                ],
+                _MapControls(
+                  feed: widget.feed,
+                  follow: widget.follow,
+                  online: isOnline,
+                  onGo: () => widget.onToggleOnline(true),
+                  onSos: widget.onSos,
+                ),
+                const SizedBox(height: 12),
                 _StatusSheet(
                   online: isOnline,
-                  onGoOffline: () => _toggleOnline(false),
+                  onGoOffline: () => widget.onToggleOnline(false),
                   onPrefs: () => Navigator.pushNamed(context, '/preferences'),
+                  onCheck: widget.onOpenCheck,
                 ),
               ]),
             ),
@@ -194,7 +423,7 @@ class _HomeTabState extends State<_HomeTab> {
                 child: GestureDetector(
                   key: const ValueKey('island_barrier'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _statsOpen = false),
+                  onTap: _closeStats,
                   child: const ColoredBox(color: Color(0x33000000)),
                 ),
               ),
@@ -206,11 +435,11 @@ class _HomeTabState extends State<_HomeTab> {
                   final full = box.maxWidth;
                   return Stack(alignment: Alignment.topCenter, children: [
                     Row(children: [
-                      _AvatarButton(name: dp.name, url: dp.profilePicUrl, onTap: () => widget.onOpenTab(2)),
+                      _AvatarButton(name: dp.name, url: dp.profilePicUrl, onTap: widget.onOpenAccount),
                       const Spacer(),
                       MapCircleButton(
                         icon: Icons.notifications_none_rounded,
-                        tooltip: 'Notifications',
+                        tooltip: 'Notifications'.tr,
                         onTap: () => Navigator.pushNamed(context, '/notifications'),
                       ),
                     ]),
@@ -218,15 +447,23 @@ class _HomeTabState extends State<_HomeTab> {
                       summary: summary,
                       loaded: loaded,
                       open: _statsOpen && loaded,
+                      online: isOnline,
                       fullWidth: full,
                       // Leaves room for the avatar and the bell either side.
                       collapsedWidth: (full - 2 * 62).clamp(96.0, 190.0),
                       onToggle: loaded ? () => setState(() => _statsOpen = !_statsOpen) : null,
-                      onTopUp: () => _topUp(context),
-                      onSeeEarnings: () {
-                        setState(() => _statsOpen = false);
-                        widget.onOpenTab(1);
-                      },
+                      onTopUp: _fromIsland(widget.onTopUp),
+                      onSeeEarnings: _fromIsland(a.onEarnings),
+                      actions: IslandActions(
+                        onEarnings: _fromIsland(a.onEarnings),
+                        onRides: _fromIsland(a.onRides),
+                        onWallet: _fromIsland(a.onWallet),
+                        onLastRide: (last) {
+                          _closeStats();
+                          a.onLastRide?.call(last);
+                        },
+                        onExplain: (id) => a.onExplain?.call(id),
+                      ),
                       walletBalance: dp.balanceLoaded ? dp.walletBalance : null,
                       dispatchStats: dp.data?['dispatchStats'],
                       rating: dp.rating,
@@ -243,6 +480,16 @@ class _HomeTabState extends State<_HomeTab> {
                         : Navigator.pushNamed(context, '/admin-chat'),
                   ),
                 ],
+                // Outside every active zone: no ride service here.
+                ListenableBuilder(
+                  listenable: widget.feed,
+                  builder: (context, _) => widget.feed.zoneStatus.isOutside
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: OutOfZoneBanner(online: isOnline, onTap: widget.onOpenCheck),
+                        )
+                      : const SizedBox.shrink(),
+                ),
                 if (isOnline)
                   ValueListenableBuilder<FeedBlock?>(
                     valueListenable: feedBlock,
@@ -258,7 +505,7 @@ class _HomeTabState extends State<_HomeTab> {
                   TopUpBanner(
                     negative: dp.isWalletNegative,
                     onTap: () => Navigator.pushNamed(context, WalletPage.route),
-                    onTopUp: () => _topUp(context),
+                    onTopUp: widget.onTopUp,
                   ),
                 ],
               ]),
@@ -270,15 +517,60 @@ class _HomeTabState extends State<_HomeTab> {
   }
 }
 
-/// Driver photo (or initial) in a white circle — opens the Account tab.
+/// Just above the status sheet: the peak-areas legend on the left, GO in the
+/// middle while offline, SOS (online only) and re-centre on the right — one
+/// band, so none of them covers another, the GO button or the island.
+class _MapControls extends StatelessWidget {
+  final HomeMapFeed feed;
+  final MapFollow follow;
+  final bool online;
+  final VoidCallback onGo;
+  final VoidCallback onSos;
+  const _MapControls({required this.feed, required this.follow, required this.online, required this.onGo, required this.onSos});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: ListenableBuilder(
+                listenable: feed,
+                builder: (context, _) => feed.peaks.isEmpty
+                    ? const SizedBox.shrink()
+                    : PeakLegend(window: feed.peaks.window),
+              ),
+            ),
+          ),
+          if (!online) ...[
+            const SizedBox(width: 8),
+            _GoButton(onTap: onGo),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: Align(
+              alignment: Alignment.bottomRight,
+              child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                if (online) ...[HomeSosButton(onTap: onSos), const SizedBox(width: 10)],
+                RecenterButton(follow: follow),
+              ]),
+            ),
+          ),
+        ]),
+      );
+}
+
+/// Driver photo (or initial) in a white circle — opens Account.
 class _AvatarButton extends StatelessWidget {
   final String name, url;
   final VoidCallback onTap;
   const _AvatarButton({required this.name, required this.url, required this.onTap});
   @override
   Widget build(BuildContext context) => Tooltip(
-    message: 'Account',
+    message: 'Account'.tr,
     child: Material(
+      key: const ValueKey('home_avatar'),
       color: Cap.surface,
       elevation: 3,
       shadowColor: Colors.black38,
@@ -302,7 +594,7 @@ class _GoButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    label: 'Go online',
+    label: 'Go online'.tr,
     excludeSemantics: true,
     child: Container(
       padding: const EdgeInsets.all(6),
@@ -341,12 +633,13 @@ class _GoButton extends StatelessWidget {
   );
 }
 
-/// White bottom sheet: online/offline state + trip preferences.
+/// White bottom sheet: online/offline state + ride preferences.
 class _StatusSheet extends StatelessWidget {
   final bool online;
   final VoidCallback onGoOffline;
   final VoidCallback onPrefs;
-  const _StatusSheet({required this.online, required this.onGoOffline, required this.onPrefs});
+  final VoidCallback onCheck;
+  const _StatusSheet({required this.online, required this.onGoOffline, required this.onPrefs, required this.onCheck});
 
   @override
   Widget build(BuildContext context) {
@@ -372,15 +665,15 @@ class _StatusSheet extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(online ? "You're online" : "You're offline",
+              Text(online ? "You're online".tr : "You're offline".tr,
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.title(size: 19)),
               const SizedBox(height: 2),
-              Text(online ? 'Finding trips near you' : 'Tap GO to start receiving trip requests',
+              Text(online ? 'Finding rides near you'.tr : 'Tap GO to start receiving ride requests'.tr,
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 13)),
             ]),
           ),
-          if (online) ...[
-            const SizedBox(width: 10),
+          const SizedBox(width: 10),
+          if (online)
             Material(
               color: Cap.red.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(22),
@@ -392,12 +685,13 @@ class _StatusSheet extends StatelessWidget {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.power_settings_new_rounded, size: 17, color: Cap.red),
                     const SizedBox(width: 6),
-                    Text('Go offline', style: Cap.body(size: 13, weight: FontWeight.w800, color: Cap.red)),
+                    Text('Go offline'.tr, style: Cap.body(size: 13, weight: FontWeight.w800, color: Cap.red)),
                   ]),
                 ),
               ),
-            ),
-          ],
+            )
+          else
+            RideCheckChip(onTap: onCheck),
         ]),
         if (online) ...[
           const SizedBox(height: 12),
@@ -414,9 +708,16 @@ class _StatusSheet extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Trip preferences', style: Cap.body(size: 14, weight: FontWeight.w800)),
-                Text('Rental, outstation, hire & parcel',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 12)),
+                Text('Ride preferences'.tr, style: Cap.body(size: 14, weight: FontWeight.w800)),
+                // The one service this driver takes now (single choice).
+                Builder(builder: (context) {
+                  final key = activeServiceOf(context.watch<DriverProvider>().data);
+                  final def = kAllServiceDefs.where((s) => s.key == key).firstOrNull;
+                  return Text(
+                      def == null ? 'Choose the one service you take'.tr : 'Now: {service}'.trf({'service': def.title.tr}),
+                      key: const ValueKey('home_prefs_subtitle'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 12));
+                }),
               ]),
             ),
             Icon(Icons.chevron_right_rounded, color: Cap.muted),
@@ -445,10 +746,21 @@ class _ActiveRideResumerState extends State<_ActiveRideResumer> {
     super.initState();
     _check();
     _t = Timer.periodic(const Duration(seconds: 10), (_) => _check());
+    RideShell.openNotifier.addListener(_onRideScreens);
+  }
+
+  // Back on home after a ride screen closed (cancelled, finished): check now,
+  // not up to 10 s later, so no stale "Ride in progress" banner is shown.
+  void _onRideScreens() {
+    if (!RideShell.openNotifier.value) _check();
   }
 
   @override
-  void dispose() { _t?.cancel(); super.dispose(); }
+  void dispose() {
+    _t?.cancel();
+    RideShell.openNotifier.removeListener(_onRideScreens);
+    super.dispose();
+  }
 
   Future<void> _check() async {
     try {
@@ -457,8 +769,13 @@ class _ActiveRideResumerState extends State<_ActiveRideResumer> {
       if (!mounted) return;
       setState(() => _ride = ride == null ? null : Map<String, dynamic>.from(ride as Map));
       // An advance booking accepted for later (more than an hour away) is not
-      // opened by itself: the driver is free to take other trips until then.
-      if (_ride != null && !_autoResumed && !_upcoming) { _autoResumed = true; _resume(); }
+      // opened by itself: the driver is free to take other rides until then.
+      // A ride accepted from the request page is already on screen above home:
+      // counts as resumed, and never gets a second copy pushed on top.
+      if (_ride != null && !_autoResumed && !_upcoming) {
+        _autoResumed = true;
+        if (!RideShell.tripOpen) _resume();
+      }
     } catch (_) {}
   }
 
@@ -507,8 +824,8 @@ class _ActiveRideResumerState extends State<_ActiveRideResumer> {
               const SizedBox(width: 12),
               Expanded(child: Text(
                   _upcoming
-                      ? 'Upcoming trip · ${scheduledLabel(_model!.dueAt!).replaceFirst('Scheduled for ', '')}'
-                      : 'Ride in progress — tap to resume',
+                      ? 'Upcoming ride · {when}'.trf({'when': scheduledWhen(_model!.dueAt!)})
+                      : 'Ride in progress — tap to resume'.tr,
                   maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
               const Icon(Icons.chevron_right_rounded, color: Colors.white),
@@ -525,17 +842,17 @@ Future<void> showAccountHoldDialog(BuildContext context, String message) => show
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.block_rounded, color: Cap.red, size: 30),
-        title: const Text('Account on hold'),
-        content: Text(message),
+        title: Text('Account on hold'.tr),
+        content: Text(message.tr),
         actions: [
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
               Navigator.pushNamed(context, '/admin-chat');
             },
-            child: const Text('Contact support'),
+            child: Text('Contact support'.tr),
           ),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx), child: Text('OK'.tr)),
         ],
       ),
     );
@@ -562,8 +879,8 @@ class _HoldBanner extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Account on hold',
-                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
+              Text('Account on hold'.tr,
+                  style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
               Text(message, maxLines: 3, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.35)),
             ]),
@@ -661,10 +978,10 @@ class _RidePollerState extends State<_RidePoller> {
     // Minimised: the online service's background poll takes over (it only
     // polls while this screen's heartbeats have stopped).
     if (_inBackground) return;
-    // Not over a trip in progress. The pending feed does not leave out drivers
+    // Not over a ride in progress. The pending feed does not leave out drivers
     // already on a job, and opt-in services (rental, hire, outstation, parcel)
     // stay listed for 15 minutes — so right after accepting one, the request
-    // page kept opening over the trip screen the driver had just reached.
+    // page kept opening over the ride screen the driver had just reached.
     if (RideShell.tripOpen) return;
     try {
       final res = await DriverApiService.getPendingRequests();
@@ -700,6 +1017,7 @@ class _RidePollerState extends State<_RidePoller> {
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
+/// Two tabs: Home (the map) and Rides (the bookings this driver got).
 class _BottomNav extends StatelessWidget {
   final int tab;
   final ValueChanged<int> onTap;
@@ -713,6 +1031,7 @@ class _BottomNav extends StatelessWidget {
         border: Border(top: BorderSide(color: Cap.divider)),
       ),
       child: BottomNavigationBar(
+        key: const ValueKey('home_bottom_nav'),
         currentIndex: tab,
         onTap: onTap,
         selectedItemColor: Cap.ink,
@@ -722,10 +1041,9 @@ class _BottomNav extends StatelessWidget {
         type: BottomNavigationBarType.fixed,
         selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
         unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home_rounded), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet_outlined), activeIcon: Icon(Icons.account_balance_wallet_rounded), label: 'Earnings'),
-          BottomNavigationBarItem(icon: Icon(Icons.person_outline_rounded), activeIcon: Icon(Icons.person_rounded), label: 'Account'),
+        items: [
+          BottomNavigationBarItem(icon: const Icon(Icons.home_outlined), activeIcon: const Icon(Icons.home_rounded), label: 'Home'.tr),
+          BottomNavigationBarItem(icon: const Icon(Icons.receipt_long_outlined), activeIcon: const Icon(Icons.receipt_long_rounded), label: 'Rides'.tr),
         ],
       ),
     );

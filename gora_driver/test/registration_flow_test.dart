@@ -339,8 +339,7 @@ void main() {
     const insurance = DocSpec(key: 'insurance', name: 'Vehicle Insurance', numberLabel: 'Insurance Number');
     final cases = <(Widget, Object?, String)>[
       (const PersonalDetailsPage(), {'phone': '9876543210'}, 'Step 1 of 4'),
-      (FaceCaptureChrome(stepIndex: 0, stepShort: 'Look straight', instruction: 'Look straight at the camera',
-          onCapture: () {}), null, 'Step 2 of 4'),
+      (FaceCaptureChrome(instruction: 'Look straight at the camera', onCapture: () {}), null, 'Step 2 of 4'),
       (const VehicleSelectionPage(), null, 'Step 3 of 4'),
       (const VehicleDetailsPage(), {'vehicle': {'_id': 'v2', 'name': 'Cab'}}, 'Step 3 of 4'),
       (const DocumentUploadPage(), null, 'Step 4 of 4'),
@@ -366,8 +365,8 @@ void main() {
         needsBack: true, needsExpiry: true);
     final pages = <String, (Widget Function(), Object?)>{
       'PersonalDetails': (() => const PersonalDetailsPage(), {'phone': '9876543210'}),
-      'FaceCaptureChrome': (() => FaceCaptureChrome(stepIndex: 2, stepShort: 'Turn to the other side',
-          instruction: 'Now turn to the other side', error: 'Turn to the OTHER side from before.', onCapture: () {}), null),
+      'FaceCaptureChrome': (() => FaceCaptureChrome(
+          instruction: 'Look straight at the camera', error: 'Keep your face in the middle of the oval.', onCapture: () {}), null),
       'VehicleSelection': (() => const VehicleSelectionPage(), null),
       'VehicleDetails': (() => const VehicleDetailsPage(), {'vehicle': {'_id': 'v2', 'name': 'Cab'}}),
       'DocumentUpload': (() => const DocumentUploadPage(), {'error': 'Please upload: RC Book'}),

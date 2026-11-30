@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../config/app_config.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../l10n/l10n.dart';
 
 /// Bundled side-view photo for a vehicle type [name] (case-insensitive):
 /// bike/scooter → bike, auto/rickshaw → auto, mini truck/truck/tempo →
@@ -28,11 +29,11 @@ IconData vehicleIconFor(String name) {
 
 /// Display label for a service key from GET /api/vehicles/types.
 String vehicleServiceLabel(String key) => switch (key.trim().toLowerCase()) {
-      'taxi' => 'Taxi',
-      'rental' => 'Rental',
-      'outstation' => 'Outstation',
-      'parcel' || 'delivery' => 'Parcel',
-      'hire_driver' || 'hire' || 'driver_hire' => 'Hire driver',
+      'taxi' => 'Taxi'.tr,
+      'rental' => 'Rental'.tr,
+      'outstation' => 'Outstation'.tr,
+      'parcel' || 'delivery' => 'Parcel'.tr,
+      'hire_driver' || 'hire' || 'driver_hire' => 'Hire driver'.tr,
       final k when k.isEmpty => '',
       final k => (k[0].toUpperCase() + k.substring(1)).replaceAll('_', ' '),
     };

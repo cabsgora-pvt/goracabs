@@ -277,7 +277,7 @@ void main() {
         'returnAt': DateTime(2026, 11, 27, 18, 30).toUtc().toIso8601String(), 'numPassengers': 3,
       });
       expect(requestFacts(out, now: now).map((f) => f.text),
-          ['4.8', 'Ahmedabad → Surat', 'Round trip · back Tomorrow, 6:30 PM', '3 passengers']);
+          ['4.8', 'Ahmedabad → Surat', 'Two-way · back Tomorrow, 6:30 PM', '3 passengers']);
       final rental = model('rental', {'packageHours': 4, 'packageKm': 40});
       expect(requestFacts(rental).map((f) => f.text), ['4 hr · 40 km']);
       final hire = model('hire_driver', {'hireTotalHours': 8, 'transmission': 'automatic'});
@@ -424,7 +424,7 @@ void main() {
     late Future<String?> result;
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
       body: TextButton(
-        onPressed: () => result = OtpDialog.show(context, title: 'Enter Ride OTP', label: 'OTP', hint: '', action: 'Start'),
+        onPressed: () => result = OtpDialog.show(context, title: 'Enter Ride OTP', label: 'OTP', action: 'Start'),
         child: const Text('open'),
       ),
     ))));

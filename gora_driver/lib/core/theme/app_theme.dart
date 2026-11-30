@@ -97,6 +97,13 @@ class AppTheme {
       thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : null),
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? AppColors.primary : null),
     ),
+    // White text on every snackbar: the red / green / orange ones set only
+    // their background, and Material's dark default text is dark.
+    snackBarTheme: const SnackBarThemeData(
+      backgroundColor: Color(0xFF1F2937),
+      contentTextStyle: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
+      actionTextColor: Color(0xFF9DB8FF),
+    ),
     fontFamily: 'Roboto',
   );
 
@@ -138,10 +145,19 @@ class AppTheme {
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
       ),
     ),
+    // Same button text styles as the light theme: Settings → Appearance
+    // switches themes while buttons are on screen, and Flutter cannot animate
+    // between a theme text style and the default one (debug assertion).
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         side: const BorderSide(color: Colors.white24, width: 1.2),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -172,6 +188,14 @@ class AppTheme {
       backgroundColor: darkSurface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    // Same text style as the light theme (themes are switched live): a
+    // raised dark-blue snackbar with white text instead of Material's light
+    // one, whose dark text was unreadable on the coloured (red / green) ones.
+    snackBarTheme: const SnackBarThemeData(
+      backgroundColor: Color(0xFF26304F),
+      contentTextStyle: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
+      actionTextColor: AppColors.primaryLight,
     ),
     fontFamily: 'Roboto',
   );

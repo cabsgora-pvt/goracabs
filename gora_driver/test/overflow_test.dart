@@ -135,7 +135,7 @@ void main() {
     testWidgets('degenerate: no metrics, no accruing', (tester) async {
       await expectNoOverflow(
         tester,
-        const RideStatusStrip(phase: 'On trip', metrics: []),
+        const RideStatusStrip(phase: 'On ride', metrics: []),
         size: smallPhone,
         label: 'empty strip',
       );

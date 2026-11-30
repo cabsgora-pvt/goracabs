@@ -155,7 +155,7 @@ void main() {
         await tester.pumpWidget(_app(const HomePage()));
         await _pumpFor(tester, const Duration(milliseconds: 800));
         expect(find.text("You're online"), findsOneWidget);
-        expect(find.text('Finding trips near you'), findsOneWidget);
+        expect(find.text('Finding rides near you'), findsOneWidget);
         expect(find.text('Go offline'), findsOneWidget);
         expect(find.text('GO'), findsNothing);
         final map = tester.getSize(find.byType(MapPlaceholder));
@@ -204,7 +204,7 @@ void main() {
           expect(accepts, 1);
           expect(find.byType(OnRidePage), findsOneWidget, reason: 'the trip opens after accepting a $service request');
           expect(find.byType(IncomingRequestsPage), findsNothing);
-          expect(find.text('New trip request'), findsNothing);
+          expect(find.text('New ride request'), findsNothing);
           await _teardown(tester);
         }, () => MockClient((req) async {
           final p = req.url.path;
@@ -267,7 +267,7 @@ void main() {
           for (var i = 0; i < 30; i++) {
             await _pumpFor(tester, const Duration(seconds: 1));
             expect(find.byType(IncomingRequestsPage), findsNothing, reason: 'request page reopened over the $svc trip at ${i}s');
-            expect(find.text('New trip request'), findsNothing);
+            expect(find.text('New ride request'), findsNothing);
           }
           expect(find.byType(OnRidePage), findsOneWidget);
           await _teardown(tester);
@@ -945,10 +945,11 @@ void main() {
       date: '27 Oct', status: 'completed', paymentMode: 'cash', duration: '12 min', rating: 5,
       driverEarning: 72, commission: 18,
     ))));
-    expect(find.text('₹72'), findsOneWidget);
+    // v18: "Ride details" — the earning is the big figure, the fare is "Total fare".
+    expect(tester.widget<Text>(find.byKey(const ValueKey('ride_detail_hero'))).data, '₹72');
     expect(find.text('You earned'), findsOneWidget);
-    expect(find.text('Fare'), findsOneWidget);
-    expect(find.text('₹ 90'), findsOneWidget);
+    expect(find.text('Total fare'), findsOneWidget);
+    expect(find.text('₹90'), findsWidgets);
     expect(find.textContaining('earned', findRichText: true), findsOneWidget);
     expect(find.text('Total earned'), findsNothing);
   });
@@ -960,7 +961,8 @@ void main() {
       date: '27 Oct', status: 'completed', paymentMode: 'cash', duration: '12 min', rating: 5,
     ))));
     expect(find.textContaining('earned'), findsNothing);
-    expect(find.text('Fare'), findsOneWidget);
+    expect(find.text('Total fare'), findsWidgets);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('ride_detail_hero'))).data, '₹90');
   });
 
   // ── 10. Month list stops at the current month ──────────────────────────────
@@ -988,7 +990,7 @@ void main() {
 
   // ── 12. Rate card uses each vehicle's own image / icon ──────────────────────
   testWidgets('#12 rate card: Bike and Auto are not the same car', (tester) async {
-    _setSize(tester);
+    _setSize(tester, const Size(360, 3200));
     await http.runWithClient(() async {
       await tester.pumpWidget(_app(const RateCardPage()));
       await _pumpFor(tester, const Duration(milliseconds: 400));

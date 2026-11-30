@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'cap_tokens.dart';
+import '../../l10n/l10n.dart';
 
 /// White app bar with a bold, left-aligned black title and a hairline under it
 /// — the Uber/Rapido look used by every inner screen.
@@ -86,7 +87,7 @@ class CapStepper extends StatelessWidget {
             color: onDark ? Colors.white.withValues(alpha: 0.16) : Cap.accent.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(20),
           ),
-          child: Text('Step $step of $total', style: Cap.body(size: 12, weight: FontWeight.w800, color: on)),
+          child: Text('Step {n} of {total}'.trf({'n': step, 'total': total}), style: Cap.body(size: 12, weight: FontWeight.w800, color: on)),
         ),
         const SizedBox(width: 8),
         Flexible(

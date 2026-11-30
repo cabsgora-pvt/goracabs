@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
@@ -14,6 +15,7 @@ import '../widgets/nav_map.dart';
 import '../widgets/ride_shell.dart';
 import '../widgets/ride_status_strip.dart';
 import '../widgets/swipe_to_confirm.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 // Live rental-in-progress screen: clock, odometer, waiting toggle, extend, end
 // with extras. Laid out in the shared RideShell.
@@ -107,7 +109,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
     _bgSub ??= LocationService.liveLocation(
       background: true,
       distanceFilter: 25,
-      notificationText: 'Rental in progress — tracking distance',
+      notificationText: 'Rental in progress — tracking distance'.tr,
     ).listen((pos) {
       // `at` is when the fix was taken: the server orders points by it and
       // ignores one older than the last (ignoredPing) instead of adding a
@@ -127,7 +129,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
         'action': 'start', 'lat': pos?.latitude, 'lng': pos?.longitude,
       });
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     _apply(res['rental'] as Map<String, dynamic>?);
@@ -183,7 +185,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       // counted km — the driver thought they were parked and were not.
       setState(() => _waiting = !wanted);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Could not update waiting: ${res['error']}'), backgroundColor: AppColors.red));
+        content: Text('Could not update waiting: {error}'.trf({'error': res['error']})), backgroundColor: AppColors.red));
       return;
     }
     _apply(res['rental'] as Map<String, dynamic>?);
@@ -191,9 +193,9 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
 
   Future<void> _extend() async {
     final hrs = await showDialog<int>(context: context, builder: (dctx) => SimpleDialog(
-      title: const Text('Extend rental by'),
+      title: Text('Extend rental by'.tr),
       children: extendOptions.map((h) => SimpleDialogOption(
-        onPressed: () => Navigator.pop(dctx, h), child: Text('+$h hours'),
+        onPressed: () => Navigator.pop(dctx, h), child: Text('+{n} hours'.trf({'n': h})),
       )).toList(),
     ));
     if (hrs == null || !validExtraHours(hrs)) return;
@@ -201,7 +203,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
     try {
       res = await DriverApiService.rentalAction(widget.ride.id, {'action': 'extend', 'extraHours': hrs});
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     if (res['error'] != null) {
@@ -209,7 +211,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       final waiting = PendingExtension.tryParse(res['pendingExtension']);
       if (waiting != null) setState(() => _pendingExt = waiting);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Could not extend: ${rideActionError(res)}'), backgroundColor: AppColors.red));
+        content: Text('Could not extend: {error}'.trf({'error': rideActionError(res)})), backgroundColor: AppColors.red));
       return;
     }
     // Nothing changes until the rider confirms the extra charge in their app
@@ -217,7 +219,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
     final pending = extensionFrom(res);
     setState(() => _pendingExt = pending);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(pending != null ? waitingForRiderText(pending) : 'Extension requested'),
+      content: Text(pending != null ? waitingForRiderText(pending) : 'Extension requested'.tr),
       backgroundColor: AppColors.primary));
   }
 
@@ -284,7 +286,9 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       if (!mounted) return;
       setState(() => _ending = false);
       if (invoice == null) return;
-      _invoice = invoice;
+      // The rental's own bill goes on the completion screen too: package,
+      // extra hours / km, night charge, and what was used.
+      _invoice = invoice.copyWith(fareLines: rentalFareLines(bill), usage: rentalUsage(bill));
     }
     if (!mounted) return;
     _showBill(bill);
@@ -297,25 +301,25 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       builder: (sheet) => Container(
         padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: 20 + MediaQuery.of(sheet).viewPadding.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Rental Complete', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textDark)),
+          Text('Rental Complete'.tr, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textDark)),
           const SizedBox(height: 16),
-          _billRow('Used', '${n(r['actualHours']).toStringAsFixed(1)} hr / ${n(r['actualKm']).toStringAsFixed(1)} km'),
-          _billRow('Package', '${r['packageHours'] ?? 0} hr / ${r['packageKm'] ?? 0} km'),
+          _billRow('Used'.tr, '${n(r['actualHours']).toStringAsFixed(1)} hr / ${n(r['actualKm']).toStringAsFixed(1)} km'),
+          _billRow('Package'.tr, '${r['packageHours'] ?? 0} hr / ${r['packageKm'] ?? 0} km'),
           const Divider(),
-          _billRow('Base', '₹${r['baseFare'] ?? 0}'),
-          if (n(r['extraHoursCharge']) > 0) _billRow('Extra hours', '₹${r['extraHoursCharge']}', color: AppColors.orange),
-          if (n(r['extraKmCharge']) > 0) _billRow('Extra km', '₹${r['extraKmCharge']}', color: AppColors.orange),
-          if (n(r['nightCharge']) > 0) _billRow('Night charge', '₹${r['nightCharge']}'),
+          _billRow('Base'.tr, '₹${r['baseFare'] ?? 0}'),
+          if (n(r['extraHoursCharge']) > 0) _billRow('Extra hours'.tr, '₹${r['extraHoursCharge']}', color: AppColors.orange),
+          if (n(r['extraKmCharge']) > 0) _billRow('Extra km'.tr, '₹${r['extraKmCharge']}', color: AppColors.orange),
+          if (n(r['nightCharge']) > 0) _billRow('Night charge'.tr, '₹${r['nightCharge']}'),
           const Divider(),
-          _billRow('Total', '₹${r['finalFare'] ?? 0}', bold: true),
+          _billRow('Total'.tr, '₹${r['finalFare'] ?? 0}', bold: true),
           if (widget.ride.paymentMode == 'cash')
-            _billRow('Collected in cash', '₹${_cashToCollect.round()}'),
+            _billRow('Collected in cash'.tr, '₹${_cashToCollect.round()}'),
           if (r['awaitingPayment'] == true && widget.ride.paymentMode == 'online')
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(
-              'Paid online by the rider — your earning is added once they pay.',
+              'Paid online by the rider — your earning is added once they pay.'.tr,
               style: TextStyle(fontSize: 12, color: AppColors.textGrey))),
           const SizedBox(height: 20),
-          SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done', onTap: () {
+          SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done'.tr, onTap: () {
             Navigator.pushReplacementNamed(context, InvoicePage.route, arguments: _invoice ?? widget.ride);
           })),
         ]),
@@ -344,12 +348,12 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
     final extraTime = !_priced && _phase == 'extra_time';
 
     final swipeLabel = _pricedEarlier
-        ? 'Swipe to finish the rental'
+        ? 'Swipe to finish the rental'.tr
         : _bill != null
             ? (r.paymentMode == 'cash'
-                ? 'Swipe to collect ₹${_amountDue.toStringAsFixed(0)} & finish'
-                : 'Swipe to finish')
-            : 'Swipe to end rental';
+                ? 'Swipe to collect ₹{n} & finish'.trf({'n': _amountDue.toStringAsFixed(0)})
+                : 'Swipe to finish'.tr)
+            : 'Swipe to end rental'.tr;
 
     return RideShell(
       rideId: r.id,
@@ -368,15 +372,15 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       // Under way, a rental only has somewhere to drive once the rider adds a
       // stop; it was pointing back at the pickup ("You have reached Pickup").
       hasDestination: !_priced && _stops.isNotEmpty,
-      phase: _priced ? 'RENTAL · FINISHING' : (_waiting ? 'RENTAL · WAITING' : (extraTime ? 'RENTAL · EXTRA TIME' : 'ON RENTAL')),
+      phase: (_priced ? 'RENTAL · FINISHING' : (_waiting ? 'RENTAL · WAITING' : (extraTime ? 'RENTAL · EXTRA TIME' : 'ON RENTAL'))).tr,
       // Pinned: the driver must be able to see they are into extra time, and how
       // much it has reached, without hunting for it.
       status: RideStatusStrip(
-        phase: _priced ? 'Finishing' : (_waiting ? 'Waiting' : (extraTime ? 'Extra time' : 'On rental')),
+        phase: (_priced ? 'Finishing' : (_waiting ? 'Waiting' : (extraTime ? 'Extra time' : 'On rental'))).tr,
         overrun: extraTime,
         accruing: _priced ? null : _liveExtraCharge,
         metrics: _priced
-            ? const [RideStatusMetric(Icons.receipt_long, 'Bill ready')]
+            ? [RideStatusMetric(Icons.receipt_long, 'Bill ready'.tr)]
             : [
                 RideStatusMetric(Icons.timer_outlined, '${_fmt(_elapsed)} / ${_pkgHours}h', warn: _liveExtraHours > 0),
                 RideStatusMetric(Icons.route, '${_actualKm.toStringAsFixed(1)} / $_pkgKm km', warn: _liveExtraKm > 0),
@@ -389,7 +393,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
           padding: const EdgeInsets.all(14), width: double.infinity,
           decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(14)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Package: $_pkgHours hr / $_pkgKm km', style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w700)),
+            Text('Package: {h} hr / {km} km'.trf({'h': _pkgHours, 'km': _pkgKm}), style: TextStyle(fontSize: 13, color: Cap.accent, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
             Text(r.pickupAddress, style: TextStyle(fontSize: 12, color: AppColors.textGrey), maxLines: 2, overflow: TextOverflow.ellipsis),
           ]),
@@ -407,9 +411,9 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
             decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(14)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Icon(Icons.route, size: 18, color: AppColors.primary),
+                Icon(Icons.route, size: 18, color: Cap.accent),
                 const SizedBox(width: 8),
-                Expanded(child: Text('Rider destinations',
+                Expanded(child: Text('Rider destinations'.tr,
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textDark))),
               ]),
@@ -430,16 +434,16 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
         if (!_priced) ...[
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: _metric('Time used', _fmt(_elapsed), 'of $_pkgHours hr', overHr)),
+            Expanded(child: _metric('Time used'.tr, _fmt(_elapsed), 'of {n} hr'.trf({'n': _pkgHours}), overHr)),
             const SizedBox(width: 10),
-            Expanded(child: _metric('Distance', '${_actualKm.toStringAsFixed(1)} km', 'of $_pkgKm km', overKm)),
+            Expanded(child: _metric('Distance'.tr, '${_actualKm.toStringAsFixed(1)} km', 'of {n} km'.trf({'n': _pkgKm}), overKm)),
           ]),
         ],
         if (overHr || overKm) Padding(padding: const EdgeInsets.only(top: 10), child: Container(
           padding: const EdgeInsets.all(10), width: double.infinity,
           decoration: BoxDecoration(color: AppColors.orange.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
-          child: const Row(children: [Icon(Icons.warning_amber, color: AppColors.orange, size: 18), SizedBox(width: 8),
-            Expanded(child: Text('Package limit exceeded — extra charges apply', style: TextStyle(fontSize: 12, color: AppColors.orange, fontWeight: FontWeight.w600)))]),
+          child: Row(children: [const Icon(Icons.warning_amber, color: AppColors.orange, size: 18), const SizedBox(width: 8),
+            Expanded(child: Text('Package limit exceeded — extra charges apply'.tr, style: const TextStyle(fontSize: 12, color: AppColors.orange, fontWeight: FontWeight.w600)))]),
         )),
       ],
       actions: [
@@ -447,14 +451,14 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
           Row(children: [
             Expanded(child: OutlinedButton.icon(
               onPressed: _ending ? null : _toggleWait,
-              icon: Icon(_waiting ? Icons.play_arrow : Icons.pause, color: AppColors.primary),
-              label: Text(_waiting ? 'Resume' : 'Waiting', style: const TextStyle(color: AppColors.primary)),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), side: const BorderSide(color: AppColors.primary)),
+              icon: Icon(_waiting ? Icons.play_arrow : Icons.pause, color: Cap.accent),
+              label: Text(_waiting ? 'Resume'.tr : 'Waiting'.tr, style: TextStyle(color: AppColors.dark ? AppColors.primaryLight : AppColors.primary)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), side: BorderSide(color: Cap.accent)),
             )),
             const SizedBox(width: 10),
             Expanded(child: OutlinedButton.icon(
               onPressed: _ending ? null : _extend, icon: const Icon(Icons.add, color: AppColors.green),
-              label: const Text('Extend', style: TextStyle(color: AppColors.green)),
+              label: Text('Extend'.tr, style: const TextStyle(color: AppColors.green)),
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), side: const BorderSide(color: AppColors.green)),
             )),
           ]),
@@ -465,7 +469,6 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
         SwipeToConfirm(
           label: swipeLabel,
           tone: _priced ? SwipeTone.success : SwipeTone.danger,
-          icon: _priced ? Icons.check_circle_outline : Icons.stop_circle_outlined,
           enabled: !_ending,
           onConfirm: _end,
         ),

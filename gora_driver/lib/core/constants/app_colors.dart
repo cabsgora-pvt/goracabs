@@ -27,5 +27,8 @@ class AppColors {
   static Color get textDark => dark ? const Color(0xFFECEFF6) : const Color(0xFF111111);
   static Color get textGrey => dark ? const Color(0xFF9AA6C0) : const Color(0xFF6B7280);
   static Color get divider => dark ? const Color(0xFF2A3350) : const Color(0xFFE5E7EB);
+  /// Brand blue for text / icons / borders on a surface: the navy in light,
+  /// the lighter blue in dark (navy on dark navy cannot be read).
+  static Color get primaryInk => dark ? primaryLight : primary;
   static Color get shimmer => dark ? const Color(0xFF232B45) : const Color(0xFFE8EEF7);
 }

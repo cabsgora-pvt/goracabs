@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart';
+import '../l10n/l10n.dart';
 
 class LocationService {
   /// The newest fix any live stream (home map, navigation, rental) delivered.
@@ -97,17 +98,17 @@ class LocationService {
   /// by running an Android foreground service (and enabling the iOS background
   /// location indicator). Without it, tracking silently stops the moment the
   /// driver switches apps — which is why the rental odometer under-counted and
-  /// navigation froze mid-trip.
+  /// navigation froze mid-ride.
   ///
   /// The manifest already declares FOREGROUND_SERVICE_LOCATION,
   /// ACCESS_BACKGROUND_LOCATION, WAKE_LOCK and POST_NOTIFICATIONS.
   static Stream<Position> liveLocation({
     bool background = false,
     int distanceFilter = 10,
-    String notificationTitle = 'Gora Driver',
-    String notificationText = 'Tracking your trip',
+    String? notificationTitle,
+    String? notificationText,
   }) =>
-      _stream(background, distanceFilter, notificationTitle, notificationText)
+      _stream(background, distanceFilter, notificationTitle ?? 'Gora Captain', notificationText ?? 'Tracking your ride'.tr)
           .map((p) { _lastStreamed = p; return p; });
 
   static Stream<Position> _stream(bool background, int distanceFilter, String notificationTitle, String notificationText) {

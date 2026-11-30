@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import 'reg_motion.dart';
+import '../../../l10n/l10n.dart';
 
 // Branded building blocks for the driver registration flow (Uber Driver /
 // Rapido Captain onboarding look): a deep brand-blue hero with a numbered
@@ -230,7 +231,7 @@ class RegHeroBack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Tooltip(
-        message: 'Back',
+        message: 'Back'.tr,
         child: Material(
           color: Colors.white.withValues(alpha: 0.14),
           shape: const CircleBorder(),
@@ -261,7 +262,7 @@ class RegStepPill extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
         ),
-        child: Text('Step $step of $total',
+        child: Text('Step {n} of {total}'.trf({'n': step, 'total': total}),
             maxLines: 1,
             style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.2)),
       );
@@ -337,7 +338,7 @@ class RegStepper extends StatelessWidget {
     final reduce = regReduceMotion(context);
     final total = kRegStepLabels.length;
     return Semantics(
-      label: 'Registration step $step of $total, ${kRegStepLabels[(step - 1).clamp(0, total - 1)]}',
+      label: 'Registration step {n} of {total}, {name}'.trf({'n': step, 'total': total, 'name': kRegStepLabels[(step - 1).clamp(0, total - 1)].tr}),
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: reduce ? 1 : 0, end: 1),
         duration: reduce ? Duration.zero : const Duration(milliseconds: 900),
@@ -393,7 +394,7 @@ class RegStepper extends StatelessWidget {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            kRegStepLabels[n - 1],
+                            kRegStepLabels[n - 1].tr,
                             maxLines: 1,
                             style: TextStyle(
                               fontSize: 11.5,
@@ -654,7 +655,7 @@ class RegProgressRing extends StatelessWidget {
     final complete = total == 0 || done >= total;
     final color = complete ? const Color(0xFF22C55E) : AppColors.accent;
     return Semantics(
-      label: '$done of $total required documents uploaded',
+      label: '{done} of {total} required documents uploaded'.trf({'done': done, 'total': total}),
       child: SizedBox(
         width: size,
         height: size,

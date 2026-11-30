@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../../l10n/l10n.dart';
 
 // ── Shared date helpers + a premium date-input field ──
 // Use these everywhere a date is shown or entered so the whole app is
@@ -30,18 +32,33 @@ Future<DateTime?> pickDate(BuildContext context, {DateTime? initial, DateTime? f
     initialDate: initial ?? now,
     firstDate: first ?? DateTime(now.year - 10),
     lastDate: last ?? DateTime(now.year + 20),
-    builder: (context, child) => Theme(
+    builder: (context, child) {
+      // Brand colours on the theme's own surface: light or dark.
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final accent = dark ? AppColors.primaryLight : AppColors.primary;
+      return Theme(
       data: Theme.of(context).copyWith(
-        colorScheme: const ColorScheme.light(
-          primary: AppColors.primary,
-          onPrimary: Colors.white,
-          onSurface: Color(0xFF0D1B2A),
+        colorScheme: dark
+            ? const ColorScheme.dark(
+                primary: AppColors.primaryLight,
+                onPrimary: Colors.white,
+                surface: AppTheme.darkSurface,
+                onSurface: Color(0xFFECEFF6),
+              )
+            : const ColorScheme.light(
+                primary: AppColors.primary,
+                onPrimary: Colors.white,
+                onSurface: Color(0xFF0D1B2A),
+              ),
+        textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: accent)),
+        datePickerTheme: DatePickerThemeData(
+          backgroundColor: dark ? AppTheme.darkSurface : Colors.white,
+          surfaceTintColor: Colors.transparent,
         ),
-        textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: AppColors.primary)),
-        dialogBackgroundColor: Colors.white,
       ),
       child: child!,
-    ),
+    );
+    },
   );
 }
 
@@ -74,7 +91,7 @@ class DateField extends StatelessWidget {
               Icon(Icons.calendar_month_rounded, size: 20, color: AppColors.textDark),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(has ? fmtDate(value!) : hint,
+                child: Text(has ? fmtDate(value!) : hint.tr,
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: has ? AppColors.textDark : AppColors.textGrey,
                         fontWeight: has ? FontWeight.w700 : FontWeight.w500, fontSize: 14.5)),

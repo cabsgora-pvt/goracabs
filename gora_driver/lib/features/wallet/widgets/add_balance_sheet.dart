@@ -4,6 +4,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/driver_payment_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../l10n/l10n.dart';
 
 /// "Add balance" sheet on the wallet page: pick or type an amount, pay with
 /// Razorpay, and the server adds what was actually paid.
@@ -71,9 +72,9 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
 
   String? _validate() {
     final v = _value;
-    if (v == null) return 'Enter an amount';
-    if (v < _min) return 'Minimum is ₹$_min';
-    if (v > _max) return 'Maximum is ₹$_max';
+    if (v == null) return 'Enter an amount'.tr;
+    if (v < _min) return 'Minimum is ₹{n}'.trf({'n': _min});
+    if (v > _max) return 'Maximum is ₹{n}'.trf({'n': _max});
     return null;
   }
 
@@ -92,14 +93,14 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
           ? await widget.payOverride!(amount)
           : await DriverPaymentService.rechargeWallet(amount: amount, contact: widget.phone);
     } catch (_) {
-      res = {'error': 'Something went wrong. Please try again.'};
+      res = {'error': 'Something went wrong. Please try again.'.tr};
     }
     if (!mounted) return;
     setState(() => _paying = false);
     if (res['success'] == true) {
       Navigator.of(context).pop((res['walletBalance'] as num?)?.toDouble());
     } else {
-      setState(() => _error = res['error']?.toString() ?? 'Payment failed');
+      setState(() => _error = res['error']?.toString() ?? 'Payment failed'.tr);
     }
   }
 
@@ -116,9 +117,9 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
                 decoration: BoxDecoration(color: Cap.divider, borderRadius: BorderRadius.circular(2))),
           ),
           const SizedBox(height: 16),
-          Text('Add balance', style: Cap.title(size: 22)),
+          Text('Add balance'.tr, style: Cap.title(size: 22)),
           const SizedBox(height: 4),
-          Text('Money is added to your Gora wallet instantly after payment.', style: Cap.caption(size: 13)),
+          Text('Money is added to your Gora wallet instantly after payment.'.tr, style: Cap.caption(size: 13)),
           const SizedBox(height: 18),
           if (_loading)
             const Padding(
@@ -147,7 +148,7 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
                     onChanged: (_) => setState(() => _error = null),
                     style: Cap.body(size: 26, weight: FontWeight.w900),
                     decoration: InputDecoration(
-                      hintText: 'Enter amount',
+                      hintText: 'Enter amount'.tr,
                       hintStyle: Cap.caption(size: 18),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
@@ -183,7 +184,7 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
                 ),
             ]),
             const SizedBox(height: 8),
-            Text('Min ₹$_min · Max ₹$_max per payment', style: Cap.caption(size: 12)),
+            Text('Min ₹{min} · Max ₹{max} per payment'.trf({'min': _min, 'max': _max}), style: Cap.caption(size: 12)),
             if (!_enabled) ...[
               const SizedBox(height: 14),
               Container(
@@ -196,7 +197,7 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
                   Icon(Icons.info_outline_rounded, size: 18, color: AppColors.orange),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text('Online recharge is not available yet. Please contact support to add balance.',
+                    child: Text('Online recharge is not available yet. Please contact support to add balance.'.tr,
                         style: Cap.body(size: 12.5, weight: FontWeight.w600)),
                   ),
                 ]),
@@ -208,7 +209,7 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
             ],
             const SizedBox(height: 18),
             CapButton(
-              label: _value != null && _value! > 0 ? 'Add ₹${_value!}' : 'Add balance',
+              label: _value != null && _value! > 0 ? 'Add ₹{n}'.trf({'n': _value!}) : 'Add balance'.tr,
               icon: Icons.add_rounded,
               loading: _paying,
               onPressed: _enabled && !_paying ? _pay : null,
@@ -218,7 +219,7 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
               Icon(Icons.lock_outline_rounded, size: 13, color: Cap.muted),
               const SizedBox(width: 4),
               Flexible(
-                child: Text('Secured by Razorpay · UPI, cards, net banking',
+                child: Text('Secured by Razorpay · UPI, cards, net banking'.tr,
                     maxLines: 2, textAlign: TextAlign.center, style: Cap.caption(size: 11.5)),
               ),
             ]),

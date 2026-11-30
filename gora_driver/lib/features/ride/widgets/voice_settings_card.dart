@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../../l10n/l10n.dart';
 import '../../../core/constants/app_colors.dart';
 import '../logic/request_announcement.dart';
 import 'voice_guide.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 /// Voice guidance settings: on/off, language, and a sample to hear it.
 ///
@@ -67,23 +69,23 @@ class _VoiceSettingsCardState extends State<VoiceSettingsCard> {
         Row(children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
-            child: Icon(on ? Icons.record_voice_over_rounded : Icons.voice_over_off_rounded, size: 20, color: AppColors.primary),
+            decoration: BoxDecoration(color: Cap.accent.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+            child: Icon(on ? Icons.record_voice_over_rounded : Icons.voice_over_off_rounded, size: 20, color: Cap.accent),
           ),
           const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Voice guidance', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: onSurface)),
-            Text('Spoken turn-by-turn directions while navigating',
+            Text('Voice guidance'.tr, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: onSurface)),
+            Text('Spoken turn-by-turn directions while navigating'.tr,
               style: TextStyle(fontSize: 11, color: AppColors.textGrey)),
           ])),
           Switch(
             value: on,
             onChanged: _loaded ? _setOn : null,
-            activeColor: AppColors.primary,
+            activeTrackColor: Cap.accent,
           ),
         ]),
         const SizedBox(height: 8),
-        Text('Language', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textGrey)),
+        Text('Language'.tr, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textGrey)),
         const SizedBox(height: 6),
         Wrap(spacing: 8, children: [
           for (final code in VoiceLanguage.all)
@@ -91,7 +93,7 @@ class _VoiceSettingsCardState extends State<VoiceSettingsCard> {
               label: Text(VoiceLanguage.label(code)),
               selected: _voice.preferredLanguage == code,
               onSelected: _loaded ? (_) => _setLanguage(code) : null,
-              selectedColor: AppColors.primary.withOpacity(0.15),
+              selectedColor: Cap.accent.withOpacity(0.15),
             ),
         ]),
         if (missing)
@@ -101,8 +103,8 @@ class _VoiceSettingsCardState extends State<VoiceSettingsCard> {
               const Icon(Icons.info_outline, size: 16, color: AppColors.orange),
               const SizedBox(width: 6),
               Expanded(child: Text(
-                'This phone has no $missingName voice installed, so guidance stays in English. '
-                'Add $missingName in the phone\'s Text-to-speech settings.',
+                "This phone has no {lang} voice installed, so guidance stays in English. Add {lang} in the phone's Text-to-speech settings."
+                    .trf({'lang': missingName.tr}),
                 style: TextStyle(fontSize: 11.5, color: AppColors.textGrey),
               )),
             ]),
@@ -117,8 +119,8 @@ class _VoiceSettingsCardState extends State<VoiceSettingsCard> {
           dense: true,
           contentPadding: EdgeInsets.zero,
           controlAffinity: ListTileControlAffinity.leading,
-          activeColor: AppColors.primary,
-          title: Text('Read out new ride requests',
+          activeColor: Cap.accent,
+          title: Text('Read out new ride requests'.tr,
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: onSurface)),
         ),
         TextButton.icon(
@@ -126,7 +128,7 @@ class _VoiceSettingsCardState extends State<VoiceSettingsCard> {
               ? () => _voice.say(NavAnnouncer.samplePhrase(_voice.language), evenIfMuted: true)
               : null,
           icon: const Icon(Icons.play_circle_outline, size: 20),
-          label: const Text('Play a sample'),
+          label: Text('Play a sample'.tr),
         ),
       ]),
     );

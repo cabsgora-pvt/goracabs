@@ -7,8 +7,21 @@ import 'widgets/vehicle_visuals.dart';
 import '../../services/driver_api_service.dart';
 import 'vehicle_categories.dart';
 import 'vehicle_details_page.dart';
+import '../../l10n/l10n.dart';
 
 export 'widgets/vehicle_visuals.dart' show VehicleTypeImage, vehicleAssetFor;
+
+/// Where the vehicle picker and details form were opened from: registration
+/// step 3 (the default), or My vehicles → Add vehicle. Passed as the route
+/// argument `{'mode': VehicleFlowMode.add}`.
+class VehicleFlowMode {
+  VehicleFlowMode._();
+  static const registration = 'registration';
+  static const add = 'add';
+}
+
+/// True when [args] (a route's arguments) are the My vehicles → Add flow.
+bool isAddVehicleFlow(Object? args) => args is Map && args['mode'] == VehicleFlowMode.add;
 
 /// Registration step 3, in two levels:
 ///   1. a grid of vehicle CATEGORIES (Bike, Auto, Cab, Truck …) — the
@@ -75,18 +88,33 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
 
   void _backToCategories() => setState(() => _openKey = null);
 
-  void _next() {
+  bool get _addMode => isAddVehicleFlow(ModalRoute.of(context)?.settings.arguments);
+
+  Future<void> _next() async {
     if (_selected == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_open == null ? 'Please select a vehicle type' : 'Please pick one ${_open!.label} type')),
+        SnackBar(content: Text(_open == null
+            ? 'Please select a vehicle type'.tr
+            : 'Please pick one {type} type'.trf({'type': _open!.label.tr}))),
       );
       return;
     }
-    Navigator.pushNamed(
+    if (!_addMode) {
+      Navigator.pushNamed(
+        context,
+        VehicleDetailsPage.route,
+        arguments: {'vehicle': _selected},
+      );
+      return;
+    }
+    // My vehicles → Add: the details form hands back the added vehicle, and
+    // this picker closes with it.
+    final added = await Navigator.pushNamed(
       context,
       VehicleDetailsPage.route,
-      arguments: {'vehicle': _selected},
+      arguments: {'vehicle': _selected, 'mode': VehicleFlowMode.add},
     );
+    if (added != null && mounted) Navigator.pop(context, added);
   }
 
   @override
@@ -99,15 +127,18 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
       },
       child: RegStepScaffold(
         step: CapRegSteps.vehicle,
-        stepLabel: 'Vehicle',
-        title: open == null ? 'Which vehicle will you drive?' : 'Which ${open.label}?',
+        stepLabel: 'Vehicle'.tr,
+        showSteps: !_addMode,
+        title: open == null
+            ? (_addMode ? 'Add a vehicle'.tr : 'Which vehicle will you drive?'.tr)
+            : 'Which {type}?'.trf({'type': open.label.tr}),
         subtitle: open == null
-            ? 'Pick the type that matches your RC book. It decides which trips you get.'
-            : 'Premium types earn more per trip and need a vehicle that qualifies.',
+            ? 'Pick the type that matches your RC book. It decides which rides you get.'.tr
+            : 'Premium types earn more per ride and need a vehicle that qualifies.'.tr,
         onBack: open == null ? null : _backToCategories,
         // Grey until a type is picked, but still tappable: it then says what
         // is missing.
-        bottom: RegCta(label: 'Continue', dimmed: _selected == null, onPressed: _next),
+        bottom: RegCta(label: 'Continue'.tr, dimmed: _selected == null, onPressed: _next),
         children: open == null ? _categoryGrid() : _typeList(open),
       ),
     );
@@ -136,9 +167,9 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
       ];
     }
     if (_categories.isEmpty) {
-      return const [
-        CapEmpty(icon: Icons.directions_car_rounded, title: 'No vehicle types available',
-            message: 'Please try again in a little while.'),
+      return [
+        CapEmpty(icon: Icons.directions_car_rounded, title: 'No vehicle types available'.tr,
+            message: 'Please try again in a little while.'.tr),
       ];
     }
     return [
@@ -186,7 +217,7 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
                 minimumSize: const Size(44, 40),
               ),
               icon: const Icon(Icons.arrow_back_rounded, size: 18),
-              label: Text('All vehicle types', style: Cap.body(size: 13.5, weight: FontWeight.w800, color: Cap.accent)),
+              label: Text('All vehicle types'.tr, style: Cap.body(size: 13.5, weight: FontWeight.w800, color: Cap.accent)),
             ),
           ),
         ),
@@ -231,7 +262,7 @@ class VehicleCategoryCard extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
-      label: '${category.label}, ${category.countText}',
+      label: '${category.label.tr}, ${category.countText}',
       child: RegPressScale(
         pressed: 0.97,
         child: AnimatedContainer(
@@ -259,7 +290,7 @@ class VehicleCategoryCard extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                   _photo(dur),
                   const SizedBox(height: 10),
-                  Text(category.label,
+                  Text(category.label.tr,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Cap.body(size: 16, weight: FontWeight.w800, color: selected ? Cap.accent : null)),
@@ -417,7 +448,7 @@ class VehicleTypeTile extends StatelessWidget {
                             Icon(Icons.person_rounded, size: 14, color: Cap.muted),
                             const SizedBox(width: 3),
                             Flexible(
-                              child: Text(seats == 1 ? '1 seat' : '$seats seats',
+                              child: Text(seats == 1 ? '1 seat'.tr : '{n} seats'.trf({'n': seats}),
                                   maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 12.5)),
                             ),
                           ]),
@@ -436,7 +467,7 @@ class VehicleTypeTile extends StatelessWidget {
                             ),
                             const SizedBox(width: 4),
                             Expanded(
-                              child: Text('Needs: $needs',
+                              child: Text('Needs: {list}'.trf({'list': needs}),
                                   key: ValueKey('vehicle_needs_${vehicleTypeIdOf(vt)}'),
                                   // The whole rule list: a driver must see every rule to pick right.
                                   maxLines: 5,

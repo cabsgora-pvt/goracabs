@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../l10n/l10n.dart';
 import '../../../core/widgets/app_widgets.dart';
 
 class PrivacyPolicyPage extends StatelessWidget {
@@ -13,9 +14,9 @@ class PrivacyPolicyPage extends StatelessWidget {
           ['How We Use It',
               'Your data is used to match you with ride requests, process payments and payouts, verify your identity, and provide support. Location is used only to assign nearby rides and enable navigation.'],
           ['Location Data',
-              'We access your location while you are ONLINE so we can send you nearby requests and share your position with the rider during an active trip. You can go offline anytime to stop this.'],
+              'We access your location while you are ONLINE so we can send you nearby requests and share your position with the rider during an active ride. You can go offline anytime to stop this.'],
           ['Sharing',
-              'Riders see your name, photo, vehicle, and live location during an active trip. Bank details are shared only with our payment partner to process withdrawals. We never sell your personal data.'],
+              'Riders see your name, photo, vehicle, and live location during an active ride. Bank details are shared only with our payment partner to process withdrawals. We never sell your personal data.'],
           ['Data Security',
               'Your information is stored securely with restricted access. Payment credentials are handled by certified payment gateways.'],
           ['Your Rights',
@@ -38,7 +39,7 @@ class TermsPage extends StatelessWidget {
           ['Your Responsibilities',
               'Drive safely and lawfully, keep your documents valid, maintain your vehicle, and treat riders respectfully. You are responsible for the rides you accept.'],
           ['Payments & Commission',
-              'Fares, platform commission, and any subscription are shown in the app. On cash rides the commission is deducted from your wallet; on online rides your earning is credited to your wallet after commission. Tips are 100% yours.'],
+              'Fares, platform commission, and any Captain Pass are shown in the app. On cash rides the commission is deducted from your wallet; on online rides your earning is credited to your wallet after commission. Tips are 100% yours.'],
           ['Wallet & Withdrawals',
               'Earnings accumulate in your Gora wallet. Withdrawals are paid to your registered bank account after admin approval. A minimum withdrawal amount may apply.'],
           ['Account Suspension',
@@ -61,16 +62,16 @@ class _LegalScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
     return Scaffold(
-      appBar: blueAppBar(title),
+      appBar: blueAppBar(title.tr),
       body: ListView(padding: const EdgeInsets.all(20), children: [
-        Text('Last updated: July 2026', style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12)),
+        Text('Last updated: July 2026'.tr, style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12)),
         const SizedBox(height: 16),
         ...sections.map((s) => Padding(
               padding: const EdgeInsets.only(bottom: 18),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s[0], style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: primary)),
+                Text(s[0].tr, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: primary)),
                 const SizedBox(height: 6),
-                Text(s[1], style: const TextStyle(fontSize: 13.5, height: 1.5)),
+                Text(s[1].tr, style: const TextStyle(fontSize: 13.5, height: 1.5)),
               ]),
             )),
         const SizedBox(height: 20),

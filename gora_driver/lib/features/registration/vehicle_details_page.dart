@@ -10,7 +10,9 @@ import 'widgets/reg_ui.dart';
 import 'widgets/vehicle_visuals.dart';
 import 'registration_draft.dart';
 import 'vehicle_categories.dart';
-import 'vehicle_selection_page.dart' show VehicleSelectionPage;
+import 'vehicle_selection_page.dart' show VehicleSelectionPage, isAddVehicleFlow;
+import '../vehicles/vehicles_api.dart';
+import '../../l10n/l10n.dart';
 
 /// Why /register/vehicle refused the vehicle for the chosen type
 /// (400 {code: 'VEHICLE_NOT_ELIGIBLE', error, problems: [...]}): every
@@ -22,8 +24,13 @@ List<String> vehicleEligibilityProblems(Map<String, dynamic> res) {
   final list = p is List ? p.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList() : <String>[];
   if (list.isNotEmpty) return list;
   final e = (res['error'] ?? '').toString().trim();
-  return [e.isNotEmpty ? e : 'This vehicle does not meet the rules for this type'];
+  return [e.isNotEmpty ? e : 'This vehicle does not meet the rules for this type'.tr];
 }
+
+/// The plate is on another account (409 VEHICLE_ON_OTHER_ACCOUNT, from
+/// /register/vehicle or My vehicles → Add): that account's driver has been
+/// told, and once they remove it the plate can be added here.
+bool vehicleOnOtherAccount(Map<String, dynamic> res) => res['code'] == 'VEHICLE_ON_OTHER_ACCOUNT';
 
 class VehicleDetailsPage extends StatefulWidget {
   static const route = '/registration/vehicle-details';
@@ -53,12 +60,15 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
     'model': _vehicleModel.text, 'regNumber': _regNumber.text, 'year': _year?.toString(),
   });
 
-  @override
-  void initState() {
-    super.initState();
-    RegistrationDraft.sealed = false; // filling in (again): drafts are kept
-    _regNumber.addListener(_draft.schedule);
-    _vehicleModel.addListener(_draft.schedule);
+  /// My vehicles → Add vehicle: no registration draft, the vehicle goes to
+  /// POST /vehicles, and the page closes with it.
+  bool _addMode = false;
+  /// The server said the plate is on another account.
+  bool _otherAccount = false;
+
+  /// Registration only: what is typed is kept as a draft.
+  void _scheduleDraft() {
+    if (!_addMode) _draft.schedule();
   }
 
   @override
@@ -68,6 +78,11 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
     _vehicle = Map<String, dynamic>.from(args?['vehicle'] as Map? ?? {});
     if (_restored) return;
     _restored = true;
+    _addMode = isAddVehicleFlow(args);
+    if (_addMode) return;
+    RegistrationDraft.sealed = false; // filling in (again): drafts are kept
+    _regNumber.addListener(_draft.schedule);
+    _vehicleModel.addListener(_draft.schedule);
     RegistrationDraft.load(RegistrationDraft.vehicle).then((d) {
       if (!mounted || d.isEmpty) return;
       RegistrationDraft.restoreInto(_vehicleModel, d, 'model');
@@ -92,31 +107,45 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
-    setState(() { _loading = true; _problems = const []; _yearError = null; });
+    setState(() { _loading = true; _problems = const []; _yearError = null; _otherAccount = false; });
     try {
-      final res = await DriverApiService.saveVehicle({
-        'selectedVehicleTypeId': _vehicle['_id'] ?? _vehicle['id'],
-        'selectedVehicleTypeName': _vehicle['name'],
-        'vehicleRegistrationNumber': _regNumber.text.trim().toUpperCase(),
-        'vehicleModel': _vehicleModel.text.trim(),
-        'vehicleYear': _year,
-      });
+      final res = _addMode
+          ? await VehiclesApi.add(
+              vehicleTypeId: vehicleTypeIdOf(_vehicle),
+              model: _vehicleModel.text.trim(),
+              year: _year,
+              registrationNumber: _regNumber.text.trim().toUpperCase(),
+            )
+          : await DriverApiService.saveVehicle({
+              'selectedVehicleTypeId': _vehicle['_id'] ?? _vehicle['id'],
+              'selectedVehicleTypeName': _vehicle['name'],
+              'vehicleRegistrationNumber': _regNumber.text.trim().toUpperCase(),
+              'vehicleModel': _vehicleModel.text.trim(),
+              'vehicleYear': _year,
+            });
       if (!mounted) return;
       final problems = vehicleEligibilityProblems(res);
       if (problems.isNotEmpty) {
         // Shown as a list at the top, with a way to pick another type.
         setState(() => _problems = problems);
+      } else if (vehicleOnOtherAccount(res)) {
+        setState(() => _otherAccount = true);
       } else if (res['code'] == 'BAD_YEAR') {
         final msg = (res['error'] ?? '').toString().trim();
-        setState(() => _yearError = msg.isNotEmpty ? msg : 'Pick the model year from your RC book');
+        setState(() => _yearError = msg.isNotEmpty ? msg : 'Pick the model year from your RC book'.tr);
+      } else if (res['code'] == 'VEHICLE_ALREADY_ADDED') {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('This vehicle is already in your list.'.tr), backgroundColor: AppColors.red));
       } else if (res['error'] != null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['error'].toString()), backgroundColor: AppColors.red));
+      } else if (_addMode) {
+        Navigator.pop(context, res['vehicle'] is Map ? res['vehicle'] : <String, dynamic>{});
       } else {
         // The documents asked for depend on the vehicle type.
         Navigator.pushNamed(context, DocumentUploadPage.route, arguments: {'vehicleType': _vehicle['name']});
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.red));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: {e}'.trf({'e': e})), backgroundColor: AppColors.red));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -124,8 +153,10 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
 
   @override
   void dispose() {
-    _draft.cancel();
-    _draft.flush();
+    if (!_addMode) {
+      _draft.cancel();
+      _draft.flush();
+    }
     _regNumber.dispose();
     _vehicleModel.dispose();
     super.dispose();
@@ -136,10 +167,11 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
     final typeName = _vehicle['name'] as String? ?? '';
     return RegStepScaffold(
       step: CapRegSteps.vehicle,
-      stepLabel: 'Vehicle',
-      title: 'Vehicle details',
-      subtitle: 'Enter them exactly as on your RC book.',
-      bottom: RegCta(label: 'Continue', loading: _loading, onPressed: _submit),
+      stepLabel: 'Vehicle'.tr,
+      showSteps: !_addMode,
+      title: 'Vehicle details'.tr,
+      subtitle: 'Enter them exactly as on your RC book.'.tr,
+      bottom: RegCta(label: _addMode ? 'Add vehicle'.tr : 'Continue'.tr, loading: _loading, onPressed: _submit),
       staggerChildren: false,
       children: [
         // Model, model year (v1.5.2 — a tier may need "2019 or newer") and
@@ -155,6 +187,11 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
                   child: _vehicleCard(typeName),
                 ),
               ),
+            if (_otherAccount)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 14),
+                child: _OtherAccountCard(),
+              ),
             if (_problems.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
@@ -165,21 +202,21 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
               child: RegSectionCard(
                 icon: Icons.directions_car_rounded,
                 color: RegPalette.blue,
-                title: 'Your vehicle',
-                caption: 'As printed on your number plate and RC book.',
+                title: 'Your vehicle'.tr,
+                caption: 'As printed on your number plate and RC book.'.tr,
                 children: [
                   RegField(
-                    label: 'Vehicle name / model',
+                    label: 'Vehicle name / model'.tr,
                     required: true,
                     child: TextFormField(
                       controller: _vehicleModel,
                       textCapitalization: TextCapitalization.words,
-                      decoration: regInput(hint: 'e.g. Maruti Swift Dzire', icon: Icons.directions_car_filled_outlined),
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Vehicle model is required' : null,
+                      decoration: regInput(hint: 'e.g. Maruti Swift Dzire'.tr, icon: Icons.directions_car_filled_outlined),
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Vehicle model is required'.tr : null,
                     ),
                   ),
                   RegField(
-                    label: 'Model year',
+                    label: 'Model year'.tr,
                     required: true,
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       DropdownButtonFormField<int>(
@@ -187,16 +224,16 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
                         initialValue: _year,
                         isExpanded: true,
                         menuMaxHeight: 360,
-                        decoration: regInput(hint: 'Year on your RC book', icon: Icons.event_outlined,
+                        decoration: regInput(hint: 'Year on your RC book'.tr, icon: Icons.event_outlined,
                             iconColor: RegPalette.teal),
                         items: [
                           for (final y in modelYearOptions())
                             DropdownMenuItem(value: y, child: Text('$y')),
                         ],
-                        validator: (v) => v == null ? 'Model year is required' : null,
+                        validator: (v) => v == null ? 'Model year is required'.tr : null,
                         onChanged: (v) {
                           setState(() { _year = v; _yearError = null; });
-                          _draft.schedule();
+                          _scheduleDraft();
                         },
                       ),
                       if (_yearError != null)
@@ -209,7 +246,7 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
                     ]),
                   ),
                   RegField(
-                    label: 'Registration number',
+                    label: 'Registration number'.tr,
                     required: true,
                     child: TextFormField(
                       controller: _regNumber,
@@ -219,8 +256,8 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
                         FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\s]')),
                         UpperCaseTextFormatter(),
                       ],
-                      decoration: regInput(hint: 'e.g. GJ 03 AB 1234', icon: Icons.pin_outlined, iconColor: RegPalette.orange),
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Registration number is required' : null,
+                      decoration: regInput(hint: 'e.g. GJ 03 AB 1234'.tr, icon: Icons.pin_outlined, iconColor: RegPalette.orange),
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Registration number is required'.tr : null,
                     ),
                   ),
                 ],
@@ -269,14 +306,14 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Vehicle type', style: Cap.caption(size: 12)),
+                    Text('Vehicle type'.tr, style: Cap.caption(size: 12)),
                     const SizedBox(height: 2),
                     Text(typeName, maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: Cap.body(size: 16, weight: FontWeight.w800).copyWith(height: 1.2)),
                     // The tier's rules, so the year and model below can match them.
                     if (vehicleRequirementsText(_vehicle).isNotEmpty) ...[
                       const SizedBox(height: 3),
-                      Text('Needs: ${vehicleRequirementsText(_vehicle)}',
+                      Text('Needs: {list}'.trf({'list': vehicleRequirementsText(_vehicle)}),
                           maxLines: 2, overflow: TextOverflow.ellipsis,
                           style: Cap.body(size: 12, weight: FontWeight.w700, color: RegPalette.orange)),
                     ],
@@ -286,7 +323,7 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(color: Cap.surface, borderRadius: BorderRadius.circular(20)),
-                  child: Text('Change', style: Cap.body(size: 12.5, weight: FontWeight.w800, color: Cap.accent)),
+                  child: Text('Change'.tr, style: Cap.body(size: 12.5, weight: FontWeight.w800, color: Cap.accent)),
                 ),
               ]),
             ),
@@ -320,7 +357,7 @@ class _NotEligibleCard extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                  typeName.isEmpty ? 'Your vehicle does not qualify' : 'Your vehicle does not qualify for $typeName',
+                  typeName.isEmpty ? 'Your vehicle does not qualify'.tr : 'Your vehicle does not qualify for {type}'.trf({'type': typeName}),
                   style: Cap.body(size: 14.5, weight: FontWeight.w800, color: AppColors.red)),
             ),
           ]),
@@ -337,7 +374,7 @@ class _NotEligibleCard extends StatelessWidget {
                 Expanded(child: Text(p, style: Cap.body(size: 13.5, weight: FontWeight.w600).copyWith(height: 1.3))),
               ]),
             ),
-          Text('Fix the details above, or pick a type your vehicle qualifies for.', style: Cap.caption(size: 12.5)),
+          Text('Fix the details above, or pick a type your vehicle qualifies for.'.tr, style: Cap.caption(size: 12.5)),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -345,8 +382,37 @@ class _NotEligibleCard extends StatelessWidget {
               onPressed: onChangeType,
               style: TextButton.styleFrom(foregroundColor: Cap.accent, padding: const EdgeInsets.symmetric(horizontal: 4)),
               icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-              label: Text('Choose another type', style: Cap.body(size: 13.5, weight: FontWeight.w800, color: Cap.accent)),
+              label: Text('Choose another type'.tr, style: Cap.body(size: 13.5, weight: FontWeight.w800, color: Cap.accent)),
             ),
+          ),
+        ]),
+      );
+}
+
+/// 409 VEHICLE_ON_OTHER_ACCOUNT: the plate is on another account.
+class _OtherAccountCard extends StatelessWidget {
+  const _OtherAccountCard();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: const ValueKey('vehicle_other_account'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.red.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.red.withValues(alpha: 0.35)),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.no_crash_outlined, size: 20, color: AppColors.red),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('This vehicle is on another account'.tr,
+                  style: Cap.body(size: 14.5, weight: FontWeight.w800, color: AppColors.red)),
+              const SizedBox(height: 4),
+              Text('We have told the driver of that account. Once they remove it from their account, you can add it here.'.tr,
+                  style: Cap.body(size: 13, weight: FontWeight.w600).copyWith(height: 1.35)),
+            ]),
           ),
         ]),
       );
@@ -371,9 +437,9 @@ class _PlatePreview extends StatelessWidget {
             child: Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Plate preview', style: Cap.body(size: 13, weight: FontWeight.w800)),
+                  Text('Plate preview'.tr, style: Cap.body(size: 13, weight: FontWeight.w800)),
                   const SizedBox(height: 2),
-                  Text('Check it matches your vehicle.', style: Cap.caption(size: 12)),
+                  Text('Check it matches your vehicle.'.tr, style: Cap.caption(size: 12)),
                 ]),
               ),
               const SizedBox(width: 10),

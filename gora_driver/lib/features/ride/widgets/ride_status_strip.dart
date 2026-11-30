@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The always-visible state of the current job.
@@ -27,7 +28,7 @@ class RideStatusMetric {
 }
 
 class RideStatusStrip extends StatelessWidget {
-  /// Short phase label — "On trip", "Extra time", "Overtime", "In transit".
+  /// Short phase label — "On ride", "Extra time", "Overtime", "In transit".
   final String phase;
 
   /// True when the job has gone past what the customer booked. Turns the strip
@@ -79,7 +80,8 @@ class RideStatusStrip extends StatelessWidget {
     final bg = amber ? AppColors.orange.withOpacity(0.10) : AppColors.cardBg;
     final showAccruing = (accruing ?? 0) > 0;
     final phaseLabel = phase.toUpperCase();
-    final pillLabel = '+₹${(accruing ?? 0).round()} $accruingLabel';
+    // Callers pass their label translated; the default 'extra' is read here.
+    final pillLabel = '+₹${(accruing ?? 0).round()} ${accruingLabel.tr}';
 
     final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

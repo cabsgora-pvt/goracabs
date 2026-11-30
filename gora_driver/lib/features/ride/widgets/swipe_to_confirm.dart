@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Swipe to confirm a ride state change.
@@ -30,7 +31,6 @@ class SwipeToConfirm extends StatefulWidget {
   final Future<void> Function() onConfirm;
 
   final SwipeTone tone;
-  final IconData icon;
 
   /// Disables the control, e.g. while a previous request is still in flight.
   final bool enabled;
@@ -40,9 +40,13 @@ class SwipeToConfirm extends StatefulWidget {
     required this.label,
     required this.onConfirm,
     this.tone = SwipeTone.primary,
-    this.icon = Icons.arrow_forward_rounded,
     this.enabled = true,
   });
+
+  /// The thumb of every swipe: a double chevron pointing the way to swipe.
+  /// Each swipe once had its own (a location pin on "arrived", a stop sign on
+  /// "end"), which read as a button to tap rather than a thing to slide.
+  static const thumbIcon = Icons.keyboard_double_arrow_right_rounded;
 
   @override
   State<SwipeToConfirm> createState() => _SwipeToConfirmState();
@@ -154,11 +158,11 @@ class _SwipeToConfirmState extends State<SwipeToConfirm>
         button: true,
         enabled: _active,
         label: widget.label,
-        hint: 'Double tap to confirm',
+        hint: 'Double tap to confirm'.tr,
         // Screen readers cannot drag; this is their way to trigger it.
         onTap: _active
             ? () {
-                SemanticsService.announce('${widget.label}, confirmed', TextDirection.ltr);
+                SemanticsService.announce('{label}, confirmed'.trf({'label': widget.label}), TextDirection.ltr);
                 _commit();
               }
             : null,
@@ -208,7 +212,7 @@ class _SwipeToConfirmState extends State<SwipeToConfirm>
                           padding: const EdgeInsets.all(14),
                           child: CircularProgressIndicator(strokeWidth: 2.5, color: _color),
                         )
-                      : Icon(widget.icon, color: _color, size: 26),
+                      : Icon(SwipeToConfirm.thumbIcon, key: const ValueKey('swipe_thumb'), color: _color, size: 28),
                 ),
               ),
             ),

@@ -292,7 +292,7 @@ void main() {
           final p = req.url.path;
           if (p.endsWith('/ride-preferences')) return _json({'preferences': []});
           if (p.endsWith('/auth/driver/profile')) {
-            return _json({'driver': {'_id': 'd1', 'selectedVehicleTypeName': 'Prime SUV', 'lowerTiers': lowerTiers, 'acceptLowerTiers': on}});
+            return _json({'driver': {'_id': 'd1', 'selectedVehicleTypeName': 'Prime SUV', 'activeService': 'taxi', 'lowerTiers': lowerTiers, 'acceptLowerTiers': on}});
           }
           if (p.endsWith('/auth/driver/preferences') && req.method == 'POST') {
             final b = jsonDecode(req.body) as Map<String, dynamic>;

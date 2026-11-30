@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../auth/bloc/auth_bloc.dart';
 import '../onboarding/onboarding_page.dart';
+import '../onboarding/language_pick_page.dart';
 import '../home/pages/home_page.dart';
 import '../registration/kyc_pending_page.dart';
 import '../registration/rejection_page.dart';
 import '../registration/resume_registration.dart';
 import '../../services/app_update.dart';
+import '../../l10n/l10n.dart';
 
 class SplashPage extends StatefulWidget {
   static const route = '/splash';
@@ -43,6 +45,20 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     context.read<AuthBloc>().add(CheckAuthEvent());
   }
 
+  /// Signed out: the first-run language step (fresh install only), else onboarding.
+  Future<void> _toSignIn() async {
+    final nav = Navigator.of(context);
+    if (await FirstRunLanguage.needed()) {
+      if (!mounted) return;
+      nav.pushReplacement(MaterialPageRoute(
+        settings: const RouteSettings(name: LanguagePickPage.route),
+        builder: (_) => const LanguagePickPage(firstRun: true),
+      ));
+      return;
+    }
+    if (mounted) nav.pushReplacementNamed(OnboardingPage.route);
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocListener<AuthBloc, AuthState>(
@@ -50,7 +66,8 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
         if (state is AuthOfflineState) {
           setState(() => _offline = true);
         } else if (state is UnauthenticatedState) {
-          Navigator.pushReplacementNamed(context, OnboardingPage.route);
+          // Fresh install: the language picker comes first, once.
+          _toSignIn();
         } else if (state is AuthenticatedState) {
           Navigator.pushReplacementNamed(context, HomePage.route);
         } else if (state is RegistrationSubmittedState) {
@@ -81,10 +98,10 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
             child: Center(
               child: _offline
                   ? Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Text(
-                        "Can't reach Gora right now. Check your internet connection.",
+                      Text(
+                        "Can't reach Gora right now. Check your internet connection.".tr,
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white, fontSize: 14, height: 1.4),
+                        style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.4),
                       ),
                       const SizedBox(height: 14),
                       FilledButton(
@@ -94,7 +111,7 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
                           foregroundColor: const Color(0xFF010920),
                           minimumSize: const Size(160, 46),
                         ),
-                        child: const Text('Retry', style: TextStyle(fontWeight: FontWeight.w700)),
+                        child: Text('Retry'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
                       ),
                     ])
                   : const SizedBox(

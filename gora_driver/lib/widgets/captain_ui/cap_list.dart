@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'cap_tokens.dart';
 import '../../services/token_store.dart';
+import '../../l10n/l10n.dart';
 
 /// Small coloured pill — "PARCEL", "Fragile", "Paid online".
 class CapChip extends StatelessWidget {
@@ -48,11 +49,11 @@ class CapStatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (String text, Color c, IconData ic) = switch (status) {
-      CapStatus.pending => ('Pending', Cap.muted, Icons.radio_button_unchecked_rounded),
-      CapStatus.done => ('Done', Cap.green, Icons.check_circle_rounded),
-      CapStatus.review => ('Under review', Cap.orange, Icons.schedule_rounded),
-      CapStatus.rejected => ('Rejected', Cap.red, Icons.error_rounded),
-      CapStatus.expired => ('Expired', Cap.red, Icons.event_busy_rounded),
+      CapStatus.pending => ('Pending'.tr, Cap.muted, Icons.radio_button_unchecked_rounded),
+      CapStatus.done => ('Done'.tr, Cap.green, Icons.check_circle_rounded),
+      CapStatus.review => ('Under review'.tr, Cap.orange, Icons.schedule_rounded),
+      CapStatus.rejected => ('Rejected'.tr, Cap.red, Icons.error_rounded),
+      CapStatus.expired => ('Expired'.tr, Cap.red, Icons.event_busy_rounded),
     };
     return CapChip(label ?? text, color: c, icon: ic);
   }

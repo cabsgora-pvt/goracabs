@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../pages/collect_fare_page.dart';
 import '../pages/invoice_page.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Finishing a job the server has already priced.
@@ -101,14 +103,18 @@ Future<bool> collectAndSettle(
   required num cashDue,
   bool cashInHand = false,
   String? afterSettleNote,
+  /// The service's own bill for the completion screen (rental / hire).
+  List<FareLine> fareLines = const [],
+  String usage = '',
 }) async {
   if (cashDue > 0 && !cashInHand) {
     final collected = await Navigator.push<bool>(
       context, MaterialPageRoute(builder: (_) => CollectFarePage(amount: cashDue.toDouble())));
     if (collected != true || !context.mounted) return false;
   }
-  final invoice = await settleForInvoice(context, ride, cashCollected: cashInHand || cashDue > 0);
-  if (invoice == null || !context.mounted) return false;
+  final settled = await settleForInvoice(context, ride, cashCollected: cashInHand || cashDue > 0);
+  if (settled == null || !context.mounted) return false;
+  final invoice = fareLines.isEmpty && usage.isEmpty ? settled : settled.copyWith(fareLines: fareLines, usage: usage);
   if (afterSettleNote != null) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(afterSettleNote), backgroundColor: AppColors.primary));
@@ -126,16 +132,57 @@ Future<bool> collectAndSettle(
 /// shortfall) — the earning is credited once they do, so it is shown as
 /// "Pending", not as money in the wallet.
 RideCompletionArgs invoiceFor(RideRequestModel ride, Map<String, dynamic> settled,
-        {num tollCollected = 0, bool earningPending = false}) =>
-    RideCompletionArgs(
-      ride,
-      driverEarning: _n(settled['driverEarning'] ?? settled['pendingDriverEarning']),
-      adminProfit: _n(settled['adminProfit'] ?? settled['commissionAmount'] ?? settled['pendingCommission']),
-      tollCollected: tollCollected,
-      earningPending: earningPending,
-      fare: _n(settled['fare'] ?? settled['totalFare']),
-      paymentMode: settled['paymentSwitchedToCash'] == true ? 'cash' : settled['paymentMode']?.toString(),
-    );
+        {num tollCollected = 0, bool earningPending = false}) {
+  final mode = settled['paymentSwitchedToCash'] == true ? 'cash' : settled['paymentMode']?.toString();
+  // The cash the rider handed over for the ride: the server's own figure
+  // (cashToCollect, or the billed amountDue of a settled ride). Not known —
+  // or not taken yet (pending) — then none is shown.
+  final cash = (mode ?? ride.paymentMode) == 'cash' && !earningPending
+      ? _n(settled['cashToCollect'] ?? settled['amountDue'])
+      : 0;
+  return RideCompletionArgs(
+    ride,
+    driverEarning: _n(settled['driverEarning'] ?? settled['pendingDriverEarning']),
+    adminProfit: _n(settled['adminProfit'] ?? settled['commissionAmount'] ?? settled['pendingCommission']),
+    tollCollected: tollCollected,
+    earningPending: earningPending,
+    fare: _n(settled['fare'] ?? settled['totalFare']),
+    paymentMode: mode,
+    cashCollected: cash,
+    // A parcel's COD (the sender's money, settled at /complete).
+    codCollected: _n(settled['codSettled'] ?? settled['codCollected']),
+  );
+}
+
+/// A rental's 'end' bill as lines under the ride fare on the completion screen.
+List<FareLine> rentalFareLines(Map<String, dynamic> bill) => [
+      if (_n(bill['baseFare']) > 0) FareLine('Package fare'.tr, _n(bill['baseFare'])),
+      if (_n(bill['extraHoursCharge']) > 0) FareLine('Extra hours'.tr, _n(bill['extraHoursCharge']), extra: true),
+      if (_n(bill['extraKmCharge']) > 0) FareLine('Extra km'.tr, _n(bill['extraKmCharge']), extra: true),
+      if (_n(bill['nightCharge']) > 0) FareLine('Night charge'.tr, _n(bill['nightCharge'])),
+    ];
+
+/// "3.5 hr · 42.0 km used of 4 hr · 40 km".
+String rentalUsage(Map<String, dynamic> bill) =>
+    '{h} hr · {km} km used of {ph} hr · {pkm} km'.trf({
+      'h': _n(bill['actualHours']).toStringAsFixed(1),
+      'km': _n(bill['actualKm']).toStringAsFixed(1),
+      'ph': bill['packageHours'] ?? 0,
+      'pkm': bill['packageKm'] ?? 0,
+    });
+
+/// A hire's 'end' bill as lines under the ride fare.
+List<FareLine> hireFareLines(Map<String, dynamic> h) {
+  final total = _n(h['finalFare']), extra = _n(h['extraCharge']);
+  return [
+    if (total > 0) FareLine('Booked fare'.tr, total - extra),
+    if (extra > 0) FareLine('Overtime ({h} hr)'.trf({'h': h['extraHours'] ?? 0}), extra, extra: true),
+  ];
+}
+
+/// "Worked 6.5 hr of 8 hr booked".
+String hireUsage(Map<String, dynamic> h) => 'Worked {w} hr of {b} hr booked'
+    .trf({'w': _n(h['actualHours']).toStringAsFixed(1), 'b': h['totalHours'] ?? 0});
 
 /// Calls /complete and reports a failure instead of swallowing it, then walks
 /// the driver through what the answer says: the cash to collect (the server's
@@ -150,7 +197,7 @@ Future<RideCompletionArgs?> settleForInvoice(BuildContext context, RideRequestMo
   try {
     res = await DriverApiService.completeRide(ride.id);
   } catch (_) {
-    res = const {'error': 'No connection'};
+    res = {'error': 'No connection'.tr};
   }
   final error = res['error']?.toString();
   if (error == null) {
@@ -184,7 +231,7 @@ Future<RideCompletionArgs?> settleForInvoice(BuildContext context, RideRequestMo
   }
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Could not finish the ride: $error. Swipe again to retry.'),
+      content: Text('Could not finish the ride: {error}. Swipe again to retry.'.trf({'error': error})),
       backgroundColor: AppColors.red,
       duration: const Duration(seconds: 6),
     ));
@@ -235,17 +282,17 @@ Future<RideCompletionArgs> afterComplete(BuildContext context, RideRequestModel 
 }
 
 /// "Rider's wallet was short — collect ₹X in cash".
-String walletShortTitle(num cash) => "Rider's wallet was short — collect ₹${cash.round()} in cash";
+String walletShortTitle(num cash) => "Rider's wallet was short — collect ₹{n} in cash".trf({'n': cash.round()});
 
 /// The collect-cash heading: the fare alone, or the fare with the tolls.
-String cashTitle(num tolls) => tolls > 0 ? 'Fare + tolls — collect from the rider' : 'Collect from the rider';
+String cashTitle(num tolls) => tolls > 0 ? 'Fare + tolls — collect from the rider'.tr : 'Collect from the rider'.tr;
 
-/// The end-trip swipe on a cash trip. No amount: the server's figure is shown
-/// once the trip is ended.
+/// The end-ride swipe on a cash ride. No amount: the server's figure is shown
+/// once the ride is ended. English; shown through `.tr`.
 const cashEndLabel = 'Swipe to end & collect cash';
 
 /// "Collect ₹X" — what is left on a prepaid trip.
-String shortfallText(num due) => 'Collect ₹${due.round()}';
+String shortfallText(num due) => 'Collect ₹{n}'.trf({'n': due.round()});
 
 /// [settleForInvoice], for a caller that only needs to know it worked.
 Future<bool> settleRide(BuildContext context, RideRequestModel ride) async =>
@@ -274,9 +321,9 @@ Future<OnlinePayment> waitForOnlinePayment(BuildContext context, RideRequestMode
   );
   final out = r ?? OnlinePayment.later;
   if (out == OnlinePayment.later && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Payment pending — your earning is added once the rider pays.'),
-      duration: Duration(seconds: 6),
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Payment pending — your earning is added once the rider pays.'.tr),
+      duration: const Duration(seconds: 6),
     ));
   }
   return out;
@@ -339,12 +386,12 @@ class _PaymentWaitDialogState extends State<PaymentWaitDialog> {
 
   Future<void> _paidCash() async {
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-      title: const Text('Rider paid cash?'),
-      content: Text('Confirm you have collected ₹${widget.amountDue.round()} in cash. '
-          'The commission is taken from your wallet, as for a cash ride.'),
+      title: Text('Rider paid cash?'.tr),
+      content: Text('Confirm you have collected ₹{n} in cash. The commission is taken from your wallet, as for a cash ride.'
+          .trf({'n': widget.amountDue.round()})),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-        ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cash collected')),
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Cancel'.tr)),
+        ElevatedButton(onPressed: () => Navigator.pop(c, true), child: Text('Cash collected'.tr)),
       ],
     ));
     if (ok != true || !mounted) return;
@@ -353,13 +400,13 @@ class _PaymentWaitDialogState extends State<PaymentWaitDialog> {
     try {
       r = await DriverApiService.collectCash(widget.rideId);
     } catch (_) {
-      r = const {'error': 'No connection — try again'};
+      r = {'error': 'No connection — try again'.tr};
     }
     if (!mounted) return;
     if (r['success'] == true) return _done(OnlinePayment.paidCash);
     // The rider's online payment got there first: nothing to record.
     if (r['code'] == 'paidOnline' || r['code'] == 'alreadyPaid') return _done(OnlinePayment.paidOnline);
-    setState(() { _busy = false; _error = (r['error'] ?? 'Could not record the cash').toString(); });
+    setState(() { _busy = false; _error = (r['error'] ?? 'Could not record the cash'.tr).toString(); });
   }
 
   @override
@@ -374,7 +421,7 @@ class _PaymentWaitDialogState extends State<PaymentWaitDialog> {
       if (widget.shortfall)
         const Icon(Icons.payments_outlined, color: AppColors.green, size: 36)
       else
-        const CircularProgressIndicator(color: AppColors.primary),
+        CircularProgressIndicator(color: Cap.accent),
       const SizedBox(height: 16),
       Text(widget.shortfall ? shortfallText(widget.amountDue) : onlineWaitText(widget.amountDue),
           textAlign: TextAlign.center,
@@ -382,8 +429,8 @@ class _PaymentWaitDialogState extends State<PaymentWaitDialog> {
       const SizedBox(height: 6),
       Text(
           widget.shortfall
-              ? "The prepayment didn't cover the whole bill. Take this in cash, or the rider can pay it in the app."
-              : 'Your earning is added once the rider pays.',
+              ? "The prepayment didn't cover the whole bill. Take this in cash, or the rider can pay it in the app.".tr
+              : 'Your earning is added once the rider pays.'.tr,
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 12)),
       if (_error != null) ...[
@@ -392,15 +439,15 @@ class _PaymentWaitDialogState extends State<PaymentWaitDialog> {
       ],
     ]),
     actions: [
-      TextButton(onPressed: _busy ? null : () => _done(OnlinePayment.later), child: const Text('Later')),
+      TextButton(onPressed: _busy ? null : () => _done(OnlinePayment.later), child: Text('Later'.tr)),
       ElevatedButton(onPressed: _busy ? null : _paidCash,
-          child: Text(widget.shortfall ? 'Cash collected' : 'Rider paid cash')),
+          child: Text(widget.shortfall ? 'Cash collected'.tr : 'Rider paid cash'.tr)),
     ],
   );
 }
 
 /// "Waiting for online payment ₹X".
-String onlineWaitText(num amountDue) => 'Waiting for online payment ₹${amountDue.round()}';
+String onlineWaitText(num amountDue) => 'Waiting for online payment ₹{n}'.trf({'n': amountDue.round()});
 
 /// Rental / hire: asks the server for the bill again — a repeated 'end'
 /// answers {alreadyEnded: true, …bill, cashToCollect} — so a reopened job
@@ -426,12 +473,12 @@ Future<void> finishPricedJob(BuildContext context, RideRequestModel ride) async 
   try {
     r = _rideOf(await DriverApiService.getRide(ride.id));
   } catch (_) {
-    r = const {'error': 'No connection'};
+    r = {'error': 'No connection'.tr};
   }
   if (!context.mounted) return;
   if (r['error'] != null) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Could not load the bill: ${r['error']}'), backgroundColor: AppColors.red));
+      content: Text('Could not load the bill: {error}'.trf({'error': r['error']})), backgroundColor: AppColors.red));
     return;
   }
   if ((r['status'] ?? '').toString() == 'completed') {
@@ -449,11 +496,15 @@ Future<void> finishPricedJob(BuildContext context, RideRequestModel ride) async 
     if (!context.mounted) return;
     final cash = bill == null ? null : serverCashToCollect(bill);
     if (cash == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Could not load the bill — check your connection and try again.'), backgroundColor: AppColors.red));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Could not load the bill — check your connection and try again.'.tr), backgroundColor: AppColors.red));
       return;
     }
-    await collectAndSettle(context, ride: ride, cashDue: cash);
+    final b = bill?[ride.service == 'rental' ? 'rental' : 'hire'];
+    final lines = b is Map ? Map<String, dynamic>.from(b) : const <String, dynamic>{};
+    await collectAndSettle(context, ride: ride, cashDue: cash,
+        fareLines: lines.isEmpty ? const [] : (ride.service == 'rental' ? rentalFareLines(lines) : hireFareLines(lines)),
+        usage: lines.isEmpty ? '' : (ride.service == 'rental' ? rentalUsage(lines) : hireUsage(lines)));
     return;
   }
   await collectAndSettle(context, ride: ride, cashDue: cashDueFor(r));

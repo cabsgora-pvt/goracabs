@@ -7,6 +7,8 @@
 // the category and rank are then inferred from the name exactly as the server
 // does (goraadmin lib/vehicle-tiers.ts), so the page still groups sensibly.
 
+import '../../l10n/l10n.dart';
+
 /// Display names of the known categories (the server's CATEGORY_LABELS).
 const kVehicleCategoryLabels = <String, String>{
   'bike': 'Bike', 'scooter': 'Scooter', 'auto': 'Auto', 'cab': 'Cab', 'truck': 'Truck', 'other': 'Other',
@@ -59,14 +61,16 @@ String vehicleCategoryLabelOf(Map vt) {
 /// from `requirements` the same way when only those were sent. '' = no rules.
 String vehicleRequirementsText(Map vt) {
   final t = (vt['requirementsText'] ?? '').toString().trim();
-  if (t.isNotEmpty) return t;
   final q = vt['requirements'];
+  // In Hindi the rules are rebuilt from `requirements` so "or newer" /
+  // "rating" read in Hindi too; the server's English text otherwise.
+  if (t.isNotEmpty && !(L10n.isHindi && q is Map)) return t;
   if (q is! Map) return '';
   final parts = <String>[];
   final y = q['minModelYear'];
-  if (y is num && y >= 1990) parts.add('${y.round()} or newer');
+  if (y is num && y >= 1990) parts.add('{year} or newer'.trf({'year': y.round()}));
   final r = q['minDriverRating'];
-  if (r is num && r > 0) parts.add('rating $r+');
+  if (r is num && r > 0) parts.add('rating {r}+'.trf({'r': r}));
   final models = q['allowedModels'];
   if (models is List) {
     final m = models.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList();
@@ -94,7 +98,7 @@ class VehicleCategory {
   bool get isSingle => types.length == 1;
 
   /// "1 option" / "3 options".
-  String get countText => count == 1 ? '1 option' : '$count options';
+  String get countText => count == 1 ? '1 option'.tr : '{n} options'.trf({'n': count});
 
   bool contains(Map<String, dynamic>? vt) => vt != null && types.any((t) => sameVehicleType(t, vt));
 }

@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../utils/polyline_utils.dart';
@@ -81,6 +82,14 @@ class NavMapPanel extends StatefulWidget {
   /// back to the economy sprite.
   final String vehicleType;
 
+  /// Sits at the top of the right-hand button column, above Recenter — the
+  /// trip screen's SOS. It used to float beside the phase chip at the top-left,
+  /// where it sat on the "TO PICKUP" chip on a narrow phone.
+  final Widget? topControl;
+
+  /// The height [topControl] is laid out for (the 48 pt SOS).
+  static const double topControlSize = 48;
+
   const NavMapPanel({
     super.key,
     required this.leg,
@@ -93,6 +102,7 @@ class NavMapPanel extends StatefulWidget {
     this.onTollRoad,
     this.onPosition,
     this.vehicleType = '',
+    this.topControl,
   });
 
   @override
@@ -178,7 +188,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
     // Maps or locks the screen — otherwise the route and ETA freeze mid-trip.
     _locSub = LocationService.liveLocation(
       background: true,
-      notificationText: 'Navigating to your next stop',
+      notificationText: 'Navigating to your next stop'.tr,
     ).listen(_onPosition, onError: (_) {});
     // A reroute (off the line by more than NavThresholds.offRouteM) fetches a
     // new route at once; otherwise the route — and its traffic ETA — is only
@@ -625,7 +635,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
                 icon: (_navigating ? _puckChevron : _puckVehicle)
                     ?? _puckVehicle
                     ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
-                infoWindow: const InfoWindow(title: 'You'),
+                infoWindow: InfoWindow(title: 'You'.tr),
               ),
             if (dest != null)
               Marker(
@@ -748,7 +758,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                              color: active ? AppColors.primary : AppColors.textDark,
+                              color: active ? AppColors.primaryInk : AppColors.textDark,
                             )),
                       ),
                       const SizedBox(width: 8),
@@ -777,7 +787,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
                     ),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Row(children: [
-                      const Icon(Icons.navigation, size: 18, color: AppColors.primary),
+                      Icon(Icons.navigation, size: 18, color: AppColors.primaryInk),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(
@@ -785,15 +795,15 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Row(children: [
-                              Text('To ${leg.label}',
+                              Text('To {place}'.trf({'place': navLegLabel(leg.label)}),
                                   style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textGrey)),
                               if (_tripFraction != null) ...[
                                 const SizedBox(width: 6),
-                                Text('${(_tripFraction! * 100).round()}% covered',
-                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.primary)),
+                                Text('{n}% covered'.trf({'n': (_tripFraction! * 100).round()}),
+                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.primaryInk)),
                               ],
                             ]),
-                            Text(leg.destAddress.isNotEmpty ? leg.destAddress : 'Destination',
+                            Text(leg.destAddress.isNotEmpty ? leg.destAddress : 'Destination'.tr,
                                 maxLines: 1, overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                           ],
@@ -806,7 +816,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(formatMinutes(_etaMin!),
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.primary)),
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.primaryInk)),
                             Text(
                               _progress != null && _progress!.remainingM > 0
                                   ? formatDistance(_progress!.remainingM)
@@ -827,7 +837,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
                           minHeight: 5,
                           backgroundColor: AppColors.divider,
                           valueColor: AlwaysStoppedAnimation(
-                            _arrived ? AppColors.green : AppColors.primary,
+                            _arrived ? AppColors.green : AppColors.primaryInk,
                           ),
                         ),
                       ),
@@ -837,30 +847,38 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
           ),
 
         // ── Status strips ──
-        if (_rerouting) _strip(top: widget.topInset + 68, color: AppColors.orange, icon: Icons.autorenew, text: 'Off route — finding a new way'),
-        if (_stationary && !_rerouting) _strip(top: widget.topInset + 68, color: AppColors.textGrey, icon: Icons.pause_circle_outline, text: 'Not moving — tap if you need help'),
+        if (_rerouting) _strip(top: widget.topInset + 68, color: AppColors.orange, icon: Icons.autorenew, text: 'Off route — finding a new way'.tr),
+        if (_stationary && !_rerouting) _strip(top: widget.topInset + 68, color: AppColors.textGrey, icon: Icons.pause_circle_outline, text: 'Not moving — tap if you need help'.tr),
         if (_arrived)
           _strip(top: widget.topInset, color: AppColors.green, icon: Icons.check_circle,
-              text: 'You have reached ${leg.label}'),
+              text: 'You have reached {place}'.trf({'place': navLegLabel(leg.label)})),
 
         // ── Map controls ──
+        // Above the hand-off button — but never higher than [topInset]: with
+        // the sheet at its tallest on a small phone the column used to run off
+        // the top of the screen, and the SOS at its head would go with it.
+        // Clamped, the lowest buttons tuck under the sheet instead.
         Positioned(
-          right: 10, bottom: widget.bottomInset + 52,
+          right: 10, bottom: _controlsBottom(),
           child: Column(children: [
+            if (widget.topControl != null) ...[
+              widget.topControl!,
+              const SizedBox(height: 12),
+            ],
             _circleBtn(
               icon: _following ? Icons.my_location : Icons.location_searching,
-              tooltip: 'Recenter',
+              tooltip: 'Recenter'.tr,
               onTap: _recenter,
               active: _following,
             ),
             const SizedBox(height: 8),
-            _circleBtn(icon: Icons.zoom_out_map, tooltip: 'Fit route', onTap: _fitRoute),
+            _circleBtn(icon: Icons.zoom_out_map, tooltip: 'Fit route'.tr, onTap: _fitRoute),
             const SizedBox(height: 8),
             // Remembered across rides: a driver who mutes it does not want to
             // turn it off again on every trip.
             _circleBtn(
               icon: _voiceMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-              tooltip: _voiceMuted ? 'Turn voice guidance on' : 'Mute voice guidance',
+              tooltip: _voiceMuted ? 'Turn voice guidance on'.tr : 'Mute voice guidance'.tr,
               onTap: _toggleVoice,
               active: !_voiceMuted,
             ),
@@ -878,7 +896,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
             child: ElevatedButton.icon(
               onPressed: leg.isValid ? _openExternal : null,
               icon: const Icon(Icons.assistant_direction, size: 20),
-              label: Text('Go to ${leg.label}',
+              label: Text('Go to {place}'.trf({'place': navLegLabel(leg.label)}),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               style: ElevatedButton.styleFrom(
@@ -895,6 +913,15 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
         ),
       ]),
     );
+  }
+
+  /// Where the button column sits (see "Map controls").
+  double _controlsBottom() {
+    const btn = 42.0, gap = 8.0; // a _circleBtn: 24 icon + 2 × 9 padding
+    final col = (widget.topControl != null ? NavMapPanel.topControlSize + 12 : 0) + 3 * btn + 2 * gap;
+    final want = widget.bottomInset + 52;
+    final highest = widget.height - widget.topInset - col;
+    return math.max(0.0, math.min(want, highest));
   }
 
   Widget _strip({required double top, required Color color, required IconData icon, required String text}) =>
@@ -933,7 +960,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
             padding: const EdgeInsets.all(9),
             child: Tooltip(
               message: tooltip,
-              child: Icon(icon, size: 20, color: active ? Colors.white : AppColors.primary),
+              child: Icon(icon, size: 20, color: active ? Colors.white : AppColors.primaryInk),
             ),
           ),
         ),
@@ -968,4 +995,12 @@ class _ManeuverGlyph extends StatelessWidget {
     }
     return Icon(icon, size: size, color: color);
   }
+}
+
+/// A leg's label as shown ("Pickup", "Stop 2", "Drop") in the app's language.
+/// The label itself stays English: the destination marker keys off it.
+String navLegLabel(String label) {
+  final stop = RegExp(r'^Stop (\d+)$').firstMatch(label);
+  if (stop != null) return 'Stop {n}'.trf({'n': stop.group(1)});
+  return label.tr;
 }

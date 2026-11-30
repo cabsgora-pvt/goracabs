@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import '../../core/constants/app_colors.dart';
+import '../../l10n/l10n.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/face_service.dart';
 import '../ride/widgets/face_camera_view.dart';
@@ -9,13 +10,45 @@ import 'vehicle_selection_page.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_ui.dart';
 
-enum _Step { straight, sideA, sideB, tilt }
+/// What to tell the driver when a photo is not a usable front-facing capture.
+String frontFaceIssueText(FrontFaceIssue issue) => switch (issue) {
+      FrontFaceIssue.noFace => 'No face found. Hold the phone at eye level and look at the camera.'.tr,
+      FrontFaceIssue.manyFaces => 'Only your face should be in the photo.'.tr,
+      FrontFaceIssue.notStraight => 'Look straight at the camera.'.tr,
+      FrontFaceIssue.tooFar => 'Come a little closer, so your face fills the oval.'.tr,
+      FrontFaceIssue.notCentred => 'Keep your face in the middle of the oval.'.tr,
+      FrontFaceIssue.eyesClosed => 'Keep your eyes open.'.tr,
+      FrontFaceIssue.unreadable => "Couldn't read your face clearly. Try better light.".tr,
+    };
 
-/// Guided face capture at registration: look straight, turn to each side,
-/// tilt — the straight shot becomes both the profile picture and the
-/// reference signature later checks are compared against. Each step is
-/// validated against ML Kit's own head-pose reading before it's accepted, so
-/// a static printed photo can't just be held up four times in a row.
+/// One photo and whether it is a usable front-facing capture: the photo, the
+/// signature vector, or the reason it was refused.
+typedef FrontCapture = ({XFile? photo, List<double>? vector, String? error});
+
+/// Takes a photo with [capture] and checks it (FaceService.frontIssue):
+/// one face, looking straight, centred and close enough, eyes open.
+Future<FrontCapture> captureFrontFace(Future<XFile?> Function() capture) async {
+  final photo = await capture();
+  if (photo == null) return (photo: null, vector: null, error: "Couldn't take the photo. Please try again.".tr);
+  final FaceShot shot;
+  try {
+    shot = await FaceService.analyze(photo.path);
+  } catch (_) {
+    return (photo: null, vector: null, error: "Couldn't check the photo. Please try again.".tr);
+  }
+  final issue = FaceService.frontIssue(shot);
+  if (issue != null) return (photo: null, vector: null, error: frontFaceIssueText(issue));
+  return (photo: photo, vector: shot.vector, error: null);
+}
+
+/// Registration selfie: ONE front-facing photo. It becomes the profile
+/// picture and the reference signature later checks are compared against
+/// (POST /auth/driver/face-signature {embedding, photoUrl} — unchanged).
+///
+/// It used to ask for four poses (straight, one side, the other side, tilt).
+/// Now the single photo must pass a liveness-lite check instead: exactly one
+/// face, looking straight, in the middle of the frame and close enough, eyes
+/// open.
 class FaceCapturePage extends StatefulWidget {
   static const route = '/registration/face';
   const FaceCapturePage({super.key});
@@ -24,95 +57,42 @@ class FaceCapturePage extends StatefulWidget {
 }
 
 class _FaceCapturePageState extends State<FaceCapturePage> {
-  _Step _step = _Step.straight;
-  XFile? _straightPhoto;
-  List<double>? _straightVector;
-  double? _sideAYaw;
   bool _busy = false;
   String? _error;
   bool _saving = false;
 
-  String get _instruction => switch (_step) {
-    _Step.straight => 'Look straight at the camera',
-    _Step.sideA => 'Turn your head to one side',
-    _Step.sideB => 'Now turn to the other side',
-    _Step.tilt => 'Tilt your head up or down slightly',
-  };
-
   Future<void> _onCapture(Future<XFile?> Function() capture) async {
     if (_busy || _saving) return;
     setState(() { _busy = true; _error = null; });
-    final photo = await capture();
-    if (photo == null) {
-      setState(() { _busy = false; _error = "Couldn't take the photo — try again."; });
+    final shot = await captureFrontFace(capture);
+    if (!mounted) return;
+    final photo = shot.photo, vector = shot.vector;
+    if (photo == null || vector == null) {
+      setState(() { _busy = false; _error = shot.error; });
       return;
     }
-    final face = await FaceService.detectSingleFace(photo.path);
-    if (face == null) {
-      setState(() { _busy = false; _error = 'No single clear face found — make sure only your face is in frame.'; });
-      return;
-    }
-    switch (_step) {
-      case _Step.straight:
-        if (!FaceService.looksStraight(face)) {
-          setState(() { _busy = false; _error = 'Please look straight at the camera.'; });
-          return;
-        }
-        final vec = FaceService.landmarkVector(face);
-        if (vec == null) {
-          setState(() { _busy = false; _error = "Couldn't read your face clearly — try better lighting."; });
-          return;
-        }
-        setState(() {
-          _straightPhoto = photo;
-          _straightVector = vec;
-          _step = _Step.sideA;
-          _busy = false;
-        });
-        return;
-      case _Step.sideA:
-        if (!FaceService.turnedToSide(face)) {
-          setState(() { _busy = false; _error = 'Turn your head further to the side.'; });
-          return;
-        }
-        setState(() { _sideAYaw = face.headEulerAngleY ?? 0; _step = _Step.sideB; _busy = false; });
-        return;
-      case _Step.sideB:
-        if (!FaceService.turnedOppositeSide(face, _sideAYaw ?? 0)) {
-          setState(() { _busy = false; _error = 'Turn to the OTHER side from before.'; });
-          return;
-        }
-        setState(() { _step = _Step.tilt; _busy = false; });
-        return;
-      case _Step.tilt:
-        if (!FaceService.tiltedUpOrDown(face)) {
-          setState(() { _busy = false; _error = 'Tilt your head up or down a bit more.'; });
-          return;
-        }
-        setState(() => _busy = false);
-        await _finish();
-        return;
-    }
+    setState(() { _busy = false; _saving = true; });
+    await _save(photo, vector);
   }
 
-  Future<void> _finish() async {
-    final photo = _straightPhoto, vector = _straightVector;
-    if (photo == null || vector == null) return;
-    setState(() => _saving = true);
+  Future<void> _save(XFile photo, List<double> vector) async {
     try {
       // Private: the face photo is served only to the driver and admins.
       final url = await DriverApiService.uploadFile(photo, private: true, purpose: 'face');
       if (!mounted) return;
       if (url == null) {
-        setState(() { _saving = false; _error = DriverApiService.lastUploadError ?? 'Upload failed — check your connection and try again.'; });
+        setState(() {
+          _saving = false;
+          _error = DriverApiService.lastUploadError ?? 'Upload failed. Check your connection and try again.'.tr;
+        });
         return;
       }
       final res = await DriverApiService.saveFaceSignature(vector, url);
       if (!mounted) return;
+      final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
       if (res['code'] == 'FACE_LOCKED') {
         // Already registered (this step was done before): nothing to redo.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['error'].toString())));
-        final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
         Navigator.pushReplacementNamed(context, VehicleSelectionPage.route, arguments: args);
         return;
       }
@@ -120,30 +100,18 @@ class _FaceCapturePageState extends State<FaceCapturePage> {
         setState(() { _saving = false; _error = res['error'].toString(); });
         return;
       }
-      if (!mounted) return;
-      final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
       Navigator.pushReplacementNamed(context, VehicleSelectionPage.route, arguments: args);
     } catch (e) {
-      setState(() { _saving = false; _error = 'Error: $e'; });
+      if (mounted) setState(() { _saving = false; _error = 'Error: {e}'.trf({'e': e}); });
     }
   }
-
-  /// Short label for the step header — "Look straight".
-  String get _stepShort => switch (_step) {
-    _Step.straight => 'Look straight',
-    _Step.sideA => 'Turn to one side',
-    _Step.sideB => 'Turn to the other side',
-    _Step.tilt => 'Tilt your head',
-  };
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
       body: FaceCameraView(builder: (context, capture) => FaceCaptureChrome(
-        stepIndex: _step.index,
-        stepShort: _stepShort,
-        instruction: _instruction,
+        instruction: 'Look straight at the camera'.tr,
         error: _error,
         busy: _busy,
         saving: _saving,
@@ -154,53 +122,65 @@ class _FaceCapturePageState extends State<FaceCapturePage> {
 }
 
 /// Everything drawn over the selfie camera: the registration step header,
-/// the oval face guide and the bottom panel (pose dots, instruction, error,
+/// the oval face guide and the bottom panel (tips, instruction, error,
 /// shutter). Visual only — the page owns the capture logic.
 ///
-/// Motion: the header and panel slide in, the instruction cross-fades when the
-/// pose changes, the guide turns red on an error, the shutter dips while
-/// pressed. All of it is instant when the OS asks for reduced motion.
+/// Motion: the header and panel slide in, the guide turns red on an error,
+/// the shutter dips while pressed. All of it is instant when the OS asks for
+/// reduced motion.
 class FaceCaptureChrome extends StatelessWidget {
-  /// 0-based pose (look straight, one side, other side, tilt).
-  final int stepIndex;
-  final String stepShort;
   final String instruction;
   final String? error;
   final bool busy;
   final bool saving;
   final VoidCallback onCapture;
+  /// Registration header (title + step stepper). Off for the re-verification.
+  final bool registrationHeader;
+  final String? title;
+  final String? subtitle;
+  /// Seconds left to answer a mid-ride check, shown big under the title.
+  final int? secondsLeft;
   const FaceCaptureChrome({
     super.key,
-    required this.stepIndex,
-    required this.stepShort,
     required this.instruction,
     this.error,
     this.busy = false,
     this.saving = false,
     required this.onCapture,
+    this.registrationHeader = true,
+    this.title,
+    this.subtitle,
+    this.secondsLeft,
   });
 
-  static const poses = 4;
+  /// The three things the photo is checked for.
+  static List<(IconData, String)> get tips => [
+        (Icons.center_focus_strong_rounded, 'Face in the oval'.tr),
+        (Icons.visibility_rounded, 'Eyes open'.tr),
+        (Icons.wb_sunny_outlined, 'Good light'.tr),
+      ];
 
   @override
   Widget build(BuildContext context) {
     final dur = regDuration(context, const Duration(milliseconds: 260));
+    final topPad = MediaQuery.paddingOf(context).top;
     return Stack(children: [
       // Scrim behind the header so white text stays readable against a
       // bright patch of whatever the camera sees.
       Positioned(left: 0, right: 0, top: 0, height: 230, child: IgnorePointer(child: Container(
         decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
           colors: [RegPalette.heroTop.withValues(alpha: 0.85), RegPalette.heroTop.withValues(alpha: 0.35), Colors.transparent]))))),
-      // Oval guide so the driver frames their face consistently. Sits in
+      // Oval guide so the driver frames their face in the middle. Sits in
       // the band between the header and the bottom panel.
       Positioned.fill(
-        top: MediaQuery.paddingOf(context).top + 104,
-        bottom: 230,
+        top: topPad + (registrationHeader ? 104 : 96),
+        bottom: 250,
         child: IgnorePointer(
           child: Center(
             child: LayoutBuilder(builder: (context, box) {
               final h = (box.maxHeight - 20).clamp(140.0, 310.0);
               return AnimatedContainer(
+                key: const ValueKey('face_oval'),
                 duration: dur,
                 width: h * 0.76, height: h,
                 decoration: BoxDecoration(
@@ -212,8 +192,6 @@ class FaceCaptureChrome extends StatelessWidget {
           ),
         ),
       ),
-      // Header: which registration step this is, with the same numbered
-      // stepper as the other steps (drawn for a dark background).
       Positioned(
         left: 0, right: 0, top: 0,
         child: SafeArea(
@@ -221,24 +199,12 @@ class FaceCaptureChrome extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: RegEntrance(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  const Expanded(
-                    child: Text('Take a selfie',
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-                  ),
-                  const SizedBox(width: 8),
-                  Semantics(label: 'Face verification', child: const RegStepPill(step: CapRegSteps.face)),
-                ]),
-                const SizedBox(height: 14),
-                const RegStepper(step: CapRegSteps.face, dotSize: 26),
-              ]),
+              child: registrationHeader ? _registrationHeader() : _plainHeader(),
             ),
           ),
         ),
       ),
-      // Bottom panel: progress dots, instruction, error, shutter.
+      // Bottom panel: tips, instruction, error, shutter.
       Positioned(
         left: 0, right: 0, bottom: 0,
         child: RegEntrance(
@@ -253,38 +219,21 @@ class FaceCaptureChrome extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(poses, (i) {
-                    final done = i < stepIndex, cur = i == stepIndex;
-                    return AnimatedContainer(
-                      duration: dur,
-                      curve: Curves.easeOutCubic,
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      width: cur ? 22 : 8, height: 8,
-                      decoration: BoxDecoration(
-                        color: done ? Cap.green : (cur ? Cap.accent : Cap.divider),
-                        borderRadius: BorderRadius.circular(4),
+                  Text(instruction, key: const ValueKey('face_instruction'), textAlign: TextAlign.center, style: Cap.title(size: 18)),
+                  const SizedBox(height: 10),
+                  Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
+                    for (final (icon, label) in tips)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                        decoration: BoxDecoration(color: Cap.tile, borderRadius: BorderRadius.circular(20)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(icon, size: 14, color: Cap.accent),
+                          const SizedBox(width: 5),
+                          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: Cap.body(size: 12, weight: FontWeight.w700))),
+                        ]),
                       ),
-                    );
-                  })),
-                  const SizedBox(height: 12),
-                  // The new pose's instruction slides in as the old one fades.
-                  AnimatedSwitcher(
-                    duration: dur,
-                    transitionBuilder: (child, a) => FadeTransition(
-                      opacity: a,
-                      child: SlideTransition(
-                        position: Tween(begin: const Offset(0.08, 0), end: Offset.zero).animate(a),
-                        child: child,
-                      ),
-                    ),
-                    child: Column(key: ValueKey(stepIndex), mainAxisSize: MainAxisSize.min, children: [
-                      Text('Step ${stepIndex + 1} of $poses · $stepShort',
-                          textAlign: TextAlign.center,
-                          style: Cap.body(size: 12.5, weight: FontWeight.w800, color: Cap.accent)),
-                      const SizedBox(height: 4),
-                      Text(instruction, textAlign: TextAlign.center, style: Cap.title(size: 18)),
-                    ]),
-                  ),
+                  ]),
                   AnimatedSize(
                     duration: dur,
                     curve: Curves.easeOutCubic,
@@ -293,6 +242,7 @@ class FaceCaptureChrome extends StatelessWidget {
                         : Padding(
                             padding: const EdgeInsets.only(top: 10),
                             child: Container(
+                              key: const ValueKey('face_error'),
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                               decoration: BoxDecoration(color: AppColors.red.withValues(alpha: 0.09), borderRadius: BorderRadius.circular(12)),
@@ -312,14 +262,15 @@ class FaceCaptureChrome extends StatelessWidget {
                           ? Row(mainAxisSize: MainAxisSize.min, children: [
                               SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Cap.accent)),
                               const SizedBox(width: 12),
-                              Flexible(child: Text('Saving your photo…', style: Cap.body(size: 14))),
+                              Flexible(child: Text('Saving your photo…'.tr, style: Cap.body(size: 14))),
                             ])
                           : Semantics(
                               button: true,
-                              label: 'Capture',
+                              label: 'Capture'.tr,
                               child: RegPressScale(
                                 pressed: 0.9,
                                 child: GestureDetector(
+                                  key: const ValueKey('face_shutter'),
                                   onTap: busy ? null : onCapture,
                                   child: Container(
                                     width: 70, height: 70,
@@ -346,4 +297,41 @@ class FaceCaptureChrome extends StatelessWidget {
       ),
     ]);
   }
+
+  /// Which registration step this is, with the same numbered stepper as the
+  /// other steps (drawn for a dark background).
+  Widget _registrationHeader() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: Text('Take a selfie'.tr,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 8),
+          Semantics(label: 'Face verification'.tr, child: const RegStepPill(step: CapRegSteps.face)),
+        ]),
+        const SizedBox(height: 14),
+        const RegStepper(step: CapRegSteps.face, dotSize: 26),
+      ]);
+
+  /// Re-verification / mid-ride check: the caller's title and subtitle, and
+  /// the seconds left when there is a deadline.
+  Widget _plainHeader() => Column(children: [
+        Text(title ?? '', textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+        if ((subtitle ?? '').isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(subtitle!, textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.82), fontSize: 13.5, height: 1.35)),
+          ),
+        ],
+        if (secondsLeft != null) ...[
+          const SizedBox(height: 10),
+          Text('{n} s'.trf({'n': secondsLeft}),
+              key: const ValueKey('face_countdown'),
+              style: TextStyle(color: (secondsLeft ?? 0) <= 15 ? AppColors.red : Colors.white, fontSize: 28, fontWeight: FontWeight.w900)),
+        ],
+      ]);
 }

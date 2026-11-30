@@ -4,6 +4,7 @@ import 'personal_details_page.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_ui.dart';
 import 'widgets/status_views.dart';
+import '../../l10n/l10n.dart';
 
 /// How often the "under review" screens ask whether the application has been
 /// decided. Approval takes hours: every 5 s was 720 profile reads an hour per
@@ -24,7 +25,7 @@ class RejectionPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final args = ModalRoute.of(context)?.settings.arguments as Map?;
-    final reason = args?['reason'] as String? ?? 'Your application was not approved.';
+    final reason = args?['reason'] as String? ?? 'Your application was not approved.'.tr;
     final driver = args?['driver'] as Map?;
 
     return RegHeroPage(
@@ -41,8 +42,8 @@ class RejectionPage extends StatelessWidget {
             ),
           ),
         ),
-        title: 'Application not approved',
-        subtitle: 'Fix the issue below and resubmit — your details are kept.',
+        title: 'Application not approved'.tr,
+        subtitle: 'Fix the issue below and resubmit — your details are kept.'.tr,
       ),
       sheetChildren: [
         RegEntrance(index: 3, child: Container(
@@ -56,14 +57,14 @@ class RejectionPage extends StatelessWidget {
             Row(children: [
               const RegIconBadge(icon: Icons.info_rounded, color: Cap.red, size: 30),
               const SizedBox(width: 10),
-              Text('Reason', style: Cap.body(size: 14, weight: FontWeight.w800, color: Cap.red)),
+              Text('Reason'.tr, style: Cap.body(size: 14, weight: FontWeight.w800, color: Cap.red)),
             ]),
             const SizedBox(height: 10),
             Text(reason, style: Cap.body(size: 14.5, weight: FontWeight.w600).copyWith(height: 1.45)),
           ]),
         )),
         const SizedBox(height: 22),
-        RegEntrance(index: 4, child: Text('How to resubmit', style: Cap.title(size: 17))),
+        RegEntrance(index: 4, child: Text('How to resubmit'.tr, style: Cap.title(size: 17))),
         const SizedBox(height: 12),
         for (final (i, (icon, text)) in const [
           (Icons.edit_note_rounded, 'Tap "Fix and resubmit" below.'),
@@ -77,7 +78,7 @@ class RejectionPage extends StatelessWidget {
               child: Row(children: [
                 RegIconBadge(icon: icon, color: RegPalette.blue, size: 36),
                 const SizedBox(width: 12),
-                Expanded(child: Text(text, style: Cap.body(size: 13.5, weight: FontWeight.w600))),
+                Expanded(child: Text(text.tr, style: Cap.body(size: 13.5, weight: FontWeight.w600))),
               ]),
             ),
           ),
@@ -85,14 +86,14 @@ class RejectionPage extends StatelessWidget {
       bottomTop: TextButton.icon(
         onPressed: () {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Support: support@goracabs.com')),
+            SnackBar(content: Text('Support: {email}'.trf({'email': 'support@goracabs.com'}))),
           );
         },
         icon: Icon(Icons.support_agent_rounded, color: Cap.ink, size: 19),
-        label: Text('Contact support', style: Cap.body(size: 14, weight: FontWeight.w700)),
+        label: Text('Contact support'.tr, style: Cap.body(size: 14, weight: FontWeight.w700)),
       ),
       bottom: RegCta(
-        label: 'Fix and resubmit',
+        label: 'Fix and resubmit'.tr,
         trailing: Icons.refresh_rounded,
         onPressed: () {
           Navigator.pushNamedAndRemoveUntil(

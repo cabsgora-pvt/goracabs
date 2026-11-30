@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // How long the driver has been waiting at pickup.
@@ -78,17 +80,18 @@ class _WaitingTimerState extends State<WaitingTimer> {
     return '$m:$s';
   }
 
-  static String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+  bool get _sender => widget.who == 'sender';
 
   @override
   Widget build(BuildContext context) {
     final elapsed = _elapsed;
     final nudge = elapsed >= widget.nudgeAfter;
-    final color = nudge ? AppColors.orange : AppColors.primary;
+    final color = nudge ? AppColors.orange : Cap.accent;
 
     return Semantics(
       liveRegion: false, // a per-second announcement would flood a screen reader
-      label: 'Waiting for ${widget.who} for ${elapsed.inMinutes} minutes',
+      label: (_sender ? 'Waiting for sender for {n} minutes' : 'Waiting for rider for {n} minutes')
+          .trf({'n': elapsed.inMinutes}),
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -103,14 +106,16 @@ class _WaitingTimerState extends State<WaitingTimer> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
-                nudge ? '${_cap(widget.who)} has not come out yet' : 'Waiting for ${widget.who}',
+                nudge
+                    ? (_sender ? 'Sender has not come out yet' : 'Rider has not come out yet').tr
+                    : (_sender ? 'Waiting for sender' : 'Waiting for rider').tr,
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w700),
               ),
               if (nudge && widget.onCallRider != null)
-                Text('You can call them to check',
+                Text('You can call them to check'.tr,
                   maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+                  style: TextStyle(fontSize: 11, color: AppColors.textGrey)),
             ]),
           ),
           const SizedBox(width: 8),
@@ -125,7 +130,7 @@ class _WaitingTimerState extends State<WaitingTimer> {
           if (nudge && widget.onCallRider != null) ...[
             const SizedBox(width: 6),
             IconButton(
-              tooltip: 'Call ${widget.who}',
+              tooltip: (_sender ? 'Call sender' : 'Call rider').tr,
               onPressed: widget.onCallRider,
               icon: const Icon(Icons.call, color: AppColors.green),
             ),

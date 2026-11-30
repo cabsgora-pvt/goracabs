@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'driver_api_service.dart';
+import '../l10n/l10n.dart';
 
 /// Razorpay checkout for driver subscription purchases and wallet top-ups.
 class DriverPaymentService {
@@ -9,11 +10,11 @@ class DriverPaymentService {
   static Future<Map<String, dynamic>> rechargeWallet({required int amount, String? contact}) async {
     final order = await DriverApiService.createRechargeOrder(amount);
     if (order['orderId'] == null) {
-      return {'error': order['error']?.toString() ?? 'Could not start payment'};
+      return {'error': order['error']?.toString() ?? 'Could not start payment'.tr};
     }
     final key = (order['keyId'] ?? '').toString();
     if (key.isEmpty) {
-      return {'error': 'Payment not configured. Please contact support to add balance.'};
+      return {'error': 'Payment not configured. Please contact support to add balance.'.tr};
     }
 
     final completer = Completer<Map<String, dynamic>>();
@@ -27,14 +28,14 @@ class DriverPaymentService {
           signature: r.signature ?? '',
         );
       } catch (_) {
-        res = {'error': 'Payment received but not confirmed yet. It will show in your wallet shortly.'};
+        res = {'error': 'Payment received but not confirmed yet. It will show in your wallet shortly.'.tr};
       }
       rzp.clear();
       if (!completer.isCompleted) completer.complete(res);
     });
     rzp.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
       rzp.clear();
-      if (!completer.isCompleted) completer.complete({'error': r.message ?? 'Payment cancelled'});
+      if (!completer.isCompleted) completer.complete({'error': r.message ?? 'Payment cancelled'.tr});
     });
     rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {});
 
@@ -49,9 +50,9 @@ class DriverPaymentService {
         if (contact != null && contact.isNotEmpty) 'prefill': {'contact': contact},
         'theme': {'color': '#0A3CC8'},
       });
-    } catch (e) {
+    } catch (_) {
       rzp.clear();
-      if (!completer.isCompleted) completer.complete({'error': 'Could not open payment: $e'});
+      if (!completer.isCompleted) completer.complete({'error': 'Could not open payment. Please try again.'.tr});
     }
     return completer.future;
   }
@@ -65,13 +66,13 @@ class DriverPaymentService {
     final order = await DriverApiService.createSubscriptionOrder(planId);
     if (order['orderId'] == null) {
       // Surfaces "Unauthorized" (session expired) or "Razorpay is not enabled" etc.
-      return {'error': order['error']?.toString() ?? 'Could not start payment'};
+      return {'error': order['error']?.toString() ?? 'Could not start payment'.tr};
     }
 
     // An empty key_id is the #1 cause of Razorpay "Authentication failed".
     final key = (order['keyId'] ?? '').toString();
     if (key.isEmpty) {
-      return {'error': 'Payment not configured. Ask admin to set valid Razorpay keys in Settings → Payment.'};
+      return {'error': 'Payment is not set up yet. Please contact support.'.tr};
     }
 
     final completer = Completer<Map<String, dynamic>>();
@@ -90,7 +91,7 @@ class DriverPaymentService {
           signature: r.signature ?? '',
         );
       } catch (_) {
-        res = {'error': 'Payment received but not confirmed yet. Pull down to refresh in a moment.'};
+        res = {'error': 'Payment received but not confirmed yet. Pull down to refresh in a moment.'.tr};
       }
       // Already activated by this same payment: a success.
       if (res['alreadyApplied'] == true) res = {...res, 'success': true};
@@ -99,7 +100,7 @@ class DriverPaymentService {
     });
     rzp.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
       rzp.clear();
-      if (!completer.isCompleted) completer.complete({'error': r.message ?? 'Payment cancelled'});
+      if (!completer.isCompleted) completer.complete({'error': r.message ?? 'Payment cancelled'.tr});
     });
     rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {});
 
@@ -110,13 +111,13 @@ class DriverPaymentService {
         'order_id': order['orderId'],
         'currency': order['currency'] ?? 'INR',
         'name': 'Gora Cabs',
-        'description': 'Driver subscription',
+        'description': 'Captain Pass',
         if (contact != null && contact.isNotEmpty) 'prefill': {'contact': contact},
         'theme': {'color': '#0A3CC8'},
       });
-    } catch (e) {
+    } catch (_) {
       rzp.clear();
-      if (!completer.isCompleted) completer.complete({'error': 'Could not open payment: $e'});
+      if (!completer.isCompleted) completer.complete({'error': 'Could not open payment. Please try again.'.tr});
     }
 
     return completer.future;

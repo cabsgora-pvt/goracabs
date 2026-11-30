@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../../../widgets/captain_ui/captain_ui.dart';
 import 'reg_motion.dart';
 import 'reg_ui.dart';
+import '../../../l10n/l10n.dart';
 
 /// "Application under review" body shared by the KYC-submitted and
 /// KYC-pending screens. Purely visual: both screens keep their own polling.
@@ -22,7 +23,7 @@ class UnderReviewView extends StatelessWidget {
 
   void _support(BuildContext context) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Support: support@goracabs.com')),
+      SnackBar(content: Text('Support: {email}'.trf({'email': 'support@goracabs.com'}))),
     );
   }
 
@@ -48,28 +49,28 @@ class UnderReviewView extends StatelessWidget {
               else
                 const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
               const SizedBox(width: 8),
-              const Flexible(
-                child: Text('Waiting for admin approval…',
+              Flexible(
+                child: Text('Waiting for admin approval…'.tr,
                     maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
               ),
             ]),
           ),
         )),
       ),
       sheetChildren: [
-        RegEntrance(index: 4, child: Text('What happens next', style: Cap.title(size: 17))),
+        RegEntrance(index: 4, child: Text('What happens next'.tr, style: Cap.title(size: 17))),
         const SizedBox(height: 14),
         // The timeline builds up one step at a time.
-        const RegEntrance(index: 5, child: _NextStep(icon: Icons.fact_check_outlined, done: true,
-            title: 'Application submitted', text: 'Your details and documents are with us.')),
-        const RegEntrance(index: 6, child: _NextStep(icon: Icons.manage_search_rounded,
-            title: 'Document verification', text: 'Our team checks your documents and selfie.')),
-        const RegEntrance(index: 7, child: _NextStep(icon: Icons.notifications_active_outlined, last: true,
-            title: 'You get approved', text: 'This screen opens Home on its own once you are approved.')),
+        RegEntrance(index: 5, child: _NextStep(icon: Icons.fact_check_outlined, done: true,
+            title: 'Application submitted'.tr, text: 'Your details and documents are with us.'.tr)),
+        RegEntrance(index: 6, child: _NextStep(icon: Icons.manage_search_rounded,
+            title: 'Document verification'.tr, text: 'Our team checks your documents and selfie.'.tr)),
+        RegEntrance(index: 7, child: _NextStep(icon: Icons.notifications_active_outlined, last: true,
+            title: 'You get approved'.tr, text: 'This screen opens Home on its own once you are approved.'.tr)),
         const SizedBox(height: 22),
         RegEntrance(index: 8, child: RegPressScale(child: CapButton(
-          label: 'Contact support',
+          label: 'Contact support'.tr,
           icon: Icons.support_agent_rounded,
           tone: CapButtonTone.secondary,
           onPressed: () => _support(context),

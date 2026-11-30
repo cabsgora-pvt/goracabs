@@ -39,7 +39,7 @@ void main() {
 
     testWidgets('the trip length is labelled as the trip, not the way to the rider', (tester) async {
       await shell.openScreen(tester, onRide: shell.ride(service: 'taxi', status: 'accepted'));
-      expect(find.textContaining('km trip'), findsOneWidget);
+      expect(find.textContaining('km ride'), findsOneWidget);
     });
   });
 

@@ -1,4 +1,7 @@
 import 'dart:math';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Rect, Size;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 /// On-device face geometry: detection, pose checks and a landmark-based
@@ -19,6 +22,9 @@ class FaceService {
   static final FaceDetector _detector = FaceDetector(
     options: FaceDetectorOptions(
       enableLandmarks: true,
+      // Eye-open probabilities for the single front capture's liveness-lite
+      // check (FaceService.frontIssue). Adds no work to the other checks.
+      enableClassification: true,
       performanceMode: FaceDetectorMode.accurate,
     ),
   );
@@ -87,6 +93,83 @@ class FaceService {
     return vec;
   }
 
+  // ── Single front-facing capture (registration + re-verification) ────────
+  //
+  // One photo, looking straight at the camera, replaces the old four-pose
+  // sequence (straight, one side, the other side, tilt). Liveness-lite: one
+  // face only, looking straight, roughly centred and close enough, eyes open.
+  // A blink would need a stream of frames; an open-eyed, frontal, centred
+  // single face is what one still can show. Every mismatch still goes to an
+  // admin, as before.
+
+  /// Test hook: replaces ML Kit + the image read for [analyze].
+  @visibleForTesting
+  static Future<FaceShot> Function(String imagePath)? analyzerOverride;
+
+  /// What the photo at [imagePath] shows (ML Kit, on the device).
+  static Future<FaceShot> analyze(String imagePath) async {
+    final o = analyzerOverride;
+    if (o != null) return o(imagePath);
+    final faces = await _detector.processImage(InputImage.fromFilePath(imagePath));
+    final size = await _imageSize(imagePath);
+    if (faces.length != 1) return FaceShot(faces: faces.length, image: size);
+    final f = faces.first;
+    return FaceShot(
+      faces: 1,
+      yaw: f.headEulerAngleY,
+      pitch: f.headEulerAngleX,
+      leftEyeOpen: f.leftEyeOpenProbability,
+      rightEyeOpen: f.rightEyeOpenProbability,
+      box: f.boundingBox,
+      image: size,
+      vector: landmarkVector(f),
+    );
+  }
+
+  /// The photo's size as the driver held the phone (the app is portrait
+  /// only, so the longer side is the height). Null if it can't be read.
+  static Future<Size?> _imageSize(String path) async {
+    try {
+      final buf = await ui.ImmutableBuffer.fromFilePath(path);
+      final d = await ui.ImageDescriptor.encoded(buf);
+      final w = d.width.toDouble(), h = d.height.toDouble();
+      d.dispose();
+      buf.dispose();
+      return Size(min(w, h), max(w, h));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Eyes count as open from this ML Kit probability.
+  static const double eyeOpenMin = 0.35;
+  /// The face centre may sit this far (share of the width / height) from the
+  /// middle of the photo.
+  static const double centreToleranceX = 0.25, centreToleranceY = 0.30;
+  /// The face must be at least this share of the photo's width.
+  static const double minFaceWidth = 0.18;
+
+  /// Why [s] is not a usable front-facing capture, or null when it is.
+  static FrontFaceIssue? frontIssue(FaceShot s) {
+    if (s.faces == 0) return FrontFaceIssue.noFace;
+    if (s.faces > 1) return FrontFaceIssue.manyFaces;
+    final yaw = s.yaw ?? 999, pitch = s.pitch ?? 999;
+    if (yaw.abs() >= _straightToleranceDeg || pitch.abs() >= _straightToleranceDeg) return FrontFaceIssue.notStraight;
+    final box = s.box, img = s.image;
+    if (box != null && img != null && img.width > 0 && img.height > 0) {
+      // A photo stored landscape (EXIF not applied): measure it that way.
+      final landscape = box.right > img.width * 1.05 || box.left < -img.width * 0.05;
+      final w = landscape ? img.height : img.width, h = landscape ? img.width : img.height;
+      if (box.width < w * minFaceWidth) return FrontFaceIssue.tooFar;
+      final dx = (box.center.dx - w / 2).abs() / w, dy = (box.center.dy - h / 2).abs() / h;
+      if (dx > centreToleranceX || dy > centreToleranceY) return FrontFaceIssue.notCentred;
+    }
+    final l = s.leftEyeOpen, r = s.rightEyeOpen;
+    if ((l != null && l < eyeOpenMin) || (r != null && r < eyeOpenMin)) return FrontFaceIssue.eyesClosed;
+    if (s.vector == null) return FrontFaceIssue.unreadable;
+    return null;
+  }
+
   static double cosineSimilarity(List<double> a, List<double> b) {
     if (a.length != b.length || a.isEmpty) return -1;
     double dot = 0, normA = 0, normB = 0;
@@ -99,3 +182,32 @@ class FaceService {
     return dot / (sqrt(normA) * sqrt(normB));
   }
 }
+
+/// One still photo, as ML Kit saw it (FaceService.analyze).
+class FaceShot {
+  /// How many faces were found.
+  final int faces;
+  /// Head turn left/right (Y) and up/down (X), degrees.
+  final double? yaw, pitch;
+  /// ML Kit's 0..1 probability that each eye is open (null = not measured).
+  final double? leftEyeOpen, rightEyeOpen;
+  /// The face, in photo pixels.
+  final Rect? box;
+  /// The photo's size held upright (portrait), if it could be read.
+  final Size? image;
+  /// FaceService.landmarkVector of the face (the signature), if readable.
+  final List<double>? vector;
+  const FaceShot({
+    required this.faces,
+    this.yaw,
+    this.pitch,
+    this.leftEyeOpen,
+    this.rightEyeOpen,
+    this.box,
+    this.image,
+    this.vector,
+  });
+}
+
+/// Why a photo is not a usable front-facing capture.
+enum FrontFaceIssue { noFace, manyFaces, notStraight, tooFar, notCentred, eyesClosed, unreadable }

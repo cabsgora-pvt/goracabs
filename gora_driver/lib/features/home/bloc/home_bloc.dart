@@ -6,6 +6,7 @@ import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/ride_alert_service.dart';
+import '../../../l10n/l10n.dart';
 
 abstract class HomeEvent extends Equatable {
   @override List<Object?> get props => [];
@@ -65,7 +66,7 @@ const goOnlineNoServiceText =
 /// The line for a server refusal of going online.
 String goOnlineRefusedText(Map<String, dynamic> res) {
   final e = (res['error'] ?? '').toString().trim();
-  return e.isEmpty ? 'Could not go online. Please try again.' : 'Could not go online: $e';
+  return e.isEmpty ? 'Could not go online. Please try again.'.tr : 'Could not go online: {e}'.trf({'e': e});
 }
 
 // A mid-ride face check came back mismatched/unanswered on a previous ride —
@@ -155,7 +156,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         if (res['accountHold'] == true) {
           final msg = (res['error'] ?? '').toString();
           emit(AccountHoldState(
-            msg.isNotEmpty ? msg : 'Your account is on hold. Please contact support.',
+            msg.isNotEmpty ? msg : 'Your account is on hold. Please contact support.'.tr,
             kind: (res['holdKind'] ?? 'manual').toString(),
             seq: ++_holdSeq,
           ));
@@ -196,7 +197,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         if (res['accountHold'] == true) {
           final msg = (res['error'] ?? '').toString();
           emit(AccountHoldState(
-            msg.isNotEmpty ? msg : 'Your account is on hold. Please contact support.',
+            msg.isNotEmpty ? msg : 'Your account is on hold. Please contact support.'.tr,
             kind: (res['holdKind'] ?? 'manual').toString(),
             seq: ++_holdSeq,
           ));

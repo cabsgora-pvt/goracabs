@@ -262,7 +262,7 @@ void main() {
           ));
           await settle(tester, 300);
         });
-        expect(find.text('Order Complete'), findsOneWidget);
+        expect(find.text('Ride completed'), findsOneWidget);
         expect(find.text('₹92'), findsOneWidget);
         expect(find.text('₹110'), findsOneWidget, reason: 'the trip fare, as a line');
         if (commission > 0) {
@@ -270,9 +270,9 @@ void main() {
           expect(find.text('- ₹18'), findsOneWidget);
           expect(find.text(commissionFromWalletText(18)), findsOneWidget, reason: 'a cash ride');
         } else {
-          expect(find.text('Commission (none on this trip)'), findsOneWidget);
+          expect(find.text('Commission (none on this ride)'), findsOneWidget);
         }
-        expect(find.text('Rate your Customer'), findsOneWidget);
+        expect(find.text('Rate your rider'), findsOneWidget);
       });
     }
   });

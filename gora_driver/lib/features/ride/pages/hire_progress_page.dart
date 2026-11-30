@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import 'invoice_page.dart';
@@ -12,6 +13,7 @@ import '../widgets/nav_map.dart';
 import '../widgets/ride_shell.dart';
 import '../widgets/ride_status_strip.dart';
 import '../widgets/swipe_to_confirm.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 // Live hire-a-driver screen: time worked vs booked hours, extend, end with the
 // overtime bill. Laid out in the shared RideShell.
@@ -89,7 +91,7 @@ class _HireProgressPageState extends State<HireProgressPage> {
     try {
       res = await DriverApiService.hireAction(widget.ride.id, {'action': 'start'});
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     final secs = (res['hire'] as Map?)?['elapsedSec'];
@@ -121,14 +123,14 @@ class _HireProgressPageState extends State<HireProgressPage> {
 
   Future<void> _extend() async {
     final h = await showDialog<int>(context: context, builder: (dctx) => SimpleDialog(
-      title: const Text('Extend hire by'),
-      children: extendOptions.map((x) => SimpleDialogOption(onPressed: () => Navigator.pop(dctx, x), child: Text('+$x hours'))).toList()));
+      title: Text('Extend hire by'.tr),
+      children: extendOptions.map((x) => SimpleDialogOption(onPressed: () => Navigator.pop(dctx, x), child: Text('+{n} hours'.trf({'n': x})))).toList()));
     if (h == null || !validExtraHours(h)) return;
     Map<String, dynamic> res;
     try {
       res = await DriverApiService.hireAction(widget.ride.id, {'action': 'extend', 'extraHours': h});
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     if (res['error'] != null) {
@@ -137,7 +139,7 @@ class _HireProgressPageState extends State<HireProgressPage> {
       if (waiting != null) setState(() => _pendingExt = waiting);
       // Used to add the hours on screen whether or not the server accepted them.
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Could not extend: ${rideActionError(res)}'), backgroundColor: AppColors.red));
+        content: Text('Could not extend: {error}'.trf({'error': rideActionError(res)})), backgroundColor: AppColors.red));
       return;
     }
     // The booked hours change only once the rider confirms the extra charge
@@ -145,7 +147,7 @@ class _HireProgressPageState extends State<HireProgressPage> {
     final pending = extensionFrom(res);
     setState(() => _pendingExt = pending);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(pending != null ? waitingForRiderText(pending) : 'Extension requested'),
+      content: Text(pending != null ? waitingForRiderText(pending) : 'Extension requested'.tr),
       backgroundColor: AppColors.primary));
   }
 
@@ -191,8 +193,11 @@ class _HireProgressPageState extends State<HireProgressPage> {
     final invoice = await settleForInvoice(context, widget.ride, cashCollected: true);
     if (!mounted) return;
     setState(() => _ending = false);
-    _invoice = invoice;
-    if (invoice != null) _showBill(res['hire'] as Map<String, dynamic>? ?? {});
+    final bill = res['hire'] as Map<String, dynamic>? ?? {};
+    // The hire's own bill goes on the completion screen too: booked fare,
+    // overtime, and the hours worked.
+    _invoice = invoice?.copyWith(fareLines: hireFareLines(bill), usage: hireUsage(bill));
+    if (invoice != null) _showBill(bill);
   }
 
   void _showBill(Map<String, dynamic> h) {
@@ -202,20 +207,20 @@ class _HireProgressPageState extends State<HireProgressPage> {
       backgroundColor: AppColors.white,
       builder: (sheet) => Padding(padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: 20 + MediaQuery.of(sheet).viewPadding.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Hire Complete', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textDark)),
+          Text('Hire Complete'.tr, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textDark)),
           const SizedBox(height: 14),
-          _row('Booked', '${h['totalHours'] ?? 0} hr'),
-          _row('Worked', '${((h['actualHours'] as num?) ?? 0).toStringAsFixed(1)} hr'),
+          _row('Booked'.tr, '{n} hr'.trf({'n': h['totalHours'] ?? 0})),
+          _row('Worked'.tr, '{n} hr'.trf({'n': ((h['actualHours'] as num?) ?? 0).toStringAsFixed(1)})),
           const Divider(),
           // Was the formatted fare string with "₹ " stripped, which printed
           // "₹1,24,999" for some fares and "₹₹ 600" for others.
           // Booked hours plus the base fee — not just a base.
-          _row('Booked fare', '₹${(finalFare - extra).round()}'),
-          if (extra > 0) _row('Overtime (${h['extraHours']} hr)', '₹${extra.round()}', color: AppColors.orange),
+          _row('Booked fare'.tr, '₹${(finalFare - extra).round()}'),
+          if (extra > 0) _row('Overtime ({h} hr)'.trf({'h': h['extraHours']}), '₹${extra.round()}', color: AppColors.orange),
           const Divider(),
-          _row('Total', '₹${finalFare.round()}', bold: true),
+          _row('Total'.tr, '₹${finalFare.round()}', bold: true),
           const SizedBox(height: 18),
-          SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done',
+          SizedBox(width: double.infinity, child: PrimaryButton(label: 'Done'.tr,
             onTap: () => Navigator.pushReplacementNamed(context, InvoicePage.route, arguments: _invoice ?? widget.ride))),
         ])));
   }
@@ -240,19 +245,19 @@ class _HireProgressPageState extends State<HireProgressPage> {
       rideVehicleType: r.vehicleTypeName,
       // Hire has no fixed drop — the customer directs from their own vehicle.
       leg: NavLeg(label: 'Customer', destLat: r.pickupLat, destLng: r.pickupLng, destAddress: r.pickupAddress),
-      // On duty the customer directs the trip: no fixed place to navigate to.
+      // On duty the customer directs the ride: no fixed place to navigate to.
       hasDestination: false,
-      phase: _priced ? 'HIRE · FINISHING' : (over ? 'HIRE · OVERTIME' : 'ON HIRE'),
+      phase: (_priced ? 'HIRE · FINISHING' : (over ? 'HIRE · OVERTIME' : 'ON HIRE')).tr,
       status: RideStatusStrip(
-        phase: _priced ? 'Finishing' : (over ? 'Overtime' : 'On hire'),
+        phase: (_priced ? 'Finishing' : (over ? 'Overtime' : 'On hire')).tr,
         overrun: over,
         accruing: _priced ? null : _liveExtraCharge,
-        accruingLabel: 'overtime',
+        accruingLabel: 'overtime'.tr,
         metrics: [
           if (!_priced)
             RideStatusMetric(Icons.timer_outlined, '${_fmt(_elapsed)} / ${_bookedHours}h', warn: over),
           if (_priced)
-            RideStatusMetric(Icons.receipt_long, 'Bill ready'),
+            RideStatusMetric(Icons.receipt_long, 'Bill ready'.tr),
           if (_liveExtraHours > 0 && !_priced)
             RideStatusMetric(Icons.trending_up, '+${_liveExtraHours}h', warn: true),
         ],
@@ -261,8 +266,8 @@ class _HireProgressPageState extends State<HireProgressPage> {
       chatWith: r.userName,
       details: [
         _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Booked: $_bookedHours hr · ${r.transmission == 'automatic' ? 'Automatic' : 'Manual'}',
-            style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w700)),
+          Text('Booked: {h} hr · {gear}'.trf({'h': _bookedHours, 'gear': r.transmission == 'automatic' ? 'Automatic'.tr : 'Manual'.tr}),
+            style: TextStyle(fontSize: 13, color: Cap.accent, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(r.pickupAddress, style: TextStyle(fontSize: 12, color: AppColors.textGrey), maxLines: 2, overflow: TextOverflow.ellipsis),
         ])),
@@ -276,30 +281,29 @@ class _HireProgressPageState extends State<HireProgressPage> {
             decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(14),
               border: Border.all(color: over ? AppColors.orange : AppColors.divider, width: over ? 1.5 : 1)),
             child: Column(children: [
-              Text('Time worked', style: TextStyle(fontSize: 12, color: AppColors.textGrey)),
+              Text('Time worked'.tr, style: TextStyle(fontSize: 12, color: AppColors.textGrey)),
               const SizedBox(height: 4),
               Text(_fmt(_elapsed), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900,
                 color: over ? AppColors.orange : AppColors.textDark,
                 fontFeatures: const [FontFeature.tabularFigures()])),
-              Text('of $_bookedHours hr booked', style: TextStyle(fontSize: 12, color: AppColors.textGrey)),
+              Text('of {n} hr booked'.trf({'n': _bookedHours}), style: TextStyle(fontSize: 12, color: AppColors.textGrey)),
             ])),
         ],
         if (over) Padding(padding: const EdgeInsets.only(top: 10), child: Container(padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(color: AppColors.orange.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
-          child: const Row(children: [Icon(Icons.warning_amber, color: AppColors.orange, size: 18), SizedBox(width: 8),
-            Expanded(child: Text('Overtime — extra hours billed at per-hour rate', style: TextStyle(fontSize: 12, color: AppColors.orange, fontWeight: FontWeight.w600)))]))),
+          child: Row(children: [const Icon(Icons.warning_amber, color: AppColors.orange, size: 18), const SizedBox(width: 8),
+            Expanded(child: Text('Overtime — extra hours billed at per-hour rate'.tr, style: const TextStyle(fontSize: 12, color: AppColors.orange, fontWeight: FontWeight.w600)))]))),
       ],
       actions: [
         if (!_priced) ...[
           SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _ending ? null : _extend,
-            icon: const Icon(Icons.add, color: AppColors.green), label: const Text('Extend hours', style: TextStyle(color: AppColors.green)),
+            icon: const Icon(Icons.add, color: AppColors.green), label: Text('Extend hours'.tr, style: const TextStyle(color: AppColors.green)),
             style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), side: const BorderSide(color: AppColors.green)))),
           const SizedBox(height: 10),
         ],
         SwipeToConfirm(
-          label: _priced ? 'Swipe to finish the hire' : 'Swipe to end hire',
+          label: _priced ? 'Swipe to finish the hire'.tr : 'Swipe to end hire'.tr,
           tone: _priced ? SwipeTone.success : SwipeTone.danger,
-          icon: _priced ? Icons.check_circle_outline : Icons.stop_circle_outlined,
           enabled: !_ending,
           onConfirm: _end,
         ),

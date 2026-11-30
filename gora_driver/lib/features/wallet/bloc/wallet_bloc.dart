@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../l10n/l10n.dart';
 
 abstract class WalletEvent extends Equatable {
   @override List<Object?> get props => [];
@@ -38,8 +39,8 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
       final bal = res['balance'];
       if (res['error'] != null || bal is! num) {
         emit(WalletError(res['error'] != null
-            ? 'Could not load your wallet: ${res['error']}'
-            : 'Could not load your wallet. Please try again.'));
+            ? 'Could not load your wallet: {e}'.trf({'e': res['error']})
+            : 'Could not load your wallet. Please try again.'.tr));
         return;
       }
       final balance = bal.toDouble();
@@ -50,7 +51,7 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
         return WalletTransaction(
           id: t['_id']?.toString() ?? '',
           type: _prettyType(t['type']?.toString() ?? ''),
-          description: (t['description'] ?? '').toString(),
+          description: walletDescription((t['description'] ?? '').toString()),
           amount: '${credit ? '+' : '-'}₹${amt.abs().toStringAsFixed(0)}',
           date: _fmtDate(t['createdAt']?.toString()),
           isCredit: credit,
@@ -58,7 +59,7 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
       }).toList();
       emit(WalletLoaded(balance, txns));
     } catch (_) {
-      emit(WalletError('Could not load your wallet. Check your internet and try again.'));
+      emit(WalletError('Could not load your wallet. Check your internet and try again.'.tr));
     }
   }
 
@@ -70,12 +71,19 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
     if (d == null) return '';
     const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     final h = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
-    return '${d.day} ${m[d.month - 1]}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour >= 12 ? 'PM' : 'AM'}';
+    return '${d.day} ${m[d.month - 1].tr}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour >= 12 ? 'PM' : 'AM'}';
   }
 }
 
-/// The wallet-history label for a transaction type.
-String walletTypeLabel(String t) {
+/// A transaction's description as the driver reads it: passes bought before
+/// the rename say "Subscription: …" on the server — they are Captain Passes.
+String walletDescription(String d) =>
+    d.startsWith('Subscription: ') ? 'Captain Pass: ${d.substring('Subscription: '.length)}' : d;
+
+/// The wallet-history label for a transaction type (in the app's language).
+String walletTypeLabel(String t) => _walletTypeLabelEn(t).tr;
+
+String _walletTypeLabelEn(String t) {
   switch (t) {
     case 'ride_earning': return 'Ride Earning';
     case 'commission': return 'Commission';
@@ -87,7 +95,7 @@ String walletTypeLabel(String t) {
     case 'withdrawal_released': return 'Withdrawal returned';
     case 'admin_credit': return 'Added by Gora';
     case 'admin_debit': return 'Deducted by Gora';
-    case 'subscription': return 'Subscription';
+    case 'subscription': return 'Captain Pass';
     default: return t.isEmpty ? 'Transaction' : t;
   }
 }

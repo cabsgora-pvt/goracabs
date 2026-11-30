@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../models/models.dart';
+import '../../../l10n/l10n.dart';
 
 abstract class NotifEvent extends Equatable {
   @override List<Object?> get props => [];
@@ -52,10 +53,10 @@ class NotifBloc extends Bloc<NotifEvent, NotifState> {
     final t = DateTime.tryParse((iso ?? '').toString())?.toLocal();
     if (t == null) return '';
     final d = DateTime.now().difference(t);
-    if (d.inMinutes < 1) return 'Just now';
-    if (d.inMinutes < 60) return '${d.inMinutes}m ago';
-    if (d.inHours < 24) return '${d.inHours}h ago';
-    if (d.inDays < 7) return '${d.inDays}d ago';
+    if (d.inMinutes < 1) return 'Just now'.tr;
+    if (d.inMinutes < 60) return '{n}m ago'.trf({'n': d.inMinutes});
+    if (d.inHours < 24) return '{n}h ago'.trf({'n': d.inHours});
+    if (d.inDays < 7) return '{n}d ago'.trf({'n': d.inDays});
     return '${t.day}/${t.month}/${t.year}';
   }
 }

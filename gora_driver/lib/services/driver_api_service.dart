@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import '../config/app_config.dart';
 import 'token_store.dart';
+import '../l10n/l10n.dart';
 
 const sessionExpiredText = 'Your session has expired. Please log in again.';
 
@@ -98,16 +99,16 @@ class DriverApiService {
     Map<String, dynamic> out;
     final body = res.body;
     if (body.trim().isEmpty) {
-      out = {'error': 'No response from server (HTTP ${res.statusCode})'};
+      out = {'error': 'No response from server (HTTP {code})'.trf({'code': res.statusCode})};
     } else {
       try {
         final v = jsonDecode(body);
-        out = v is Map<String, dynamic> ? v : {'error': 'Unexpected response from server'};
+        out = v is Map<String, dynamic> ? v : {'error': 'Unexpected response from server'.tr};
       } catch (_) {
         out = {
           'error': res.statusCode >= 500
-              ? 'Server error (${res.statusCode}). Please try again.'
-              : 'Could not read the server response. Check your connection.',
+              ? 'Server error ({code}). Please try again.'.trf({'code': res.statusCode})
+              : 'Could not read the server response. Check your connection.'.tr,
         };
       }
     }
@@ -186,7 +187,7 @@ class DriverApiService {
     try {
       bytes = await file.readAsBytes();
     } catch (_) {
-      lastUploadError = 'Could not read the photo. Please try again.';
+      lastUploadError = 'Could not read the photo. Please try again.'.tr;
       return null;
     }
     return uploadBytes(bytes, file.name.isNotEmpty ? file.name : 'doc.jpg', private: private, purpose: purpose);
@@ -218,14 +219,14 @@ class DriverApiService {
       final url = data['url'];
       if (url is String && url.isNotEmpty) return AppConfig.imageUrl(url);
       lastUploadError = res.statusCode == 429
-          ? (data['error'] ?? 'Too many uploads. Please try again in a while.').toString()
-          : (data['error'] ?? 'Upload failed').toString();
+          ? (data['error'] ?? 'Too many uploads. Please try again in a while.'.tr).toString()
+          : (data['error'] ?? 'Upload failed'.tr).toString();
       return null;
     } on TimeoutException {
-      lastUploadError = 'Upload timed out — check your connection and try again.';
+      lastUploadError = 'Upload timed out — check your connection and try again.'.tr;
       return null;
     } catch (_) {
-      lastUploadError = 'Upload failed — check your connection and try again.';
+      lastUploadError = 'Upload failed — check your connection and try again.'.tr;
       return null;
     }
   }

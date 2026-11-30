@@ -6,6 +6,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/l10n.dart';
 import 'driver_api_service.dart';
 import 'location_ping.dart';
 
@@ -53,12 +54,23 @@ int incomingTimeoutMs(DateTime? offerExpiresAt, {DateTime? now}) {
   final route = pickup.isEmpty ? '' : (drop.isEmpty ? pickup : '$pickup → $drop');
   if (rides.length > 1) {
     return (
-      title: '${rides.length} new ride requests',
-      body: route.isEmpty ? 'Nearest $fare — tap to view' : 'Nearest $fare · $route',
+      title: '{n} new ride requests'.trf({'n': rides.length}),
+      body: route.isEmpty
+          ? 'Nearest {fare} — tap to view'.trf({'fare': fare})
+          : 'Nearest {fare} · {route}'.trf({'fare': fare, 'route': route}),
     );
   }
-  return (title: 'New Ride Request  $fare', body: route.isEmpty ? 'Tap to view and accept' : route);
+  return (
+    title: 'New Ride Request  {fare}'.trf({'fare': fare}),
+    body: route.isEmpty ? 'Tap to view and accept'.tr : route,
+  );
 }
+/// The persistent notification while online and waiting: it says plainly
+/// that the driver is online and that a tap opens the app (tapping it calls
+/// [RideAlertTaskHandler.onNotificationPressed] → launchApp).
+const onlineNotificationTitle = "You're online";
+const onlineNotificationText = 'Tap to open Gora Captain · waiting for ride requests';
+
 const _fgBeat = 'app-foreground';
 
 /// Sent from the background task to the app when the server ended the
@@ -100,8 +112,8 @@ class RideAlertService {
     try {
       if (await FlutterForegroundTask.isRunningService) {
         await FlutterForegroundTask.updateService(
-          notificationTitle: "You're online",
-          notificationText: 'Waiting for ride requests…',
+          notificationTitle: onlineNotificationTitle.tr,
+          notificationText: onlineNotificationText.tr,
         );
       }
     } catch (_) {}
@@ -122,8 +134,8 @@ class RideAlertService {
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'ride_online_service',
-        channelName: 'Online Status',
-        channelDescription: 'Shown while you are online and available for rides',
+        channelName: 'Online Status'.tr,
+        channelDescription: 'Shown while you are online and available for rides'.tr,
         onlyAlertOnce: true,
       ),
       iosNotificationOptions: const IOSNotificationOptions(showNotification: false, playSound: false),
@@ -177,8 +189,8 @@ class RideAlertService {
     }
     final r = await FlutterForegroundTask.startService(
       serviceId: 256,
-      notificationTitle: "You're online",
-      notificationText: 'Waiting for ride requests…',
+      notificationTitle: onlineNotificationTitle.tr,
+      notificationText: onlineNotificationText.tr,
       callback: startCallback,
     );
     if (r is! ServiceRequestSuccess) {
@@ -233,6 +245,9 @@ class RideAlertTaskHandler extends TaskHandler {
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    // This isolate's own copy of the language (Hindi / English) for the
+    // online notification's text.
+    try { await L10n.instance.load(); } catch (_) {}
     // Init the local-notifications plugin inside this isolate + create the
     // high-importance channel used for the full-screen ride alert.
     await _fln.initialize(const InitializationSettings(
@@ -242,8 +257,8 @@ class RideAlertTaskHandler extends TaskHandler {
     try { await android?.deleteNotificationChannel(_oldIncomingChannelId); } catch (_) {}
     await android?.createNotificationChannel(AndroidNotificationChannel(
           _incomingChannelId,
-          'Incoming Ride Requests',
-          description: 'Alerts when a new ride request arrives',
+          'Incoming Ride Requests'.tr,
+          description: 'Alerts when a new ride request arrives'.tr,
           importance: Importance.max,
           playSound: true,
           sound: incomingSound,
@@ -309,8 +324,8 @@ class RideAlertTaskHandler extends TaskHandler {
         _lastNotifiedId = '';
         _lastCount = 0;
         FlutterForegroundTask.updateService(
-          notificationTitle: "You're online",
-          notificationText: 'Waiting for ride requests…',
+          notificationTitle: onlineNotificationTitle.tr,
+          notificationText: onlineNotificationText.tr,
         );
         return;
       }
@@ -334,8 +349,8 @@ class RideAlertTaskHandler extends TaskHandler {
       } catch (_) {}
       final fare = '₹${first['totalFare'] ?? first['fare'] ?? ''}';
       FlutterForegroundTask.updateService(
-        notificationTitle: list.length > 1 ? '${list.length} new ride requests' : 'New ride request!',
-        notificationText: '$fare — tap to open',
+        notificationTitle: list.length > 1 ? '{n} new ride requests'.trf({'n': list.length}) : 'New ride request!'.tr,
+        notificationText: '{fare} — tap to open'.trf({'fare': fare}),
       );
     } catch (_) {/* keep the service alive on transient errors */}
   }
@@ -349,8 +364,8 @@ class RideAlertTaskHandler extends TaskHandler {
       NotificationDetails(
         android: AndroidNotificationDetails(
           _incomingChannelId,
-          'Incoming Ride Requests',
-          channelDescription: 'Alerts when a new ride request arrives',
+          'Incoming Ride Requests'.tr,
+          channelDescription: 'Alerts when a new ride request arrives'.tr,
           importance: Importance.max,
           priority: Priority.max,
           category: AndroidNotificationCategory.call, // ring-style, shows over lock screen

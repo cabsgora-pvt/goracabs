@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../l10n/l10n.dart';
 
-/// 20 Nov 2026 — '' when [iso] is not a date.
+/// 20 Nov 2026 (month in the app's language) — '' when [iso] is not a date.
 String shortDate(Object? iso) {
   final t = DateTime.tryParse((iso ?? '').toString())?.toLocal();
-  return t == null ? '' : DateFormat('d MMM yyyy').format(t);
+  if (t == null) return '';
+  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${t.day} ${m[t.month - 1].tr} ${t.year}';
 }
 
 // The driver's zone: where it is now, auto-follow by location, a zone change
@@ -36,7 +38,7 @@ class _ZonePageState extends State<ZonePage> {
     try {
       res = await DriverApiService.getMyZone();
     } catch (_) {
-      res = {'error': 'Could not reach the server. Check your connection.'};
+      res = {'error': 'Could not reach the server. Check your connection.'.tr};
     }
     if (!mounted) return;
     setState(() {
@@ -58,12 +60,12 @@ class _ZonePageState extends State<ZonePage> {
   /// ZONE_AUTO_ADMIN_ONLY), so the app never offers it.
   Future<void> _turnAutoOff() async {
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-      title: const Text('Turn off automatic zone?'),
-      content: const Text('Your zone will stay as it is. Only support can turn automatic zone on again — '
-          'ask for a zone change if you move cities.'),
+      title: Text('Turn off automatic zone?'.tr),
+      content: Text('Your zone will stay as it is. Only support can turn automatic zone on again — '
+          'ask for a zone change if you move cities.'.tr),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep it')),
-        ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('Turn off')),
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Keep it'.tr)),
+        ElevatedButton(onPressed: () => Navigator.pop(c, true), child: Text('Turn off'.tr)),
       ],
     ));
     if (ok != true || !mounted) return;
@@ -72,7 +74,7 @@ class _ZonePageState extends State<ZonePage> {
     try {
       res = await DriverApiService.setZoneAuto(false);
     } catch (_) {
-      res = {'error': 'Could not reach the server'};
+      res = {'error': 'Could not reach the server'.tr};
     }
     if (!mounted) return;
     setState(() {
@@ -80,9 +82,9 @@ class _ZonePageState extends State<ZonePage> {
       if (res['error'] == null) _info?['zoneAuto'] = res['zoneAuto'] == true;
     });
     if (res['error'] != null) {
-      _snack('Not saved: ${res['error']}', color: AppColors.red);
+      _snack('Not saved: {e}'.trf({'e': res['error']}), color: AppColors.red);
     } else {
-      _snack('Automatic zone change turned off', color: AppColors.green);
+      _snack('Automatic zone change turned off'.tr, color: AppColors.green);
     }
   }
 
@@ -93,7 +95,7 @@ class _ZonePageState extends State<ZonePage> {
         .where((z) => (z['id'] ?? '').toString() != (_info?['zoneId'] ?? '').toString())
         .toList();
     if (zones.isEmpty) {
-      _snack('No other zone is available right now');
+      _snack('No other zone is available right now'.tr);
       return;
     }
     final picked = await showModalBottomSheet<({String id, String note})>(
@@ -110,7 +112,7 @@ class _ZonePageState extends State<ZonePage> {
       res = await DriverApiService.createAccountRequest(
           {'kind': 'zone_change', 'toZoneId': picked.id, 'note': picked.note});
     } catch (_) {
-      res = {'error': 'Could not reach the server'};
+      res = {'error': 'Could not reach the server'.tr};
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -118,7 +120,7 @@ class _ZonePageState extends State<ZonePage> {
       _snack(res['error'].toString(), color: AppColors.red);
       return;
     }
-    _snack('Request sent. The admin will review it.', color: AppColors.green);
+    _snack('Request sent. The admin will review it.'.tr, color: AppColors.green);
     _load();
   }
 
@@ -128,7 +130,7 @@ class _ZonePageState extends State<ZonePage> {
     try {
       res = await DriverApiService.withdrawAccountRequest(id);
     } catch (_) {
-      res = {'error': 'Could not reach the server'};
+      res = {'error': 'Could not reach the server'.tr};
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -136,32 +138,32 @@ class _ZonePageState extends State<ZonePage> {
       _snack(res['error'].toString(), color: AppColors.red);
       return;
     }
-    _snack('Request withdrawn');
+    _snack('Request withdrawn'.tr);
     _load();
   }
 
   static String _byLabel(String by) {
-    if (by == 'auto') return 'Changed automatically by your location';
-    if (by.startsWith('request')) return 'Your request, approved by admin';
-    if (by.startsWith('admin')) return 'Changed by admin';
-    return 'Changed';
+    if (by == 'auto') return 'Changed automatically by your location'.tr;
+    if (by.startsWith('request')) return 'Your request, approved by admin'.tr;
+    if (by.startsWith('admin')) return 'Changed by admin'.tr;
+    return 'Changed'.tr;
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: blueAppBar('My zone'),
+      appBar: blueAppBar('My zone'.tr),
       backgroundColor: Cap.tile,
       body: _loading
           ? const AppLoader()
           : _info == null
               ? CapEmpty(
                   icon: Icons.cloud_off_rounded,
-                  title: 'Could not load your zone',
+                  title: 'Could not load your zone'.tr,
                   message: _error,
                   action: SizedBox(
                     width: 180,
-                    child: CapButton(label: 'Try again', height: 46, onPressed: () {
+                    child: CapButton(label: 'Try again'.tr, height: 46, onPressed: () {
                       setState(() => _loading = true);
                       _load();
                     }),
@@ -193,9 +195,9 @@ class _ZonePageState extends State<ZonePage> {
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Current zone', style: Cap.caption(size: 12.5)),
+                Text('Current zone'.tr, style: Cap.caption(size: 12.5)),
                 const SizedBox(height: 2),
-                Text(zoneName.isNotEmpty ? zoneName : 'Not assigned yet',
+                Text(zoneName.isNotEmpty ? zoneName : 'Not assigned yet'.tr,
                     maxLines: 2, overflow: TextOverflow.ellipsis, style: Cap.title(size: 19)),
               ]),
             ),
@@ -214,15 +216,15 @@ class _ZonePageState extends State<ZonePage> {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Automatic zone is on', style: Cap.body(size: 14, weight: FontWeight.w800)),
+                  Text('Automatic zone is on'.tr, style: Cap.body(size: 14, weight: FontWeight.w800)),
                   const SizedBox(height: 2),
-                  Text('Managed by admin — when you go online inside another zone, you move to that zone',
+                  Text('Managed by admin — when you go online inside another zone, you move to that zone'.tr,
                       style: Cap.caption(size: 12)),
                 ]),
               ),
               TextButton(
                 onPressed: _savingAuto ? null : _turnAutoOff,
-                child: const Text('Turn off'),
+                child: Text('Turn off'.tr),
               ),
             ]),
           ),
@@ -233,19 +235,21 @@ class _ZonePageState extends State<ZonePage> {
           CapBanner(
             icon: Icons.schedule_rounded,
             tone: CapTone.warning,
-            title: 'Zone change requested',
-            text: 'To ${(pending['toZoneName'] ?? '').toString().isNotEmpty ? pending['toZoneName'] : 'a new zone'}'
-                '${shortDate(pending['createdAt']).isNotEmpty ? ' · ${shortDate(pending['createdAt'])}' : ''}'
-                ' — waiting for admin approval',
+            title: 'Zone change requested'.tr,
+            text: 'To {zone}{date} — waiting for admin approval'.trf({
+              'zone': (pending['toZoneName'] ?? '').toString().isNotEmpty ? pending['toZoneName'] : 'a new zone'.tr,
+              'date': shortDate(pending['createdAt']).isNotEmpty ? ' · ${shortDate(pending['createdAt'])}' : '',
+            }),
             trailing: TextButton(
               onPressed: _busy ? null : () => _withdraw((pending['id'] ?? '').toString()),
-              child: const Text('Withdraw'),
+              // 'Withdraw'.tr is the wallet's "take money out"; here it means take the request back.
+              child: Text(L10n.isHindi ? 'वापस लें' : 'Withdraw'),
             ),
           ),
         ],
         const SizedBox(height: 16),
         CapButton(
-          label: pending != null ? 'Request a different zone' : 'Request zone change',
+          label: pending != null ? 'Request a different zone'.tr : 'Request zone change'.tr,
           icon: Icons.swap_horiz_rounded,
           tone: CapButtonTone.outline,
           loading: _busy,
@@ -254,15 +258,15 @@ class _ZonePageState extends State<ZonePage> {
         const SizedBox(height: 6),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text('The admin reviews every zone change request.', style: Cap.caption(size: 12)),
+          child: Text('The admin reviews every zone change request.'.tr, style: Cap.caption(size: 12)),
         ),
 
         // History
-        const CapSectionTitle('Recent zone changes'),
+        CapSectionTitle('Recent zone changes'.tr),
         if (history.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text('No zone changes yet', style: Cap.caption(size: 13)),
+            child: Text('No zone changes yet'.tr, style: Cap.caption(size: 13)),
           )
         else
           Container(
@@ -294,7 +298,7 @@ class _ZonePageState extends State<ZonePage> {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${from.isNotEmpty ? from : 'No zone'} → ${to.isNotEmpty ? to : 'No zone'}',
+            Text('${from.isNotEmpty ? from : 'No zone'.tr} → ${to.isNotEmpty ? to : 'No zone'.tr}',
                 maxLines: 2, overflow: TextOverflow.ellipsis, style: Cap.body(size: 13.5, weight: FontWeight.w700)),
             const SizedBox(height: 2),
             Text([_byLabel((h['by'] ?? '').toString()), if (date.isNotEmpty) date].join(' · '),
@@ -335,9 +339,9 @@ class _ZonePickerSheetState extends State<_ZonePickerSheet> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const CapSheetHandle(),
               const SizedBox(height: 12),
-              Text('Request zone change', style: Cap.title(size: 19)),
+              Text('Request zone change'.tr, style: Cap.title(size: 19)),
               const SizedBox(height: 2),
-              Text('Choose the zone you want to drive in', style: Cap.caption(size: 12.5)),
+              Text('Choose the zone you want to drive in'.tr, style: Cap.caption(size: 12.5)),
               const SizedBox(height: 10),
               Flexible(
                 child: SingleChildScrollView(
@@ -361,14 +365,14 @@ class _ZonePickerSheetState extends State<_ZonePickerSheet> {
                       controller: _note,
                       maxLength: 500,
                       maxLines: 2,
-                      decoration: Cap.input(hint: 'Note for the admin (optional)'),
+                      decoration: Cap.input(hint: 'Note for the admin (optional)'.tr),
                     ),
                   ]),
                 ),
               ),
               const SizedBox(height: 12),
               CapButton(
-                label: 'Send request',
+                label: 'Send request'.tr,
                 onPressed: _picked == null
                     ? null
                     : () => Navigator.pop(context, (id: _picked!, note: _note.text.trim())),

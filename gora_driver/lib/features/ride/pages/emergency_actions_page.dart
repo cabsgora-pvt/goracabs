@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../utils/call_util.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 // SOS / Emergency Actions for the driver (same as rider side).
 class EmergencyActionsPage extends StatefulWidget {
@@ -83,11 +85,11 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
     final saved = await showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Default emergency contact'),
-        content: TextField(controller: ctrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(hintText: 'Phone number')),
+        title: Text('Default emergency contact'.tr),
+        content: TextField(controller: ctrl, keyboardType: TextInputType.phone, decoration: InputDecoration(hintText: 'Phone number'.tr)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(context, ctrl.text.trim()), child: const Text('Save')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
+          ElevatedButton(onPressed: () => Navigator.pop(context, ctrl.text.trim()), child: Text('Save'.tr)),
         ],
       ),
     );
@@ -117,46 +119,46 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
       appBar: AppBar(
         backgroundColor: AppColors.white, elevation: 0, scrolledUnderElevation: 0, foregroundColor: AppColors.textDark,
         bottom: PreferredSize(preferredSize: const Size.fromHeight(1), child: Container(height: 1, color: AppColors.divider)),
-        title: const Text('Emergency Actions', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: Text('Emergency Actions'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text('emergency', style: TextStyle(color: AppColors.textGrey, fontSize: 14)),
+        Text('Emergency'.tr, style: TextStyle(color: AppColors.textGrey, fontSize: 14)),
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(12)),
           child: Row(children: [
-            const Expanded(child: Text('Place call to default contact', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
-            Switch(value: _callDefault, onChanged: _toggleDefault, activeColor: AppColors.primary),
+            Expanded(child: Text('Place call to default contact'.tr, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textDark))),
+            Switch(value: _callDefault, onChanged: _toggleDefault, activeTrackColor: Cap.accent),
           ]),
         ),
         if (_defaultContact.isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: 6, left: 4),
             child: GestureDetector(onTap: _setDefaultContact,
-              child: Text('Contact: $_defaultContact  (tap to change)', style: TextStyle(fontSize: 12, color: AppColors.textGrey)))),
+              child: Text('Contact: {phone}  (tap to change)'.trf({'phone': _defaultContact}), style: TextStyle(fontSize: 12, color: AppColors.textGrey)))),
         const SizedBox(height: 16),
         GridView.count(
           crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.5,
           children: [
-            _actionCard(Icons.notifications_active, 'Call Police', () => _dial(_policeNumber)),
-            _actionCard(Icons.volume_up, 'Siren', _siren),
-            _actionCard(Icons.headset_mic, 'Call Safety Team', () => _dial(safetyNumberOr112(_safetyNumber))),
+            _actionCard(Icons.notifications_active, 'Call Police'.tr, () => _dial(_policeNumber)),
+            _actionCard(Icons.volume_up, 'Siren'.tr, _siren),
+            _actionCard(Icons.headset_mic, 'Call Safety Team'.tr, () => _dial(safetyNumberOr112(_safetyNumber))),
           ],
         ),
         const SizedBox(height: 20),
-        const Text('More Emergency Actions', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        Text('More Emergency Actions'.tr, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textDark)),
         const SizedBox(height: 12),
-        _moreCard(Icons.notifications_active, 'Call Police', () => _dial(_policeNumber)),
+        _moreCard(Icons.notifications_active, 'Call Police'.tr, () => _dial(_policeNumber)),
         const SizedBox(height: 12),
-        _moreCard(Icons.headset_mic, 'Call Safety Team', () => _dial(safetyNumberOr112(_safetyNumber))),
+        _moreCard(Icons.headset_mic, 'Call Safety Team'.tr, () => _dial(safetyNumberOr112(_safetyNumber))),
         const SizedBox(height: 20),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
             onPressed: () => Navigator.pop(context),
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, elevation: 0, padding: const EdgeInsets.symmetric(vertical: 17), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-            child: const Text('Done', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+            child: Text('Done'.tr, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
           ),
         ),
       ]),
@@ -174,7 +176,7 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(icon, size: 26, color: active ? Colors.red : AppColors.textDark),
             const SizedBox(height: 8),
-            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+            Text(label, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.textDark)),
           ]),
         ),
       );
@@ -186,9 +188,9 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
           decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(14)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [Icon(icon, size: 20, color: AppColors.textDark), const SizedBox(width: 10),
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))]),
+              Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textDark))]),
             const SizedBox(height: 8),
-            Text('Call Police, Record Audio, Siren, Call Safety Team', style: TextStyle(fontSize: 13, color: AppColors.textGrey)),
+            Text('Call Police, Siren, Call Safety Team'.tr, style: TextStyle(fontSize: 13, color: AppColors.textGrey)),
           ]),
         ),
       );
@@ -228,12 +230,12 @@ class _SirenPageState extends State<_SirenPage> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.volume_up, size: 96, color: _on ? Colors.white : Colors.red),
           const SizedBox(height: 16),
-          Text('SIREN ON', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: _on ? Colors.white : Colors.red)),
+          Text('SIREN ON'.tr, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: _on ? Colors.white : Colors.red)),
           const SizedBox(height: 40),
           ElevatedButton(
             onPressed: () => Navigator.pop(context),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 16)),
-            child: const Text('STOP', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+            child: Text('STOP'.tr, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
           ),
         ]),
       ),

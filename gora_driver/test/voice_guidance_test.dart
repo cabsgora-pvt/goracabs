@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' hide Cap;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:gora_driver/core/theme/app_theme.dart';
 import 'package:gora_driver/features/ride/widgets/nav_engine.dart';
+import 'package:gora_driver/widgets/captain_ui/captain_ui.dart';
 import 'package:gora_driver/features/ride/widgets/nav_map.dart';
 import 'package:gora_driver/features/ride/widgets/voice_guide.dart';
 import 'package:gora_driver/features/ride/widgets/voice_settings_card.dart';
@@ -166,6 +168,17 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
     }
+
+    testWidgets('the on/off switch keeps a white thumb in light mode (not blue on blue)', (tester) async {
+      await tester.pumpWidget(MaterialApp(theme: AppTheme.light, home: const Scaffold(body: VoiceSettingsCard())));
+      await tester.pump(const Duration(milliseconds: 100));
+      final sw = tester.widget<Switch>(find.byType(Switch));
+      // activeColor paints the THUMB; on the blue track it vanished.
+      expect(sw.activeColor, isNull);
+      expect(sw.thumbColor, isNull);
+      expect(sw.activeTrackColor, Cap.accent);
+      expect(AppTheme.light.switchTheme.thumbColor!.resolve({WidgetState.selected}), Colors.white);
+    });
 
     testWidgets('choosing हिंदी saves it and plays the Hindi sample', (tester) async {
       await open(tester);

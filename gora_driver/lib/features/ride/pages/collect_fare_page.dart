@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../account/pages/support_page.dart';
@@ -27,10 +28,12 @@ String upiPayUri(String upiId, String name, num amount) =>
 // Returns true via Navigator.pop when the driver confirms collection.
 class CollectFarePage extends StatefulWidget {
   final double amount;
-  /// What is being collected. The toll on a prepaid outstation trip is
-  /// collected on this screen too, and is not a fare.
-  final String title;
-  const CollectFarePage({super.key, required this.amount, this.title = 'Estimated Order Fare'});
+  // What is being collected (see [heading]). The toll on a prepaid outstation
+  // ride is collected on this screen too, and is not a fare.
+  /// Already in the app's language; null: "Collect from the rider".
+  const CollectFarePage({super.key, required this.amount, String? title}) : _title = title;
+  final String? _title;
+  String get heading => _title ?? 'Collect from the rider'.tr;
   @override
   State<CollectFarePage> createState() => _CollectFarePageState();
 }
@@ -52,7 +55,7 @@ class _CollectFarePageState extends State<CollectFarePage> {
   Future<void> _load() async {
     DriverProvider? dp;
     try { dp = context.read<DriverProvider>(); } catch (_) {}
-    _name = (dp?.name ?? '').isNotEmpty ? dp!.name : 'Driver';
+    _name = (dp?.name ?? '').isNotEmpty ? dp!.name : 'Driver'.tr;
     final cached = upiIdOf(dp?.data);
     if (cached.isNotEmpty) { _upiId = cached; _loading = false; }
     try {
@@ -86,38 +89,41 @@ class _CollectFarePageState extends State<CollectFarePage> {
 
   @override
   Widget build(BuildContext context) {
+    // Theme-aware: it was hard-coded white with black text, a white page
+    // in the middle of a dark-mode ride.
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.white, elevation: 0, scrolledUnderElevation: 0, foregroundColor: Colors.black,
-        title: const Text('Payments', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.black)),
-        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE5E7EB))),
+        backgroundColor: AppColors.white, elevation: 0, scrolledUnderElevation: 0, foregroundColor: AppColors.textDark,
+        surfaceTintColor: AppColors.white,
+        title: Text('Payments'.tr, style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.textDark)),
+        bottom: PreferredSize(preferredSize: const Size.fromHeight(1), child: Divider(height: 1, color: AppColors.divider)),
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: OutlinedButton.icon(
               onPressed: () => Navigator.pushNamed(context, SupportPage.route),
-              icon: const Icon(Icons.headset_mic_outlined, size: 18, color: Colors.black),
-              label: const Text('Help', style: TextStyle(color: Colors.black)),
-              style: OutlinedButton.styleFrom(side: const BorderSide(color: Color(0xFFDDDDDD)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+              icon: Icon(Icons.headset_mic_outlined, size: 18, color: AppColors.textDark),
+              label: Text('Help'.tr, style: TextStyle(color: AppColors.textDark)),
+              style: OutlinedButton.styleFrom(side: BorderSide(color: AppColors.divider), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
             ),
           ),
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         const SizedBox(height: 12),
-        Center(child: Text(widget.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF6B7280)))),
+        Center(child: Text(widget.heading, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textGrey))),
         const SizedBox(height: 6),
-        Center(child: Text('₹${_money(widget.amount)}', style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900, color: Color(0xFF111111), letterSpacing: -0.5))),
+        Center(child: Text('₹${_money(widget.amount)}', style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: -0.5))),
         const SizedBox(height: 24),
         // QR card
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(color: const Color(0xFF111111), borderRadius: BorderRadius.circular(20)),
           child: Column(children: [
-            const Text('Scan QR', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
+            Text('Scan QR'.tr, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
             const SizedBox(height: 8),
-            Text(_upiId.isEmpty ? 'Set your UPI ID to show a QR riders can pay you with' : 'Pay 100% to me in my account',
+            Text(_upiId.isEmpty ? 'Set your UPI ID to show a QR riders can pay you with'.tr : 'Pay 100% to me in my account'.tr,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 20),
@@ -127,13 +133,13 @@ class _CollectFarePageState extends State<CollectFarePage> {
               child: _upiId.isEmpty
                   ? SizedBox(width: 200, height: 200, child: Center(child: _loading
                       ? const CircularProgressIndicator(strokeWidth: 2.4)
-                      : const Text('Set your UPI ID', key: ValueKey('upi_missing'),
-                          style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w700))))
+                      : Text('Set your UPI ID'.tr, key: const ValueKey('upi_missing'),
+                          style: const TextStyle(color: Colors.black54, fontWeight: FontWeight.w700))))
                   : QrImageView(key: const ValueKey('upi_qr'),
                       data: upiPayUri(_upiId, _name, widget.amount), size: 200, version: QrVersions.auto),
             ),
             const SizedBox(height: 16),
-            Text(_upiId.isEmpty ? 'Or collect the cash in hand' : _upiId,
+            Text(_upiId.isEmpty ? 'Or collect the cash in hand'.tr : _upiId,
                 style: const TextStyle(color: Colors.white70, fontSize: 15)),
             const SizedBox(height: 16),
             SizedBox(
@@ -141,7 +147,7 @@ class _CollectFarePageState extends State<CollectFarePage> {
               child: OutlinedButton.icon(
                 onPressed: _loading ? null : _setUpi,
                 icon: const Icon(Icons.qr_code_2, color: Colors.white, size: 18),
-                label: Text(_upiId.isEmpty ? 'Set UPI ID' : 'Change UPI ID',
+                label: Text(_upiId.isEmpty ? 'Set UPI ID'.tr : 'Change UPI ID'.tr,
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                 style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.white54), padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))),
               ),
@@ -157,7 +163,7 @@ class _CollectFarePageState extends State<CollectFarePage> {
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.green, foregroundColor: Colors.white, elevation: 0,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-            child: const Text('Collect Fare', style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w800)),
+            child: Text('Collect Fare'.tr, style: const TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w800)),
           ),
         ),
         const SizedBox(height: 16),
@@ -189,7 +195,7 @@ class _UpiIdDialogState extends State<UpiIdDialog> {
   Future<void> _save() async {
     final upi = normaliseUpiId(_ctrl.text);
     if (upi == null) {
-      setState(() => _error = 'Enter your UPI ID, like name@okhdfcbank');
+      setState(() => _error = 'Enter your UPI ID, like name@okhdfcbank'.tr);
       return;
     }
     setState(() { _saving = true; _error = null; });
@@ -197,7 +203,7 @@ class _UpiIdDialogState extends State<UpiIdDialog> {
     try {
       res = await DriverApiService.saveUpiId(upi);
     } catch (_) {
-      res = const {'error': 'Could not reach Gora. Check your internet and try again.'};
+      res = {'error': 'Could not reach Gora. Check your internet and try again.'.tr};
     }
     if (!mounted) return;
     if (res['error'] != null) {
@@ -209,27 +215,27 @@ class _UpiIdDialogState extends State<UpiIdDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Your UPI ID'),
+    title: Text('Your UPI ID'.tr),
     content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Riders scan your QR to pay this UPI ID. Check it carefully — '
-          'it is where cash-ride payments go.', style: TextStyle(fontSize: 13)),
+      Text('Riders scan your QR to pay this UPI ID. Check it carefully — it is where cash-ride payments go.'.tr,
+          style: const TextStyle(fontSize: 13)),
       const SizedBox(height: 10),
       TextField(
         controller: _ctrl,
         autofocus: true,
         keyboardType: TextInputType.emailAddress,
         autocorrect: false,
-        decoration: InputDecoration(hintText: 'e.g. name@okhdfcbank', errorText: _error),
+        decoration: InputDecoration(hintText: 'e.g. name@okhdfcbank'.tr, errorText: _error),
         onSubmitted: (_) => _save(),
       ),
     ]),
     actions: [
-      TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: Text('Cancel'.tr)),
       ElevatedButton(
         onPressed: _saving ? null : _save,
         child: _saving
             ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Text('Save'),
+            : Text('Save'.tr),
       ),
     ],
   );

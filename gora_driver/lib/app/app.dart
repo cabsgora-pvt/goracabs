@@ -10,6 +10,8 @@ import '../providers/theme_provider.dart';
 import '../services/session.dart';
 import '../widgets/update_gate.dart';
 import 'app_routes.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import '../l10n/l10n.dart';
 
 class GoraDriverApp extends StatelessWidget {
   const GoraDriverApp({super.key});
@@ -24,14 +26,32 @@ class GoraDriverApp extends StatelessWidget {
       child: BlocProvider(
         create: (_) => AuthBloc(),
         child: Consumer<ThemeProvider>(
-          builder: (context, themeProv, _) => MaterialApp(
+          // Rebuilds on a language change too (Settings → Language).
+          builder: (context, themeProv, _) => ListenableBuilder(
+          listenable: L10n.instance,
+          builder: (context, _) => MaterialApp(
           title: 'Gora Captain',
+          locale: Locale(L10n.code),
+          supportedLocales: const [Locale('en'), Locale('hi')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           navigatorKey: Session.navigatorKey,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: themeProv.mode,
           initialRoute: SplashPage.route,
+          // Exactly one splash at the bottom. A '/splash' initial route is a
+          // deep link, so Flutter would first push its parent '/', which falls
+          // back to a second SplashPage below Home — and every
+          // popUntil(isFirst) (cancel a ride, back from an inner screen) then
+          // landed on that dead splash, stuck on its spinner.
+          onGenerateInitialRoutes: (_) => [
+            MaterialPageRoute(builder: (_) => const SplashPage(), settings: const RouteSettings(name: SplashPage.route)),
+          ],
           routes: AppRoutes.routes,
           onGenerateRoute: (settings) {
             final builder = AppRoutes.routes[settings.name];
@@ -61,6 +81,7 @@ class GoraDriverApp extends StatelessWidget {
               );
             });
           },
+          ),
           ),
         ),
       ),

@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'app/app.dart';
+import 'l10n/l10n.dart';
 import 'services/ride_alert_service.dart';
 import 'services/session.dart';
+import 'widgets/online_bubble.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The saved language (English / Hindi) before the first frame.
+  await L10n.instance.load();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -21,3 +25,9 @@ void main() {
   FlutterForegroundTask.addTaskDataCallback(Session.onTaskData);
   runApp(const GoraDriverApp());
 }
+
+/// The floating "Gora Captain" bubble shown over other apps while the driver is
+/// online with the app in the background. flutter_overlay_window runs it in a
+/// separate engine by this exact name (see widgets/online_bubble.dart).
+@pragma('vm:entry-point')
+void overlayMain() => runOnlineBubble();

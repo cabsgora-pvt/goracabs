@@ -3,6 +3,8 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../l10n/l10n.dart';
 
 class LeaderboardPage extends StatefulWidget {
   static const route = '/leaderboard';
@@ -56,13 +58,13 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: blueAppBar('Leaderboard'),
+      appBar: blueAppBar('Leaderboard'.tr),
       backgroundColor: AppColors.cardBg,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _entries.isEmpty
               ? Center(
-                  child: Text('No data yet', style: TextStyle(color: AppColors.textGrey)),
+                  child: Text('No data yet'.tr, style: TextStyle(color: AppColors.textGrey)),
                 )
               : Column(children: [
                   if (_zone.isNotEmpty)
@@ -70,7 +72,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: Text('Zone: $_zone',
+                        child: Text('Zone: {zone}'.trf({'zone': _zone}),
                             style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark)),
                       ),
                     ),
@@ -84,9 +86,9 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                         return Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: e.isMe ? AppColors.primary.withOpacity(0.08) : AppColors.white,
+                            color: e.isMe ? Cap.accent.withValues(alpha: 0.10) : AppColors.white,
                             borderRadius: BorderRadius.circular(14),
-                            border: e.isMe ? Border.all(color: AppColors.primary, width: 1.5) : null,
+                            border: e.isMe ? Border.all(color: Cap.accent, width: 1.5) : null,
                             boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6)],
                           ),
                           child: Row(children: [
@@ -97,13 +99,13 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                             ),
                             const SizedBox(width: 12),
                             CircleAvatar(radius: 20, backgroundColor: e.isMe ? AppColors.primary : AppColors.cardBg,
-                              child: Text(e.name.isNotEmpty ? e.name[0] : '?', style: TextStyle(fontWeight: FontWeight.w700, color: e.isMe ? Colors.white : AppColors.primary))),
+                              child: Text(e.name.isNotEmpty ? e.name[0] : '?', style: TextStyle(fontWeight: FontWeight.w700, color: e.isMe ? Colors.white : Cap.accent))),
                             const SizedBox(width: 12),
                             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(e.isMe ? '${e.name} (You)' : e.name, style: TextStyle(fontWeight: FontWeight.w700, color: e.isMe ? AppColors.primary : AppColors.textDark)),
-                              Text('${e.rides} rides', style: TextStyle(fontSize: 12, color: AppColors.textGrey)),
+                              Text(e.isMe ? '{name} (You)'.trf({'name': e.name}) : e.name, style: TextStyle(fontWeight: FontWeight.w700, color: e.isMe ? Cap.accent : AppColors.textDark)),
+                              Text('{n} rides'.trf({'n': e.rides}), style: TextStyle(fontSize: 12, color: AppColors.textGrey)),
                             ])),
-                            Text(e.earnings, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
+                            Text(e.earnings, style: TextStyle(fontWeight: FontWeight.w800, color: Cap.accent)),
                           ]),
                         );
                       },

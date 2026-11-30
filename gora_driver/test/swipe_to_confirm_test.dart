@@ -19,7 +19,7 @@ Widget host(Widget child, {double width = 360}) => MaterialApp(
 /// Drags the knob a [fraction] of the track to the right, then releases slowly
 /// so the flick shortcut does not apply.
 Future<void> swipe(WidgetTester tester, double fraction, {double trackWidth = 360}) async {
-  final knob = find.byIcon(Icons.arrow_forward_rounded);
+  final knob = find.byIcon(SwipeToConfirm.thumbIcon);
   final start = tester.getCenter(knob);
   // Track travel = width - knob(50) - 2*inset(4).
   final travel = (trackWidth - 58) * fraction;

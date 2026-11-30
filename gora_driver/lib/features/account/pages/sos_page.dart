@@ -3,6 +3,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
+import '../../../l10n/l10n.dart';
 
 // Emergency contacts.
 //
@@ -66,31 +67,31 @@ class _SosPageState extends State<SosPage> {
       if (!mounted) return;
       // Never invent contacts here — an empty list with an error is safer than
       // showing numbers that will not be called.
-      setState(() { _loading = false; _error = 'Could not load your emergency contacts'; });
+      setState(() { _loading = false; _error = 'Could not load your emergency contacts'.tr; });
     }
   }
 
   Future<void> _addContact() async {
     final name = TextEditingController(), phone = TextEditingController(), rel = TextEditingController();
     final ok = await showDialog<bool>(context: context, builder: (dctx) => AlertDialog(
-      title: const Text('Add SOS Contact', style: TextStyle(fontWeight: FontWeight.w700)),
+      title: Text('Add SOS Contact'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
+        TextField(controller: name, decoration: InputDecoration(labelText: 'Name'.tr)),
         const SizedBox(height: 8),
-        TextField(controller: phone, decoration: const InputDecoration(labelText: 'Phone'), keyboardType: TextInputType.phone),
+        TextField(controller: phone, decoration: InputDecoration(labelText: 'Phone number'.tr), keyboardType: TextInputType.phone),
         const SizedBox(height: 8),
-        TextField(controller: rel, decoration: const InputDecoration(labelText: 'Relation')),
+        TextField(controller: rel, decoration: InputDecoration(labelText: 'Relation'.tr)),
       ]),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
-        ElevatedButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('Add')),
+        TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Cancel'.tr)),
+        ElevatedButton(onPressed: () => Navigator.pop(dctx, true), child: Text('Add'.tr)),
       ],
     ));
     if (ok != true) return;
     if (name.text.trim().isEmpty || phone.text.trim().isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Name and phone are required')));
+          SnackBar(content: Text('Name and phone are required'.tr)));
       }
       return;
     }
@@ -120,14 +121,14 @@ class _SosPageState extends State<SosPage> {
   Future<void> _sendAlert() async {
     if (_sending) return;
     final confirmed = await showDialog<bool>(context: context, builder: (dctx) => AlertDialog(
-      title: const Text('Send SOS alert?', style: TextStyle(fontWeight: FontWeight.w700)),
-      content: const Text('Your live location will be sent to the control room immediately.'),
+      title: Text('Send SOS alert?'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
+      content: Text('Your live location will be sent to the control room immediately.'.tr),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Cancel'.tr)),
         ElevatedButton(
           style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white),
           onPressed: () => Navigator.pop(dctx, true),
-          child: const Text('Send SOS'),
+          child: Text('Send SOS'.tr),
         ),
       ],
     ));
@@ -145,8 +146,8 @@ class _SosPageState extends State<SosPage> {
     final failed = res['error'] != null || res['success'] != true;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(failed
-          ? 'Could not send the alert — call 112 directly'
-          : 'SOS alert sent. The control room has your location.'),
+          ? 'Could not send the alert — call 112 directly'.tr
+          : 'SOS alert sent. The control room has your location.'.tr),
       backgroundColor: failed ? AppColors.red : AppColors.green,
     ));
   }
@@ -154,8 +155,8 @@ class _SosPageState extends State<SosPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: blueAppBar('SOS Contacts', actions: [
-        IconButton(icon: const Icon(Icons.add_rounded), tooltip: 'Add contact', onPressed: _addContact),
+      appBar: blueAppBar('SOS contacts'.tr, actions: [
+        IconButton(icon: const Icon(Icons.add_rounded), tooltip: 'Add contact'.tr, onPressed: _addContact),
       ]),
       backgroundColor: AppColors.cardBg,
       body: Column(children: [
@@ -170,7 +171,7 @@ class _SosPageState extends State<SosPage> {
           child: Row(children: [
             const Icon(Icons.sos, color: AppColors.red, size: 28),
             const SizedBox(width: 12),
-            Expanded(child: Text('In an emergency, press SOS to alert the control room with your live location.',
+            Expanded(child: Text('In an emergency, press SOS to alert the control room with your live location.'.tr,
                 style: TextStyle(fontSize: 13, color: AppColors.textDark))),
           ]),
         ),
@@ -181,7 +182,7 @@ class _SosPageState extends State<SosPage> {
             icon: _sending
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : const Icon(Icons.sos, size: 22),
-            label: Text(_sending ? 'SENDING…' : 'SEND SOS ALERT',
+            label: Text(_sending ? 'SENDING…'.tr : 'SEND SOS ALERT'.tr,
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.red, foregroundColor: Colors.white,
@@ -201,13 +202,13 @@ class _SosPageState extends State<SosPage> {
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(_error!, style: TextStyle(color: AppColors.textGrey)),
         const SizedBox(height: 10),
-        OutlinedButton(onPressed: _load, child: const Text('Retry')),
+        OutlinedButton(onPressed: _load, child: Text('Retry'.tr)),
       ]));
     }
     if (_contacts.isEmpty) {
       return Center(child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Text('No emergency contacts yet. Tap + to add someone who should be called if you need help.',
+        child: Text('No emergency contacts yet. Tap + to add someone who should be called if you need help.'.tr,
             textAlign: TextAlign.center, style: TextStyle(color: AppColors.textGrey)),
       ));
     }

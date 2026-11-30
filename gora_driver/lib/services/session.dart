@@ -6,6 +6,7 @@ import '../features/ride/logic/dismissed_requests.dart';
 import 'app_update.dart';
 import 'driver_api_service.dart';
 import 'ride_alert_service.dart';
+import '../l10n/l10n.dart';
 
 /// When the session token should be exchanged for a fresh one (sliding
 /// sessions, POST /auth/refresh): once the server's [refreshAfter] has passed;
@@ -198,7 +199,9 @@ class Session {
         final ctx = nav.context;
         if (message != null && ctx.mounted) {
           ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(SnackBar(
-            content: Text(message),
+            // The reasons are English constants (also sent from the
+            // background service); shown in the app's language.
+            content: Text(message.tr),
             duration: const Duration(seconds: 6),
           ));
         }

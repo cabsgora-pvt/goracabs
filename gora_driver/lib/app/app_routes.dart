@@ -4,6 +4,7 @@ import '../features/onboarding/onboarding_page.dart';
 import '../features/auth/pages/login_page.dart';
 import '../features/auth/pages/driver_otp_page.dart';
 import '../features/home/pages/home_page.dart';
+import '../features/home/pages/account_host_page.dart';
 import '../features/registration/personal_details_page.dart';
 import '../features/registration/face_capture_page.dart';
 import '../features/registration/vehicle_selection_page.dart';
@@ -35,6 +36,8 @@ import '../features/account/pages/id_card_page.dart';
 import '../features/account/pages/legal_pages.dart';
 import '../features/account/pages/zone_page.dart';
 import '../features/account/pages/delete_account_page.dart';
+import '../features/onboarding/language_pick_page.dart';
+import '../features/vehicles/my_vehicles_page.dart';
 
 class AppRoutes {
   static Map<String, WidgetBuilder> get routes => {
@@ -43,6 +46,7 @@ class AppRoutes {
     LoginPage.route:               (_) => const LoginPage(),
     DriverOtpPage.route:           (_) => const DriverOtpPage(),
     HomePage.route:                (_) => const HomePage(),
+    AccountHostPage.route:         (_) => const AccountHostPage(),
     PersonalDetailsPage.route:     (_) => const PersonalDetailsPage(),
     FaceCapturePage.route:         (_) => const FaceCapturePage(),
     VehicleSelectionPage.route:    (_) => const VehicleSelectionPage(),
@@ -83,5 +87,7 @@ class AppRoutes {
     TermsPage.route:          (_) => const TermsPage(),
     ZonePage.route:           (_) => const ZonePage(),
     DeleteAccountPage.route:  (_) => const DeleteAccountPage(),
+    LanguagePickPage.route:   (_) => const LanguagePickPage(),
+    MyVehiclesPage.route:     (_) => const MyVehiclesPage(),
   };
 }

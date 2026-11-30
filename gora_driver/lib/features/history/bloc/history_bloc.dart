@@ -1,116 +1,117 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
-import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
-import '../../../utils/format_minutes.dart';
+import '../ride_record.dart';
+
+/// Which rides the list shows.
+enum HistoryFilter { all, completed, cancelled }
 
 abstract class HistoryEvent extends Equatable {
   @override List<Object?> get props => [];
 }
+/// (Re)loads the first page for the current filter.
 class LoadHistoryEvent extends HistoryEvent {}
-/// The next page of older trips (the history is served 50 at a time).
+/// The next page of older rides (the history is served 50 at a time).
 class LoadMoreHistoryEvent extends HistoryEvent {}
+/// Shows All / Completed / Cancelled rides (first page again).
+class SetHistoryFilterEvent extends HistoryEvent {
+  final HistoryFilter filter;
+  SetHistoryFilterEvent(this.filter);
+  @override List<Object?> get props => [filter];
+}
 
 abstract class HistoryState extends Equatable {
   @override List<Object?> get props => [];
 }
 class HistoryInitial extends HistoryState {}
-class HistoryLoading extends HistoryState {}
+class HistoryLoading extends HistoryState {
+  final HistoryFilter filter;
+  HistoryLoading([this.filter = HistoryFilter.all]);
+  @override List<Object?> get props => [filter];
+}
 class HistoryLoaded extends HistoryState {
-  final List<TripModel> trips;
+  final List<RideRecord> trips;
+  final HistoryFilter filter;
   // Set when the list below is empty because the request failed, not because
-  // the driver genuinely has no trips — history_page.dart uses this to show
+  // the driver genuinely has no rides — history_page.dart uses this to show
   // "couldn't load" instead of a misleading empty state.
   final bool loadFailed;
-  /// The server has older trips than these.
+  /// The server has older rides than these.
   final bool hasMore;
   /// The next page is on its way.
   final bool loadingMore;
   /// Loading the next page failed; it can be retried.
   final bool moreFailed;
-  HistoryLoaded(this.trips, {this.loadFailed = false, this.hasMore = false, this.loadingMore = false, this.moreFailed = false});
-  @override List<Object?> get props => [trips, loadFailed, hasMore, loadingMore, moreFailed];
+  HistoryLoaded(this.trips, {this.filter = HistoryFilter.all, this.loadFailed = false, this.hasMore = false, this.loadingMore = false, this.moreFailed = false});
+  List<RideRecord> get rides => trips;
+  @override List<Object?> get props => [trips.map((t) => t.id).join(','), filter, loadFailed, hasMore, loadingMore, moreFailed];
 }
+
+/// Whether [r] belongs under [f] (also applied on the app side, so an older
+/// server that ignores `status=` still lists only the asked-for rides).
+bool historyFilterMatches(HistoryFilter f, RideRecord r) => switch (f) {
+      HistoryFilter.all => true,
+      HistoryFilter.completed => r.isCompleted,
+      HistoryFilter.cancelled => r.isCancelled,
+    };
 
 class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {
   HistoryBloc() : super(HistoryInitial()) {
     on<LoadHistoryEvent>(_onLoad);
     on<LoadMoreHistoryEvent>(_onMore);
+    on<SetHistoryFilterEvent>((e, emit) async {
+      if (e.filter == _filter && state is HistoryLoaded && !(state as HistoryLoaded).loadFailed) return;
+      _filter = e.filter;
+      await _onLoad(LoadHistoryEvent(), emit);
+    });
   }
 
   int _page = 0;
-  final List<TripModel> _trips = [];
+  HistoryFilter _filter = HistoryFilter.all;
+  final List<RideRecord> _trips = [];
+
+  Future<Map<String, dynamic>> _fetch(int page) {
+    if (_filter == HistoryFilter.all) return DriverApiService.getTripHistory(page: page);
+    final status = _filter == HistoryFilter.completed ? 'completed' : 'cancelled';
+    return DriverApiService.get('/rides/driver/history?page=$page&limit=${DriverApiService.historyPageSize}&status=$status');
+  }
 
   Future<void> _onLoad(LoadHistoryEvent e, Emitter emit) async {
-    emit(HistoryLoading());
+    final f = _filter;
+    emit(HistoryLoading(f));
     try {
-      final res = await DriverApiService.getTripHistory(page: 1);
+      final res = await _fetch(1);
       if (res['error'] != null) throw Exception(res['error']);
+      if (f != _filter) return; // the filter changed meanwhile
       _page = 1;
       _trips..clear()..addAll(_parse(res));
-      emit(HistoryLoaded(List.of(_trips), hasMore: res['hasMore'] == true));
+      emit(HistoryLoaded(List.of(_trips), filter: f, hasMore: res['hasMore'] == true));
     } catch (_) {
-      // A real driver's trip list on a network error — showing realistic-looking
-      // fake trips here would read as real ride history, not a loading failure.
-      emit(HistoryLoaded(const [], loadFailed: true));
+      // A real driver's ride list on a network error — showing realistic-looking
+      // fake rides here would read as real ride history, not a loading failure.
+      if (f == _filter) emit(HistoryLoaded(const [], filter: f, loadFailed: true));
     }
   }
 
   Future<void> _onMore(LoadMoreHistoryEvent e, Emitter emit) async {
     final cur = state;
     if (cur is! HistoryLoaded || !cur.hasMore || cur.loadingMore) return;
-    emit(HistoryLoaded(cur.trips, hasMore: true, loadingMore: true));
+    final f = _filter;
+    emit(HistoryLoaded(cur.trips, filter: f, hasMore: true, loadingMore: true));
     try {
-      final res = await DriverApiService.getTripHistory(page: _page + 1);
+      final res = await _fetch(_page + 1);
       if (res['error'] != null) throw Exception(res['error']);
+      if (f != _filter) return;
       _page++;
-      // A trip that moved up a page between the two calls is not shown twice.
+      // A ride that moved up a page between the two calls is not shown twice.
       final seen = _trips.map((t) => t.id).toSet();
       _trips.addAll(_parse(res).where((t) => t.id.isEmpty || seen.add(t.id)));
-      emit(HistoryLoaded(List.of(_trips), hasMore: res['hasMore'] == true));
+      emit(HistoryLoaded(List.of(_trips), filter: f, hasMore: res['hasMore'] == true));
     } catch (_) {
-      emit(HistoryLoaded(cur.trips, hasMore: true, moreFailed: true));
+      if (f == _filter) emit(HistoryLoaded(cur.trips, filter: f, hasMore: true, moreFailed: true));
     }
   }
 
-  List<TripModel> _parse(Map<String, dynamic> res) {
-      final rides = (res['rides'] as List?) ?? [];
-      return rides.map<TripModel>((raw) {
-        final r = Map<String, dynamic>.from(raw as Map);
-        final total = r['totalFare'] ?? r['fare'] ?? 0;
-        return TripModel(
-          id: r['_id']?.toString() ?? '',
-          userName: (r['riderName'] ?? 'Rider').toString(),
-          pickupAddress: (r['pickupAddress'] ?? '').toString(),
-          dropAddress: (r['dropAddress'] ?? '').toString(),
-          distance: '${r['distance'] ?? 0} km',
-          fare: '₹ $total',
-          date: _fmtDate(r['createdAt']?.toString()),
-          status: (r['status'] ?? '').toString(),
-          paymentMode: (r['paymentMode'] ?? 'cash').toString(),
-          duration: formatMinutes(((r['duration'] ?? 0) as num).round()),
-          rating: ((r['riderRating'] ?? 0) as num).toDouble(),
-          userProfilePicUrl: (r['riderProfilePicUrl'] ?? '').toString(),
-          service: (r['service'] ?? 'taxi').toString(),
-          vehicleType: (r['vehicleType'] ?? '').toString(),
-          tripType: (r['tripType'] ?? 'one_way').toString(),
-          cityFrom: (r['cityFrom'] ?? '').toString(),
-          cityTo: (r['cityTo'] ?? '').toString(),
-          numPassengers: (r['numPassengers'] as num?)?.toInt() ?? 0,
-          driverEarning: (r['driverEarning'] as num?) ?? 0,
-          commission: (r['commissionAmount'] as num?) ?? 0,
-          paymentStatus: (r['paymentStatus'] ?? '').toString(),
-        );
-      }).toList();
-  }
-
-  String _fmtDate(String? iso) {
-    if (iso == null) return '';
-    try {
-      final d = DateTime.parse(iso).toLocal();
-      return '${d.day}/${d.month}/${d.year}, ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-    } catch (_) {
-      return iso;
-    }
-  }
+  List<RideRecord> _parse(Map<String, dynamic> res) =>
+      rideRecordsFrom(res['rides']).where((r) => historyFilterMatches(_filter, r)).toList();
 }

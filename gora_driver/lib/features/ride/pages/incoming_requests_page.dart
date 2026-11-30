@@ -4,6 +4,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../config/app_config.dart';
+import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
@@ -14,6 +15,7 @@ import '../logic/accept_outcome.dart';
 import '../logic/dismissed_requests.dart';
 import '../logic/request_announcement.dart';
 import '../widgets/lower_tier_chip.dart';
+import '../widgets/ride_details_sheet.dart' show paymentModeLabel, paymentModeIcon;
 import '../widgets/voice_guide.dart';
 import '../widgets/swipe_to_confirm.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
@@ -158,8 +160,8 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
       // Re-checked after the await. A refresh already in flight when Accept was
       // pressed comes back after the server has moved the ride out of
       // 'pending' — it used to see an empty feed and close this page under the
-      // accept, leaving the driver on a half-closed "New trip request" screen
-      // (or back home) with the trip accepted on the server.
+      // accept, leaving the driver on a half-closed "New ride request" screen
+      // (or back home) with the ride accepted on the server.
       if (!mounted || _closed || _accepting) return;
       _firstLoaded = true;
       if (models.isEmpty) { _close(); return; }
@@ -229,7 +231,7 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
     // top route — and when something had been pushed above this page (the
     // trip's OTP dialog, another screen), that was what got popped: this page
     // stayed behind, already marked closed and with its last card gone, as an
-    // empty "New trip request" screen nothing could close.
+    // empty "New ride request" screen nothing could close.
     final route = ModalRoute.of(context);
     if (route == null || route.isCurrent) {
       Navigator.pop(context);
@@ -263,8 +265,8 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
         _open(m, active);
         return;
       }
-      _resume(m, const AcceptOutcome(AcceptAction.keepCard,
-          'Could not reach the server — the trip was not accepted. Try again.'));
+      _resume(m, AcceptOutcome(AcceptAction.keepCard,
+          'Could not reach the server — the ride was not accepted. Try again.'.tr));
       return;
     }
     final outcome = acceptOutcome(r);
@@ -398,10 +400,10 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(single || _requests.isEmpty ? 'New trip request' : '${_requests.length} new requests',
+              Text(single || _requests.isEmpty ? 'New ride request'.tr : '{n} new requests'.trf({'n': _requests.length}),
                   style: Cap.title(size: 24)),
               const SizedBox(height: 4),
-              Text('Slide to accept · swipe left to decline',
+              Text('Slide to accept · swipe left to decline'.tr,
                   style: Cap.caption(size: 13)),
               if (_cooldownUntil != null && _cooldownUntil!.isAfter(DateTime.now())) ...[
                 const SizedBox(height: 8),
@@ -436,11 +438,11 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
 
   ({Color color, String label}) _serviceMeta(String s) {
     switch (s) {
-      case 'outstation': return (color: AppColors.orange, label: 'OUTSTATION');
-      case 'rental': return (color: AppColors.primary, label: 'RENTAL');
-      case 'hire_driver': return (color: Colors.indigo, label: 'HIRE DRIVER');
-      case 'delivery': return (color: Colors.teal, label: 'PARCEL');
-      default: return (color: AppColors.primary, label: 'TAXI');
+      case 'outstation': return (color: AppColors.orange, label: 'OUTSTATION'.tr);
+      case 'rental': return (color: Cap.accent, label: 'RENTAL'.tr);
+      case 'hire_driver': return (color: AppColors.dark ? const Color(0xFF8C9EFF) : Colors.indigo, label: 'HIRE DRIVER'.tr);
+      case 'delivery': return (color: Colors.teal, label: 'PARCEL'.tr);
+      default: return (color: Cap.accent, label: 'TAXI'.tr);
     }
   }
 
@@ -461,33 +463,32 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   }
 }
 
-// Fare display: base ride price + tip (e.g. "₹142 + ₹55").
-// Tip is shown in green only when the rider actually added one; otherwise
-// just the ride price is shown.
-Widget _fareWithTip(RideRequestModel r) {
-  final base = r.baseFare > 0 ? r.baseFare : r.totalFareValue;
-  final hasTip = r.tipAmount > 0;
-  return FittedBox(
-    fit: BoxFit.scaleDown,
-    alignment: Alignment.centerLeft,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Text('₹${base.toStringAsFixed(0)}',
-            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 38, color: Cap.ink, letterSpacing: -0.5)),
-        if (hasTip)
-          Text('  + ₹${r.tipAmount.toStringAsFixed(0)} tip',
-              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.green)),
-      ],
+// The card's headline: what the DRIVER gets — never the rider's fare. Two big
+// figures (the rider's "₹142 + ₹55 tip" above a small "You get ≈ ₹118") had
+// drivers reading the rider's price as their own. The tip is the driver's, so
+// it is named under the figure when there is one.
+Widget _earningHeadline(RideRequestModel r) {
+  final est = r.estDriverEarning;
+  final big = est != null ? youGetText(est) : rideFareOnlyText(r.baseFare > 0 ? r.baseFare : r.totalFareValue);
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+    FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(big,
+          key: ValueKey(est != null ? 'you_get_${r.id}' : 'fare_only_${r.id}'),
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 34, letterSpacing: -0.5,
+              color: est != null ? AppColors.green : Cap.ink)),
     ),
-  );
+    if (est != null && r.tipAmount > 0)
+      Text(includesTipText(r.tipAmount),
+          key: ValueKey('tip_${r.id}'),
+          style: Cap.body(size: 13, weight: FontWeight.w800, color: AppColors.green)),
+  ]);
 }
 
 // A single ride-request card, styled after the reference layout:
-// vehicle badge → big fare (+ tip) → pickup/drop route → reject (with a
-// countdown ring) + a brand-coloured Accept button.
+// vehicle badge → the driver's earning (big) → pickup/drop route → reject
+// (with a countdown ring) + a brand-coloured Accept button.
 //
 // The WHOLE card is swipeable: drag it RIGHT to accept, LEFT to reject.
 // Each card also counts down; when it reaches zero it is dismissed locally
@@ -594,7 +595,7 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
           ),
         ),
         Tooltip(
-          message: 'Decline',
+          message: 'Decline'.tr,
           child: Material(
             color: AppColors.red.withValues(alpha: 0.10),
             shape: const CircleBorder(),
@@ -627,7 +628,7 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
         _fire(widget.onReject);
         return false; // parent handles removal / navigation
       },
-      background: _swipeBg(Alignment.centerRight, AppColors.red, Icons.close, 'REJECT'),
+      background: _swipeBg(Alignment.centerRight, AppColors.red, Icons.close, 'REJECT'.tr),
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         clipBehavior: Clip.antiAlias,
@@ -656,14 +657,14 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                     Icon(_vehicleIcon(r.rideType), size: 16, color: Cap.ink),
                     const SizedBox(width: 6),
                     Flexible(
-                      child: Text(_cap(r.rideType.isNotEmpty ? r.rideType : 'Auto'),
+                      child: Text(_cap(r.rideType.isNotEmpty ? r.rideType : 'Auto'.tr),
                           maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: Cap.body(size: 13, weight: FontWeight.w800)),
                     ),
                   ]),
                 ),
               ),
-              // What kind of job this is. A parcel or a 300 km outstation trip
+              // What kind of job this is. A parcel or a 300 km outstation ride
               // must not look like a ride across town.
               if (r.service != 'taxi') ...[
                 const SizedBox(width: 8),
@@ -683,24 +684,17 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                   style: Cap.body(size: 13, weight: FontWeight.w900, color: urgent ? AppColors.red : Cap.muted)),
             ]),
           ),
-          // Big fare + tip, payment mode
+          // The driver's earning (big), then how the rider pays.
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-            child: _fareWithTip(r),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            child: _earningHeadline(r),
           ),
-          if (r.estDriverEarning != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: Text(youGetText(r.estDriverEarning!),
-                  key: ValueKey('you_get_${r.id}'),
-                  style: Cap.body(size: 14.5, weight: FontWeight.w900, color: AppColors.green)),
-            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: _paymentLine(r),
           ),
           // Booked for a lower tier than this driver's own (a Prime SUV driver
-          // taking a Cab ride): the fare above is that tier's.
+          // taking a Cab ride): the earning above is that tier's.
           if (lowerTierRideLabel(r.vehicleTypeName, ownVehicleTypeOf(context)) case final tier?)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -717,23 +711,23 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                 key: ValueKey('booked_for_${r.id}'),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.10),
+                  color: Cap.accent.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+                  border: Border.all(color: Cap.accent.withValues(alpha: 0.35)),
                 ),
                 child: Row(children: [
-                  const Icon(Icons.person_pin_circle_rounded, size: 20, color: AppColors.primary),
+                  Icon(Icons.person_pin_circle_rounded, size: 20, color: Cap.accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(bookedForLabel(r)!,
                         maxLines: 2, overflow: TextOverflow.ellipsis,
-                        style: Cap.body(size: 13.5, weight: FontWeight.w900, color: AppColors.primary)),
+                        style: Cap.body(size: 13.5, weight: FontWeight.w900, color: Cap.accent)),
                   ),
                 ]),
               ),
             ),
           // What the feed knows about the job beyond the fare: the rider's
-          // rating, stops, a round trip and its return, passengers, the rental
+          // rating, stops, a two-way ride and its return, passengers, the rental
           // package, the hire's hours and gearbox, the outstation cities.
           if (requestFacts(r).isNotEmpty)
             Padding(
@@ -787,7 +781,7 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                           decoration: const BoxDecoration(color: AppColors.green, shape: BoxShape.circle)),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(child: _leg('Pickup', _pickupKm(), r.pickupAddress)),
+                    Expanded(child: _leg('Pickup'.tr, _pickupKm(), r.pickupAddress)),
                   ])
                 : IntrinsicHeight(
                     child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -805,9 +799,9 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          _leg('Pickup', _pickupKm(), r.pickupAddress),
+                          _leg('Pickup'.tr, _pickupKm(), r.pickupAddress),
                           const SizedBox(height: 14),
-                          _leg('Drop', _dropKm(), r.dropAddress),
+                          _leg('Drop'.tr, _dropKm(), r.dropAddress),
                         ]),
                       ),
                     ]),
@@ -825,9 +819,8 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                 // an accept is in flight, and _fire runs it exactly once.
                 child: SwipeToConfirm(
                   key: ValueKey('accept_${r.id}'),
-                  label: 'Slide to accept',
+                  label: 'Slide to accept'.tr,
                   tone: SwipeTone.success,
-                  icon: Icons.keyboard_double_arrow_right_rounded,
                   enabled: widget.enabled && !_handled,
                   onConfirm: () async => _fire(widget.onAccept),
                 ),
@@ -857,9 +850,9 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
   Widget _parcelLine(RideRequestModel r) {
     String kg(double w) => w == w.roundToDouble() ? '${w.round()} kg' : '${w.toStringAsFixed(1)} kg';
     final facts = [
-      r.itemType.isNotEmpty ? r.itemType : 'Parcel',
+      r.itemType.isNotEmpty ? r.itemType : 'Parcel'.tr,
       if (r.weightKg > 0) kg(r.weightKg),
-      if (r.packageSize.isNotEmpty) 'Size ${r.packageSize}',
+      if (r.packageSize.isNotEmpty) 'Size {s}'.trf({'s': r.packageSize}),
     ];
     Widget chip(String text, Color color) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -873,8 +866,8 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
         Flexible(child: Text(facts.join(' · '),
             style: Cap.body(size: 13, weight: FontWeight.w700))),
       ]),
-      if (r.isFragile) chip('Fragile', AppColors.orange),
-      if (r.codAmount > 0) chip('COD ₹${r.codAmount.toStringAsFixed(0)}', Colors.teal),
+      if (r.isFragile) chip('Fragile'.tr, AppColors.orange),
+      if (r.codAmount > 0) chip('COD ₹{n}'.trf({'n': r.codAmount.toStringAsFixed(0)}), Colors.teal),
     ]);
   }
 
@@ -894,7 +887,7 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
     return ''; // no location yet → show pickup without a distance heading
   }
 
-  // Trip distance heading (pickup → drop).
+  // Ride distance heading (pickup → drop).
   String _dropKm() {
     final r = widget.ride;
     if (r.distanceKm > 0) return '${r.distanceKm.toStringAsFixed(1)} Km';
@@ -934,14 +927,12 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
 
   Widget _paymentLine(RideRequestModel r) {
     final cash = r.paymentMode == 'cash';
-    final wallet = r.paymentMode == 'wallet';
     final c = cash ? AppColors.green : Cap.accent;
     return Row(children: [
-      Icon(cash ? Icons.payments_outlined : (wallet ? Icons.account_balance_wallet_outlined : Icons.credit_card),
-          size: 16, color: c),
+      Icon(paymentModeIcon(r.paymentMode), size: 16, color: c),
       const SizedBox(width: 6),
       Flexible(
-        child: Text(cash ? 'Cash — collect from rider' : (wallet ? 'Paid via Wallet' : 'Paid Online'),
+        child: Text(paymentModeLabel(r.paymentMode).tr,
             maxLines: 1, overflow: TextOverflow.ellipsis,
             style: Cap.body(size: 12.5, weight: FontWeight.w700, color: c)),
       ),
@@ -994,8 +985,15 @@ final requestRingContext = AudioContext(
   iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
 );
 
-/// "You get ≈ ₹118" — the server's estimate of the driver's part.
-String youGetText(num est) => 'You get ≈ ₹${est.round()}';
+/// "You get ≈ ₹118" — the server's estimate of the driver's part (fare + tip
+/// − commission). The request card's headline.
+String youGetText(num est) => 'You get ≈ ₹{n}'.trf({'n': est.round()});
+
+/// "incl. ₹55 tip", under the earning when the rider added a tip.
+String includesTipText(num tip) => 'incl. ₹{n} tip'.trf({'n': tip.round()});
+
+/// From a server too old to send estDriverEarning: the fare, named as such.
+String rideFareOnlyText(num fare) => 'Ride fare ₹{n}'.trf({'n': fare.round()});
 
 /// One fact on a request card.
 /// "For: Asha (booked by Rahul)" when the rider booked this request for
@@ -1004,8 +1002,8 @@ String? bookedForLabel(RideRequestModel r) {
   if (!r.isForOther) return null;
   final booker = r.userName.trim();
   return booker.isEmpty || booker == 'Rider'
-      ? 'For: ${r.passengerName.trim()}'
-      : 'For: ${r.passengerName.trim()} (booked by $booker)';
+      ? 'For: {name}'.trf({'name': r.passengerName.trim()})
+      : 'For: {name} (booked by {booker})'.trf({'name': r.passengerName.trim(), 'booker': booker});
 }
 
 class RequestFact {
@@ -1016,13 +1014,13 @@ class RequestFact {
   String toString() => text;
 }
 
-String _plural(int n, String one) => n == 1 ? '1 $one' : '$n ${one}s';
+String _plural(int n, String one, String many) => n == 1 ? one.tr : many.trf({'n': n});
 
 /// The extra facts a request card shows, in order.
 List<RequestFact> requestFacts(RideRequestModel r, {DateTime? now}) {
   String when(String iso) {
     final t = DateTime.tryParse(iso)?.toLocal();
-    return t == null ? '' : scheduledLabel(t, now: now).replaceFirst('Scheduled for ', '');
+    return t == null ? '' : scheduledWhen(t, now: now);
   }
   final facts = <RequestFact>[];
   if (r.riderRating > 0) facts.add(RequestFact(Icons.star_rounded, r.riderRating.toStringAsFixed(1)));
@@ -1031,22 +1029,24 @@ List<RequestFact> requestFacts(RideRequestModel r, {DateTime? now}) {
   }
   if (r.tripType == 'round_trip') {
     final back = when(r.returnAt);
-    facts.add(RequestFact(Icons.sync_alt_rounded, back.isEmpty ? 'Round trip' : 'Round trip · back $back'));
+    facts.add(RequestFact(Icons.sync_alt_rounded, back.isEmpty ? 'Two-way'.tr : 'Two-way · back {when}'.trf({'when': back})));
   }
-  if (r.stops.isNotEmpty) facts.add(RequestFact(Icons.more_horiz_rounded, _plural(r.stops.length, 'stop')));
-  if (r.numPassengers > 0) facts.add(RequestFact(Icons.people_alt_outlined, _plural(r.numPassengers, 'passenger')));
+  if (r.stops.isNotEmpty) facts.add(RequestFact(Icons.more_horiz_rounded, _plural(r.stops.length, '1 stop', '{n} stops')));
+  if (r.numPassengers > 0) {
+    facts.add(RequestFact(Icons.people_alt_outlined, _plural(r.numPassengers, '1 passenger', '{n} passengers')));
+  }
   if (r.service == 'rental' && (r.packageHours > 0 || r.packageKm > 0)) {
     facts.add(RequestFact(Icons.timer_outlined, [
-      if (r.packageHours > 0) '${r.packageHours} hr',
-      if (r.packageKm > 0) '${r.packageKm} km',
+      if (r.packageHours > 0) '{n} hr'.trf({'n': r.packageHours}),
+      if (r.packageKm > 0) '{n} km'.trf({'n': r.packageKm}),
     ].join(' · ')));
   }
   if (r.service == 'hire_driver') {
-    if (r.hireTotalHours > 0) facts.add(RequestFact(Icons.timer_outlined, '${r.hireTotalHours} hr hire'));
+    if (r.hireTotalHours > 0) facts.add(RequestFact(Icons.timer_outlined, '{n} hr hire'.trf({'n': r.hireTotalHours})));
     final gear = r.transmission.trim().toLowerCase();
     if (gear.isNotEmpty) {
       facts.add(RequestFact(Icons.settings_outlined,
-          gear.startsWith('auto') ? 'Automatic' : gear.startsWith('man') ? 'Manual' : r.transmission.trim()));
+          gear.startsWith('auto') ? 'Automatic'.tr : gear.startsWith('man') ? 'Manual'.tr : r.transmission.trim()));
     }
   }
   return facts;
@@ -1074,11 +1074,16 @@ bool showsScheduledTime(RideRequestModel r, {DateTime? now}) {
 
 /// After accepting an advance booking.
 String upcomingAcceptedText(DateTime due, {DateTime? now}) =>
-    'Trip accepted for ${scheduledLabel(due, now: now).replaceFirst('Scheduled for ', '')}. '
-    'It is listed on Home as your upcoming trip; you keep getting other requests until an hour before.';
+    'Ride accepted for {when}. It is listed on Home as your upcoming ride; you keep getting other requests until an hour before.'
+        .trf({'when': scheduledWhen(due, now: now)});
 
 /// "Scheduled for Today, 6:30 PM" / "Scheduled for 28 Nov, 9:05 AM".
-String scheduledLabel(DateTime at, {DateTime? now}) {
+String scheduledLabel(DateTime at, {DateTime? now}) =>
+    'Scheduled for {when}'.trf({'when': scheduledWhen(at, now: now)});
+
+/// "Today, 6:30 PM" / "Tomorrow, 12:00 AM" / "28 Nov, 9:05 AM" — the when of
+/// [scheduledLabel] on its own, in the app's language.
+String scheduledWhen(DateTime at, {DateTime? now}) {
   final n = now ?? DateTime.now();
   const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   final h = at.hour == 0 ? 12 : (at.hour > 12 ? at.hour - 12 : at.hour);
@@ -1086,6 +1091,6 @@ String scheduledLabel(DateTime at, {DateTime? now}) {
   final today = DateTime(n.year, n.month, n.day);
   final day = DateTime(at.year, at.month, at.day);
   final diff = day.difference(today).inDays;
-  final date = diff == 0 ? 'Today' : diff == 1 ? 'Tomorrow' : '${at.day} ${m[at.month - 1]}';
-  return 'Scheduled for $date, $time';
+  final date = diff == 0 ? 'Today'.tr : diff == 1 ? 'Tomorrow'.tr : '${at.day} ${m[at.month - 1]}';
+  return '$date, $time';
 }

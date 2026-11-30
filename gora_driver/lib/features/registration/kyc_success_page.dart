@@ -4,6 +4,7 @@ import '../../services/driver_api_service.dart';
 import '../home/pages/home_page.dart';
 import 'rejection_page.dart';
 import 'widgets/status_views.dart';
+import '../../l10n/l10n.dart';
 
 class KycSuccessPage extends StatefulWidget {
   static const route = '/registration/kyc-success';
@@ -60,9 +61,9 @@ class _KycSuccessPageState extends State<KycSuccessPage> with WidgetsBindingObse
   }
 
   @override
-  Widget build(BuildContext context) => const UnderReviewView(
-        title: 'Application submitted',
-        subtitle: 'Thanks! Your application is now under review. This screen will update automatically once you are approved.',
+  Widget build(BuildContext context) => UnderReviewView(
+        title: 'Application submitted'.tr,
+        subtitle: 'Thanks! Your application is now under review. This screen will update automatically once you are approved.'.tr,
         justSubmitted: true,
       );
 }

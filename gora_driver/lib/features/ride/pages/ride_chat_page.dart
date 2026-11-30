@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../l10n/l10n.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 // In-ride chat between the driver and the rider. Polls every 3s.
 // Includes ready-made quick replies from the driver's side.
@@ -102,7 +104,7 @@ class _RideChatPageState extends State<RideChatPage> {
       body: Column(children: [
         Expanded(
           child: _messages.isEmpty
-              ? Center(child: Text('Message ${widget.otherName}', style: TextStyle(color: AppColors.textGrey)))
+              ? Center(child: Text('Message {name}'.trf({'name': widget.otherName}), style: TextStyle(color: AppColors.textGrey)))
               : ListView.builder(
                   controller: _scroll,
                   padding: const EdgeInsets.all(12),
@@ -118,16 +120,17 @@ class _RideChatPageState extends State<RideChatPage> {
             itemCount: _quickReplies.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (_, i) => GestureDetector(
-              onTap: () => _send(_quickReplies[i]),
+              // Sent as shown: in the driver's language.
+              onTap: () => _send(_quickReplies[i].tr),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppColors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.primary.withOpacity(0.3)),
+                  border: Border.all(color: Cap.accent.withOpacity(0.3)),
                 ),
-                child: Text(_quickReplies[i], style: TextStyle(fontSize: 12.5, color: AppColors.primary, fontWeight: FontWeight.w600)),
+                child: Text(_quickReplies[i].tr, style: TextStyle(fontSize: 12.5, color: Cap.accent, fontWeight: FontWeight.w600)),
               ),
             ),
           ),
@@ -142,7 +145,7 @@ class _RideChatPageState extends State<RideChatPage> {
                 textInputAction: TextInputAction.send,
                 onSubmitted: _send,
                 decoration: InputDecoration(
-                  hintText: 'Type a message…',
+                  hintText: 'Type a message…'.tr,
                   filled: true,
                   fillColor: AppColors.cardBg,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -189,9 +192,9 @@ class _RideChatPageState extends State<RideChatPage> {
 /// Why a chat message was not sent. 429: the server allows 20 messages a
 /// minute per sender.
 String chatSendError(Map<String, dynamic> res) {
-  if (res['code'] == 'CHAT_CLOSED') return 'Chat is closed for this trip.';
+  if (res['code'] == 'CHAT_CLOSED') return 'Chat is closed for this ride.'.tr;
   if (res['_status'] == 429 || res['code'] == 'RATE_LIMITED') {
-    return 'You are sending messages too fast. Wait a moment and try again.';
+    return 'You are sending messages too fast. Wait a moment and try again.'.tr;
   }
-  return (res['error'] ?? 'Message not sent').toString();
+  return (res['error'] ?? 'Message not sent'.tr).toString();
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
@@ -19,7 +20,7 @@ class WalletPage extends StatelessWidget {
     return BlocProvider(
       create: (_) => WalletBloc()..add(LoadWalletEvent()),
       child: Scaffold(
-        appBar: blueAppBar('Wallet'),
+        appBar: blueAppBar('Wallet'.tr),
         backgroundColor: Cap.bg,
         body: BlocBuilder<WalletBloc, WalletState>(
           builder: (context, state) {
@@ -57,7 +58,7 @@ class _ErrorView extends StatelessWidget {
         Text(message, textAlign: TextAlign.center, style: Cap.body(size: 14, weight: FontWeight.w700)),
         const SizedBox(height: 14),
         CapButton(
-          label: 'Retry',
+          label: 'Retry'.tr,
           icon: Icons.refresh_rounded,
           height: 46,
           onPressed: () => context.read<WalletBloc>().add(LoadWalletEvent()),
@@ -81,7 +82,7 @@ class _Body extends StatelessWidget {
     if (newBalance == null) return;
     bloc.add(LoadWalletEvent());
     messenger.showSnackBar(SnackBar(
-      content: Text('Money added. Wallet balance ₹${newBalance.toStringAsFixed(2)}'),
+      content: Text('Money added. Wallet balance ₹{b}'.trf({'b': newBalance.toStringAsFixed(2)})),
       backgroundColor: AppColors.green,
     ));
   }
@@ -104,7 +105,7 @@ class _Body extends StatelessWidget {
             Row(children: [
               const Icon(Icons.account_balance_wallet_rounded, size: 18, color: Colors.white70),
               const SizedBox(width: 6),
-              Flexible(child: Text('Available balance', maxLines: 1, overflow: TextOverflow.ellipsis,
+              Flexible(child: Text('Available balance'.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: Cap.overline(size: 11.5, color: Colors.white70).copyWith(letterSpacing: 1.0))),
             ]),
             const SizedBox(height: 10),
@@ -119,8 +120,8 @@ class _Body extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(20)),
-                child: const Text('Recharge to keep receiving trips',
-                    style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                child: Text('Recharge to keep receiving rides'.tr,
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
               ),
             ],
           ]),
@@ -130,7 +131,7 @@ class _Body extends StatelessWidget {
             Row(children: [
               Expanded(
                 child: CapButton(
-                  label: 'Add balance',
+                  label: 'Add balance'.tr,
                   icon: Icons.add_rounded,
                   height: 50,
                   onPressed: () => _addBalance(context),
@@ -139,7 +140,7 @@ class _Body extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: CapButton(
-                  label: 'Withdraw',
+                  label: 'Withdraw'.tr,
                   icon: Icons.north_east_rounded,
                   height: 50,
                   tone: CapButtonTone.outline,
@@ -157,7 +158,7 @@ class _Body extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 24, 4, 10),
           child: Row(children: [
-            Expanded(child: Text('TRANSACTIONS', style: Cap.overline(size: 11.5))),
+            Expanded(child: Text('TRANSACTIONS'.tr, style: Cap.overline(size: 11.5))),
             if (transactions.isNotEmpty) Text('${transactions.length}', style: Cap.caption(size: 13)),
           ]),
         ),
@@ -171,7 +172,7 @@ class _Body extends StatelessWidget {
             child: Column(children: [
               Icon(Icons.receipt_long_outlined, size: 34, color: Cap.muted),
               const SizedBox(height: 8),
-              Text('No transactions yet', style: Cap.body(size: 14, weight: FontWeight.w700)),
+              Text('No transactions yet'.tr, style: Cap.body(size: 14, weight: FontWeight.w700)),
             ]),
           )
         else

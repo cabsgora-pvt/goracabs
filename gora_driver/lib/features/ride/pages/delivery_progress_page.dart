@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart' show Position;
 import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../config/app_config.dart';
+import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
@@ -18,6 +19,7 @@ import '../widgets/otp_dialog.dart';
 import '../widgets/ride_shell.dart';
 import '../widgets/ride_status_strip.dart';
 import '../widgets/swipe_to_confirm.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 // Delivery flow after the pickup-OTP start: collect from the sender, deliver to
 // the receiver (drop OTP). Laid out in the shared RideShell.
@@ -94,7 +96,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     _ping ??= LocationService.liveLocation(
       background: true,
       distanceFilter: 25,
-      notificationText: 'Parcel on its way — tracking distance',
+      notificationText: 'Parcel on its way — tracking distance'.tr,
     ).listen((pos) {
       DriverApiService.deliveryAction(widget.ride.id, {
         'action': 'ping', 'lat': pos.latitude, 'lng': pos.longitude,
@@ -108,7 +110,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     _sigPoints.clear();
     final key = GlobalKey();
     await showDialog(context: context, builder: (dctx) => StatefulBuilder(builder: (dctx, setS) => AlertDialog(
-      title: const Text('Receiver Signature'),
+      title: Text('Receiver Signature'.tr),
       content: RepaintBoundary(key: key,
         child: Container(width: 300, height: 200, color: Colors.grey[100],
           child: GestureDetector(
@@ -120,7 +122,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
             child: CustomPaint(painter: _SigPainter(_sigPoints), size: const Size(300, 200)),
           ))),
       actions: [
-        TextButton(onPressed: () => setS(() => _sigPoints.clear()), child: const Text('Clear')),
+        TextButton(onPressed: () => setS(() => _sigPoints.clear()), child: Text('Clear'.tr)),
         ElevatedButton(onPressed: () async {
           final boundary = key.currentContext!.findRenderObject() as RenderRepaintBoundary;
           final image = await boundary.toImage(pixelRatio: 2);
@@ -132,7 +134,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
           if (!mounted) return;
           setState(() { _signatureUrl = url ?? _signatureUrl; _busy = false; });
           if (url == null) _uploadFailed();
-        }, child: const Text('Save')),
+        }, child: Text('Save'.tr)),
       ])));
   }
 
@@ -146,7 +148,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     try {
       res = await DriverApiService.deliveryAction(widget.ride.id, {'action': 'collected', 'lat': pos?.latitude, 'lng': pos?.longitude});
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     if (res['error'] != null) {
@@ -154,7 +156,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
       // server — and the sender's app — still said the parcel was uncollected.
       setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Could not mark collected: ${res['code'] == null ? res['error'] : rideActionError(res)}'),
+        content: Text('Could not mark collected: {error}'.trf({'error': res['code'] == null ? res['error'] : rideActionError(res)})),
         backgroundColor: AppColors.red));
       return;
     }
@@ -165,19 +167,20 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
 
   Future<void> _markFailed() async {
     _arrivalHint.dismiss();
+    // Sent in English (the server stores it); shown translated.
     final reasons = ['Receiver unavailable', 'Wrong address', 'Receiver refused', 'Could not contact'];
     final reason = await showDialog<String>(context: context, builder: (dctx) => SimpleDialog(
-      title: const Text('Return to Sender — reason'),
-      children: reasons.map((x) => SimpleDialogOption(onPressed: () => Navigator.pop(dctx, x), child: Text(x))).toList()));
+      title: Text('Return to Sender — reason'.tr),
+      children: reasons.map((x) => SimpleDialogOption(onPressed: () => Navigator.pop(dctx, x), child: Text(x.tr))).toList()));
     if (reason == null || !mounted) return;
     // A failed delivery needs a photo (the door, the address board …): the
     // server refuses one without it (PHOTO_REQUIRED).
     final go = await showDialog<bool>(context: context, builder: (dctx) => AlertDialog(
-      title: const Text('Photo needed'),
-      content: const Text('Take a photo at the drop point (door, building or address board) as proof.'),
+      title: Text('Photo needed'.tr),
+      content: Text('Take a photo at the drop point (door, building or address board) as proof.'.tr),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
-        ElevatedButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('Take photo')),
+        TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Cancel'.tr)),
+        ElevatedButton(onPressed: () => Navigator.pop(dctx, true), child: Text('Take photo'.tr)),
       ],
     ));
     if (go != true || !mounted) return;
@@ -188,7 +191,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     try {
       res = await DriverApiService.deliveryAction(widget.ride.id, {'action': 'failed', 'reason': reason, 'photoUrl': photo});
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -216,8 +219,8 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     } catch (_) {
       x = null;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Could not open the camera'), backgroundColor: AppColors.red));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Could not open the camera'.tr), backgroundColor: AppColors.red));
       }
     }
     if (x == null || !mounted) return null;
@@ -231,7 +234,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
 
   void _uploadFailed() {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(DriverApiService.lastUploadError ?? 'Upload failed — try again'),
+      content: Text(DriverApiService.lastUploadError ?? 'Upload failed — try again'.tr),
       backgroundColor: AppColors.red));
   }
 
@@ -254,7 +257,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     // /complete's cashToCollect must not ask for the fare a second time.
     await _withBusy(() => collectAndSettle(context, ride: widget.ride, cashDue: 0, cashInHand: true,
       afterSettleNote: cod > 0
-          ? 'COD ₹${cod.toStringAsFixed(0)} recorded — deducted from your wallet and paid to the sender'
+          ? 'COD ₹{n} recorded — deducted from your wallet and paid to the sender'.trf({'n': cod.toStringAsFixed(0)})
           : null));
   }
 
@@ -271,24 +274,25 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
 
   Future<void> _deliver() async {
     if (_proofPhoto == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Capture proof-of-delivery photo first')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Capture proof-of-delivery photo first'.tr)));
       return;
     }
     _arrivalHint.dismiss();
     if (_dropOtpLocked) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text(otpLockedMessage), backgroundColor: AppColors.red, duration: Duration(seconds: 6)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(otpLockedMessage.tr), backgroundColor: AppColors.red, duration: const Duration(seconds: 6)));
       return;
     }
+    // The receiver's own per-parcel code (not the sender's ride PIN).
     final otp = await OtpDialog.show(context,
-        title: 'Enter Delivery OTP', label: 'OTP from Receiver', hint: 'e.g. 4821', action: 'Deliver');
+        title: 'Enter Delivery OTP'.tr, label: 'Ask the receiver for their 4-digit OTP'.tr, action: 'Deliver'.tr);
     if (otp == null || otp.isEmpty || !mounted) return;
     setState(() => _busy = true);
     Map<String, dynamic> res;
     try {
       res = await DriverApiService.deliveryAction(widget.ride.id, {'action': 'deliver', 'dropOtp': otp, 'proofPhoto': _proofPhoto, 'signature': _signatureUrl});
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     if (res['error'] != null) {
@@ -368,19 +372,19 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
         // parcel in hand: "collect the parcel" would only be noise.
         if (!_collected && widget.collectOnOpen) return;
         _arrivalHint.show(context, _collected
-            ? 'You have reached the receiver — capture proof and enter the OTP'
-            : 'You have reached the sender — collect the parcel');
+            ? 'You have reached the receiver — capture proof and enter the OTP'.tr
+            : 'You have reached the sender — collect the parcel'.tr);
       },
-      phase: finishing ? 'PARCEL · FINISHING' : (_collected ? 'PARCEL · TO RECEIVER' : 'PARCEL · TO SENDER'),
+      phase: (finishing ? 'PARCEL · FINISHING' : (_collected ? 'PARCEL · TO RECEIVER' : 'PARCEL · TO SENDER')).tr,
       // The COD reminder — the thing the driver must not forget at the door —
       // lives in the always-visible strip, not in anything that scrolls.
       status: RideStatusStrip(
-        phase: finishing ? 'Finishing' : (_collected ? 'To receiver' : 'To sender'),
+        phase: (finishing ? 'Finishing' : (_collected ? 'To receiver' : 'To sender')).tr,
         accruing: finishing ? null : r.codAmount,
-        accruingLabel: 'COD to collect',
+        accruingLabel: 'COD to collect'.tr,
         metrics: [
-          RideStatusMetric(Icons.inventory_2_outlined, r.itemType.isNotEmpty ? r.itemType : 'Parcel'),
-          if (r.isFragile) const RideStatusMetric(Icons.warning_amber, 'Fragile', warn: true),
+          RideStatusMetric(Icons.inventory_2_outlined, r.itemType.isNotEmpty ? r.itemType : 'Parcel'.tr),
+          if (r.isFragile) RideStatusMetric(Icons.warning_amber, 'Fragile'.tr, warn: true),
         ],
       ),
       // The person at the door is the one the driver needs to reach.
@@ -390,16 +394,16 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
         if (r.codAmount > 0 && !finishing) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: AppColors.orange.withOpacity(0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.orange)),
           child: Row(children: [const Icon(Icons.payments, color: AppColors.orange), const SizedBox(width: 10),
-            Expanded(child: Text('COLLECT ₹${r.codAmount.toStringAsFixed(0)} CASH from receiver', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.orange)))])),
-        _card('Parcel', [
-          _line(Icons.inventory_2, 'Item', r.itemType.isNotEmpty ? r.itemType : 'Parcel'),
+            Expanded(child: Text('COLLECT ₹{n} CASH from receiver'.trf({'n': r.codAmount.toStringAsFixed(0)}), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.orange)))])),
+        _card('Parcel'.tr, [
+          _line(Icons.inventory_2, 'Item'.tr, r.itemType.isNotEmpty ? r.itemType : 'Parcel'.tr),
           // No weight is asked for any more (weightKg 0): then no Weight row
           // at all. Older parcels keep theirs, with the decimal they were
           // booked with — 0.5 kg used to round to "1 kg", 0.4 kg to "0 kg".
-          if (r.weightKg > 0) _line(Icons.fitness_center, 'Weight',
+          if (r.weightKg > 0) _line(Icons.fitness_center, 'Weight'.tr,
               r.weightKg == r.weightKg.roundToDouble() ? '${r.weightKg.round()} kg' : '${r.weightKg.toStringAsFixed(1)} kg'),
-          if (r.packageSize.isNotEmpty) _line(Icons.straighten, 'Size', r.packageSize),
-          if (r.isFragile) _line(Icons.warning_amber, 'Care', 'FRAGILE — handle carefully'),
+          if (r.packageSize.isNotEmpty) _line(Icons.straighten, 'Size'.tr, r.packageSize),
+          if (r.isFragile) _line(Icons.warning_amber, 'Care'.tr, 'FRAGILE — handle carefully'.tr),
         ]),
         // Sender's parcel photos
         if (r.parcelPhotos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: SizedBox(height: 72,
@@ -410,14 +414,14 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
         // button (RideShell's `contact`) already reaches this same person by
         // number, without leaving the digits sitting in plain text where a
         // screenshot or a glance at the driver's phone could pick them up.
-        _card('Sender', [
-          _line(Icons.person_outline, 'Name', sender.name),
-          _line(Icons.radio_button_checked, 'Pickup', r.pickupAddress),
+        _card('Sender'.tr, [
+          _line(Icons.person_outline, 'Name'.tr, sender.name),
+          _line(Icons.radio_button_checked, 'Pickup'.tr, r.pickupAddress),
         ]),
         const SizedBox(height: 10),
-        _card('Receiver', [
-          _line(Icons.person, 'Name', r.receiverName.isNotEmpty ? r.receiverName : '—'),
-          _line(Icons.location_on, 'Drop', r.dropAddress),
+        _card('Receiver'.tr, [
+          _line(Icons.person, 'Name'.tr, r.receiverName.isNotEmpty ? r.receiverName : '—'),
+          _line(Icons.location_on, 'Drop'.tr, r.dropAddress),
         ]),
         if (_proofPhoto != null) Padding(padding: const EdgeInsets.only(top: 10), child: ClipRRect(borderRadius: BorderRadius.circular(8),
           child: Image.network(_proofPhoto!, height: 120, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()))),
@@ -425,9 +429,8 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
       actions: finishing
           ? [
               SwipeToConfirm(
-                label: 'Swipe to finish the delivery',
+                label: 'Swipe to finish the delivery'.tr,
                 tone: SwipeTone.success,
-                icon: Icons.check_circle_outline,
                 enabled: !_busy,
                 onConfirm: _pricedEarlier && _priced == null ? _finishEarlier : _collectAndSettle,
               ),
@@ -437,9 +440,8 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
                   // Swipe: unlike the final hand-over, collection has no OTP behind
                   // it, so one accidental tap would mark a parcel in transit that is not.
                   SwipeToConfirm(
-                    label: 'Swipe once parcel is collected',
+                    label: 'Swipe once parcel is collected'.tr,
                     tone: SwipeTone.success,
-                    icon: Icons.inventory_2_rounded,
                     enabled: !_busy,
                     onConfirm: _markCollected,
                   ),
@@ -449,14 +451,14 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
                     Expanded(child: _evidenceButton(
                       done: _proofPhoto != null,
                       icon: Icons.camera_alt,
-                      label: _proofPhoto != null ? 'Photo taken' : 'Proof photo',
+                      label: _proofPhoto != null ? 'Photo taken'.tr : 'Proof photo'.tr,
                       onTap: _captureProof,
                     )),
                     const SizedBox(width: 8),
                     Expanded(child: _evidenceButton(
                       done: _signatureUrl != null,
                       icon: Icons.draw,
-                      label: _signatureUrl != null ? 'Signed' : 'Signature',
+                      label: _signatureUrl != null ? 'Signed'.tr : 'Signature'.tr,
                       onTap: _captureSignature,
                     )),
                   ]),
@@ -464,11 +466,11 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
                   SizedBox(width: double.infinity, child: ElevatedButton(
                     style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 50)),
                     onPressed: _busy ? null : _deliver,
-                    child: Text(_busy ? 'Verifying…' : 'Delivered — enter receiver OTP',
+                    child: Text(_busy ? 'Verifying…'.tr : 'Delivered — enter receiver OTP'.tr,
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)))),
                   TextButton.icon(onPressed: _busy ? null : _markFailed,
                     icon: const Icon(Icons.assignment_return, size: 16, color: AppColors.red),
-                    label: const Text('Receiver unavailable — return to sender', style: TextStyle(color: AppColors.red, fontSize: 13))),
+                    label: Text('Receiver unavailable — return to sender'.tr, style: const TextStyle(color: AppColors.red, fontSize: 13))),
                 ],
     );
   }
@@ -476,12 +478,12 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
   Widget _evidenceButton({required bool done, required IconData icon, required String label, required VoidCallback onTap}) =>
       OutlinedButton.icon(
         onPressed: _busy ? null : onTap,
-        icon: Icon(done ? Icons.check_circle : icon, size: 18, color: done ? AppColors.green : AppColors.primary),
+        icon: Icon(done ? Icons.check_circle : icon, size: 18, color: done ? AppColors.green : Cap.accent),
         label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, color: done ? AppColors.green : AppColors.primary)),
+          style: TextStyle(fontSize: 13, color: done ? AppColors.green : Cap.accent)),
         style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44),
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          side: BorderSide(color: done ? AppColors.green : AppColors.primary)),
+          side: BorderSide(color: done ? AppColors.green : Cap.accent)),
       );
 
   Widget _card(String title, List<Widget> rows) => Container(

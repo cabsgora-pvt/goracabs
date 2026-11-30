@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/session.dart';
+import '../../../l10n/l10n.dart';
 
 // Events
 //
@@ -117,7 +118,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
             return;
           } else if (status == 'rejected') {
             emit(RejectionState(
-              driverData['rejectionReason'] as String? ?? 'Application rejected.',
+              driverData['rejectionReason'] as String? ?? 'Application rejected.'.tr,
               driver: driverData,
             ));
             return;

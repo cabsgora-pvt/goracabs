@@ -20,7 +20,7 @@ import 'ride_shell_test.dart' as shell;
 // ─────────────────────────────────────────────────────────────────────────────
 
 bool _folded() =>
-    find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Show trip details').evaluate().isNotEmpty;
+    find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Show ride details').evaluate().isNotEmpty;
 
 double _mapBottom(WidgetTester tester) => tester.widget<NavMapPanel>(find.byType(NavMapPanel)).bottomInset;
 

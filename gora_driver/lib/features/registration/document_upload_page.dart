@@ -10,6 +10,7 @@ import '../../services/driver_api_service.dart';
 import '../../services/token_store.dart';
 import 'document_detail_page.dart';
 import 'kyc_success_page.dart';
+import '../../l10n/l10n.dart';
 
 // Documents asked for at registration. The admin manages the list
 // (GET /document-types); this is the fallback when that call fails or is
@@ -145,7 +146,7 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
     final missing = _required.where((s) => !_done(s)).toList();
     if (missing.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Please complete: ${missing.first.name}'), backgroundColor: AppColors.orange),
+        SnackBar(content: Text('Please complete: {name}'.trf({'name': missing.first.name.tr})), backgroundColor: AppColors.orange),
       );
       return;
     }
@@ -180,7 +181,7 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
         Navigator.pushNamedAndRemoveUntil(context, KycSuccessPage.route, (_) => false);
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.red));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: {e}'.trf({'e': e})), backgroundColor: AppColors.red));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -191,12 +192,12 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
     final total = _required.length;
     return RegStepScaffold(
       step: CapRegSteps.documents,
-      stepLabel: 'Documents',
-      title: 'Upload your documents',
-      subtitle: 'Clear, uncropped photos help us approve you faster.',
+      stepLabel: 'Documents'.tr,
+      title: 'Upload your documents'.tr,
+      subtitle: 'Clear, uncropped photos help us approve you faster.'.tr,
       heroExtra: _progressCard(total),
       bottom: RegCta(
-        label: _allComplete ? 'Submit documents' : 'Complete all required documents to continue',
+        label: _allComplete ? 'Submit documents'.tr : 'Complete all required documents to continue'.tr,
         loading: _submitting,
         onPressed: _allComplete && !_loadingSpecs ? _submit : null,
       ),
@@ -208,7 +209,7 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
               key: const ValueKey('doc_submit_error'),
               icon: Icons.error_outline_rounded,
               tone: CapTone.danger,
-              title: "We couldn't submit your application yet",
+              title: "We couldn't submit your application yet".tr,
               text: _error!,
             ),
           ),
@@ -246,10 +247,10 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('$_completed of $total required uploaded',
+            Text('{done} of {total} required uploaded'.trf({'done': _completed, 'total': total}),
                 style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w800)),
             const SizedBox(height: 3),
-            Text(_allComplete ? 'All set. Submit when you are ready.' : 'Tap a document below to add it.',
+            Text(_allComplete ? 'All set. Submit when you are ready.'.tr : 'Tap a document below to add it.'.tr,
                 style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12.5, fontWeight: FontWeight.w500)),
           ]),
         ),
@@ -278,12 +279,12 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
             RegIconBadge(icon: _categoryLook(cat).$1, color: _categoryLook(cat).$2, size: 28),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(kDocCategoryTitles[cat] ?? 'Other',
+              child: Text((kDocCategoryTitles[cat] ?? 'Other').tr,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Cap.body(size: 14.5, weight: FontWeight.w800)),
             ),
-            Text('${specs.where(_done).length}/${specs.length} done',
+            Text('{done}/{total} done'.trf({'done': specs.where(_done).length, 'total': specs.length}),
                 style: Cap.caption(size: 12, color: Cap.muted).copyWith(fontWeight: FontWeight.w700)),
           ]),
         ),
@@ -367,10 +368,10 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(spec.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      Text(spec.name.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: Cap.body(size: 15, weight: FontWeight.w800)),
                       const SizedBox(height: 2),
-                      Text(done ? (d.number.isNotEmpty ? d.number : 'Completed') : _requirementHint(spec),
+                      Text(done ? (d.number.isNotEmpty ? d.number : 'Completed'.tr) : _requirementHint(spec),
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 12)),
                       const SizedBox(height: 6),
                       // Only what this screen actually knows: nothing is
@@ -385,7 +386,7 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
                         ),
                         child: _DocChip(
                           key: ValueKey(done),
-                          label: done ? 'Uploaded' : (spec.required ? 'Required' : 'Optional'),
+                          label: done ? 'Uploaded'.tr : (spec.required ? 'Required'.tr : 'Optional'.tr),
                           color: done ? Cap.green : (spec.required ? RegPalette.orange : Cap.muted),
                           icon: done ? Icons.check_circle_rounded : (spec.required ? Icons.upload_rounded : null),
                         ),
@@ -408,10 +409,10 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
   }
 
   String _requirementHint(DocSpec s) {
-    final parts = <String>[if (s.needsNumber) 'Number', s.frontLabel];
-    if (s.needsBack) parts.add(s.backLabel);
-    if (s.needsExpiry) parts.add('Expiry');
-    return 'Needs: ${parts.join(", ")}';
+    final parts = <String>[if (s.needsNumber) 'Number'.tr, s.frontLabel.tr];
+    if (s.needsBack) parts.add(s.backLabel.tr);
+    if (s.needsExpiry) parts.add('Expiry'.tr);
+    return 'Needs: {list}'.trf({'list': parts.join(', ')});
   }
 }
 

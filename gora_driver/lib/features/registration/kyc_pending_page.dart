@@ -4,6 +4,7 @@ import '../../services/driver_api_service.dart';
 import '../home/pages/home_page.dart';
 import 'rejection_page.dart';
 import 'widgets/status_views.dart';
+import '../../l10n/l10n.dart';
 
 class KycPendingPage extends StatefulWidget {
   static const route = '/registration/kyc-pending';
@@ -59,9 +60,9 @@ class _KycPendingPageState extends State<KycPendingPage> with WidgetsBindingObse
   }
 
   @override
-  Widget build(BuildContext context) => const UnderReviewView(
-        title: 'Application under review',
-        subtitle: 'Your KYC application has been submitted and is being reviewed by our team.',
+  Widget build(BuildContext context) => UnderReviewView(
+        title: 'Application under review'.tr,
+        subtitle: 'Your KYC application has been submitted and is being reviewed by our team.'.tr,
         justSubmitted: false,
       );
 }

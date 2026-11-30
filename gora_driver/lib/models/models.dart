@@ -116,6 +116,9 @@ class RideRequestModel {
   /// higher-tier driver who takes lower-tier rides gets ones booked for a
   /// type other than their own (see lowerTierRideLabel).
   final String vehicleTypeName;
+  /// What the rider asked for, by name ("Pet friendly", "Extra luggage") —
+  /// /rides/driver/active `preferences` (v1.8). Empty when none / older server.
+  final List<String> preferences;
 
   /// The rider booked this trip for someone else and named them.
   bool get isForOther => bookingFor == 'other' && passengerName.trim().isNotEmpty;
@@ -173,6 +176,7 @@ class RideRequestModel {
     this.passengerName = '',
     this.passengerPhone = '',
     this.vehicleTypeName = '',
+    this.preferences = const [],
   });
 
   // Build a request model from a pending-request JSON row (backend /rides/driver/pending)
@@ -245,7 +249,26 @@ class RideRequestModel {
       passengerName: r['bookingFor'] == 'other' ? (r['passengerName'] ?? '').toString() : '',
       passengerPhone: r['bookingFor'] == 'other' ? (r['passengerPhone'] ?? '').toString() : '',
       vehicleTypeName: (r['vehicleType'] ?? '').toString().trim(),
+      preferences: preferenceNamesOf(r['preferences']),
     );
+  }
+
+  /// The names of a ride's preferences: {key, name} maps from /active, or bare
+  /// keys ("extra_luggage" → "Extra luggage") from anything older.
+  static List<String> preferenceNamesOf(dynamic v) {
+    if (v is! List) return const [];
+    final out = <String>[];
+    for (final e in v) {
+      String name = '';
+      if (e is Map) {
+        name = (e['name'] ?? e['key'] ?? '').toString().trim();
+      } else if (e != null) {
+        final k = e.toString().trim().replaceAll('_', ' ');
+        name = k.isEmpty ? '' : k[0].toUpperCase() + k.substring(1);
+      }
+      if (name.isNotEmpty && !out.contains(name)) out.add(name);
+    }
+    return out;
   }
 
   /// When this job is due: the latest of scheduledAt, departureAt (outstation

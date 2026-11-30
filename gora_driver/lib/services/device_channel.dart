@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/l10n.dart';
 
 /// The app's own Android hooks (MainActivity.kt, channel "gora/device").
 /// Every call is best-effort: no platform (tests, iOS) means nothing happens.
@@ -67,14 +68,14 @@ class BatteryOptimisation {
       final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('Keep ride alerts on'),
-          content: const Text(
+          title: Text('Keep ride alerts on'.tr),
+          content: Text(
             'Your phone may pause Gora Captain in the background to save battery, '
             'and then new ride requests do not ring while the screen is off.\n\n'
-            'Allow Gora Captain to run without battery restrictions?'),
+            'Allow Gora Captain to run without battery restrictions?'.tr),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
-            ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('Allow')),
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Not now'.tr)),
+            ElevatedButton(onPressed: () => Navigator.pop(c, true), child: Text('Allow'.tr)),
           ],
         ),
       );

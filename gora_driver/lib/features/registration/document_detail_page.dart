@@ -8,6 +8,7 @@ import '../../services/token_store.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_step_scaffold.dart';
 import 'widgets/reg_ui.dart';
+import '../../l10n/l10n.dart';
 
 // Describes one registration document and which fields it needs.
 class DocSpec {
@@ -118,14 +119,14 @@ Future<ImageSource?> pickPhotoSource(BuildContext context) => showModalBottomShe
       ListTile(
         key: const ValueKey('photo_source_camera'),
         leading: const Icon(Icons.photo_camera_outlined),
-        title: const Text('Take a photo'),
-        subtitle: const Text('Recommended — place the document flat, in good light'),
+        title: Text('Take a photo'.tr),
+        subtitle: Text('Recommended — place the document flat, in good light'.tr),
         onTap: () => Navigator.pop(c, ImageSource.camera),
       ),
       ListTile(
         key: const ValueKey('photo_source_gallery'),
         leading: const Icon(Icons.photo_library_outlined),
-        title: const Text('Choose from gallery'),
+        title: Text('Choose from gallery'.tr),
         onTap: () => Navigator.pop(c, ImageSource.gallery),
       ),
       const SizedBox(height: 8),
@@ -167,13 +168,13 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
       if (url == null) {
         // Keep the photo that was there; say why this one did not go up.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(DriverApiService.lastUploadError ?? 'Upload failed'), backgroundColor: AppColors.red));
+          content: Text(DriverApiService.lastUploadError ?? 'Upload failed'.tr), backgroundColor: AppColors.red));
       } else {
         setState(() => front ? _frontUrl = url : _backUrl = url);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload failed: $e'), backgroundColor: AppColors.red));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload failed: {e}'.trf({'e': e})), backgroundColor: AppColors.red));
       }
     } finally {
       if (mounted) setState(() => front ? _frontBusy = false : _backBusy = false);
@@ -203,15 +204,15 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
           ),
           Flexible(
             child: Container(
-              color: Colors.white,
+              color: Cap.surface,
               child: InteractiveViewer(
                 child: Image.network(
                   url,
                   headers: imageHeadersFor(url),
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const Padding(padding: EdgeInsets.all(40), child: Text('Could not load image')),
+                  errorBuilder: (_, __, ___) => Padding(padding: const EdgeInsets.all(40), child: Text('Could not load image'.tr, style: Cap.body())),
                   loadingBuilder: (_, child, progress) =>
-                      progress == null ? child : const Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator(color: AppColors.primary)),
+                      progress == null ? child : Padding(padding: const EdgeInsets.all(40), child: CircularProgressIndicator(color: Cap.accent)),
                 ),
               ),
             ),
@@ -229,10 +230,10 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
 
   void _save() {
     final s = widget.spec;
-    if (s.needsNumber && _number.text.trim().isEmpty) return _err('Please enter the ${s.numberLabel}');
-    if ((_frontUrl ?? '').isEmpty) return _err('Please upload the photo: ${s.frontLabel}');
-    if (s.needsBack && (_backUrl ?? '').isEmpty) return _err('Please upload the photo: ${s.backLabel}');
-    if (s.needsExpiry && _expiry == null) return _err('Please select the expiry date');
+    if (s.needsNumber && _number.text.trim().isEmpty) return _err('Please enter the {field}'.trf({'field': s.numberLabel.tr}));
+    if ((_frontUrl ?? '').isEmpty) return _err('Please upload the photo: {side}'.trf({'side': s.frontLabel.tr}));
+    if (s.needsBack && (_backUrl ?? '').isEmpty) return _err('Please upload the photo: {side}'.trf({'side': s.backLabel.tr}));
+    if (s.needsExpiry && _expiry == null) return _err('Please select the expiry date'.tr);
     Navigator.pop(context, DocData(
       number: s.needsNumber ? _number.text.trim() : '',
       expiry: _expiry == null ? '' : fmtDate(_expiry!), // dd-MM-yyyy
@@ -250,10 +251,10 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     // the document's name is the page title. Fields are unchanged.
     return RegStepScaffold(
       step: CapRegSteps.documents,
-      stepLabel: 'Documents',
-      title: s.name,
-      subtitle: 'Add the details and a clear photo of this document.',
-      bottom: RegCta(label: 'Save', trailing: Icons.check_rounded, onPressed: _save),
+      stepLabel: 'Documents'.tr,
+      title: s.name.tr,
+      subtitle: 'Add the details and a clear photo of this document.'.tr,
+      bottom: RegCta(label: 'Save'.tr, trailing: Icons.check_rounded, onPressed: _save),
       children: [
         // The admin's instructions for this document.
         if (s.description.isNotEmpty)
@@ -293,7 +294,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
             Row(children: [
               const RegIconBadge(icon: Icons.photo_camera_back_rounded, color: RegPalette.green, size: 32),
               const SizedBox(width: 10),
-              Expanded(child: Text('Upload a clear photo', style: Cap.body(size: 14, weight: FontWeight.w800))),
+              Expanded(child: Text('Upload a clear photo'.tr, style: Cap.body(size: 14, weight: FontWeight.w800))),
             ]),
             const SizedBox(height: 10),
             Wrap(spacing: 6, runSpacing: 6, children: [
@@ -304,7 +305,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     const Icon(Icons.check_circle_rounded, size: 14, color: Cap.green),
                     const SizedBox(width: 5),
-                    Flexible(child: Text(tip, style: Cap.caption(size: 12, color: Cap.ink))),
+                    Flexible(child: Text(tip.tr, style: Cap.caption(size: 12, color: Cap.ink))),
                   ]),
                 ),
             ]),
@@ -312,27 +313,27 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
         ),
         if (s.needsNumber)
           RegField(
-            label: s.numberLabel,
+            label: s.numberLabel.tr,
             required: true,
             child: TextField(
               controller: _number,
               textCapitalization: TextCapitalization.characters,
               style: Cap.body(size: 15.5, weight: FontWeight.w700).copyWith(letterSpacing: 0.8),
-              decoration: regInput(hint: 'Enter ${s.numberLabel}', icon: Icons.tag_rounded),
+              decoration: regInput(hint: 'Enter {field}'.trf({'field': s.numberLabel.tr}), icon: Icons.tag_rounded),
             ),
           ),
         // Expiry (insurance)
         if (s.needsExpiry)
           Padding(
             padding: const EdgeInsets.only(bottom: 18),
-            child: DateField(label: 'Expiry Date', value: _expiry, hint: 'Select expiry date (dd-mm-yyyy)', onTap: _pickExpiry),
+            child: DateField(label: 'Expiry Date'.tr, value: _expiry, hint: 'Select expiry date (dd-mm-yyyy)'.tr, onTap: _pickExpiry),
           ),
         // Images
-        _imageTile(s.frontLabel, _frontUrl, _frontBusy, () => _pick(true), () => _remove(true)),
+        _imageTile(s.frontLabel.tr, _frontUrl, _frontBusy, () => _pick(true), () => _remove(true)),
         if (s.needsBack)
           Padding(
             padding: const EdgeInsets.only(top: 18),
-            child: _imageTile(s.backLabel, _backUrl, _backBusy, () => _pick(false), () => _remove(false)),
+            child: _imageTile(s.backLabel.tr, _backUrl, _backBusy, () => _pick(false), () => _remove(false)),
           ),
       ],
     );
@@ -367,7 +368,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
             child: TextButton.icon(
               onPressed: onPick,
               icon: Icon(Icons.photo_camera_outlined, size: 18, color: Cap.accent),
-              label: Text('Retake', style: Cap.body(size: 13, weight: FontWeight.w700, color: Cap.accent)),
+              label: Text('Retake'.tr, style: Cap.body(size: 13, weight: FontWeight.w700, color: Cap.accent)),
               style: TextButton.styleFrom(
                 backgroundColor: Cap.accent.withValues(alpha: 0.08),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -380,7 +381,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
             child: TextButton.icon(
               onPressed: onRemove,
               icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.red),
-              label: Text('Remove', style: Cap.body(size: 13, weight: FontWeight.w700, color: AppColors.red)),
+              label: Text('Remove'.tr, style: Cap.body(size: 13, weight: FontWeight.w700, color: AppColors.red)),
               style: TextButton.styleFrom(
                 backgroundColor: AppColors.red.withValues(alpha: 0.08),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -414,9 +415,9 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
           child: Stack(fit: StackFit.expand, children: [
             Image.network(src, headers: imageHeadersFor(src), fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Center(child: Icon(Icons.broken_image_rounded, color: Cap.muted, size: 36))),
-            const Positioned(
+            Positioned(
               top: 10, left: 10,
-              child: RegPopIn(child: CapChip('Uploaded', color: AppColors.green, icon: Icons.check_circle_rounded, solid: true)),
+              child: RegPopIn(child: CapChip('Uploaded'.tr, color: AppColors.green, icon: Icons.check_circle_rounded, solid: true)),
             ),
             Positioned(
               top: 10, right: 10,
@@ -445,7 +446,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
             child: const Icon(Icons.photo_camera_rounded, color: Colors.white, size: 26),
           ),
           const SizedBox(height: 12),
-          Text('Tap to upload', style: Cap.body(size: 14, weight: FontWeight.w800)),
+          Text('Tap to upload'.tr, style: Cap.body(size: 14, weight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 12)),
         ]),

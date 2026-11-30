@@ -251,7 +251,7 @@ void main() {
       const insurance = DocSpec(key: 'insurance', name: 'Vehicle Insurance', numberLabel: 'Insurance Number');
       final cases = <(Widget, Object?, int)>[
         (const PersonalDetailsPage(), {'phone': '9876543210'}, 1),
-        (FaceCaptureChrome(stepIndex: 0, stepShort: 'Look straight', instruction: 'Look straight', onCapture: () {}), null, 2),
+        (FaceCaptureChrome(instruction: 'Look straight at the camera', onCapture: () {}), null, 2),
         (const VehicleSelectionPage(), null, 3),
         (const VehicleDetailsPage(), {'vehicle': {'_id': 'v3', 'name': 'Cab'}}, 3),
         (const DocumentUploadPage(), null, 4),
@@ -326,8 +326,8 @@ void main() {
         description: 'Upload the current policy. The vehicle number must be visible on the first page.');
     final pages = <String, (Widget Function(), Object?)>{
       'PersonalDetails': (() => const PersonalDetailsPage(), {'phone': '9876543210'}),
-      'FaceCaptureChrome': (() => FaceCaptureChrome(stepIndex: 3, stepShort: 'Tilt your head',
-          instruction: 'Tilt your head up or down slightly', error: 'No single clear face found.', onCapture: () {}), null),
+      'FaceCaptureChrome': (() => FaceCaptureChrome(
+          instruction: 'Look straight at the camera', error: 'Only your face should be in the photo.', onCapture: () {}), null),
       'VehicleSelection': (() => const VehicleSelectionPage(), null),
       'VehicleDetails': (() => const VehicleDetailsPage(),
           {'vehicle': {'_id': 'v7', 'name': 'Cab Premium SUV 7 Seater Extra Long Wheelbase', 'imageUrl': '/uploads/x.png'}}),

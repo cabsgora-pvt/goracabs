@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../services/location_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../l10n/l10n.dart';
 
 /// Set once the driver has seen the disclosure and chosen, so going online
 /// does not ask every time. Device setting: kept across logins.
@@ -46,8 +47,8 @@ class BackgroundLocationDisclosurePage extends StatelessWidget {
   const BackgroundLocationDisclosurePage({super.key});
 
   static const body =
-      'Gora Captain collects your location to match you with nearby trip requests and '
-      'to share your live position with riders during a trip — even when the app is '
+      'Gora Captain collects your location to match you with nearby ride requests and '
+      'to share your live position with riders during a ride — even when the app is '
       'closed or not in use, while you are online.\n\n'
       'Your location is not collected while you are offline. You can go offline, or '
       'change this permission in Settings, at any time.';
@@ -62,24 +63,24 @@ class BackgroundLocationDisclosurePage extends StatelessWidget {
           const SizedBox(height: 24),
           Icon(Icons.location_on_rounded, size: 64, color: Cap.orange),
           const SizedBox(height: 20),
-          Text('Allow location all the time', textAlign: TextAlign.center, style: Cap.title(size: 22)),
+          Text('Allow location all the time'.tr, textAlign: TextAlign.center, style: Cap.title(size: 22)),
           const SizedBox(height: 16),
           Expanded(
             child: SingleChildScrollView(
-              child: Text(body, style: Cap.body(size: 15).copyWith(height: 1.45)),
+              child: Text(body.tr, style: Cap.body(size: 15).copyWith(height: 1.45)),
             ),
           ),
           const SizedBox(height: 12),
-          Text('On the next screen, choose "Allow all the time".',
+          Text('On the next screen, choose "Allow all the time".'.tr,
               textAlign: TextAlign.center, style: Cap.caption(size: 13)),
           const SizedBox(height: 12),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            child: const Text('Continue'),
+            child: Text('Continue'.tr),
           ),
           const SizedBox(height: 6),
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Not now'.tr)),
         ]),
       ),
     ),

@@ -171,7 +171,7 @@ void main() {
     final pub = File('pubspec.yaml').readAsStringSync();
     final m = RegExp(r'^version:\s*([0-9.]+)\+(\d+)\s*$', multiLine: true).firstMatch(pub)!;
     expect(m.group(1), appVersion);
-    expect(appVersion, '1.5.2');
+    expect(appVersion, '1.6.0');
     expect(int.parse(m.group(2)!), greaterThan(11), reason: 'v1.5.1 was build 11');
   });
 
@@ -551,7 +551,7 @@ void main() {
       expect(_sentIdx('POST', '/rides/adv/accept'), hasLength(1));
       expect(find.text('TRIP SCREEN'), findsNothing);
       expect(find.text('HOME'), findsOneWidget);
-      expect(find.textContaining('Trip accepted for'), findsOneWidget);
+      expect(find.textContaining('Ride accepted for'), findsOneWidget);
       await teardown(tester);
     });
 
@@ -688,7 +688,7 @@ void main() {
   test('chat 429 is a friendly line', () {
     expect(chatSendError({'error': 'You are sending messages too fast.', 'code': 'RATE_LIMITED', '_status': 429}),
         'You are sending messages too fast. Wait a moment and try again.');
-    expect(chatSendError({'code': 'CHAT_CLOSED'}), 'Chat is closed for this trip.');
+    expect(chatSendError({'code': 'CHAT_CLOSED'}), 'Chat is closed for this ride.');
   });
 
   // ── 11. Force update ──────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ import 'widgets/reg_ui.dart';
 import '../../services/driver_api_service.dart';
 import 'face_capture_page.dart';
 import 'registration_draft.dart';
+import '../../l10n/l10n.dart';
 
 const _indianStates = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh',
@@ -141,11 +142,11 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
     if (_selectedState == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a state')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Please select a state'.tr)));
       return;
     }
     if (_selectedZoneId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a zone')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Please select a zone'.tr)));
       return;
     }
     setState(() => _loading = true);
@@ -170,8 +171,8 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
         ));
       } else {
         if (res['referralRewardOnApproval'] == true) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Referral code applied. Referral bonus is paid after approval.'),
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Referral code applied. Referral bonus is paid after approval.'.tr),
             backgroundColor: AppColors.green,
           ));
         }
@@ -182,7 +183,7 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
         );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.red));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: {e}'.trf({'e': e})), backgroundColor: AppColors.red));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -202,10 +203,10 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
   Widget build(BuildContext context) {
     return RegStepScaffold(
       step: CapRegSteps.personal,
-      stepLabel: 'Personal details',
-      title: 'Tell us about yourself',
-      subtitle: 'This is how riders and our team will know you.',
-      bottom: RegCta(label: 'Continue', loading: _loading, onPressed: _submit),
+      stepLabel: 'Personal details'.tr,
+      title: 'Tell us about yourself'.tr,
+      subtitle: 'This is how riders and our team will know you.'.tr,
+      bottom: RegCta(label: 'Continue'.tr, loading: _loading, onPressed: _submit),
       staggerChildren: false,
       children: [
         // Sections only group the fields visually: every field, validator and
@@ -216,21 +217,21 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
             RegEntrance(index: RegStepScaffold.firstChildIndex, child: RegSectionCard(
               icon: Icons.person_rounded,
               color: RegPalette.blue,
-              title: 'About you',
-              caption: 'Your name exactly as on your licence.',
+              title: 'About you'.tr,
+              caption: 'Your name exactly as on your licence.'.tr,
               children: [
                 RegField(
-                  label: 'Full name',
+                  label: 'Full name'.tr,
                   required: true,
                   child: TextFormField(
                     controller: _name,
                     textCapitalization: TextCapitalization.words,
-                    decoration: regInput(hint: 'As on your driving licence', icon: Icons.person_outline_rounded),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Full name is required' : null,
+                    decoration: regInput(hint: 'As on your driving licence'.tr, icon: Icons.person_outline_rounded),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Full name is required'.tr : null,
                   ),
                 ),
                 RegField(
-                  label: 'Mobile number',
+                  label: 'Mobile number'.tr,
                   child: TextFormField(
                     readOnly: true,
                     initialValue: '+91 $_phone',
@@ -240,13 +241,13 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
                   ),
                 ),
                 RegField(
-                  label: 'Email address',
+                  label: 'Email address'.tr,
                   child: TextFormField(
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,
                     decoration: regInput(hint: 'name@example.com', icon: Icons.alternate_email_rounded, iconColor: RegPalette.purple),
                     validator: (v) {
-                      if (v != null && v.isNotEmpty && !v.contains('@')) return 'Enter valid email';
+                      if (v != null && v.isNotEmpty && !v.contains('@')) return 'Enter a valid email'.tr;
                       return null;
                     },
                   ),
@@ -255,15 +256,15 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
                 // for a female driver can actually be matched with one; never
                 // shown publicly and never required to keep driving.
                 RegField(
-                  label: 'Gender (optional)',
+                  label: 'Gender (optional)'.tr,
                   child: DropdownButtonFormField<String>(
                     value: _selectedGender,
                     isExpanded: true,
-                    decoration: regInput(hint: 'Select', icon: Icons.wc_rounded, iconColor: RegPalette.pink),
-                    items: const [
-                      DropdownMenuItem(value: 'female', child: Text('Female')),
-                      DropdownMenuItem(value: 'male', child: Text('Male')),
-                      DropdownMenuItem(value: 'other', child: Text('Other')),
+                    decoration: regInput(hint: 'Select'.tr, icon: Icons.wc_rounded, iconColor: RegPalette.pink),
+                    items: [
+                      DropdownMenuItem(value: 'female', child: Text('Female'.tr)),
+                      DropdownMenuItem(value: 'male', child: Text('Male'.tr)),
+                      DropdownMenuItem(value: 'other', child: Text('Other'.tr)),
                     ],
                     onChanged: (v) { setState(() => _selectedGender = v); _draft.schedule(); },
                   ),
@@ -273,11 +274,11 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
             RegEntrance(index: RegStepScaffold.firstChildIndex + 1, child: RegSectionCard(
               icon: Icons.place_rounded,
               color: RegPalette.orange,
-              title: 'Where you will drive',
-              caption: 'You will get trips in this city.',
+              title: 'Where you will drive'.tr,
+              caption: 'You will get rides in this city.'.tr,
               children: [
                 RegField(
-                  label: 'State',
+                  label: 'State'.tr,
                   required: true,
                   child: DropdownButtonFormField<String>(
                     value: _selectedState,
@@ -285,16 +286,16 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
                     // item, so a long state name overflowed a 320pt screen.
                     // Expanding it makes the label ellipsise instead.
                     isExpanded: true,
-                    decoration: regInput(hint: 'Select your state', icon: Icons.map_outlined, iconColor: RegPalette.orange),
+                    decoration: regInput(hint: 'Select your state'.tr, icon: Icons.map_outlined, iconColor: RegPalette.orange),
                     items: _indianStates.map((s) => DropdownMenuItem(
                       value: s,
-                      child: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      child: Text(s.tr, maxLines: 1, overflow: TextOverflow.ellipsis),
                     )).toList(),
                     onChanged: (v) { setState(() => _selectedState = v); _draft.schedule(); },
                   ),
                 ),
                 RegField(
-                  label: 'City / zone',
+                  label: 'City / zone'.tr,
                   required: true,
                   child: _zonesLoading
                       ? Container(
@@ -310,7 +311,7 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
                       : DropdownButtonFormField<String>(
                           value: _selectedZoneId,
                           isExpanded: true,
-                          decoration: regInput(hint: 'Where will you drive?', icon: Icons.location_city_rounded, iconColor: RegPalette.teal),
+                          decoration: regInput(hint: 'Where will you drive?'.tr, icon: Icons.location_city_rounded, iconColor: RegPalette.teal),
                           items: _zones.map((z) => DropdownMenuItem(
                             value: z['_id'] as String? ?? z['id'] as String?,
                             child: Text(z['name'] as String? ?? '',
@@ -334,14 +335,14 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
             RegEntrance(index: RegStepScaffold.firstChildIndex + 2, child: RegSectionCard(
               icon: Icons.card_giftcard_rounded,
               color: RegPalette.green,
-              title: 'Referral',
+              title: 'Referral'.tr,
               children: [
                 RegField(
-                  label: 'Referral code (optional)',
+                  label: 'Referral code (optional)'.tr,
                   child: TextFormField(
                     controller: _referralController,
                     textCapitalization: TextCapitalization.characters,
-                    decoration: regInput(hint: "Enter a friend's code", icon: Icons.redeem_rounded, iconColor: RegPalette.green),
+                    decoration: regInput(hint: "Enter a friend's code".tr, icon: Icons.redeem_rounded, iconColor: RegPalette.green),
                   ),
                 ),
               ],
@@ -349,8 +350,8 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
             // Profile photo + identity signature are captured live on the
             // next screen (camera, not a gallery picker) — that shot becomes
             // both.
-            const RegEntrance(index: RegStepScaffold.firstChildIndex + 3, child: _NextUpCard(
-              text: "Next, you'll take a quick selfie. It becomes your profile photo and keeps your account secure.",
+            RegEntrance(index: RegStepScaffold.firstChildIndex + 3, child: _NextUpCard(
+              text: "Next, you'll take a quick selfie. It becomes your profile photo and keeps your account secure.".tr,
             )),
           ]),
         ),

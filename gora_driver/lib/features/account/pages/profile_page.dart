@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../l10n/l10n.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
@@ -29,10 +30,10 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final dp = context.watch<DriverProvider>();
     final picUrl = dp.profilePicUrl;
-    final name = dp.name.isNotEmpty ? dp.name : 'Driver';
+    final name = dp.name.isNotEmpty ? dp.name : 'Driver'.tr;
 
     return Scaffold(
-      appBar: blueAppBar('My Profile'),
+      appBar: blueAppBar('My Profile'.tr),
       backgroundColor: Cap.bg,
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -90,20 +91,20 @@ class _ProfilePageState extends State<ProfilePage> {
                     color: Colors.white.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.verified_rounded, size: 14, color: Color(0xFF7CF0A6)),
-                    SizedBox(width: 4),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.verified_rounded, size: 14, color: Color(0xFF7CF0A6)),
+                    const SizedBox(width: 4),
                     Flexible(
-                      child: Text('Face verified photo', maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+                      child: Text('Face verified photo'.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
                     ),
                   ]),
                 ),
                 const SizedBox(height: 16),
                 Row(children: [
-                  Expanded(child: _HeroStat(value: dp.rating, label: 'RATING', icon: Icons.star_rounded)),
+                  Expanded(child: _HeroStat(value: dp.rating, label: 'RATING'.tr, icon: Icons.star_rounded)),
                   Container(width: 1, height: 34, color: Colors.white24),
-                  Expanded(child: _HeroStat(value: dp.totalRides, label: 'TRIPS', icon: Icons.route_rounded)),
+                  Expanded(child: _HeroStat(value: dp.totalRides, label: 'RIDES'.tr, icon: Icons.route_rounded)),
                 ]),
               ]),
             ),
@@ -111,20 +112,20 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 24),
 
           // Personal info
-          const _SectionLabel('PERSONAL'),
+          _SectionLabel('PERSONAL'.tr),
           _InfoCard(items: [
-            _Item(Icons.phone, 'Mobile', dp.phone.isNotEmpty ? '+91 ${dp.phone}' : '—'),
-            _Item(Icons.email, 'Email', dp.email.isNotEmpty ? dp.email : '—'),
-            _Item(Icons.map, 'State', dp.state.isNotEmpty ? dp.state : '—'),
+            _Item(Icons.phone, 'Mobile'.tr, dp.phone.isNotEmpty ? '+91 ${dp.phone}' : '—'),
+            _Item(Icons.email, 'Email'.tr, dp.email.isNotEmpty ? dp.email : '—'),
+            _Item(Icons.map, 'State'.tr, dp.state.isNotEmpty ? dp.state : '—'),
           ]),
           const SizedBox(height: 16),
 
           // Vehicle info
-          const _SectionLabel('VEHICLE'),
+          _SectionLabel('VEHICLE'.tr),
           _InfoCard(items: [
-            _Item(Icons.directions_car, 'Vehicle', dp.vehicleModel.isNotEmpty ? dp.vehicleModel : '—'),
-            _Item(Icons.pin, 'Plate Number', dp.vehicleNumber.isNotEmpty ? dp.vehicleNumber : '—'),
-            _Item(Icons.category, 'Type', dp.vehicleType.isNotEmpty ? dp.vehicleType : '—'),
+            _Item(Icons.directions_car, 'Vehicle'.tr, dp.vehicleModel.isNotEmpty ? dp.vehicleModel : '—'),
+            _Item(Icons.pin, 'Plate Number'.tr, dp.vehicleNumber.isNotEmpty ? dp.vehicleNumber : '—'),
+            _Item(Icons.category, 'Vehicle type'.tr, dp.vehicleType.isNotEmpty ? dp.vehicleType : '—'),
           ]),
           const SizedBox(height: 16),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -133,7 +134,7 @@ class _ProfilePageState extends State<ProfilePage> {
             Expanded(
               child: Text(
                 'Your profile photo is the face scan taken when you registered, so riders can '
-                'recognise you. It cannot be changed in the app — contact support if it needs updating.',
+                'recognise you. It cannot be changed in the app — contact support if it needs updating.'.tr,
                 style: TextStyle(fontSize: 12, color: AppColors.textGrey, height: 1.35),
               ),
             ),

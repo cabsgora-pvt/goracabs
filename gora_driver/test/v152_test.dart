@@ -192,7 +192,7 @@ void main() {
       String v(String id) => full.firstWhere((s) => s.id == id).value;
       String sub(String id) => full.firstWhere((s) => s.id == id).sub;
       expect(v('today'), '₹356');
-      expect(sub('today'), '4 trips');
+      expect(sub('today'), '4 rides', reason: 'v1.8: "ride", never "trip"');
       expect(v('last'), '₹212');
       expect(sub('last'), '8m ago');
       expect(v('week'), '₹1900');
@@ -202,7 +202,7 @@ void main() {
 
       final none = islandStats(summary: const {'today': '₹ 0'}, walletBalance: -20, rating: '0');
       expect(none.firstWhere((s) => s.id == 'last').value, '—');
-      expect(none.firstWhere((s) => s.id == 'last').sub, 'No trips yet');
+      expect(none.firstWhere((s) => s.id == 'last').sub, 'No rides yet');
       expect(none.firstWhere((s) => s.id == 'wallet').sub, 'top up');
     });
 
@@ -273,7 +273,8 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('island_top_up')));
         expect(topUps, 1);
 
-        await tester.tap(find.text("TODAY'S EARNINGS"));
+        // v1.8: today's figure opens Earnings; the chevron closes the island.
+        await tester.tap(find.byKey(const ValueKey('island_close')));
         await _pumpFor(tester, 800);
         expect(find.byKey(const ValueKey('island_expanded')), findsNothing);
         expect(find.text('Today'), findsOneWidget);
@@ -299,7 +300,7 @@ void main() {
         await tester.tap(find.text('Today'));
         await _pumpFor(tester, 800);
         expect(find.byKey(const ValueKey('island_expanded')), findsOneWidget);
-        expect(find.text('2 trips'), findsWidgets, reason: "today's trips, not the all-time count");
+        expect(find.text('2 rides'), findsWidgets, reason: "today's rides, not the all-time count");
         await tester.tapAt(const Offset(200, 420));
         await _pumpFor(tester, 800);
         expect(find.byKey(const ValueKey('island_expanded')), findsNothing);
@@ -347,7 +348,8 @@ void main() {
       final p = req.url.path;
       if (p.endsWith('/ride-preferences')) return _json({'preferences': []});
       if (p.endsWith('/auth/driver/profile')) {
-        return _json({'driver': {'_id': 'd1', 'acceptsRental': true, 'acceptsOutstation': false,
+        // v18: one service at a time (activeService).
+        return _json({'driver': {'_id': 'd1', 'activeService': 'rental', 'acceptsRental': true, 'acceptsOutstation': false,
           'allowHireDriver': allowHire}});
       }
       if (p.endsWith('/auth/driver/preferences') && req.method == 'POST') {
@@ -360,17 +362,17 @@ void main() {
 
     setUp(sent.clear);
 
-    testWidgets('cards toggle, disallowed is locked, Save sends and shows saved', (tester) async {
+    testWidgets('cards: one service at a time, disallowed is locked, Save sends and shows saved', (tester) async {
       _phone(tester, const Size(400, 1000));
       await http.runWithClient(() async {
         await tester.pumpWidget(const MaterialApp(home: PreferencesPage()));
         await _pumpFor(tester);
-        expect(find.text('Trip preferences'), findsOneWidget);
+        expect(find.text('Ride preferences'), findsOneWidget);
         expect(find.byType(GridView), findsNothing, reason: 'a SliverGrid inside the page scroll');
         for (final k in ['taxi', 'rental', 'outstation', 'hire_driver', 'delivery']) {
           expect(find.byKey(ValueKey('svc_card_$k')), findsOneWidget);
         }
-        // Rental on (from the profile), outstation off.
+        // Rental is the one service (from the profile), outstation off.
         Finder check(String k, IconData i) =>
             find.descendant(of: find.byKey(ValueKey('svc_card_$k')), matching: find.byIcon(i));
         expect(check('rental', Icons.check_circle_rounded), findsOneWidget);
@@ -380,13 +382,15 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('svc_card_outstation')));
         await tester.pump();
         expect(check('outstation', Icons.check_circle_rounded), findsOneWidget);
+        expect(check('rental', Icons.radio_button_unchecked_rounded), findsOneWidget, reason: 'single choice');
         expect(find.text('You have unsaved changes'), findsOneWidget);
 
         await tester.tap(find.text('Save Preferences'));
         await _pumpFor(tester);
         expect(sent, hasLength(1));
+        expect(sent.single['activeService'], 'outstation');
         expect(sent.single['acceptsOutstation'], isTrue);
-        expect(sent.single['acceptsRental'], isTrue);
+        expect(sent.single['acceptsRental'], isFalse);
         expect(find.text('All changes saved'), findsOneWidget);
       }, () => api());
     });
@@ -405,7 +409,7 @@ void main() {
       }, () => api(allowHire: false));
     });
 
-    testWidgets('home "Trip preferences" opens the full page', (tester) async {
+    testWidgets('home "Ride preferences" opens the full page', (tester) async {
       _phone(tester, const Size(400, 860));
       await http.runWithClient(() async {
         final dp = DriverProvider();
@@ -414,7 +418,7 @@ void main() {
           routes: {'/preferences': (_) => const Scaffold(body: Text('PREFS PAGE'))},
         )));
         await _pumpFor(tester);
-        await tester.tap(find.text('Trip preferences'));
+        await tester.tap(find.text('Ride preferences'));
         await _pumpFor(tester, 500);
         expect(find.text('PREFS PAGE'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -442,7 +446,7 @@ void main() {
     expect(find.text('Suresh Kumar'), findsOneWidget);
     expect(find.text('CAPTAIN'), findsOneWidget);
     expect(find.text('4.7'), findsNWidgets(2));
-    expect(find.text('12 trips'), findsOneWidget);
+    expect(find.text('12 rides'), findsOneWidget);
     expect(find.text('₹ 75.00'), findsOneWidget);
     while (tester.takeException() != null) {}
   });

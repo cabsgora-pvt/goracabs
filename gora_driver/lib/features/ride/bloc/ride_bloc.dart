@@ -1,5 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
+import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../logic/ride_actions.dart';
@@ -13,7 +15,13 @@ abstract class RideEvent extends Equatable {
 }
 class AcceptRideEvent extends RideEvent { final String id; AcceptRideEvent(this.id); @override List<Object?> get props => [id]; }
 class RejectRideEvent extends RideEvent { final String id; RejectRideEvent(this.id); @override List<Object?> get props => [id]; }
-class ArrivedEvent extends RideEvent {}
+/// The driver swiped "arrived". [at]: where the phone is — sent to the
+/// server, which accepts it only within 100 m of the pickup.
+class ArrivedEvent extends RideEvent {
+  final LatLng? at;
+  ArrivedEvent({this.at});
+  @override List<Object?> get props => [at?.latitude, at?.longitude];
+}
 class StartRideEvent extends RideEvent { final String otp; StartRideEvent([this.otp = '']); @override List<Object?> get props => [otp]; }
 class EndRideEvent extends RideEvent {}
 
@@ -125,15 +133,15 @@ class RideBloc extends Bloc<RideEvent, RideState> {
     final ride = currentRide!;
     Map<String, dynamic> res;
     try {
-      res = await DriverApiService.arrivedRide(ride.id);
+      res = await arriveAtPickup(ride.id, at: e.at);
     } catch (_) {
-      res = {'error': 'Could not reach the server. Check your connection and try again.'};
+      res = {'error': _offline.tr};
     }
     // This used to swallow every failure and emit "arrived" regardless, so on a
     // dead network the driver's screen said they had arrived while the server —
     // and the rider — still had them on the way.
     if (res['error'] != null) {
-      // TOO_FAR_FROM_PICKUP → "You are X km from pickup".
+      // TOO_FAR_FROM_PICKUP → "You are 240 m from the pickup…".
       emit(ArriveFailedState(ride, rideActionError(res)));
       return;
     }
@@ -154,7 +162,7 @@ class RideBloc extends Bloc<RideEvent, RideState> {
     } catch (_) {
       // A dropped connection is not a wrong OTP; telling the driver it was
       // sends them back to the rider for a code that was right.
-      emit(OtpErrorState(currentRide!, 'Could not reach the server. Check your connection and try again.'));
+      emit(OtpErrorState(currentRide!, _offline.tr));
     }
   }
 
@@ -165,7 +173,7 @@ class RideBloc extends Bloc<RideEvent, RideState> {
     try {
       res = await DriverApiService.completeRide(ride.id);
     } catch (_) {
-      res = const {'error': 'Could not reach the server. Check your connection and try again.'};
+      res = {'error': _offline.tr};
     }
     var error = res['error']?.toString();
     if (error == 'Already completed') {
@@ -175,7 +183,7 @@ class RideBloc extends Bloc<RideEvent, RideState> {
         res = await DriverApiService.getRide(ride.id);
         error = res['error']?.toString();
       } catch (_) {
-        error = 'Could not reach the server. Check your connection and try again.';
+        error = _offline.tr;
       }
     }
     // This used to emit "ended" on any failure, so the invoice showed the full
@@ -193,6 +201,8 @@ class RideBloc extends Bloc<RideEvent, RideState> {
       paymentMode: res['paymentSwitchedToCash'] == true ? 'cash' : res['paymentMode']?.toString(),
     ));
   }
+
+  static const _offline = 'Could not reach the server. Check your connection and try again.';
 
   static num _num(dynamic v) => v is num ? v : num.tryParse('${v ?? ''}') ?? 0;
 }

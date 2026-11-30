@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
-import '../../../core/constants/app_colors.dart';
+import 'package:geolocator/geolocator.dart' show Geolocator;
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
+import '../../../l10n/l10n.dart';
+import '../../../models/models.dart';
+import '../../../services/driver_api_service.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // What the server's refusal codes mean to the driver, for the in-trip actions
 // (start / deliver OTP, arrived, stops, rental / hire / parcel actions).
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// The line to show for a refused trip action. The server's text is used for
+/// The line to show for a refused ride action. The server's text is used for
 /// a code with nothing better to say.
 String rideActionError(Map<String, dynamic> res) {
   final code = (res['code'] ?? '').toString();
@@ -18,37 +23,43 @@ String rideActionError(Map<String, dynamic> res) {
     case 'OTP_MISSING':
       return otpErrorMessage(res);
     case 'TOO_FAR_FROM_PICKUP':
-      final km = res['distanceKm'];
-      return km is num
-          ? 'You are ${km.toStringAsFixed(1)} km from pickup. Get closer to mark arrived.'
-          : (server.isNotEmpty ? server : 'You are too far from the pickup.');
+      // Metres since v1.8 (distanceM); an older server sent only km.
+      final m = res['distanceM'] ?? (res['distanceKm'] is num ? (res['distanceKm'] as num) * 1000 : null);
+      return m is num
+          ? 'You are {d} from the pickup. Reach within {max} m to mark arrived.'
+              .trf({'d': distanceText(m), 'max': arriveMaxMeters})
+          : (server.isNotEmpty ? server : 'You are too far from the pickup.'.tr);
+    case 'LOCATION_REQUIRED':
+      return 'Could not get your location. Turn on GPS and try again at the pickup.'.tr;
     case 'NOT_ONGOING':
-      return 'This trip is not in progress any more. Go back and refresh.';
+      return 'This ride is not in progress any more. Go back and refresh.'.tr;
     case 'STOP_DONE':
-      return 'This stop is already done.';
+      return 'This stop is already done.'.tr;
     case 'STOP_ALREADY_REACHED':
-      return 'You are already marked at this stop.';
+      return 'You are already marked at this stop.'.tr;
     case 'STOP_NOT_REACHED':
-      return 'Mark the stop as reached first.';
+      return 'Mark the stop as reached first.'.tr;
     case 'STOP_CHANGED':
     case 'DELIVERY_CHANGED':
-      return 'The trip changed — go back and open it again.';
+      return 'The ride changed — go back and open it again.'.tr;
     case 'NOT_COLLECTED':
-      return 'Collect the parcel first.';
+      return 'Collect the parcel first.'.tr;
     case 'DELIVERY_FINISHED':
-      return 'This delivery is already finished.';
+      return 'This delivery is already finished.'.tr;
     case 'REASON_REQUIRED':
-      return 'Choose why the delivery failed.';
+      return 'Choose why the delivery failed.'.tr;
+    case 'reasonRequired':
+      return 'Choose a reason first.'.tr;
     case 'PHOTO_REQUIRED':
-      return 'Take a photo to mark the delivery as failed.';
+      return 'Take a photo to mark the delivery as failed.'.tr;
     case 'EXTENSION_PENDING':
-      return "An extension is already waiting for the rider's answer. Wait for them to accept or decline it.";
+      return "An extension is already waiting for the rider's answer. Wait for them to accept or decline it.".tr;
     case 'EXTENSION_LIMIT':
-      return 'You can ask for at most $maxExtensionRequests extensions on one trip.';
+      return 'You can ask for at most {n} extensions on one ride.'.trf({'n': maxExtensionRequests});
     case 'RIDE_CANCELLED':
-      return rideCancelledText;
+      return rideCancelledText.tr;
   }
-  return server.isNotEmpty ? server : 'Something went wrong. Please try again.';
+  return server.isNotEmpty ? server : 'Something went wrong. Please try again.'.tr;
 }
 
 /// The OTP refusal, with attempts left / locked guidance.
@@ -58,22 +69,83 @@ String otpErrorMessage(Map<String, dynamic> res) {
       final left = res['attemptsLeft'];
       if (left is num) {
         return left <= 0
-            ? 'Wrong OTP. The code is now locked — ask the rider to contact support.'
-            : 'Wrong OTP. ${left.toInt()} ${left == 1 ? 'attempt' : 'attempts'} left.';
+            ? 'Wrong OTP. The code is now locked — ask the rider to contact support.'.tr
+            : (left == 1 ? 'Wrong OTP. 1 attempt left.'.tr : 'Wrong OTP. {n} attempts left.'.trf({'n': left.toInt()}));
       }
-      return 'Wrong OTP. Please check and try again.';
+      return 'Wrong OTP. Please check and try again.'.tr;
     case 'OTP_LOCKED':
-      return otpLockedMessage;
+      return otpLockedMessage.tr;
     case 'OTP_RATE_LIMITED':
-      return 'Too many wrong OTPs. Wait a few minutes and try again.';
+      return 'Too many wrong OTPs. Wait a few minutes and try again.'.tr;
     case 'OTP_MISSING':
-      return 'This trip has no OTP. Please contact support.';
+      return 'This ride has no OTP. Please contact support.'.tr;
   }
   final e = (res['error'] ?? '').toString();
-  return e.isNotEmpty ? e : 'Invalid OTP';
+  return e.isNotEmpty ? e : 'Invalid OTP'.tr;
 }
 
+/// English; shown through `.tr` where it is used.
 const otpLockedMessage = 'Too many wrong OTPs — the code is locked. Ask the rider to contact support.';
+
+// ── Arriving at the pickup (v1.8) ─────────────────────────────────────────────
+
+/// "Arrived" can be marked only this close to the pickup — the server's
+/// ARRIVE_MAX_M (app/api/rides/[id]/arrived), which refuses it farther away.
+const arriveMaxMeters = 100;
+
+/// Metres from [fix] to [r]'s pickup; null without a fix or pickup point.
+double? metresToPickup(RideRequestModel r, LatLng? fix) {
+  if (fix == null || (r.pickupLat == 0 && r.pickupLng == 0)) return null;
+  return Geolocator.distanceBetween(fix.latitude, fix.longitude, r.pickupLat, r.pickupLng);
+}
+
+/// The arrived swipe is enabled only with a fix within [arriveMaxMeters].
+bool canMarkArrived(double? metres) => metres != null && metres <= arriveMaxMeters;
+
+/// "240 m" / "1.2 km". Over 100 m it moves in 10 m steps, so a GPS jitter of a
+/// metre or two does not make the hint flicker.
+String distanceText(num metres) {
+  if (metres >= 1000) return '{n} km'.trf({'n': (metres / 1000).toStringAsFixed(1)});
+  final m = metres >= 100 ? (metres / 10).round() * 10 : metres.round();
+  return '{n} m'.trf({'n': m});
+}
+
+/// Under the disabled arrived swipe: "Reach within 100 m of pickup · 240 m away".
+String arriveGateHint(double? metres) => metres == null
+    ? 'Getting your location… Reach within {max} m of pickup'.trf({'max': arriveMaxMeters})
+    : 'Reach within {max} m of pickup · {d} away'.trf({'max': arriveMaxMeters, 'd': distanceText(metres)});
+
+/// Marks the driver arrived, with where the phone is: the server checks it is
+/// within [arriveMaxMeters] of the pickup (and refuses without a location).
+Future<Map<String, dynamic>> arriveAtPickup(String rideId, {LatLng? at}) => DriverApiService.post(
+      '/rides/$rideId/arrived',
+      {if (at != null) 'lat': at.latitude, if (at != null) 'lng': at.longitude},
+      auth: true,
+    );
+
+// ── The driver cancelling before the ride starts (v1.8) ──────────────────────
+
+/// Why a driver cancels. Sent to the server in English (as the rider app
+/// does), shown translated. The server keeps it on the ride
+/// (cancellationReason) and counts the cancel against the driver.
+const driverCancelReasons = [
+  'Rider is not reachable',
+  'Rider asked me to cancel',
+  'Wrong pickup location',
+  'Too much luggage or too many people',
+  'Vehicle problem',
+  'Personal emergency',
+];
+
+/// POST /rides/{id}/cancel as this driver — who cancelled comes from the
+/// token on the server, never from the body. Never throws.
+Future<Map<String, dynamic>> cancelRideByDriver(String rideId, String reason) async {
+  try {
+    return await DriverApiService.post('/rides/$rideId/cancel', {'reason': reason}, auth: true);
+  } catch (_) {
+    return {'error': 'Could not reach the server. Check your connection and try again.'.tr};
+  }
+}
 
 // ── Rental / hire extension ──────────────────────────────────────────────────
 
@@ -84,6 +156,7 @@ const maxExtendHours = 12;
 const maxExtensionRequests = 3;
 
 /// /start answered 409 RIDE_CANCELLED: the rider cancelled meanwhile.
+/// English; shown through `.tr`.
 const rideCancelledText = 'This ride was cancelled by the rider.';
 const extendOptions = [1, 2, 4, 6];
 bool validExtraHours(int h) => h >= 1 && h <= maxExtendHours;
@@ -119,7 +192,7 @@ PendingExtension? extensionFrom(Map<String, dynamic> res) {
 }
 
 String waitingForRiderText(PendingExtension e) =>
-    'Waiting for rider to confirm (₹${e.amount.round()}) — +${e.hours} hr';
+    'Waiting for rider to confirm (₹{amount}) — +{h} hr'.trf({'amount': e.amount.round(), 'h': e.hours});
 
 class PendingExtensionNote extends StatelessWidget {
   final PendingExtension ext;
@@ -128,12 +201,12 @@ class PendingExtensionNote extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: double.infinity,
     padding: const EdgeInsets.all(10),
-    decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
+    decoration: BoxDecoration(color: Cap.accent.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
     child: Row(children: [
-      const Icon(Icons.hourglass_top_rounded, size: 18, color: AppColors.primary),
+      Icon(Icons.hourglass_top_rounded, size: 18, color: Cap.accent),
       const SizedBox(width: 8),
       Expanded(child: Text(waitingForRiderText(ext),
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.primary))),
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Cap.accent))),
     ]),
   );
 }

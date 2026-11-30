@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/session.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
@@ -15,14 +16,14 @@ class AccountPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final dp = context.watch<DriverProvider>();
     final picUrl = dp.profilePicUrl;
-    final displayName = dp.name.isNotEmpty ? dp.name : 'Driver';
+    final displayName = dp.name.isNotEmpty ? dp.name : 'Driver'.tr;
     // Live figures only. Balance comes from GET /auth/driver/wallet — the same
     // call the Wallet page shows — via DriverProvider.refreshBalance. Rating is
     // the driver's server-side average, which /rides/:id/rate recomputes; the
     // home screen refreshes the profile each time this tab is opened so a new
     // rating shows without a restart.
     final ratingNum = double.tryParse(dp.rating) ?? 0;
-    final ratingLabel = ratingNum > 0 ? ratingNum.toStringAsFixed(1) : 'New';
+    final ratingLabel = ratingNum > 0 ? ratingNum.toStringAsFixed(1) : 'New'.tr;
     final balanceLabel = dp.balanceLoaded ? '₹ ${dp.walletBalance.toStringAsFixed(2)}' : '—';
     final vehicleLine = [dp.vehicleModel, dp.vehicleType].where((s) => s.trim().isNotEmpty).join(' · ');
 
@@ -37,12 +38,12 @@ class AccountPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
             Row(children: [
-              Expanded(child: Text('Account', style: Cap.display(size: 30))),
+              Expanded(child: Text('Account'.tr, style: Cap.display(size: 30))),
               CapRoundAction(
                 icon: Icons.edit_outlined,
                 size: 40,
                 background: Cap.surface,
-                tooltip: 'Edit profile',
+                tooltip: 'Edit profile'.tr,
                 onTap: () => go('/profile'),
               ),
             ]),
@@ -65,7 +66,7 @@ class AccountPage extends StatelessWidget {
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('CAPTAIN', style: Cap.overline(size: 10.5, color: Colors.white70)),
+                      Text('CAPTAIN'.tr, style: Cap.overline(size: 10.5, color: Colors.white70)),
                       const SizedBox(height: 2),
                       Text(displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: Cap.display(size: 23, color: Colors.white)),
@@ -77,7 +78,7 @@ class AccountPage extends StatelessWidget {
                       const SizedBox(height: 10),
                       Wrap(spacing: 6, runSpacing: 6, children: [
                         CapHeroPill(icon: Icons.star_rounded, iconColor: Cap.amber, label: ratingLabel),
-                        CapHeroPill(icon: Icons.route_rounded, label: '${dp.totalRides} trips'),
+                        CapHeroPill(icon: Icons.route_rounded, label: '{n} rides'.trf({'n': dp.totalRides})),
                       ]),
                     ]),
                   ),
@@ -94,7 +95,7 @@ class AccountPage extends StatelessWidget {
                       const Icon(Icons.directions_car_rounded, size: 20, color: Colors.white),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(vehicleLine.isNotEmpty ? vehicleLine : 'Your vehicle',
+                        child: Text(vehicleLine.isNotEmpty ? vehicleLine : 'Your vehicle'.tr,
                             maxLines: 1, overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
                       ),
@@ -111,51 +112,51 @@ class AccountPage extends StatelessWidget {
 
             // ── Quick stats ──
             Row(children: [
-              Expanded(child: _QuickStat(label: 'Wallet', icon: Icons.account_balance_wallet_rounded, value: balanceLabel, onTap: () => push(const WalletPage()))),
+              Expanded(child: _QuickStat(label: 'Wallet'.tr, icon: Icons.account_balance_wallet_rounded, value: balanceLabel, onTap: () => push(const WalletPage()))),
               const SizedBox(width: 10),
-              Expanded(child: _QuickStat(label: 'Rating', icon: Icons.star_rounded, value: ratingLabel)),
+              Expanded(child: _QuickStat(label: 'Rating'.tr, icon: Icons.star_rounded, value: ratingLabel)),
               const SizedBox(width: 10),
-              Expanded(child: _QuickStat(label: 'Trips', icon: Icons.route_rounded, value: dp.totalRides, onTap: () => push(const HistoryPage()))),
+              Expanded(child: _QuickStat(label: 'Rides'.tr, icon: Icons.route_rounded, value: dp.totalRides, onTap: () => push(const HistoryPage()))),
             ]),
 
-            CapMenuGroup(title: 'Earnings & money', children: [
-              CapMenuRow(icon: Icons.bar_chart_rounded, label: 'Earnings', onTap: () => push(const EarningsPage())),
-              CapMenuRow(icon: Icons.account_balance_wallet_outlined, label: 'Wallet', sub: dp.balanceLoaded ? 'Balance $balanceLabel' : null,
+            CapMenuGroup(title: 'Earnings & money'.tr, children: [
+              CapMenuRow(icon: Icons.bar_chart_rounded, label: 'Earnings'.tr, onTap: () => push(const EarningsPage())),
+              CapMenuRow(icon: Icons.account_balance_wallet_outlined, label: 'Wallet'.tr, sub: dp.balanceLoaded ? 'Balance {b}'.trf({'b': balanceLabel}) : null,
                   onTap: () => push(const WalletPage())),
-              CapMenuRow(icon: Icons.history_rounded, label: 'Trip history', onTap: () => push(const HistoryPage())),
-              CapMenuRow(icon: Icons.emoji_events_outlined, label: 'Incentives', onTap: () => go('/incentives')),
-              CapMenuRow(icon: Icons.workspace_premium_outlined, label: 'Subscription', onTap: () => go('/subscription')),
-              CapMenuRow(icon: Icons.receipt_long_outlined, label: 'Rate card', onTap: () => go('/rate-card')),
-              CapMenuRow(icon: Icons.insert_chart_outlined_rounded, label: 'Reports', onTap: () => go('/reports')),
+              CapMenuRow(icon: Icons.history_rounded, label: 'Ride history'.tr, onTap: () => push(const HistoryPage())),
+              CapMenuRow(icon: Icons.emoji_events_outlined, label: 'Incentives'.tr, onTap: () => go('/incentives')),
+              CapMenuRow(icon: Icons.workspace_premium_outlined, label: 'Captain Pass'.tr, onTap: () => go('/subscription')),
+              CapMenuRow(icon: Icons.receipt_long_outlined, label: 'Rate card'.tr, onTap: () => go('/rate-card')),
+              CapMenuRow(icon: Icons.insert_chart_outlined_rounded, label: 'Reports'.tr, onTap: () => go('/reports')),
             ]),
 
-            CapMenuGroup(title: 'Profile & vehicle', children: [
-              CapMenuRow(icon: Icons.person_outline_rounded, label: 'Profile', onTap: () => go('/profile')),
-              CapMenuRow(icon: Icons.directions_car_outlined, label: 'Vehicle', onTap: () => go('/vehicle-info')),
-              CapMenuRow(icon: Icons.map_outlined, label: 'My zone', sub: dp.zoneName.isNotEmpty ? dp.zoneName : null,
+            CapMenuGroup(title: 'Profile & vehicle'.tr, children: [
+              CapMenuRow(icon: Icons.person_outline_rounded, label: 'Profile'.tr, onTap: () => go('/profile')),
+              CapMenuRow(icon: Icons.directions_car_outlined, label: 'My vehicles'.tr, onTap: () => go('/vehicles')),
+              CapMenuRow(icon: Icons.map_outlined, label: 'My zone'.tr, sub: dp.zoneName.isNotEmpty ? dp.zoneName : null,
                   onTap: () => go('/zone')),
-              CapMenuRow(icon: Icons.folder_outlined, label: 'Documents', onTap: () => go('/documents')),
-              CapMenuRow(icon: Icons.badge_outlined, label: 'ID card', onTap: () => go('/id-card')),
-              CapMenuRow(icon: Icons.qr_code_2_rounded, label: 'Payment QR code', onTap: () => go('/qr-code')),
+              CapMenuRow(icon: Icons.folder_outlined, label: 'Documents'.tr, onTap: () => go('/documents')),
+              CapMenuRow(icon: Icons.badge_outlined, label: 'ID card'.tr, onTap: () => go('/id-card')),
+              CapMenuRow(icon: Icons.qr_code_2_rounded, label: 'Payment QR code'.tr, onTap: () => go('/qr-code')),
             ]),
 
-            CapMenuGroup(title: 'Rewards', children: [
-              CapMenuRow(icon: Icons.leaderboard_outlined, label: 'Leaderboard', onTap: () => go('/leaderboard')),
-              CapMenuRow(icon: Icons.card_giftcard_rounded, label: 'Refer & earn', onTap: () => go('/referral')),
+            CapMenuGroup(title: 'Rewards'.tr, children: [
+              CapMenuRow(icon: Icons.leaderboard_outlined, label: 'Leaderboard'.tr, onTap: () => go('/leaderboard')),
+              CapMenuRow(icon: Icons.card_giftcard_rounded, label: 'Refer & earn'.tr, onTap: () => go('/referral')),
             ]),
 
-            CapMenuGroup(title: 'Safety & help', children: [
-              CapMenuRow(icon: Icons.sos_rounded, label: 'SOS contacts', iconColor: AppColors.red, onTap: () => go('/sos')),
-              CapMenuRow(icon: Icons.chat_bubble_outline_rounded, label: 'Chat with support', onTap: () => go('/admin-chat')),
-              CapMenuRow(icon: Icons.support_agent_rounded, label: 'Support tickets', onTap: () => go('/support-tickets')),
-              CapMenuRow(icon: Icons.help_outline_rounded, label: 'Help & FAQ', onTap: () => go('/faq')),
+            CapMenuGroup(title: 'Safety & help'.tr, children: [
+              CapMenuRow(icon: Icons.sos_rounded, label: 'SOS contacts'.tr, iconColor: AppColors.red, onTap: () => go('/sos')),
+              CapMenuRow(icon: Icons.chat_bubble_outline_rounded, label: 'Chat with support'.tr, onTap: () => go('/admin-chat')),
+              CapMenuRow(icon: Icons.support_agent_rounded, label: 'Support tickets'.tr, onTap: () => go('/support-tickets')),
+              CapMenuRow(icon: Icons.help_outline_rounded, label: 'Help & FAQ'.tr, onTap: () => go('/faq')),
             ]),
 
-            CapMenuGroup(title: 'App', children: [
-              CapMenuRow(icon: Icons.tune_rounded, label: 'Trip preferences', onTap: () => go('/preferences')),
-              CapMenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: () => go('/settings')),
-              CapMenuRow(icon: Icons.person_remove_outlined, label: 'Delete account', onTap: () => go('/delete-account')),
-              CapMenuRow(icon: Icons.logout_rounded, label: 'Logout', danger: true, onTap: () => _confirmLogout(context)),
+            CapMenuGroup(title: 'App'.tr, children: [
+              CapMenuRow(icon: Icons.tune_rounded, label: 'Ride preferences'.tr, onTap: () => go('/preferences')),
+              CapMenuRow(icon: Icons.settings_outlined, label: 'Settings'.tr, onTap: () => go('/settings')),
+              CapMenuRow(icon: Icons.person_remove_outlined, label: 'Delete account'.tr, onTap: () => go('/delete-account')),
+              CapMenuRow(icon: Icons.logout_rounded, label: 'Logout'.tr, danger: true, onTap: () => _confirmLogout(context)),
             ]),
           ],
         ),
@@ -165,17 +166,17 @@ class AccountPage extends StatelessWidget {
 
   Future<void> _confirmLogout(BuildContext context) async {
     final ok = await showDialog<bool>(context: context, builder: (dctx) => AlertDialog(
-      title: const Text('Logout?'),
-      content: const Text('Are you sure you want to logout?'),
+      title: Text('Logout?'.tr),
+      content: Text('Are you sure you want to logout?'.tr),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Cancel'.tr)),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.red,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           ),
           onPressed: () => Navigator.pop(dctx, true),
-          child: const Text('Logout', style: TextStyle(color: Colors.white)),
+          child: Text('Logout'.tr, style: const TextStyle(color: Colors.white)),
         ),
       ],
     ));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/constants/app_colors.dart';
 import '../services/app_update.dart';
+import '../l10n/l10n.dart';
 
 /// Sits over every screen (MaterialApp.builder). A required update covers the
 /// app with a screen that cannot be closed; an optional one is a banner at the
@@ -43,22 +44,22 @@ class _RequiredUpdate extends StatelessWidget {
   const _RequiredUpdate({required this.notice});
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white,
+    color: AppColors.background,
     child: SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Icon(Icons.system_update_rounded, size: 72, color: AppColors.primary),
+          Icon(Icons.system_update_rounded, size: 72, color: AppColors.dark ? AppColors.primaryLight : AppColors.primary),
           const SizedBox(height: 20),
-          const Text('Update required', textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF111111))),
+          Text('Update required'.tr, textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.textDark)),
           const SizedBox(height: 10),
           Text(
             notice.message.isNotEmpty
                 ? notice.message
-                : 'This version of Gora Captain is no longer supported. Please update to keep taking trips.',
+                : 'This version of Gora Captain is no longer supported. Please update to keep taking rides.'.tr,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 14, color: Color(0xFF6B7280)),
+            style: TextStyle(fontSize: 14, color: AppColors.textGrey),
           ),
           const SizedBox(height: 28),
           SizedBox(
@@ -68,7 +69,7 @@ class _RequiredUpdate extends StatelessWidget {
               onPressed: () => UpdateGate.openStore(notice.storeUrl),
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-              child: const Text('Update now', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              child: Text('Update now'.tr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             ),
           ),
         ]),
@@ -94,20 +95,22 @@ class _UpdateBanner extends StatelessWidget {
             child: Text(
               notice.message.isNotEmpty
                   ? notice.message
-                  : 'A new version${notice.latestVersion.isNotEmpty ? ' (${notice.latestVersion})' : ''} is available.',
+                  : notice.latestVersion.isNotEmpty
+                      ? 'A new version ({v}) is available.'.trf({'v': notice.latestVersion})
+                      : 'A new version is available.'.tr,
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
           ),
           TextButton(
             onPressed: () => UpdateGate.openStore(notice.storeUrl),
-            child: const Text('Update', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            child: Text('Update'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
           ),
           // No tooltip: the gate sits above the Navigator (MaterialApp.builder),
           // where there is no Overlay — a Tooltip there throws. The semantic
           // label gives screen readers the same "Close".
           Semantics(
-            label: 'Close',
+            label: 'Close'.tr,
             button: true,
             child: const IconButton(
               key: ValueKey('update_banner_close'),

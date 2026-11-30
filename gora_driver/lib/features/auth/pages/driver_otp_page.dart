@@ -12,6 +12,7 @@ import '../../registration/rejection_page.dart';
 import '../../registration/personal_details_page.dart';
 import '../../registration/resume_registration.dart';
 import '../bloc/auth_bloc.dart';
+import '../../../l10n/l10n.dart';
 
 class DriverOtpPage extends StatefulWidget {
   static const route = '/driver-otp';
@@ -86,7 +87,7 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
       if (result['isApproved'] == true || result['isApproved'] == 'true') {
         Navigator.pushNamedAndRemoveUntil(context, HomePage.route, (_) => false);
       } else if (result['isRejected'] == true) {
-        final reason = result['rejectionReason'] as String? ?? 'Your application was rejected.';
+        final reason = result['rejectionReason'] as String? ?? 'Your application was rejected.'.tr;
         Navigator.pushNamedAndRemoveUntil(
           context,
           RejectionPage.route,
@@ -119,7 +120,7 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Error: $e'),
+        content: Text('Error: {e}'.trf({'e': e})),
         backgroundColor: AppColors.red,
       ));
     } finally {
@@ -146,14 +147,14 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const CapHeading('Enter the 6-digit code', size: 26),
+            CapHeading('Enter the 6-digit code'.tr, size: 26),
             const SizedBox(height: 8),
             Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text('Sent to +91 $phone  ', style: Cap.caption(size: 14.5)),
+              Text("${'Sent to +91 {phone}'.trf({'phone': phone})}  ", style: Cap.caption(size: 14.5)),
               if (Navigator.canPop(context))
                 GestureDetector(
                   onTap: () => Navigator.pop(context),
-                  child: Text('Change number',
+                  child: Text('Change number'.tr,
                       style: Cap.body(size: 14, weight: FontWeight.w800, color: Cap.accent)),
                 ),
             ]),
@@ -169,7 +170,7 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
                 ? Row(children: [
                     Icon(Icons.schedule_rounded, size: 16, color: Cap.muted),
                     const SizedBox(width: 6),
-                    Flexible(child: Text('Resend code in 0:${_timer.toString().padLeft(2, '0')}', style: Cap.caption(size: 13.5))),
+                    Flexible(child: Text('Resend code in {t}'.trf({'t': '0:${_timer.toString().padLeft(2, '0')}'}), style: Cap.caption(size: 13.5))),
                   ])
                 : GestureDetector(
                     onTap: () { DriverApiService.sendOtp(phone); setState(() => _timer = 30); _startTimer(); },
@@ -179,7 +180,7 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.refresh_rounded, size: 17, color: Cap.ink),
                         const SizedBox(width: 6),
-                        Text('Resend code', style: Cap.body(size: 13.5, weight: FontWeight.w800)),
+                        Text('Resend code'.tr, style: Cap.body(size: 13.5, weight: FontWeight.w800)),
                       ]),
                     ),
                   ),
@@ -188,7 +189,7 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
       ),
       bottomNavigationBar: CapBottomBar(
         child: CapButton(
-          label: 'Verify & continue',
+          label: 'Verify & continue'.tr,
           loading: _loading,
           tone: _otp.length == 6 ? CapButtonTone.primary : CapButtonTone.secondary,
           onPressed: _verify,

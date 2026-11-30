@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -70,6 +71,9 @@ void main() {
   testWidgets('arrived by swipe, then OTP and Start', (tester) async {
     final log = <shell.ApiCall>[];
     await shell.openScreen(tester, onRide: shell.ride(service: 'outstation', status: 'accepted'), log: log, override: server);
+    // At the pickup (shell.ride's pickup point): the arrived swipe opens only
+    // within 100 m of it.
+    tester.widget<NavMapPanel>(find.byType(NavMapPanel)).onPosition!(const LatLng(23.0225, 72.5714));
     tester.widget<NavMapPanel>(find.byType(NavMapPanel)).onArrived!();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

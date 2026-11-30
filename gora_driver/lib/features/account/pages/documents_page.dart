@@ -5,6 +5,7 @@ import '../../../core/widgets/app_widgets.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/token_store.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../l10n/l10n.dart';
 
 class DocumentsPage extends StatefulWidget {
   static const route = '/documents';
@@ -50,7 +51,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                 borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
               ),
               child: Row(children: [
-                Expanded(child: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
+                Expanded(child: Text(name.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
                 GestureDetector(
                   onTap: () => Navigator.pop(context),
                   child: const Icon(Icons.close, color: Colors.white),
@@ -59,23 +60,23 @@ class _DocumentsPageState extends State<DocumentsPage> {
             ),
             Flexible(
               child: Container(
-                color: Colors.white,
+                color: Cap.surface,
                 child: url.isEmpty
-                    ? const Padding(padding: EdgeInsets.all(40), child: Text('No image uploaded'))
+                    ? Padding(padding: const EdgeInsets.all(40), child: Text('No image uploaded'.tr, style: Cap.body()))
                     : InteractiveViewer(
                         child: Image.network(
                           url,
                           // KYC documents are private: sent with the token.
                           headers: imageHeadersFor(url),
                           fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => const Padding(
-                            padding: EdgeInsets.all(40),
-                            child: Text('Could not load image'),
+                          errorBuilder: (_, __, ___) => Padding(
+                            padding: const EdgeInsets.all(40),
+                            child: Text('Could not load image'.tr, style: Cap.body()),
                           ),
                           loadingBuilder: (_, child, progress) =>
-                              progress == null ? child : const Padding(
-                                padding: EdgeInsets.all(40),
-                                child: CircularProgressIndicator(color: AppColors.primary),
+                              progress == null ? child : Padding(
+                                padding: const EdgeInsets.all(40),
+                                child: CircularProgressIndicator(color: Cap.accent),
                               ),
                         ),
                       ),
@@ -107,12 +108,12 @@ class _DocumentsPageState extends State<DocumentsPage> {
     final docs = dp.documents;
 
     return Scaffold(
-      appBar: blueAppBar('Documents'),
+      appBar: blueAppBar('Documents'.tr),
       backgroundColor: Cap.tile,
       body: dp.loading && docs.isEmpty
           ? const AppLoader()
           : docs.isEmpty
-              ? const CapEmpty(icon: Icons.folder_open_rounded, title: 'No documents uploaded yet')
+              ? CapEmpty(icon: Icons.folder_open_rounded, title: 'No documents uploaded yet'.tr)
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
                   itemCount: docs.length,
@@ -120,6 +121,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                   itemBuilder: (_, i) {
                     final doc = docs[i];
                     final name = doc['name'] as String? ?? 'Document';
+                    // Document names come from the server in English.
                     final url = doc['fileUrl'] as String? ?? '';
                     final number = (doc['number'] ?? '').toString();
                     final status = doc['status'] as String? ?? 'pending';
@@ -144,15 +146,15 @@ class _DocumentsPageState extends State<DocumentsPage> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            Text(name.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
                                 style: Cap.body(size: 14.5, weight: FontWeight.w800)),
                             const SizedBox(height: 2),
-                            Text(number.isNotEmpty ? number : 'Tap to view',
+                            Text(number.isNotEmpty ? number : 'Tap to view'.tr,
                                 maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 12)),
                           ]),
                         ),
                         const SizedBox(width: 8),
-                        CapStatusChip(_status(status), label: _status(status) == CapStatus.done ? 'Verified' : null),
+                        CapStatusChip(_status(status), label: _status(status) == CapStatus.done ? 'Verified'.tr : null),
                       ]),
                     );
                   },

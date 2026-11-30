@@ -5,6 +5,8 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../models/models.dart';
 import '../bloc/notification_bloc.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../l10n/l10n.dart';
 
 class NotificationPage extends StatelessWidget {
   static const route = '/notifications';
@@ -15,13 +17,13 @@ class NotificationPage extends StatelessWidget {
     return BlocProvider(
       create: (_) => NotifBloc()..add(LoadNotifEvent()),
       child: Scaffold(
-        appBar: blueAppBar('Notifications'),
+        appBar: blueAppBar('Notifications'.tr),
         backgroundColor: AppColors.cardBg,
         body: BlocBuilder<NotifBloc, NotifState>(
           builder: (context, state) {
             if (state is NotifLoading) return const AppLoader();
-            if (state is NotifLoaded) return _NotifList(items: state.items);
-            return const EmptyState(message: 'No notifications', icon: Icons.notifications_off);
+            if (state is NotifLoaded && state.items.isNotEmpty) return _NotifList(items: state.items);
+            return EmptyState(message: 'No notifications'.tr, icon: Icons.notifications_off);
           },
         ),
       ),
@@ -47,7 +49,7 @@ class _NotifCard extends StatelessWidget {
 
   Color get _typeColor {
     switch (notif.type) {
-      case 'ride': return AppColors.primary;
+      case 'ride': return Cap.accent;
       case 'payment': return AppColors.green;
       case 'incentive': return AppColors.orange;
       case 'document': return AppColors.red;
@@ -69,9 +71,9 @@ class _NotifCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: notif.isRead ? AppColors.white : AppColors.primary.withOpacity(0.04),
+      color: notif.isRead ? AppColors.white : Cap.accent.withValues(alpha: AppColors.dark ? 0.12 : 0.04),
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: notif.isRead ? Colors.transparent : AppColors.primary.withOpacity(0.2)),
+      border: Border.all(color: notif.isRead ? Colors.transparent : Cap.accent.withValues(alpha: 0.25)),
       boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 6)],
     ),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -90,7 +92,7 @@ class _NotifCard extends StatelessWidget {
         Text(notif.time, style: TextStyle(fontSize: 10, color: AppColors.textGrey)),
       ])),
       if (!notif.isRead)
-        Container(width: 8, height: 8, decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle)),
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: Cap.accent, shape: BoxShape.circle)),
     ]),
   );
 }

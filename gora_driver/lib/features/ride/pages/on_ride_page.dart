@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../utils/format_minutes.dart';
@@ -17,6 +18,7 @@ import '../widgets/nav_engine.dart';
 import '../widgets/arrival_hint.dart';
 import '../widgets/nav_map.dart';
 import '../widgets/otp_dialog.dart';
+import '../widgets/ride_details_sheet.dart';
 import '../widgets/ride_shell.dart';
 import '../widgets/ride_status_strip.dart';
 import '../widgets/swipe_to_confirm.dart';
@@ -48,8 +50,8 @@ class _NoRide extends StatelessWidget {
   const _NoRide();
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: blueAppBar('Ride'),
-    body: const EmptyState(message: 'No active ride', icon: Icons.directions_car_outlined),
+    appBar: blueAppBar('Ride'.tr),
+    body: EmptyState(message: 'No active ride'.tr, icon: Icons.directions_car_outlined),
   );
 }
 
@@ -87,6 +89,11 @@ class _OnRideViewState extends State<_OnRideView> {
   // The latest GPS fix, for the location of a toll added by hand. Not state:
   // it changes every second and nothing on screen shows it.
   LatLng? _lastFix;
+  // The same fix for the arrived swipe, which opens only within 100 m of the
+  // pickup. A notifier: on each fix only the swipe rebuilds, never the map.
+  final ValueNotifier<LatLng?> _fix = ValueNotifier<LatLng?>(null);
+  // The driver's cancel is on its way to the server.
+  bool _cancelling = false;
   // An add that did not reach the server, kept so a retry reuses its reference
   // and cannot be counted twice.
   ({int amount, String ref, String source, LatLng? at, NavStep? step})? _unsent;
@@ -147,8 +154,8 @@ class _OnRideViewState extends State<_OnRideView> {
       _faceCheckTimer?.cancel();
       final result = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(
         builder: (_) => FaceSingleCapturePage(
-          title: 'Identity check',
-          subtitle: 'Look straight at the camera to continue this trip',
+          title: 'Identity check'.tr,
+          subtitle: 'Look straight at the camera to continue this ride'.tr,
           deadlineSec: deadlineSec,
           submit: (embedding, photoUrl) => DriverApiService.respondFaceVerification(attemptId, embedding, photoUrl),
         ),
@@ -162,10 +169,10 @@ class _OnRideViewState extends State<_OnRideView> {
       }
       // Mismatch, timeout, or no response — the server has already cancelled
       // this ride and locked the driver out of going online again.
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text("This trip was ended — identity couldn't be verified. You'll need to re-verify before your next ride."),
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text("This ride was ended — identity couldn't be verified. You'll need to re-verify before your next ride.".tr),
         backgroundColor: AppColors.red,
-        duration: Duration(seconds: 6),
+        duration: const Duration(seconds: 6),
       ));
       Navigator.popUntil(context, (route) => route.isFirst);
     } catch (_) {/* network blip — next poll tries again */}
@@ -202,7 +209,7 @@ class _OnRideViewState extends State<_OnRideView> {
           if (state is ArrivedAtPickupState) _arrivalHint.dismiss();
           if (state is RideCancelledState) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(state.message), backgroundColor: AppColors.red, duration: const Duration(seconds: 6)));
+              content: Text(state.message.tr), backgroundColor: AppColors.red, duration: const Duration(seconds: 6)));
             Navigator.popUntil(context, (route) => route.isFirst);
             return;
           }
@@ -225,10 +232,10 @@ class _OnRideViewState extends State<_OnRideView> {
             );
           }
           if (state is EndFailedState) {
-            // Still on the trip: let the driver swipe End again.
+            // Still on the ride: let the driver swipe End again.
             setState(() => _ending = false);
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('Could not finish the ride: ${state.message} Swipe again to retry.'),
+              content: Text('Could not finish the ride: {error} Swipe again to retry.'.trf({'error': state.message})),
               backgroundColor: AppColors.red,
               duration: const Duration(seconds: 6),
             ));
@@ -269,19 +276,20 @@ class _OnRideViewState extends State<_OnRideView> {
               onArrived: () {
                 if (!context.mounted) return;
                 _arrivalHint.show(context, started
-                    ? 'You have reached the drop — end the ride when the rider is out'
-                    : 'You have reached the pickup — swipe Arrived');
+                    ? 'You have reached the drop — end the ride when the rider is out'.tr
+                    : 'You have reached the pickup — swipe Arrived'.tr);
               },
               // Asks as each toll road is reached on an outstation trip.
               onTollRoad: _tracksTolls && started ? _onTollRoad : null,
-              onPosition: (p) => _lastFix = p,
+              onPosition: (p) { _lastFix = p; _fix.value = p; },
               phase: _phaseChip(started: started, arrived: arrived),
               status: RideStatusStrip(
-                phase: started ? 'On trip' : (arrived ? 'At pickup' : 'To pickup'),
+                phase: started ? 'On ride'.tr : (arrived ? 'At pickup'.tr : 'To pickup'.tr),
                 metrics: [
                   // Before the start this sat beside "To pickup" and read as the
-                  // way to the rider; it is the length of the booked trip.
-                  RideStatusMetric(Icons.route, '${r.distanceKm.toStringAsFixed(1)} km${started ? '' : ' trip'}'),
+                  // way to the rider; it is the length of the booked ride.
+                  RideStatusMetric(Icons.route, (started ? '{n} km' : '{n} km ride')
+                      .trf({'n': r.distanceKm.toStringAsFixed(1)})),
                   if (r.durationMin > 0) RideStatusMetric(Icons.schedule, formatMinutes(r.durationMin)),
                   // Once there is a toll pill, the fare gives way to it: the
                   // fare is on the rider card just below, and with both the
@@ -292,17 +300,24 @@ class _OnRideViewState extends State<_OnRideView> {
                 // never scrolls away — as a fourth metric they sat past the
                 // edge of a common phone.
                 accruing: _tollTotal,
-                accruingLabel: 'toll',
+                accruingLabel: 'toll'.tr,
               ),
               contact: RideContact.forRide(r, role: _isParcel ? 'Sender' : 'Rider'),
               chatWith: r.userName,
               contactTrailing: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(8)),
-                child: Text(r.fare, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary, fontSize: 14)),
+                child: Text(r.fare, style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.primaryInk, fontSize: 14)),
               ),
               details: _details(started),
               actions: _actions(context, state, bloc, arrived: arrived, started: started),
+              // Until the ride starts: everything about it in one sheet, and
+              // the driver's own cancel, with a reason. Under way the buttons
+              // go — the sheet's height is the map's — and the details (rider
+              // block included) stay one tap on the handle away.
+              onRideDetails: started ? null : () => RideDetailsSheet.show(context, r,
+                  onCancel: _cancelling ? null : () => _cancelRide(context)),
+              onCancelRide: started || _cancelling ? null : () => _cancelRide(context),
             );
           },
         ),
@@ -333,44 +348,56 @@ class _OnRideViewState extends State<_OnRideView> {
   }
 
   String _phaseChip({required bool started, required bool arrived}) {
-    if (!started) return arrived ? 'AT PICKUP' : 'TO PICKUP';
-    if (_isRound && _leg == 'at_destination') return 'AT DESTINATION';
-    if (_isRound && _leg == 'returning') return 'RETURN TRIP';
+    if (!started) return arrived ? 'AT PICKUP'.tr : 'TO PICKUP'.tr;
+    if (_isRound && _leg == 'at_destination') return 'AT DESTINATION'.tr;
+    if (_isRound && _leg == 'returning') return 'RETURN RIDE'.tr;
     if (r.stops.isNotEmpty && _stopIndex < r.stops.length) {
-      return _waitingAtStop ? 'WAITING AT STOP ${_stopIndex + 1}' : 'TO STOP ${_stopIndex + 1}';
+      return (_waitingAtStop ? 'WAITING AT STOP {n}' : 'TO STOP {n}').trf({'n': _stopIndex + 1});
     }
-    return 'ON TRIP';
+    return 'ON RIDE'.tr;
   }
 
+  // The rider block: how they pay, who it is for, stops, passengers and what
+  // they asked for. Before the start it leads the details, under the name,
+  // call and chat; under way the ride's own controls (stop, tolls) come first.
+  Widget _riderFacts({required bool top}) => Padding(
+    key: const Key('rider-block-facts'),
+    padding: EdgeInsets.only(bottom: top ? 12 : 0, top: top ? 0 : 12),
+    child: RiderFactsWrap(riderBlockFacts(r)),
+  );
+
   List<Widget> _details(bool started) => [
+    if (!started) _riderFacts(top: true),
     if (started && r.stops.isNotEmpty && _stopIndex < r.stops.length) _stopInfo(),
     if (r.service == 'outstation' && (r.cityFrom.isNotEmpty || r.cityTo.isNotEmpty))
       Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Row(children: [
-          const Icon(Icons.map_outlined, size: 18, color: AppColors.primary),
+          Icon(Icons.map_outlined, size: 18, color: AppColors.primaryInk),
           const SizedBox(width: 8),
           Expanded(child: Text('${r.cityFrom} ${_isRound ? '⇄' : '→'} ${r.cityTo}',
             maxLines: 1, overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark))),
-          Text(_isRound ? 'ROUND TRIP' : 'ONE WAY',
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.primary)),
+          Text(_isRound ? 'TWO-WAY'.tr : 'ONE WAY'.tr,
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.primaryInk)),
         ]),
       ),
     if (_tracksTolls && started) _tollPanel(),
-    _locationRow(Icons.radio_button_checked, AppColors.green, started ? 'From' : 'Pickup', r.pickupAddress),
+    _locationRow(Icons.radio_button_checked, AppColors.green, started ? 'From'.tr : 'Pickup'.tr, r.pickupAddress),
     for (final (i, s) in r.stops.indexed)
       Padding(
         padding: const EdgeInsets.only(top: 8),
         child: _locationRow(
           i < _stopIndex ? Icons.check_circle : Icons.trip_origin,
           i < _stopIndex ? AppColors.green : AppColors.orange,
-          'Stop ${i + 1}${i < _stopIndex ? ' · done' : ''}',
+          (i < _stopIndex ? 'Stop {n} · done' : 'Stop {n}').trf({'n': i + 1}),
           (s['address'] ?? '').toString(),
         ),
       ),
     const SizedBox(height: 8),
-    _locationRow(Icons.location_on, AppColors.red, 'Drop', r.dropAddress),
+    if (r.dropAddress.trim().isNotEmpty)
+      _locationRow(Icons.location_on, AppColors.red, 'Drop'.tr, r.dropAddress),
+    if (started) _riderFacts(top: false),
   ];
 
   List<Widget> _actions(BuildContext context, RideState state, RideBloc bloc,
@@ -380,11 +407,39 @@ class _OnRideViewState extends State<_OnRideView> {
       // Swipe, not tap: a misfired "arrived" tells the rider their driver is
       // outside when they are not, and starts the wait. Labels carry no emoji —
       // TalkBack reads them aloud by name.
+      // Only within 100 m of the pickup (the server refuses it farther away,
+      // or with no location): until then the swipe is greyed out and says how
+      // far there is still to go.
       if (!arrived)
-        SwipeToConfirm(
-          label: 'Swipe when you have arrived',
-          icon: Icons.place_rounded,
-          onConfirm: () async => bloc.add(ArrivedEvent()),
+        ValueListenableBuilder<LatLng?>(
+          valueListenable: _fix,
+          builder: (context, fix, _) {
+            final m = metresToPickup(r, fix);
+            final ok = canMarkArrived(m);
+            return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SwipeToConfirm(
+                key: const Key('arrive-swipe'),
+                label: 'Swipe when you have arrived'.tr,
+                enabled: ok,
+                onConfirm: () async => bloc.add(ArrivedEvent(at: fix)),
+              ),
+              if (!ok)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(Icons.near_me_outlined, size: 15, color: AppColors.textGrey),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(arriveGateHint(m),
+                          key: const Key('arrive-gate-hint'),
+                          textAlign: TextAlign.center,
+                          maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textGrey)),
+                    ),
+                  ]),
+                ),
+            ]);
+          },
         ),
       if (arrived && !started) ...[
         // Keyed on the ride so it keeps counting through state changes while
@@ -400,7 +455,7 @@ class _OnRideViewState extends State<_OnRideView> {
             who: _isParcel ? 'sender' : 'rider',
           ),
         ),
-        PrimaryButton(label: _isParcel ? 'Enter pickup PIN' : 'Enter OTP to start ride',
+        PrimaryButton(label: _isParcel ? 'Enter pickup PIN'.tr : 'Enter OTP to start ride'.tr,
             onTap: () => _showOtpDialog(context, bloc)),
       ],
       if (started && r.stops.isNotEmpty && _stopIndex < r.stops.length) ...[
@@ -418,19 +473,19 @@ class _OnRideViewState extends State<_OnRideView> {
   /// Which stop is next, and whether the rider is there now. Sits with the
   /// details; only its control is pinned with the actions.
   Widget _stopInfo() {
-    final stopName = (r.stops[_stopIndex]['address'] ?? 'Stop ${_stopIndex + 1}').toString();
+    final stopName = (r.stops[_stopIndex]['address'] ?? 'Stop {n}'.trf({'n': _stopIndex + 1})).toString();
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: AppColors.orange.withOpacity(0.08), borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.orange.withOpacity(0.4))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Stop ${_stopIndex + 1} of ${r.stops.length}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.orange, fontSize: 12)),
+        Text('Stop {i} of {n}'.trf({'i': _stopIndex + 1, 'n': r.stops.length}), style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.orange, fontSize: 12)),
         Text(stopName, maxLines: 2, overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textDark)),
         if (_waitingAtStop)
           Padding(padding: const EdgeInsets.only(top: 4),
-            child: Text('Waiting while the rider is at the stop', style: TextStyle(fontSize: 12, color: AppColors.textGrey))),
+            child: Text('Waiting while the rider is at the stop'.tr, style: TextStyle(fontSize: 12, color: AppColors.textGrey))),
       ]),
     );
   }
@@ -438,13 +493,14 @@ class _OnRideViewState extends State<_OnRideView> {
   Widget _stopControl() => !_waitingAtStop
       // Reaching a stop starts the rider's billable waiting time.
       ? SwipeToConfirm(
-          label: 'Swipe at stop ${_stopIndex + 1}',
-          icon: Icons.flag_circle_outlined,
+          label: 'Swipe at stop {n}'.trf({'n': _stopIndex + 1}),
           enabled: !_stepBusy,
           onConfirm: () => _stopAction('reached'),
         )
       : PrimaryButton(
-          label: _stopIndex + 1 < r.stops.length ? 'Continue to stop ${_stopIndex + 2}' : 'Continue to drop',
+          label: _stopIndex + 1 < r.stops.length
+              ? 'Continue to stop {n}'.trf({'n': _stopIndex + 2})
+              : 'Continue to drop'.tr,
           loading: _stepBusy,
           onTap: () => _stopAction('resume'),
         );
@@ -458,7 +514,7 @@ class _OnRideViewState extends State<_OnRideView> {
     try {
       res = await DriverApiService.stopAction(r.id, {'action': action, 'index': _stopIndex});
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     setState(() {
@@ -469,7 +525,7 @@ class _OnRideViewState extends State<_OnRideView> {
         _waitingAtStop = res['isWaitingAtStop'] == true;
       }
     });
-    if (res['error'] != null) _fail('Could not update the stop', rideActionError(res));
+    if (res['error'] != null) _fail('Could not update the stop'.tr, rideActionError(res));
   }
 
   Future<void> _setLeg(String leg) async {
@@ -480,7 +536,7 @@ class _OnRideViewState extends State<_OnRideView> {
       _stepBusy = false;
       if (res['error'] == null) _leg = leg;
     });
-    if (res['error'] != null) _fail('Could not update the trip', res['error']);
+    if (res['error'] != null) _fail('Could not update the ride'.tr, res['error']);
   }
 
   Future<void> _confirmNightHalt() async {
@@ -492,10 +548,10 @@ class _OnRideViewState extends State<_OnRideView> {
       if (res['error'] == null) _nightHaltConfirmed = true;
     });
     if (res['error'] != null) {
-      _fail('Could not confirm the night halt', res['error']);
+      _fail('Could not confirm the night halt'.tr, res['error']);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Night halt confirmed'), backgroundColor: AppColors.green));
+        SnackBar(content: Text('Night halt confirmed'.tr), backgroundColor: AppColors.green));
     }
   }
 
@@ -506,7 +562,7 @@ class _OnRideViewState extends State<_OnRideView> {
     setState(() { _tollPrompt = step; _tollPromptAt = _lastFix ?? step.start; });
   }
 
-  /// Every toll entered this trip, and the way to add or remove one.
+  /// Every toll entered this ride, and the way to add or remove one.
   Widget _tollPanel() => Container(
     margin: const EdgeInsets.only(bottom: 10),
     padding: const EdgeInsets.fromLTRB(12, 10, 4, 6),
@@ -515,35 +571,35 @@ class _OnRideViewState extends State<_OnRideView> {
       Padding(
         padding: const EdgeInsets.only(right: 8),
         child: Row(children: [
-          const Icon(Icons.toll, size: 18, color: AppColors.primary),
+          Icon(Icons.toll, size: 18, color: AppColors.primaryInk),
           const SizedBox(width: 8),
-          Expanded(child: Text('Tolls', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textDark))),
+          Expanded(child: Text('Tolls'.tr, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textDark))),
           Text('₹${_tollTotal.round()}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textDark)),
         ]),
       ),
       if (_tolls.isEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 4, right: 8),
-          child: Text('Add each toll you pay. The rider pays them back at the end of the trip.',
+          child: Text('Add each toll you pay. The rider pays them back at the end of the ride.'.tr,
             style: TextStyle(fontSize: 12, color: AppColors.textGrey)),
         ),
       for (final (i, t) in _tolls.indexed)
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Toll ${i + 1}${t.at != null ? ' · ${_clock(t.at!)}' : ''}',
+            Text('${'Toll {n}'.trf({'n': i + 1})}${t.at != null ? ' · ${_clock(t.at!)}' : ''}',
               maxLines: 1, overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 13, color: AppColors.textDark)),
             if (t.place.isNotEmpty)
               Text(t.place, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 11.5, color: AppColors.textGrey)),
             if (t.reported)
-              const Text('Reported by the rider — support will review it',
-                style: TextStyle(fontSize: 11.5, color: AppColors.red, fontWeight: FontWeight.w700)),
+              Text('Reported by the rider — support will review it'.tr,
+                style: const TextStyle(fontSize: 11.5, color: AppColors.red, fontWeight: FontWeight.w700)),
           ])),
           Text('₹${t.amount.round()}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
           if (_tollsEditable)
             IconButton(
-              tooltip: 'Remove toll ${i + 1}',
+              tooltip: 'Remove toll {n}'.trf({'n': i + 1}),
               visualDensity: VisualDensity.compact,
               onPressed: _tollBusy ? null : () => _removeToll(t, i + 1),
               icon: Icon(Icons.close, size: 18, color: AppColors.textGrey),
@@ -557,7 +613,7 @@ class _OnRideViewState extends State<_OnRideView> {
           child: TextButton.icon(
             onPressed: _tollBusy ? null : () => _addToll(),
             icon: const Icon(Icons.add, size: 18),
-            label: const Text('Add toll'),
+            label: Text('Add toll'.tr),
           ),
         ),
     ]),
@@ -577,13 +633,13 @@ class _OnRideViewState extends State<_OnRideView> {
       Row(children: [
         const Icon(Icons.toll, color: AppColors.orange),
         const SizedBox(width: 10),
-        Expanded(child: Text('Toll road. Paying a toll here? Add it.',
+        Expanded(child: Text('Toll road. Paying a toll here? Add it.'.tr,
           style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textDark))),
       ]),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
         TextButton(
           onPressed: () => setState(() => _tollPrompt = null),
-          child: const Text('No toll'),
+          child: Text('No toll'.tr),
         ),
         const SizedBox(width: 6),
         ElevatedButton(
@@ -591,7 +647,7 @@ class _OnRideViewState extends State<_OnRideView> {
           // Sized for the card, not the theme's full-width 56pt primary button.
           style: ElevatedButton.styleFrom(backgroundColor: AppColors.orange, foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10), minimumSize: const Size(0, 40)),
-          child: const Text('Add toll'),
+          child: Text('Add toll'.tr),
         ),
       ]),
     ]),
@@ -635,7 +691,7 @@ class _OnRideViewState extends State<_OnRideView> {
       });
     } catch (_) {
       offline = true;
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     setState(() {
@@ -651,17 +707,17 @@ class _OnRideViewState extends State<_OnRideView> {
     if (res['error'] == null) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(offline
-          ? 'Toll of ₹${toll.amount} not saved — no connection'
-          : 'Could not add the toll: ${res['error']}'),
+          ? 'Toll of ₹{amount} not saved — no connection'.trf({'amount': toll.amount})
+          : 'Could not add the toll: {error}'.trf({'error': res['error']})),
       backgroundColor: AppColors.red,
       duration: const Duration(seconds: 8),
       // An unsaved toll must not slip away unseen — the driver would not be
-      // repaid — so Retry stays until tapped, or until the trip is ended.
+      // repaid — so Retry stays until tapped, or until the ride is ended.
       persist: offline,
       // Same reference, so if the first attempt did reach the server after
       // all, the retry is recognised instead of adding the toll twice.
       action: offline
-          ? SnackBarAction(label: 'Retry', textColor: Colors.white,
+          ? SnackBarAction(label: 'Retry'.tr, textColor: Colors.white,
               onPressed: () { final u = _unsent; if (mounted && u != null) _sendToll(u); })
           : null,
     ));
@@ -671,11 +727,11 @@ class _OnRideViewState extends State<_OnRideView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: Text('Remove toll $number?'),
-        content: Text('₹${t.amount.round()} will be taken off the rider\'s bill.'),
+        title: Text('Remove toll {n}?'.trf({'n': number})),
+        content: Text("₹{amount} will be taken off the rider's bill.".trf({'amount': t.amount.round()})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Keep')),
-          TextButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('Remove')),
+          TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Keep'.tr)),
+          TextButton(onPressed: () => Navigator.pop(dctx, true), child: Text('Remove'.tr)),
         ],
       ),
     );
@@ -685,14 +741,14 @@ class _OnRideViewState extends State<_OnRideView> {
     try {
       res = await DriverApiService.tollAction(r.id, {'action': 'remove', 'tollId': t.id});
     } catch (_) {
-      res = const {'error': 'No connection'};
+      res = {'error': 'No connection'.tr};
     }
     if (!mounted) return;
     setState(() {
       _tollBusy = false;
       if (res['error'] == null) _tolls = TollEntry.listFrom(res['tolls']);
     });
-    if (res['error'] != null) _fail('Could not remove the toll', res['error']);
+    if (res['error'] != null) _fail('Could not remove the toll'.tr, res['error']);
   }
 
   void _fail(String what, dynamic error) {
@@ -707,8 +763,7 @@ class _OnRideViewState extends State<_OnRideView> {
     if (_isRound && _leg == 'enroute') {
       return [
         SwipeToConfirm(
-          label: 'Swipe at your destination',
-          icon: Icons.flag_rounded,
+          label: 'Swipe at your destination'.tr,
           enabled: !_stepBusy,
           onConfirm: () => _setLeg('at_destination'),
         ),
@@ -719,14 +774,13 @@ class _OnRideViewState extends State<_OnRideView> {
         OutlinedButton.icon(
           onPressed: (_nightHaltConfirmed || _stepBusy) ? null : _confirmNightHalt,
           icon: Icon(Icons.bedtime, color: _nightHaltConfirmed ? Colors.grey : AppColors.orange),
-          label: Text(_nightHaltConfirmed ? 'Night halt confirmed' : 'Confirm night halt (optional)'),
+          label: Text(_nightHaltConfirmed ? 'Night halt confirmed'.tr : 'Confirm night halt (optional)'.tr),
           style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 46),
             side: BorderSide(color: _nightHaltConfirmed ? Colors.grey : AppColors.orange)),
         ),
         const SizedBox(height: 10),
         SwipeToConfirm(
-          label: 'Swipe to start the return',
-          icon: Icons.u_turn_left_rounded,
+          label: 'Swipe to start the return'.tr,
           enabled: !_stepBusy,
           onConfirm: () => _setLeg('returning'),
         ),
@@ -736,17 +790,16 @@ class _OnRideViewState extends State<_OnRideView> {
     // including any tolls, which the rider pays the driver in every mode.
     final toll = _tollTotal;
     // Cash: no figure here — the amount to take is the server's, shown once
-    // the trip is ended (fare + waiting + tip − coupon − split, plus tolls).
+    // the ride is ended (fare + waiting + tip − coupon − split, plus tolls).
     final endLabel = r.paymentMode == 'cash'
-        ? cashEndLabel
+        ? cashEndLabel.tr
         : r.paymentMode == 'online'
-            ? (toll > 0 ? 'Swipe to collect toll & request payment' : 'Swipe to request payment')
-            : (toll > 0 ? 'Swipe to collect toll & end ride' : 'Swipe to end ride');
+            ? (toll > 0 ? 'Swipe to collect toll & request payment'.tr : 'Swipe to request payment'.tr)
+            : (toll > 0 ? 'Swipe to collect toll & end ride'.tr : 'Swipe to end ride'.tr);
     return [
       SwipeToConfirm(
         label: endLabel,
         tone: SwipeTone.danger,
-        icon: Icons.stop_circle_outlined,
         onConfirm: () => _endRide(context, bloc),
       ),
     ];
@@ -770,13 +823,14 @@ class _OnRideViewState extends State<_OnRideView> {
     // Locked after too many wrong codes: only support can unlock it, so asking
     // for another code would only be refused.
     if (_otpLocked) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text(otpLockedMessage), backgroundColor: AppColors.red, duration: Duration(seconds: 6)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(otpLockedMessage.tr), backgroundColor: AppColors.red, duration: const Duration(seconds: 6)));
       return;
     }
+    // Four boxes, no "e.g. 5678": a sample code was being read out as the code.
     final dlg = _isParcel
-        ? OtpDialog.show(context, title: 'Enter Pickup PIN', label: 'PIN from Sender', hint: 'e.g. 5678', action: 'Collect')
-        : OtpDialog.show(context, title: 'Enter Ride OTP', label: 'OTP from Rider', hint: 'e.g. 5678', action: 'Start');
+        ? OtpDialog.show(context, title: 'Enter Pickup PIN'.tr, label: 'PIN from the sender'.tr, action: 'Collect'.tr)
+        : OtpDialog.show(context, title: 'Enter Ride OTP'.tr, label: "Ask the rider for their 4-digit OTP".tr, action: 'Start'.tr);
     dlg
         .then((otp) { if (otp != null) bloc.add(StartRideEvent(otp)); });
   }
@@ -802,15 +856,16 @@ class _OnRideViewState extends State<_OnRideView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('End the trip here?'),
+        title: Text('End the ride here?'.tr),
         content: Text(
-          'You are about ${km.round()} km from ${_isRound ? 'the start point' : 'the drop'}. '
-          'The rider is charged the full booked fare of ₹${_fareOf(r).round()}. '
-          'End here only if the rider asked to stop.'),
+          (_isRound
+                  ? 'You are about {km} km from the start point. The rider is charged the full booked fare of ₹{fare}. End here only if the rider asked to stop.'
+                  : 'You are about {km} km from the drop. The rider is charged the full booked fare of ₹{fare}. End here only if the rider asked to stop.')
+              .trf({'km': km.round(), 'fare': _fareOf(r).round()})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep driving')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Keep driving'.tr)),
           TextButton(onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('End here', style: TextStyle(color: AppColors.red))),
+              child: Text('End here'.tr, style: const TextStyle(color: AppColors.red))),
         ],
       ),
     );
@@ -841,7 +896,7 @@ class _OnRideViewState extends State<_OnRideView> {
       if (toll > 0) {
         final collected = await Navigator.push<bool>(
           context, MaterialPageRoute(builder: (_) => CollectFarePage(
-            amount: toll.toDouble(), title: 'Collect tolls from the rider')));
+            amount: toll.toDouble(), title: 'Collect tolls from the rider'.tr)));
         if (collected != true || !context.mounted) return;
       }
       if (r.paymentMode == 'online') {
@@ -866,9 +921,34 @@ class _OnRideViewState extends State<_OnRideView> {
     }
   }
 
+  /// The driver cancels before the ride starts: a reason, a confirm, then the
+  /// server's own cancel (it records the reason, tells the rider, refunds any
+  /// prepayment and counts the cancel against the driver).
+  Future<void> _cancelRide(BuildContext context) async {
+    if (_cancelling) return;
+    final reason = await showDriverCancelSheet(context);
+    if (reason == null || !mounted || !context.mounted) return;
+    setState(() => _cancelling = true);
+    final res = await cancelRideByDriver(r.id, reason);
+    if (!mounted || !context.mounted) return;
+    setState(() => _cancelling = false);
+    if (res['error'] != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Could not cancel the ride: {error}'.trf({'error': rideActionError(res)})),
+        backgroundColor: AppColors.red, duration: const Duration(seconds: 6)));
+      return;
+    }
+    _arrivalHint.dismiss();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(res['alreadyCancelled'] == true ? 'This ride was already cancelled.'.tr : 'Ride cancelled'.tr),
+      duration: const Duration(seconds: 4)));
+    Navigator.popUntil(context, (route) => route.isFirst);
+  }
+
   @override
   void dispose() {
     _faceCheckTimer?.cancel();
+    _fix.dispose();
     super.dispose();
   }
 }
@@ -897,11 +977,11 @@ class _TollAmountSheetState extends State<_TollAmountSheet> {
   void _submit() {
     final v = int.tryParse(_ctrl.text.trim());
     if (v == null || v < 1) {
-      setState(() => _error = 'Enter the toll amount');
+      setState(() => _error = 'Enter the toll amount'.tr);
       return;
     }
     if (v > _TollAmountSheet.maxRupees) {
-      setState(() => _error = 'A single toll cannot be more than ₹${_TollAmountSheet.maxRupees}');
+      setState(() => _error = 'A single toll cannot be more than ₹{max}'.trf({'max': _TollAmountSheet.maxRupees}));
       return;
     }
     Navigator.pop(context, v);
@@ -911,9 +991,9 @@ class _TollAmountSheetState extends State<_TollAmountSheet> {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Add toll', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textDark)),
+      Text('Add toll'.tr, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textDark)),
       const SizedBox(height: 4),
-      Text('The amount you paid at the toll plaza.', style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
+      Text('The amount you paid at the toll plaza.'.tr, style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
       const SizedBox(height: 14),
       TextField(
         controller: _ctrl,
@@ -923,7 +1003,7 @@ class _TollAmountSheetState extends State<_TollAmountSheet> {
         onSubmitted: (_) => _submit(),
         decoration: InputDecoration(
           prefixText: '₹ ',
-          labelText: 'Toll amount',
+          labelText: 'Toll amount'.tr,
           errorText: _error,
           border: const OutlineInputBorder(),
         ),
@@ -931,9 +1011,9 @@ class _TollAmountSheetState extends State<_TollAmountSheet> {
       ),
       const SizedBox(height: 14),
       Row(children: [
-        Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))),
+        Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr))),
         const SizedBox(width: 10),
-        Expanded(child: ElevatedButton(onPressed: _submit, child: const Text('Add'))),
+        Expanded(child: ElevatedButton(onPressed: _submit, child: Text('Add'.tr))),
       ]),
     ]),
   );

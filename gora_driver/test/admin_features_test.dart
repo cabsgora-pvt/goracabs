@@ -215,7 +215,7 @@ void main() {
       api = (r) {
         if (_is(r, 'GET', '/ride-preferences')) return _json(prefs ?? catalogue);
         if (_is(r, 'GET', '/auth/driver/profile')) {
-          return _json({'driver': {'_id': 'd1', 'acceptsRental': true, 'ridePreferences': mine}});
+          return _json({'driver': {'_id': 'd1', 'activeService': 'rental', 'acceptsRental': true, 'ridePreferences': mine}});
         }
         if (_is(r, 'POST', '/auth/driver/preferences')) {
           final b = _bodyOf(r);
@@ -260,7 +260,8 @@ void main() {
       final sent = _sent('POST', '/auth/driver/preferences');
       expect(sent, hasLength(1));
       expect((_bodyOf(sent.single)['ridePreferences'] as List).toSet(), {'pet_friendly', 'extra_luggage'});
-      expect(_bodyOf(sent.single)['acceptsRental'], isTrue, reason: 'service switches still saved alongside');
+      expect(_bodyOf(sent.single)['activeService'], 'rental', reason: 'the one service still saved alongside');
+      expect(_bodyOf(sent.single)['acceptsRental'], isTrue);
       expect(find.text('Preferences saved'), findsOneWidget);
     });
 
@@ -277,7 +278,7 @@ void main() {
       expect(_bodyOf(_sent('POST', '/auth/driver/preferences').single).containsKey('ridePreferences'), isFalse);
     });
 
-    testWidgets('home "Trip preferences" sheet: a switch saves at once', (tester) async {
+    testWidgets('home "Ride preferences" sheet: a switch saves at once', (tester) async {
       phone(tester);
       serve();
       await withApi(() async {
@@ -286,7 +287,7 @@ void main() {
         )))));
         await tester.tap(find.text('open'));
         await pumpFor(tester);
-        expect(find.text('Trip preferences'), findsOneWidget);
+        expect(find.text('Ride preferences'), findsOneWidget);
         expect(find.text('Ride preferences you offer'), findsOneWidget);
         expect(switchFor(tester, 'Pet friendly').value, isTrue);
         await tester.ensureVisible(switchFinder('Pet friendly'));

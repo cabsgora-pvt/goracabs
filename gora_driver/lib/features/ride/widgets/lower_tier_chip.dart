@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 
 // A higher-tier driver (Prime SUV) who switched on "Also take Cab, Prime Sedan
@@ -16,7 +17,7 @@ String? lowerTierRideLabel(String rideVehicleType, String ownVehicleType) {
   final ride = rideVehicleType.trim();
   final own = ownVehicleType.trim();
   if (ride.isEmpty || own.isEmpty || ride.toLowerCase() == own.toLowerCase()) return null;
-  return '$ride ride · lower tier';
+  return '{type} ride · lower tier'.trf({'type': ride});
 }
 
 /// The signed-in driver's own vehicle type (profile selectedVehicleTypeName),
@@ -36,7 +37,7 @@ class LowerTierChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: '$label. The fare is the fare of the type the rider booked.',
+        label: '{label}. The fare is the fare of the type the rider booked.'.trf({'label': label}),
         excludeSemantics: true,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

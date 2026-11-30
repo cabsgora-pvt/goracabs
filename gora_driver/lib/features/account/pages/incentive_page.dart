@@ -3,6 +3,8 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../l10n/l10n.dart';
 
 // Incentives with REAL progress.
 //
@@ -33,9 +35,11 @@ class _IncentivePageState extends State<IncentivePage> {
     final t = DateTime.tryParse((iso ?? '').toString())?.toLocal();
     if (t == null) return '';
     final d = t.difference(DateTime.now());
-    if (d.isNegative) return 'Ended';
-    if (d.inHours < 24) return d.inHours < 1 ? '${d.inMinutes} min left' : '${d.inHours}h left';
-    return '${d.inDays}d left';
+    if (d.isNegative) return 'Ended'.tr;
+    if (d.inHours < 24) {
+      return d.inHours < 1 ? '{n} min left'.trf({'n': d.inMinutes}) : '{n}h left'.trf({'n': d.inHours});
+    }
+    return '{n}d left'.trf({'n': d.inDays});
   }
 
   Future<void> _load() async {
@@ -55,7 +59,7 @@ class _IncentivePageState extends State<IncentivePage> {
             description: (m['description'] ?? '').toString(),
             target: isEarnings ? '₹$tgt' : '$tgt',
             current: isEarnings ? '₹$cur' : '$cur',
-            reward: '₹ ${(m['reward'] as num?) ?? 0} Bonus',
+            reward: '₹ {n} Bonus'.trf({'n': (m['reward'] as num?) ?? 0}),
             deadline: _deadline(m['endsAt']),
             progress: ((m['progress'] as num?) ?? 0).toDouble(),
           );
@@ -66,14 +70,14 @@ class _IncentivePageState extends State<IncentivePage> {
     } catch (_) {
       if (!mounted) return;
       // No invented fallback — an empty list is honest.
-      setState(() { _loading = false; _error = 'Could not load incentives'; });
+      setState(() { _loading = false; _error = 'Could not load incentives'.tr; });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: blueAppBar('Incentives'),
+      appBar: blueAppBar('Incentives'.tr),
       backgroundColor: AppColors.cardBg,
       body: RefreshIndicator(onRefresh: _load, child: _body()),
     );
@@ -87,7 +91,7 @@ class _IncentivePageState extends State<IncentivePage> {
         Center(child: Column(children: [
           Text(_error!, style: TextStyle(color: AppColors.textGrey)),
           const SizedBox(height: 10),
-          OutlinedButton(onPressed: _load, child: const Text('Retry')),
+          OutlinedButton(onPressed: _load, child: Text('Retry'.tr)),
         ])),
       ]);
     }
@@ -96,7 +100,7 @@ class _IncentivePageState extends State<IncentivePage> {
         const SizedBox(height: 120),
         Center(child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Text('No incentives running right now. Check back — new bonuses are added regularly.',
+          child: Text('No incentives running right now. Check back — new bonuses are added regularly.'.tr,
               textAlign: TextAlign.center, style: TextStyle(color: AppColors.textGrey)),
         )),
       ]);
@@ -131,7 +135,7 @@ class _IncentivePageState extends State<IncentivePage> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(inc.title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textDark)),
-                Text(done ? 'Achieved' : inc.deadline,
+                Text(done ? 'Achieved'.tr : inc.deadline,
                     style: TextStyle(fontSize: 11, color: done ? AppColors.green : AppColors.textGrey)),
               ])),
               Container(
@@ -146,10 +150,14 @@ class _IncentivePageState extends State<IncentivePage> {
             ],
             const SizedBox(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text('Progress: ${inc.current}/${inc.target}',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textDark)),
+              Flexible(
+                child: Text('Progress: {c}/{t}'.trf({'c': inc.current, 't': inc.target}),
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textDark)),
+              ),
+              const SizedBox(width: 8),
               Text('${(inc.progress * 100).toInt()}%',
-                  style: TextStyle(fontSize: 12, color: done ? AppColors.green : AppColors.primary, fontWeight: FontWeight.w700)),
+                  style: TextStyle(fontSize: 12, color: done ? AppColors.green : Cap.accent, fontWeight: FontWeight.w700)),
             ]),
             const SizedBox(height: 6),
             ClipRRect(
@@ -157,7 +165,7 @@ class _IncentivePageState extends State<IncentivePage> {
               child: LinearProgressIndicator(
                 value: inc.progress, minHeight: 8,
                 backgroundColor: AppColors.divider,
-                valueColor: AlwaysStoppedAnimation(done ? AppColors.green : AppColors.primary),
+                valueColor: AlwaysStoppedAnimation(done ? AppColors.green : Cap.accent),
               ),
             ),
           ]),

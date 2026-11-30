@@ -15,7 +15,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
       body: TextButton(
         onPressed: () => result = OtpDialog.show(context,
-            title: 'Enter Delivery OTP', label: 'OTP from Receiver', hint: 'e.g. 4821', action: 'Deliver'),
+            title: 'Enter Delivery OTP', label: 'OTP from Receiver', action: 'Deliver'),
         child: const Text('open'),
       ),
     ))));

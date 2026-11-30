@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/l10n.dart';
 import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../utils/call_util.dart';
@@ -25,13 +26,14 @@ import 'nav_map.dart';
 // what is the same job: drive there, deal with this person, do the next thing.
 //
 //   ┌──────────────────────────────┐
-//   │ PHASE                    SOS │  top bar
-//   │     turn-by-turn map         │
-//   │                              │
+//   │ PHASE                        │  top bar
+//   │     turn-by-turn map    SOS  │  SOS heads the right-hand button
+//   │                          ⌖   │  column, above Recenter
 //   ├──────────────────────────────┤
 //   │ ═══  status strip            │  always visible
-//   │ (o) Contact        ☎  💬     │  ┐ scroll together; tap the handle
-//   │ … service details …          │  ┘ to fold the details away
+//   │ (o) Contact ★4.8   ☎  💬     │  ┐ scroll together; tap the handle
+//   │ [Ride details] [Cancel ride] │  │ to fold the details away
+//   │ … service details …          │  ┘
 //   │ [ primary action ]           │  always visible
 //   └──────────────────────────────┘
 //
@@ -40,7 +42,7 @@ import 'nav_map.dart';
 // part of the map the driver can actually see.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// How often an open trip screen checks for new rider messages (the chat
+/// How often an open ride screen checks for new rider messages (the chat
 /// screen itself polls every 3 s while it is open; this only feeds the badge).
 const chatBadgePollEvery = Duration(seconds: 10);
 
@@ -57,25 +59,39 @@ class RideContact {
   /// What they are to this job: "Rider", "Sender", "Receiver".
   final String role;
   final String picUrl;
-  /// Set when the rider booked this trip for someone else: the rider's name,
+  /// Set when the rider booked this ride for someone else: the rider's name,
   /// shown as a small "Booked by …" line under the passenger.
   final String bookedBy;
-  const RideContact({required this.name, this.phone = '', this.role = '', this.picUrl = '', this.bookedBy = ''});
+  /// The rider's rating (0: none yet — not shown).
+  final double rating;
+  const RideContact({required this.name, this.phone = '', this.role = '', this.picUrl = '', this.bookedBy = '',
+      this.rating = 0});
 
   /// The person the driver meets on [r]. For a trip booked for someone else
   /// that is the passenger: their name, their phone (falling back to the
   /// rider's), role "Passenger" and the booker on a line below. Otherwise the
   /// rider, as before.
   factory RideContact.forRide(RideRequestModel r, {String role = 'Rider'}) => r.isForOther
-      ? RideContact(name: r.travellerName, phone: r.callPhone, role: 'Passenger', bookedBy: r.userName)
-      : RideContact(name: r.userName, phone: r.userPhone, role: role, picUrl: r.userProfilePicUrl);
+      ? RideContact(name: r.travellerName, phone: r.callPhone, role: 'Passenger', bookedBy: r.userName,
+          rating: r.riderRating)
+      : RideContact(name: r.userName, phone: r.userPhone, role: role, picUrl: r.userProfilePicUrl,
+          rating: r.riderRating);
 }
 
 class RideShell extends StatefulWidget {
-  /// How many trip screens are open right now. While one is, the home screen's
-  /// request poller does not open the request page on top of the trip.
+  /// How many ride screens are open right now. While one is, the home screen's
+  /// request poller does not open the request page on top of the ride.
   static int _open = 0;
   static bool get tripOpen => _open > 0;
+  /// Turns true when the first ride screen opens and false when the last one
+  /// closes, so home can refresh its "ride in progress" banner at once.
+  static final ValueNotifier<bool> openNotifier = ValueNotifier(false);
+  /// Tests: pretend [n] ride screens are open (no map, no shell).
+  @visibleForTesting
+  static void debugSetOpen(int n) {
+    _open = n;
+    openNotifier.value = n > 0;
+  }
 
   final String rideId;
   final String vehicleType;
@@ -103,6 +119,14 @@ class RideShell extends StatefulWidget {
 
   /// The next thing to do. Always visible, never scrolled out of reach.
   final List<Widget> actions;
+
+  /// Opens everything about the ride in one sheet; shows a "Ride details"
+  /// button under the contact. Null: no button.
+  final VoidCallback? onRideDetails;
+
+  /// The driver cancels (before the ride starts); shows a "Cancel ride"
+  /// button beside "Ride details". Null: no button.
+  final VoidCallback? onCancelRide;
 
   /// The trip is under way — the rider (or the parcel) is on board and there is
   /// a destination to drive to. The details fold away so the map, with the turn
@@ -135,6 +159,8 @@ class RideShell extends StatefulWidget {
     this.actions = const [],
     this.driving = false,
     this.hasDestination = true,
+    this.onRideDetails,
+    this.onCancelRide,
   });
 
   @override
@@ -165,6 +191,7 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     // should not have to tap a dimmed screen awake at every junction.
     if (RideShell._open == 0) unawaited(DeviceChannel.keepScreenOn(true));
     RideShell._open++;
+    RideShell.openNotifier.value = true;
     WidgetsBinding.instance.addObserver(this);
     _chatPoll = Timer.periodic(chatBadgePollEvery, (_) => _checkMessages());
   }
@@ -174,7 +201,10 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     _chatPoll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     RideShell._open--;
-    if (RideShell._open == 0) unawaited(DeviceChannel.keepScreenOn(false));
+    if (RideShell._open == 0) {
+      unawaited(DeviceChannel.keepScreenOn(false));
+      RideShell.openNotifier.value = false;
+    }
     super.dispose();
   }
 
@@ -269,12 +299,16 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     );
   }
 
-  // Floating over the map, Uber-style: a white phase pill on the left and a
-  // red SOS button on the right — no solid bar hiding the top of the map.
+  // Floating over the map, Uber-style: the phase pill on the left and the SOS
+  // at the far right — no solid bar hiding the top of the map. The pill takes
+  // the free width (and ellipsises on a narrow phone), so SOS stays in the
+  // corner, clear of "TO PICKUP" and above the route card's ETA.
   Widget _topBar(double safeTop) => Padding(
     padding: EdgeInsets.only(top: safeTop + 8, left: 14, right: 14, bottom: 8),
     child: Row(children: [
-      Flexible(
+      Expanded(
+        child: Align(
+        alignment: AlignmentDirectional.centerStart,
         child: Material(
           color: AppColors.white,
           elevation: 3,
@@ -287,37 +321,47 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
                 decoration: const BoxDecoration(color: AppColors.green, shape: BoxShape.circle)),
               const SizedBox(width: 8),
               Flexible(child: Text(widget.phase,
+                key: const Key('trip-phase-chip'),
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, letterSpacing: 0.3,
                     color: AppColors.textDark))),
             ]),
           ),
         ),
+        ),
       ),
+      // SOS at the far right of the top row (Uber's corner), level with the
+      // phase pill: above the manoeuvre banner and the route card, so it never
+      // covers the ETA (in the map's button column it sat on the route card
+      // whenever the banner was shown).
       const SizedBox(width: 12),
-      Semantics(
-        button: true,
-        label: 'Emergency SOS',
-        excludeSemantics: true,
-        child: Material(
-          color: AppColors.red,
-          elevation: 3,
-          shadowColor: Colors.black38,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: _openSos,
-            child: const SizedBox(
-              width: 48, height: 48,
-              child: Center(
-                child: Text('SOS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900,
-                  fontSize: 12.5, letterSpacing: 0.5)),
-              ),
-            ),
+      _sosButton(),
+    ]),
+  );
+
+  /// Red, 48 pt, at the right end of the top row.
+  Widget _sosButton() => Semantics(
+    button: true,
+    label: 'Emergency SOS'.tr,
+    excludeSemantics: true,
+    child: Material(
+      key: const Key('trip-sos'),
+      color: AppColors.red,
+      elevation: 4,
+      shadowColor: Colors.black38,
+      shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: _openSos,
+        child: const SizedBox(
+          width: 48, height: 48,
+          child: Center(
+            child: Text('SOS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900,
+              fontSize: 13, letterSpacing: 0.5)),
           ),
         ),
       ),
-    ]),
+    ),
   );
 
   Widget _sheet(double safeBottom) => Container(
@@ -331,7 +375,7 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
       // The handle folds the details away, giving the map back to the driver.
       Semantics(
         button: true,
-        label: _detailsOpen ? 'Hide trip details' : 'Show trip details',
+        label: _detailsOpen ? 'Hide ride details'.tr : 'Show ride details'.tr,
         excludeSemantics: true,
         child: InkWell(
           onTap: widget.details.isEmpty ? null : () => setState(() => _detailsOpen = !_detailsOpen),
@@ -354,6 +398,10 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
           padding: const EdgeInsets.only(top: 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _contactRow(),
+            if (widget.onRideDetails != null || widget.onCancelRide != null) ...[
+              const SizedBox(height: 10),
+              _rideButtons(),
+            ],
             if (lowerTierRideLabel(widget.rideVehicleType, ownVehicleTypeOf(context)) case final tier?) ...[
               const SizedBox(height: 10),
               Align(
@@ -393,15 +441,29 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
           Text(c.name,
             maxLines: 1, overflow: TextOverflow.ellipsis,
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textDark)),
-          if (c.role.isNotEmpty)
-            Text(c.role,
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textGrey)),
+          if (c.role.isNotEmpty || c.rating > 0)
+            Row(children: [
+              if (c.rating > 0) ...[
+                const Icon(Icons.star_rounded, size: 15, color: Color(0xFFFFB300)),
+                const SizedBox(width: 2),
+                Text(c.rating.toStringAsFixed(1),
+                  key: const Key('contact-rating'),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textDark)),
+                if (c.role.isNotEmpty)
+                  Text('  ·  ', style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
+              ],
+              if (c.role.isNotEmpty)
+                Flexible(
+                  child: Text(c.role.tr,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textGrey)),
+                ),
+            ]),
           if (c.bookedBy.trim().isNotEmpty)
-            Text('Booked by ${c.bookedBy.trim()}',
+            Text('Booked by {name}'.trf({'name': c.bookedBy.trim()}),
               key: const Key('contact-booked-by'),
               maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.primary)),
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.primaryInk)),
         ]),
       ),
       if (widget.contactTrailing != null) ...[
@@ -418,7 +480,7 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
         _roundAction(
           icon: Icons.call_rounded,
           color: AppColors.green,
-          tooltip: c.role.isEmpty ? 'Call' : 'Call ${c.role.toLowerCase()}',
+          tooltip: c.role.isEmpty ? 'Call'.tr : 'Call {who}'.trf({'who': c.role.tr.toLowerCase()}),
           onTap: () => dialPhone(c.phone, context: context),
         ),
         const SizedBox(width: 8),
@@ -426,10 +488,40 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
       _roundAction(
         icon: Icons.chat_bubble_outline_rounded,
         color: AppColors.textDark,
-        tooltip: 'Message rider',
+        tooltip: 'Message rider'.tr,
         onTap: _openChat,
         badge: _unread,
       ),
+    ]);
+  }
+
+  /// "Ride details" and, before the ride starts, "Cancel ride".
+  Widget _rideButtons() {
+    Widget btn({required Key key, required IconData icon, required String label, required Color color,
+        required VoidCallback onTap}) => Expanded(
+      child: OutlinedButton.icon(
+        key: key,
+        onPressed: onTap,
+        icon: Icon(icon, size: 18, color: color),
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13.5)),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          side: BorderSide(color: color.withValues(alpha: 0.45)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+    );
+    final accent = AppColors.dark ? AppColors.primaryLight : AppColors.primary;
+    return Row(children: [
+      if (widget.onRideDetails != null)
+        btn(key: const Key('trip-ride-details'), icon: Icons.receipt_long_outlined, label: 'Ride details'.tr,
+            color: accent, onTap: widget.onRideDetails!),
+      if (widget.onRideDetails != null && widget.onCancelRide != null) const SizedBox(width: 10),
+      if (widget.onCancelRide != null)
+        btn(key: const Key('trip-cancel-ride'), icon: Icons.close_rounded, label: 'Cancel ride'.tr,
+            color: AppColors.red, onTap: widget.onCancelRide!),
     ]);
   }
 
