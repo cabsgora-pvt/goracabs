@@ -465,6 +465,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
           : '₹{rate}/hr × {n} hr'.trf({'rate': v['perHour'] ?? 0, 'n': _totalHours}),
       tagline: v['etaMin'] != null ? 'Driver ~{m} min away'.trf({'m': v['etaMin']}) : null,
       price: '₹${v['fare'] ?? 0}',
+      surgeMultiplier: v['surgeMultiplier'] is num ? v['surgeMultiplier'] as num : null,
       // The breakdown of the SELECTED vehicle only: on every card it turned the
       // list into a wall of near-identical numbers.
       footer: sel && (base > 0 || hourCharge > 0)

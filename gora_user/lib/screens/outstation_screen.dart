@@ -84,7 +84,6 @@ class _OutstationScreenState extends State<OutstationScreen>
   DateTime? _returnDateTime;
   // Additional outstation form state
   int _numPassengers = 2;
-  final List<TextEditingController> _stopControllers = [];
   final List<Map<String, dynamic>> _stops = []; // {address, lat, lng}
   // Ola-style category filter for the cab list
   String _vehCategory = 'All'; // All | Mini | Sedan | SUV
@@ -569,6 +568,13 @@ class _OutstationScreenState extends State<OutstationScreen>
             'breakdown': bk ?? {},
             'owBreakdown': ow['breakdown'] ?? {},
             'rtBreakdown': rt?['breakdown'] ?? {},
+            // The trip's terms as the estimate states them, per trip type
+            // (see tripTermsOf): km limit, allowances, extra-km rate.
+            'owTerms': tripTermsOf(ow),
+            'rtTerms': tripTermsOf(rt),
+            // Surge on the fare, per trip type (1 / missing = none).
+            'owSurge': ow['surgeMultiplier'],
+            'rtSurge': rt?['surgeMultiplier'],
             'extras': ow['extras'] ?? 0,
             // Shown on the empty-return line of the breakdown (display only).
             'owEmptyReturnPct': ow['emptyReturnPercent'] ?? 0,
@@ -1124,6 +1130,7 @@ class _OutstationScreenState extends State<OutstationScreen>
         child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.info_outline, size: 17, color: RideUi.muted(context))),
       ),
       price: priceLabel,
+      surgeMultiplier: switch (v[_tripType == 'Round Trip' ? 'rtSurge' : 'owSurge']) { final num m => m, _ => null },
     );
   }
 
@@ -1246,6 +1253,15 @@ class _OutstationScreenState extends State<OutstationScreen>
       SummaryRow(l, v, bold: bold, valueColor: color);
 
   Widget _buildTripConditions(BuildContext context) {
+    // The selected vehicle's own terms for this trip type, from the fare
+    // estimate — they used to be fixed text ("250 km/day minimum, ₹250 driver
+    // allowance, ₹250 night") whatever the admin had set. A term that is 0
+    // (or no vehicle picked yet) is simply not listed.
+    final sel = _selectedVehicle == null
+        ? null
+        : _vehicles.where((v) => v['name'] == _selectedVehicle).firstOrNull;
+    final terms = (sel?[_tripType == 'Round Trip' ? 'rtTerms' : 'owTerms'] as TripTerms?) ?? TripTerms.none;
+    String n(num v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
     return CollapsibleInfo(
       // Re-created per trip type so the list matches the chosen trip.
       key: ValueKey('conditions-$_tripType'),
@@ -1255,10 +1271,16 @@ class _OutstationScreenState extends State<OutstationScreen>
         InfoLine(Icons.toll, 'Tolls and state taxi extra pay'.tr),
         InfoLine(Icons.local_parking, 'Parking charges extra'.tr),
         if (_tripType != 'One Way') ...[
-          InfoLine(Icons.route, 'Minimum per day 250km running'.tr),
-          InfoLine(Icons.add_road, 'Per km will be charged for extra km'.tr),
-          InfoLine(Icons.person_outline, 'Driver allowance per 24 hours - ₹250'.tr),
-          InfoLine(Icons.nightlight_outlined, 'Night time drive allowance (11:00PM - 06:00AM) - ₹250/night'.tr),
+          if (terms.kmPerDay > 0)
+            InfoLine(Icons.route, 'Minimum {km} km running per day'.trf({'km': n(terms.kmPerDay)})),
+          if (terms.extraKmRate > 0)
+            InfoLine(Icons.add_road, '₹{n}/km will be charged for extra km'.trf({'n': n(terms.extraKmRate)})),
+          if (terms.driverAllowancePerDay > 0)
+            InfoLine(Icons.person_outline,
+                'Driver allowance per 24 hours - ₹{n}'.trf({'n': n(terms.driverAllowancePerDay)})),
+          if (terms.nightHaltCharge > 0)
+            InfoLine(Icons.nightlight_outlined,
+                'Night time allowance (11:00 PM - 06:00 AM) - ₹{n}/night'.trf({'n': n(terms.nightHaltCharge)})),
         ],
         const SizedBox(height: 6),
         NoticeRow('Customer - pay the driver directly'.tr, icon: Icons.payments_outlined, tone: NoticeTone.warning),
@@ -1272,8 +1294,11 @@ class _OutstationScreenState extends State<OutstationScreen>
     // Fare breakdown for the chosen trip type → drives the Ola breakup + rules
     final Map cbk = (_tripType == 'Round Trip' ? selectedVehicleData['rtBreakdown'] : selectedVehicleData['owBreakdown']) as Map? ?? {};
     final num cPerHour = (cbk['perHour'] as num?) ?? 0;
-    final num cDriverAllow = (cbk['driverAllowance'] as num?) ?? 0;
-    final num cNightHalt = (cbk['nightHalt'] as num?) ?? 0;
+    // Per day / per night, as the rules below word them (the breakdown holds
+    // the trip's totals) — the same terms as the trip conditions.
+    final cTerms = (selectedVehicleData[_tripType == 'Round Trip' ? 'rtTerms' : 'owTerms'] as TripTerms?) ?? TripTerms.none;
+    final num cDriverAllow = cTerms.driverAllowancePerDay;
+    final num cNightHalt = _tripType == 'Round Trip' ? cTerms.nightHaltCharge : 0;
     final num cExtraKm = (cbk['extraKmRate'] as num?) ?? 0;
     final String cityTo = cityOf(_toController.text);
     // Dynamic Rules & Restrictions (all values come from admin zone pricing)
@@ -1591,4 +1616,39 @@ String vehicleTagline(String name, [String? fromAdmin]) {
   if (n.contains('prime') || n.contains('premium') || n.contains('luxury')) return 'Luxury sedan';
   if (n.contains('mini')) return 'Economical';
   return 'Comfortable';
+}
+
+/// A vehicle's intercity terms, as one fare estimate states them.
+class TripTerms {
+  final num kmPerDay;
+  final num driverAllowancePerDay;
+  final num nightHaltCharge;
+  final num extraKmRate;
+  const TripTerms({
+    this.kmPerDay = 0,
+    this.driverAllowancePerDay = 0,
+    this.nightHaltCharge = 0,
+    this.extraKmRate = 0,
+  });
+  static const none = TripTerms();
+}
+
+/// The terms of one estimate vehicle (POST /fare/estimate, service
+/// 'outstation'): kmLimitPerDay, driverAllowance, nightHaltCharge (per night)
+/// and extraKmRate (per km). The server sends kmLimitPerDay and
+/// driverAllowance already multiplied by the trip's days (breakdown.days), so
+/// they are divided back to a day's worth here. Missing, negative or
+/// non-numeric values are 0, which hides that line.
+TripTerms tripTermsOf(dynamic vehicle) {
+  if (vehicle is! Map) return TripTerms.none;
+  num v(dynamic x) => x is num && x.isFinite && x > 0 ? x : 0;
+  final bk = vehicle['breakdown'];
+  final d = bk is Map ? v(bk['days']) : 0;
+  final days = d >= 1 ? d : 1;
+  return TripTerms(
+    kmPerDay: v(vehicle['kmLimitPerDay']) / days,
+    driverAllowancePerDay: v(vehicle['driverAllowance']) / days,
+    nightHaltCharge: v(vehicle['nightHaltCharge']),
+    extraKmRate: v(vehicle['extraKmRate']),
+  );
 }

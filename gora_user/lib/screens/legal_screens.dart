@@ -4,6 +4,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_version.dart';
 import '../l10n/l10n.dart';
+import '../services/api_service.dart';
+import '../utils/app_contact.dart';
+import '../widgets/premium.dart';
 
 /// Gora Cabs on the Play Store.
 const kRiderPlayStoreId = 'com.gora.gora_cabs';
@@ -27,19 +30,36 @@ String shareAppText() =>
 
 Future<void> shareRiderApp() => Share.share(shareAppText(), subject: 'Gora Cabs');
 
+/// The support address in the About box is the admin's (app config, already
+/// fetched by home), else the default one.
 void showAboutGora(BuildContext context) => showAboutDialog(
       context: context,
       applicationName: 'Gora Cabs',
       applicationVersion: 'Version {v}'.trf({'v': kAppVersion}),
       applicationLegalese: 'Bike, auto, cab, rental, outstation, parcel and hire-a-driver rides.\nSupport: {email}'
-          .trf({'email': 'support@goracabs.com'}),
+          .trf({'email': supportEmailOf(ApiService.cachedAppConfig)}),
     );
 
+/// Opens [url] in the browser; says so when it cannot.
+Future<void> openLegalPage(BuildContext context, String url) async {
+  var ok = false;
+  try {
+    ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the page'.tr)));
+  }
+}
+
+// The legal texts below are the in-app summary; the full version is online
+// (config.legal.privacyUrl / termsUrl). "{email}" in a section is the support
+// address from the config.
 class RiderPrivacyScreen extends StatelessWidget {
   const RiderPrivacyScreen({super.key});
   @override
   Widget build(BuildContext context) => const _LegalScaffold(
         title: 'Privacy Policy',
+        terms: false,
         sections: [
           ['Information We Collect',
               'Your name, phone number, email (optional), the places you book rides to and from, payments and wallet activity, and your location while you use the app.'],
@@ -54,7 +74,7 @@ class RiderPrivacyScreen extends StatelessWidget {
           ['Your Rights',
               'You can ask to see, correct or delete your data from Help & Support, or close your account from Settings → Delete Account.'],
           ['Contact',
-              'For privacy questions, write to us from Help & Support or email support@goracabs.com.'],
+              'For privacy questions, write to us from Help & Support or email {email}.'],
         ],
       );
 }
@@ -64,6 +84,7 @@ class RiderTermsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const _LegalScaffold(
         title: 'Terms & Conditions',
+        terms: true,
         sections: [
           ['Using Gora Cabs',
               'Gora Cabs connects you with independent drivers for rides, rentals, outstation trips, parcels and hire-a-driver. Bookings are made at the fare shown in the app.'],
@@ -80,29 +101,64 @@ class RiderTermsScreen extends StatelessWidget {
           ['Changes',
               'We may update these terms and fares. Continuing to use the app means you accept the changes.'],
           ['Contact',
-              'Questions? Reach us via Help & Support or email support@goracabs.com.'],
+              'Questions? Reach us via Help & Support or email {email}.'],
         ],
       );
 }
 
-class _LegalScaffold extends StatelessWidget {
+class _LegalScaffold extends StatefulWidget {
   final String title;
+  final bool terms;
   final List<List<String>> sections;
-  const _LegalScaffold({required this.title, required this.sections});
+  const _LegalScaffold({required this.title, required this.terms, required this.sections});
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        // The title is translated; the legal text itself stays in English.
-        appBar: AppBar(title: Text(title.tr), elevation: 0),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            for (final s in sections) ...[
-              Text(s[0], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              Text(s[1], style: const TextStyle(fontSize: 14.5, height: 1.45)),
-              const SizedBox(height: 18),
-            ],
+  State<_LegalScaffold> createState() => _LegalScaffoldState();
+}
+
+class _LegalScaffoldState extends State<_LegalScaffold> {
+  Map<String, dynamic>? _cfg = ApiService.cachedAppConfig;
+
+  @override
+  void initState() {
+    super.initState();
+    // Usually already fetched (home asks at start); asked for here when not.
+    if (_cfg == null) {
+      ApiService.getAppConfig().then((c) {
+        if (mounted && c.isNotEmpty) setState(() => _cfg = c);
+      }).catchError((_) {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = supportEmailOf(_cfg);
+    final url = legalUrlOf(_cfg, terms: widget.terms);
+    return Scaffold(
+      // The title is translated; the legal text itself stays in English.
+      appBar: AppBar(title: Text(widget.title.tr), elevation: 0),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          for (final s in widget.sections) ...[
+            Text(s[0], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            Text(s[1].replaceAll('{email}', email), style: const TextStyle(fontSize: 14.5, height: 1.45)),
+            const SizedBox(height: 18),
           ],
-        ),
-      );
+          // The full, binding text lives online.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('legal-full-online'),
+              onPressed: () => openLegalPage(context, url),
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: Premium.accent(context)),
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: Text('Read the full version online'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

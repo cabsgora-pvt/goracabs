@@ -265,6 +265,26 @@ class ApiService {
     return _decode(res, sentToken: token != null);
   }
 
+  /// A PUT with the rider's token, decoded like [post].
+  static Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) async {
+    final token = await getToken();
+    final headers = {
+      'Content-Type': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+    final res = await http.put(Uri.parse('$baseUrl$path'), headers: headers, body: jsonEncode(body))
+        .timeout(requestTimeout);
+    return _decode(res, sentToken: token != null);
+  }
+
+  // ── Saved places (Home / Work, kept on the server) ────────
+  // GET → {places: {home: {address, lat, lng} | null, work: ... | null}}.
+  // PUT {home?, work?} (null clears) → the same shape. Office / Other stay on
+  // the phone only.
+  static Future<Map<String, dynamic>> getSavedPlaces() => get('/auth/user/saved-places');
+  static Future<Map<String, dynamic>> putSavedPlaces(Map<String, dynamic> body) =>
+      put('/auth/user/saved-places', body);
+
   // ── Account requests (delete my account) ─────────────────
   // GET → { reasons: [..], requests: [{id, kind, status, reason, note, createdAt, handledAt, adminNote}] }
   static Future<Map<String, dynamic>> getAccountRequests() => get('/auth/user/account-request');
@@ -297,6 +317,10 @@ class ApiService {
     } catch (_) {}
     return _appConfigCache ?? {};
   }
+
+  /// The app config already fetched this session, without asking again
+  /// (null before the first successful fetch).
+  static Map<String, dynamic>? get cachedAppConfig => _appConfigCache;
 
   // ── Nearby drivers (live vehicles on map) ────────────────
   // Returns a list of {id, lat, lng, heading, vehicleType} — no PII.
@@ -388,6 +412,7 @@ class ApiService {
     required String email,
     required String idNumber,
     String profilePicUrl = '',
+    String? referralCode,
   }) =>
       post('/auth/user/register', {
         'name': name,
@@ -395,6 +420,10 @@ class ApiService {
         'email': email,
         'idNumber': idNumber,
         'profilePicUrl': profilePicUrl,
+        // A friend's code, at sign-up only. The server ignores a code it does
+        // not know; it never fails the sign-up over one.
+        if (referralCode != null && referralCode.trim().isNotEmpty)
+          'referralCode': referralCode.trim().toUpperCase(),
       }, auth: true);
 
   static Future<Map<String, dynamic>> getProfile() => get('/auth/user/profile');
@@ -405,6 +434,8 @@ class ApiService {
   static Future<Map<String, dynamic>> refreshSession() => post('/auth/refresh', {}, auth: true);
 
   // ── Referral (own code + live stats) ──────────────────────
+  // {enabled, code, rewardAmount, referredCount, referralEarnings}. Only asked
+  // for while the admin has Refer & Earn on (app config referral.enabled).
   static Future<Map<String, dynamic>> getReferral() => get('/auth/user/referral');
 
   // ── Split fare ─────────────────────────────────────────────
@@ -417,6 +448,9 @@ class ApiService {
 
   // What cancelling this ride right now would cost — the same rule the
   // server applies when the cancel actually goes through, checked upfront.
+  // {fee, appliesNow, configured, chargedFrom: 'prepaid' | 'wallet' | 'none'}:
+  // `fee` is what will actually be taken (0 when nothing is), `configured`
+  // the admin's fee.
   static Future<Map<String, dynamic>> getCancelFee(String rideId) =>
       get('/rides/$rideId/cancel-fee');
 

@@ -13,24 +13,44 @@ import 'ride_ui/ride_ui.dart';
 /// the cancel request and decides what happens next, so each screen keeps its
 /// own API call and post-cancel behaviour.
 ///
-/// [cancelFee] above zero shows the fee the server will apply, before the
-/// rider commits.
+/// [cancelFee] above zero shows what the server will actually take, and from
+/// where ([chargedFrom], see [cancelFeeNotice]), before the rider commits.
 Future<String?> showCancelReasonsSheet(
   BuildContext context, {
   required List<String> reasons,
   num cancelFee = 0,
+  String? chargedFrom,
 }) =>
     showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheet) => CancelReasonsSheet(reasons: reasons, cancelFee: cancelFee),
+      builder: (sheet) => CancelReasonsSheet(reasons: reasons, cancelFee: cancelFee, chargedFrom: chargedFrom),
     );
+
+/// The fee line of the cancel sheet, or null for none.
+///
+/// GET /rides/{id}/cancel-fee answers {fee, chargedFrom}: `fee` is what will
+/// actually be taken (0 when nothing is) and `chargedFrom` where from —
+/// 'wallet' (the Gora wallet) or 'prepaid' (kept from the advance payment);
+/// 'none' means nothing is taken. Nothing is shown for a fee of 0, so the
+/// rider is never told about a fee they will not pay. An older server sends
+/// no `chargedFrom`: its fee is then shown without a source.
+String? cancelFeeNotice(num fee, String? chargedFrom) {
+  if (fee <= 0 || chargedFrom == 'none') return null;
+  final amount = fee == fee.roundToDouble() ? '${fee.round()}' : fee.toStringAsFixed(2);
+  return switch (chargedFrom) {
+    'wallet' => '₹{fee} cancellation fee will be taken from your Gora wallet'.trf({'fee': amount}),
+    'prepaid' => '₹{fee} will be kept from your advance payment'.trf({'fee': amount}),
+    _ => 'A ₹{fee} cancellation fee applies — your driver is already on the way.'.trf({'fee': amount}),
+  };
+}
 
 class CancelReasonsSheet extends StatefulWidget {
   final List<String> reasons;
   final num cancelFee;
-  const CancelReasonsSheet({super.key, required this.reasons, this.cancelFee = 0});
+  final String? chargedFrom;
+  const CancelReasonsSheet({super.key, required this.reasons, this.cancelFee = 0, this.chargedFrom});
 
   @override
   State<CancelReasonsSheet> createState() => _CancelReasonsSheetState();
@@ -41,6 +61,7 @@ class _CancelReasonsSheetState extends State<CancelReasonsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final feeNotice = cancelFeeNotice(widget.cancelFee, widget.chargedFrom);
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
       child: RideSheetContainer(
@@ -57,9 +78,10 @@ class _CancelReasonsSheetState extends State<CancelReasonsSheet> {
                 Text('Cancel Ride'.tr, style: RideUi.title(context, size: 22)),
                 const SizedBox(height: 4),
                 Text('Please select a reason for cancellation'.tr, style: RideUi.caption(context, size: 13.5)),
-                if (widget.cancelFee > 0) ...[
+                if (feeNotice != null) ...[
                   const SizedBox(height: 12),
                   Container(
+                    key: const ValueKey('cancel-fee-notice'),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: Colors.orange.withValues(alpha: 0.08),
@@ -70,7 +92,7 @@ class _CancelReasonsSheetState extends State<CancelReasonsSheet> {
                       const Icon(Icons.info_outline, size: 18, color: Colors.orange),
                       const SizedBox(width: 8),
                       Expanded(child: Text(
-                        'A ₹{fee} cancellation fee applies — your driver is already on the way.'.trf({'fee': widget.cancelFee.toStringAsFixed(0)}),
+                        feeNotice,
                         style: const TextStyle(fontSize: 12.5, color: Colors.orange, fontWeight: FontWeight.w600),
                       )),
                     ]),

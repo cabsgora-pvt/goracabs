@@ -163,7 +163,8 @@ final _config = {
       {'code': 'SAVE20', 'desc': '20% off your ride', 'service': 'taxi'},
       {'code': 'ALL10', 'desc': '10% off', 'service': 'all'},
     ],
-    'referral': {'rewardAmount': 100},
+    // Refer & Earn is shown only while the admin has it on.
+    'referral': {'enabled': true, 'rewardAmount': 100},
   },
 };
 
@@ -172,7 +173,9 @@ MockClient get _client => MockClient((req) async {
       Object body = const {};
       if (p.endsWith('/app-config')) body = _config;
       if (p.endsWith('/faqs')) body = {'faqs': []};
-      if (p.endsWith('/auth/user/referral')) body = {'code': 'GORA123', 'referredCount': 3, 'referralEarnings': 300};
+      if (p.endsWith('/auth/user/referral')) {
+        body = {'enabled': true, 'code': 'GORA123', 'rewardAmount': 100, 'referredCount': 3, 'referralEarnings': 300};
+      }
       if (p.endsWith('/auth/user/notifications')) {
         body = {
           'notifications': [
@@ -430,7 +433,8 @@ void main() {
         expect(find.text('सभी राइड'), findsOneWidget);
         await _tap(tester, find.text('रेफ़रल'));
         expect(find.text('रेफ़र करें और कमाएँ'), findsOneWidget);
-        expect(find.text('दोस्तों को बुलाएँ और हर सफल रेफ़रल पर ₹100 कमाएँ'), findsOneWidget);
+        expect(find.text('जब कोई दोस्त आपके कोड से साइन अप करके अपनी पहली राइड पूरी करेगा, तब आप दोनों को अपने गोरा वॉलेट में ₹100 मिलेंगे।'),
+            findsOneWidget);
         expect(find.text('GORA123'), findsOneWidget);
       });
     });

@@ -1097,16 +1097,26 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         : const ['Driver is too far', 'Driver asked me to cancel', 'Plan changed',
             'Wrong pickup location', 'Other'];
 
+    // `fee` is what will actually be taken now (0 when nothing is) and
+    // `chargedFrom` where from ('wallet' / 'prepaid' / 'none'); the sheet
+    // shows a fee line only for a fee above 0.
     num cancelFee = 0;
+    String? chargedFrom;
     try {
       final feeRes = await ApiService.getCancelFee(widget.rideId);
-      if (feeRes['appliesNow'] == true) cancelFee = (feeRes['fee'] as num?) ?? 0;
+      if (feeRes['error'] == null && feeRes['appliesNow'] == true) {
+        final f = feeRes['fee'];
+        cancelFee = f is num ? f : 0;
+        final from = feeRes['chargedFrom'];
+        chargedFrom = from is String ? from : null;
+      }
     } catch (_) {/* best effort: reasons sheet still works without it */}
     if (!mounted) return;
 
     // The shared reasons sheet (same as the booking screen): pick a reason,
     // then confirm. A reason used to cancel the moment it was tapped.
-    final reason = await showCancelReasonsSheet(context, reasons: reasons, cancelFee: cancelFee);
+    final reason = await showCancelReasonsSheet(context,
+        reasons: reasons, cancelFee: cancelFee, chargedFrom: chargedFrom);
     if (reason == null || !mounted || _closing) return;
     final res = await ApiService.cancelRide(widget.rideId, reason);
     if (!mounted) return;

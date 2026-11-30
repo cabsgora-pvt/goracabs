@@ -46,6 +46,9 @@ class _Server {
   List<Map<String, dynamic>> pageBanners = [];
   List<Map<String, dynamic>> rides = [];
   List<Map<String, dynamic>> popular = [];
+  // GET / PUT /auth/user/saved-places; null answers {} (as an older server
+  // without the route would — nothing to apply).
+  Map<String, dynamic>? savedPlaces;
   final requests = <http.Request>[];
 
   MockClient get client => MockClient((req) async {
@@ -86,6 +89,11 @@ class _Server {
         // Refused, so the test reads the body and stays on this screen.
         if (p.endsWith('/rides/book')) return _json({'error': 'Pickup is outside our service area'}, 400);
         if (p.endsWith('/rides/nearby-drivers')) return _json({'drivers': []});
+        if (p.endsWith('/auth/user/saved-places')) {
+          if (savedPlaces == null) return _json({});
+          if (req.method == 'PUT') savedPlaces = {...savedPlaces!, ...(jsonDecode(req.body) as Map<String, dynamic>)};
+          return _json({'places': savedPlaces});
+        }
         return _json({});
       });
 
@@ -717,6 +725,72 @@ void main() {
       expect(find.text('Others'), findsOneWidget);
       expect(find.byKey(const ValueKey('fav-add-Home')), findsOneWidget);
       expect(find.byKey(const ValueKey('fav-add-Work')), findsOneWidget);
+      await teardown(tester);
+    });
+  });
+  group('12b · Home / Work kept on the server', () {
+    Map<String, dynamic> prefsWith(Map<String, Object> favs) => {
+          'token': 't', 'user_token': 't', 'saved_places_synced_v1': true,
+          'fav_locations': jsonEncode(favs),
+        };
+    List<Object?> puts() => server.requests
+        .where((r) => r.url.path.endsWith('/auth/user/saved-places') && r.method == 'PUT')
+        .map((r) => jsonDecode(r.body))
+        .toList();
+
+    testWidgets("home open: the server's Home shows, its empty Work drops the phone's old one", (tester) async {
+      SharedPreferences.setMockInitialValues(prefsWith({
+        'Work': {'address': 'Old Work, Jodhpur', 'lat': 26.2, 'lng': 73.0},
+        'Office': {'address': 'Office, Jodhpur', 'lat': 26.25, 'lng': 73.02},
+      }).cast<String, Object>());
+      server.savedPlaces = {'home': {'address': 'Server Home, Jodhpur', 'lat': 26.29, 'lng': 73.03}, 'work': null};
+      await open(tester);
+      expect(find.byKey(const ValueKey('fav-Home')), findsOneWidget);
+      expect(find.byKey(const ValueKey('fav-add-Work')), findsOneWidget);
+      expect(find.byKey(const ValueKey('fav-Office')), findsOneWidget, reason: 'Office stays on the phone');
+      final saved = FavouritePlace.decodeAll((await SharedPreferences.getInstance()).getString('fav_locations'));
+      expect(saved['Home']?.address, 'Server Home, Jodhpur', reason: 'the phone keeps a copy');
+      expect(saved.containsKey('Work'), isFalse);
+      expect(puts(), isEmpty);
+      await teardown(tester);
+    });
+
+    testWidgets('saving Work sends it; a long press removes it, on the server too', (tester) async {
+      SharedPreferences.setMockInitialValues(prefsWith({}).cast<String, Object>());
+      server.savedPlaces = {'home': null, 'work': null};
+      await open(tester);
+      await act(() async {
+        await tester.tap(find.byKey(const ValueKey('fav-add-Work')));
+        await advance(tester, 600);
+        await tester.tap(find.byKey(const ValueKey('save-fav-save')));
+        await advance(tester, 600);
+      });
+      expect(puts(), [
+        {'work': {'address': _gpsAddr, 'lat': _gps.latitude, 'lng': _gps.longitude}},
+      ]);
+      await act(() async {
+        await tester.longPress(find.byKey(const ValueKey('fav-Work')));
+        await advance(tester, 600);
+      });
+      expect(find.text('Remove saved Work?'), findsOneWidget);
+      await act(() async {
+        await tester.tap(find.byKey(const ValueKey('fav-remove-confirm')));
+        await advance(tester, 600);
+      });
+      expect(puts().last, {'work': null});
+      expect(find.byKey(const ValueKey('fav-add-Work')), findsOneWidget);
+      final saved = FavouritePlace.decodeAll((await SharedPreferences.getInstance()).getString('fav_locations'));
+      expect(saved.containsKey('Work'), isFalse);
+      await teardown(tester);
+    });
+
+    testWidgets("no answer from the server: the phone's places stay", (tester) async {
+      SharedPreferences.setMockInitialValues(prefsWith({
+        'Home': {'address': 'Paota Circle, Jodhpur', 'lat': 26.29, 'lng': 73.03},
+      }).cast<String, Object>());
+      server.savedPlaces = null; // {}: not a saved-places answer
+      await open(tester);
+      expect(find.byKey(const ValueKey('fav-Home')), findsOneWidget);
       await teardown(tester);
     });
   });

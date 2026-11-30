@@ -746,6 +746,8 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 // Server-signed price — replayed at booking so the backend only
                 // ever accepts a fare it produced itself.
                 'quoteToken': a['quoteToken'],
+                // Above 1: the fare includes surge ("High demand" chip).
+                'surgeMultiplier': a['surgeMultiplier'] is num ? a['surgeMultiplier'] : null,
               };
             }).toList();
             // Keep selection valid. A home tile preselects by a loose name
@@ -1995,6 +1997,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       tagline: (v['type'] as String?)?.tr,
       price: v['price'] as String?,
       priceCaption: _priceUpdatedFor == v['name'] ? 'Price updated'.tr : null,
+      surgeMultiplier: v['surgeMultiplier'] as num?,
       onTap: () {
         setState(() => _selectedVehicle = v['name']);
         // Show the chosen type's vehicles now, not at the next poll.

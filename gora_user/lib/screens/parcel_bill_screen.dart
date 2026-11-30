@@ -76,7 +76,7 @@ class ParcelBillScreen extends StatelessWidget {
                   _row(context, 'Total Bill (with convenience fees)'.tr, amt),
                   const SizedBox(height: 12),
                   Text(
-                    'A 100% fee will be charged if orders are cancelled any time after they are accepted. However, in case of unusual delays you will not be charged a cancellation fee.'.tr,
+                    'A cancellation fee may apply once a driver has accepted.'.tr,
                     style: TextStyle(fontSize: 11.5, color: RideUi.muted(context), height: 1.4),
                   ),
                 ]),

@@ -1,6 +1,8 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../l10n/l10n.dart';
+import 'legal_screens.dart';
 import 'login_screen.dart';
 
 class WelcomeScreen extends StatefulWidget {
@@ -13,6 +15,12 @@ class WelcomeScreen extends StatefulWidget {
 class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _animation;
+  // "T&Cs" and "Privacy Policy" in the footer open the in-app texts (each
+  // with its "Read the full version online" link).
+  late final TapGestureRecognizer _termsTap = TapGestureRecognizer()
+    ..onTap = () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RiderTermsScreen()));
+  late final TapGestureRecognizer _privacyTap = TapGestureRecognizer()
+    ..onTap = () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RiderPrivacyScreen()));
 
   @override
   void initState() {
@@ -30,6 +38,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProvider
   @override
   void dispose() {
     _controller.dispose();
+    _termsTap.dispose();
+    _privacyTap.dispose();
     super.dispose();
   }
 
@@ -58,18 +68,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProvider
               child: Image.asset(
                 'assets/images/1779181224732.png',
                 fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.error_outline, size: 50, color: Colors.red),
-                        const SizedBox(height: 10),
-                        Text('Image not found. Please check asset path.'.tr),
-                      ],
-                    ),
-                  );
-                },
+                // A missing picture leaves the plain page — never a developer
+                // message in front of a rider.
+                errorBuilder: (context, error, stackTrace) => const SizedBox.expand(),
               ),
             ),
           ),
@@ -145,8 +146,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProvider
                       // Footer Text
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Text(
-                          'By continuing, you agree that you have read and accept our T&Cs and Privacy Policy'.tr,
+                        child: Text.rich(
+                          key: const ValueKey('welcome-legal'),
+                          TextSpan(children: _legalSpans(context)),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12,
@@ -166,6 +168,30 @@ class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProvider
         ],
       ),
     );
+  }
+
+  /// The footer sentence with its two links, wherever the language puts them.
+  List<InlineSpan> _legalSpans(BuildContext context) {
+    final link = TextStyle(
+      color: Theme.of(context).brightness == Brightness.dark ? AppTheme.darkPrimary : AppTheme.primaryBlue,
+      fontWeight: FontWeight.w700,
+      decoration: TextDecoration.underline,
+    );
+    final text = 'By continuing, you agree that you have read and accept our {terms} and {privacy}'.tr;
+    final spans = <InlineSpan>[];
+    var at = 0;
+    for (final m in RegExp(r'\{(terms|privacy)\}').allMatches(text)) {
+      if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
+      final terms = m.group(1) == 'terms';
+      spans.add(TextSpan(
+        text: terms ? 'Terms & Conditions'.tr : 'Privacy Policy'.tr,
+        style: link,
+        recognizer: terms ? _termsTap : _privacyTap,
+      ));
+      at = m.end;
+    }
+    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+    return spans;
   }
 
   Widget _buildAnimatedLine() {

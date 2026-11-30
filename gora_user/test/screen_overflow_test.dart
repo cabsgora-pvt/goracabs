@@ -17,7 +17,6 @@ import 'package:customer_app/screens/parcel_booking_screen.dart';
 import 'package:customer_app/screens/profile_screen.dart';
 import 'package:customer_app/screens/rental_screen.dart';
 import 'package:customer_app/screens/ride_history_screen.dart';
-import 'package:customer_app/screens/service_selection_screen.dart';
 import 'package:customer_app/screens/settings_screen.dart';
 import 'package:customer_app/screens/support_screen.dart';
 import 'package:customer_app/screens/wallet_screen.dart';
@@ -145,7 +144,6 @@ void main() {
       'ProfileScreen': () => const ProfileScreen(),
       'RentalScreen': () => const RentalScreen(),
       'RideHistoryScreen': () => const RideHistoryScreen(),
-      'ServiceSelectionScreen': () => const ServiceSelectionScreen(),
       'SettingsScreen': () => const SettingsScreen(),
       'SupportScreen': () => const SupportScreen(),
       'WalletScreen': () => const WalletScreen(),

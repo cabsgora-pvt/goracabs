@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -15,6 +14,7 @@ import '../services/route_observer.dart';
 import '../utils/active_ride.dart';
 import '../utils/geo.dart';
 import '../utils/home_services.dart';
+import '../utils/saved_places.dart';
 import '../utils/vehicle_marker.dart';
 import '../widgets/popular_places.dart';
 import '../widgets/premium.dart';
@@ -37,6 +37,10 @@ import 'offers_screen.dart';
 import 'notifications_screen.dart';
 import '../widgets/account_hold.dart';
 import '../utils/map_styles.dart';
+
+// FavouritePlace moved to utils/saved_places.dart (with the server sync); it
+// is still reachable from here.
+export '../utils/saved_places.dart' show FavouritePlace;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -63,53 +67,6 @@ String savedPlaceLabel(String label) {
 
 /// Why the home screen has no GPS fix, for the banner that says so.
 enum HomeLocationIssue { none, gpsOff, denied, deniedForever }
-
-/// A saved place (Home / Work / Others): the address and, when it was saved
-/// by this build, its coordinates. Favourites saved by an older build were the
-/// address alone; those are looked up the first time they are tapped.
-class FavouritePlace {
-  final String address;
-  final double? lat;
-  final double? lng;
-  const FavouritePlace(this.address, {this.lat, this.lng});
-
-  bool get hasCoords => lat != null && lng != null;
-
-  Map<String, dynamic> toJson() => {'address': address, 'lat': lat, 'lng': lng};
-
-  /// Reads both shapes: {address, lat, lng} and a legacy plain string.
-  static FavouritePlace? fromJson(dynamic v) {
-    if (v is String) return v.trim().isEmpty ? null : FavouritePlace(v.trim());
-    if (v is Map) {
-      final a = (v['address'] ?? '').toString().trim();
-      if (a.isEmpty) return null;
-      final lat = ApiService.toDoubleOrNull(v['lat']), lng = ApiService.toDoubleOrNull(v['lng']);
-      final ok = lat != null && lng != null && !(lat == 0 && lng == 0);
-      return FavouritePlace(a, lat: ok ? lat : null, lng: ok ? lng : null);
-    }
-    return null;
-  }
-
-  /// The stored favourites map (label → place); unreadable entries are skipped.
-  static Map<String, FavouritePlace> decodeAll(String? raw) {
-    if (raw == null || raw.isEmpty) return {};
-    try {
-      final m = jsonDecode(raw);
-      if (m is! Map) return {};
-      final out = <String, FavouritePlace>{};
-      m.forEach((k, v) {
-        final p = fromJson(v);
-        if (p != null) out[k.toString()] = p;
-      });
-      return out;
-    } catch (_) {
-      return {};
-    }
-  }
-
-  static String encodeAll(Map<String, FavouritePlace> m) =>
-      jsonEncode(m.map((k, v) => MapEntry(k, v.toJson())));
-}
 
 /// Coordinates for a legacy (address-only) favourite: the address's top Places
 /// match, biased to [near]; null when nothing is found.
@@ -165,6 +122,9 @@ class _HomeScreenState extends State<HomeScreen>
   // label → place: 'Home' / 'Work' / 'Office' / 'Other' (and 'Others', saved by
   // builds before Office/Other existed).
   Map<String, FavouritePlace> _favourites = {};
+  // Bumped by every save / removal here, so a server answer that was asked
+  // for before it never overwrites it.
+  int _favEdits = 0;
   // No GPS fix and why (banner with "Open settings").
   HomeLocationIssue _locIssue = HomeLocationIssue.none;
   // Another page covers home (RouteAware) / the app is in the background.
@@ -879,13 +839,42 @@ class _HomeScreenState extends State<HomeScreen>
       };
 
   Widget _favChip(String label, FavouritePlace place) {
-    return RidePillChip(
-      key: ValueKey('fav-$label'),
-      icon: _favIcon(label),
-      label: placeLabel(label),
-      showChevron: false,
-      onTap: () => _openFavourite(label, place),
+    // A long press offers to remove the saved place.
+    return GestureDetector(
+      onLongPress: () => _confirmRemoveFavourite(label),
+      child: RidePillChip(
+        key: ValueKey('fav-$label'),
+        icon: _favIcon(label),
+        label: placeLabel(label),
+        showChevron: false,
+        onTap: () => _openFavourite(label, place),
+      ),
     );
+  }
+
+  Future<void> _confirmRemoveFavourite(String label) async {
+    final place = _favourites[label];
+    if (place == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove saved {place}?'.trf({'place': placeLabel(label)})),
+        content: Text(place.address, maxLines: 3, overflow: TextOverflow.ellipsis),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
+          TextButton(
+            key: const ValueKey('fav-remove-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Remove'.tr, style: const TextStyle(color: Color(0xFFD32F2F), fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    _favEdits++;
+    setState(() => _favourites.remove(label));
+    await _persistFavourites();
+    unawaited(SavedPlacesSync.push(label, null));
   }
 
   // "Add Home" / "Add Work": saves the place under the pin as that label.
@@ -947,8 +936,11 @@ class _HomeScreenState extends State<HomeScreen>
         return;
       }
       p = found;
+      _favEdits++;
       _favourites[label] = found;
       unawaited(_persistFavourites());
+      // Now it has coordinates, Home / Work can go to the server too.
+      unawaited(SavedPlacesSync.push(label, found));
     }
     Navigator.push(context, MaterialPageRoute(
         builder: (_) => _taxiBooking(to: p.address, toLat: p.lat, toLng: p.lng)));
@@ -1000,12 +992,25 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// The phone's copy first (at once), then Home / Work from the server
+  /// (GET /auth/user/saved-places) — they follow the rider to a new phone. A
+  /// failed request leaves the phone's copy as it is.
   Future<void> _loadFavourites() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final favs = FavouritePlace.decodeAll(prefs.getString('fav_locations'));
       if (mounted && favs.isNotEmpty) setState(() => _favourites = favs);
     } catch (_) {}
+    if (!mounted) return;
+    final edits = _favEdits;
+    final server = await SavedPlacesSync.sync(Map.of(_favourites));
+    // Nothing to do, or the rider saved / removed one meanwhile (that change
+    // is already on its way to the server).
+    if (server == null || !mounted || edits != _favEdits) return;
+    final next = SavedPlacesSync.apply(_favourites, server);
+    if (FavouritePlace.encodeAll(next) == FavouritePlace.encodeAll(_favourites)) return;
+    setState(() => _favourites = next);
+    await _persistFavourites();
   }
 
   Future<void> _persistFavourites() async {
@@ -1036,8 +1041,12 @@ class _HomeScreenState extends State<HomeScreen>
           SnackBar(content: Text('Wait for the address to load, then save it.'.tr)));
       return;
     }
-    setState(() => _favourites[label] = FavouritePlace(addr, lat: point?.latitude, lng: point?.longitude));
+    final place = FavouritePlace(addr, lat: point?.latitude, lng: point?.longitude);
+    _favEdits++;
+    setState(() => _favourites[label] = place);
     await _persistFavourites();
+    // Home / Work also go to the server (a failed send is retried later).
+    unawaited(SavedPlacesSync.push(label, place));
   }
 
   /// "Save as favourite" sheet — Home / Work / Office / Other — for the place
@@ -1710,7 +1719,6 @@ class RajasthaniPatternPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     // Draw palace-inspired arches and geometric patterns
-    final centerX = size.width / 2;
     final centerY = size.height / 2;
 
     // Draw decorative arches (like palace windows)

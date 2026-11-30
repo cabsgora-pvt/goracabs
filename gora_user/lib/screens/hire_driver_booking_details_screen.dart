@@ -147,18 +147,9 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
             NoticeRow('Please ensure car documents and fuel are ready'.tr, tone: NoticeTone.warning),
           ],
         ),
-        const SizedBox(height: 10),
-        CollapsibleInfo(
-          title: 'Extra charges'.tr,
-          icon: Icons.receipt_long_outlined,
-          children: [
-            InfoLine(Icons.nightlight_outlined, 'At 11pm ₹200 for night allowance'.tr),
-            InfoLine(Icons.wb_twilight, 'Till 6am ₹200 for early morning charge'.tr),
-            InfoLine(Icons.more_time, 'Per hour overtime ₹100'.tr),
-            InfoLine(Icons.event_busy_outlined, 'If you release the driver at 4 am then next day charges ₹1500 is applicable'.tr),
-            InfoLine(Icons.restaurant_outlined, 'Food charges ₹200 per day'.tr),
-          ],
-        ),
+        // No fixed "extra charges" list: it named rupee amounts (night ₹200,
+        // overtime ₹100, ₹1500 next day, food ₹200/day) that the server never
+        // charged. The price above is the trip's own fare.
       ],
     );
   }

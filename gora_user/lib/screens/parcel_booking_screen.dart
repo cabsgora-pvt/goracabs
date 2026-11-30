@@ -891,6 +891,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       name: v['name']?.toString() ?? '',
       subtitle: v['etaMin'] != null ? 'Pickup in ~{n} min'.trf({'n': v['etaMin']}) : null,
       price: '₹${v['fare'] ?? 0}',
+      surgeMultiplier: v['surgeMultiplier'] is num ? v['surgeMultiplier'] as num : null,
     );
   }
 

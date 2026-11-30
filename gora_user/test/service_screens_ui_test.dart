@@ -13,11 +13,8 @@ import 'package:customer_app/providers/user_provider.dart';
 import 'package:customer_app/screens/hire_driver_booking_details_screen.dart';
 import 'package:customer_app/screens/hire_driver_screen.dart';
 import 'package:customer_app/screens/inquiry_screen.dart';
-import 'package:customer_app/screens/outstation_ride_details_screen.dart';
 import 'package:customer_app/screens/outstation_screen.dart';
-import 'package:customer_app/screens/parcel_booking_details_screen.dart';
 import 'package:customer_app/screens/parcel_booking_screen.dart';
-import 'package:customer_app/screens/rental_booking_details_screen.dart';
 import 'package:customer_app/screens/rental_screen.dart';
 import 'package:customer_app/theme/app_theme.dart';
 import 'package:customer_app/widgets/ride_ui/ride_ui.dart';
@@ -235,23 +232,10 @@ void main() {
       'hire driver': () => const HireDriverScreen(),
       'intercity (where to)': () => const OutstationScreen(),
       'inquiry': () => const InquiryScreen(),
-      'rental summary': () => const RentalBookingDetailsScreen(
-        inquiryId: 'RNT48213', pickupLocation: _rajkot, dropLocation: _ahmedabad, duration: '8 Hours',
-        vehicle: 'Prime Sedan', price: '₹1600', date: '28/10/2026', time: '9:00 AM',
-        driverName: 'Ramesh Chandra Kumar', driverPhone: '+91 98765 43210', vehicleNumber: 'GJ03 AB 4521',
-        vehicleModel: 'Maruti Suzuki Dzire', vehicleColor: 'White'),
       'hire summary': () => const HireDriverBookingDetailsScreen(
         inquiryId: 'HRD8A21F0', pickupLocation: _rajkot, dropLocation: _ahmedabad, carType: 'Prime Sedan',
         hireDuration: '10 hr', package: '1 Day', price: '₹1500', tripStartDate: '28/10/2026', tripTime: '9:00 AM',
         tripType: 'round_trip', gearType: 'Automatic', driverName: 'Ramesh', vehicleNumber: 'GJ03 AB 4521'),
-      'intercity summary': () => const OutstationRideDetailsScreen(
-        inquiryId: 'OUT1234', fromLocation: _rajkot, toLocation: _ahmedabad, vehicleName: 'Prime SUV',
-        vehicleType: 'Spacious', capacity: '6', tripType: 'Round Trip', departureDate: '28/10/2026',
-        departureTime: '6:00 AM', returnDate: '30/10/2026', returnTime: '8:00 PM', price: '₹4983',
-        estimatedDistance: '220 km', estimatedDuration: '4h 01m', driverName: 'Ramesh', vehicleNumber: 'GJ03 AB 4521'),
-      'parcel summary': () => const ParcelBookingDetailsScreen(
-        inquiryId: 'PRC77', pickupLocation: _rajkot, dropLocation: _ahmedabad, itemType: 'Electronics',
-        weight: '4', vehicle: 'Bike', receiverName: 'Meera Patel', receiverPhone: '9876543210', imagePaths: []),
     };
     for (final size in _sizes) {
       final tag = '${size.width.toInt()}x${size.height.toInt()}';
@@ -624,30 +608,27 @@ void main() {
   });
 
   group('summaries show only real data', () {
-    testWidgets('no invented driver, car or parcel PIN', (tester) async {
-      _size(tester, const Size(392, 850));
-      await tester.pumpWidget(_app(const ParcelBookingDetailsScreen(
-        inquiryId: 'PRC77', pickupLocation: _rajkot, dropLocation: _ahmedabad, itemType: 'Electronics',
-        weight: '4', vehicle: 'Bike', receiverName: 'Meera Patel', receiverPhone: '9876543210', imagePaths: [])));
+    // The parcel / rental / intercity summary screens were never reachable
+    // (no route led to them) and were removed; the hire summary is the one a
+    // trip in Your Trips opens.
+    testWidgets('hire summary: no invented driver, and no fixed rupee "extra charges"', (tester) async {
+      // Tall, so the whole (lazy) page is built down to its last section.
+      _size(tester, const Size(392, 2400));
+      await tester.pumpWidget(_app(const HireDriverBookingDetailsScreen(
+        inquiryId: 'HRD1', pickupLocation: _rajkot, dropLocation: _ahmedabad, carType: 'Cab',
+        hireDuration: '8 hr', package: '1 Day', price: '₹960', tripStartDate: '28/10/2026', tripTime: '9:00 AM')));
       await tester.pump();
-      expect(find.text('5294'), findsNothing);
-      expect(find.text('Hero Splendor'), findsNothing);
-      expect(find.text('Driver Details'), findsNothing);
-      expect(find.text('Meera Patel'), findsOneWidget);
-      expect(find.text('Done'), findsOneWidget);
-
-      await tester.pumpWidget(_app(const RentalBookingDetailsScreen(
-        inquiryId: 'RNT1', pickupLocation: _rajkot, dropLocation: _ahmedabad, duration: '4 Hours',
-        vehicle: 'Cab', price: '₹848', date: '28/10/2026', time: '9:00 AM', driverName: 'Ramesh',
-        vehicleNumber: 'GJ03 AB 4521')));
-      await tester.pump();
-      expect(find.text('Ramesh'), findsOneWidget);
-      expect(find.text('GJ03 AB 4521'), findsOneWidget);
-      expect(find.textContaining('4.9'), findsNothing);
-      expect(find.textContaining('8 years'), findsNothing);
-      expect(find.text('Maruti Swift Dzire'), findsNothing);
-      expect(find.byTooltip('Call driver'), findsNothing, reason: 'no phone, no call button');
-      expect(find.text('Back to Home'), findsOneWidget);
+      expect(find.text('Driver Details'), findsNothing, reason: 'no driver yet, none invented');
+      expect(find.text('₹960'), findsWidgets, reason: "the trip's own fare");
+      // The old fixed list the server never charged.
+      expect(find.text('Service Conditions'), findsOneWidget, reason: 'the page is built to the end');
+      expect(find.text('Extra charges', skipOffstage: false), findsNothing);
+      for (final t in ['₹200', '₹100', '₹1500', 'Food charges', 'night allowance', 'early morning']) {
+        expect(find.textContaining(t), findsNothing, reason: t);
+      }
+      final shown = tester.widgetList<Text>(find.byType(Text)).map((t) => t.data ?? '').join(' ');
+      expect(RegExp(r'₹\d+').allMatches(shown).map((m) => m.group(0)).toSet(), {'₹960'},
+          reason: 'the only rupee amount on the page is the fare');
     });
   });
 }

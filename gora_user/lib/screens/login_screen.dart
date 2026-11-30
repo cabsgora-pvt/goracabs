@@ -51,7 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Cannot connect to server. Is the admin running?'.tr)),
+        SnackBar(content: Text("Can't reach Gora right now. Check your internet and try again.".tr)),
       );
     } finally {
       if (mounted) setState(() => _loading = false);

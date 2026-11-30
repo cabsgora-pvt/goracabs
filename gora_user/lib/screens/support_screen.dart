@@ -4,6 +4,7 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../utils/app_contact.dart';
 import '../utils/call_util.dart';
 import '../l10n/l10n.dart';
 
@@ -47,8 +48,9 @@ class _SupportScreenState extends State<SupportScreen> {
   Widget build(BuildContext context) {
     final support = _cfg?['support'] as Map<String, dynamic>?;
     // No made-up fallback number: with none configured the Call row is hidden.
-    final phone = _zonePhone ?? _str(support?['phone']);
-    final email = _str(support?['email']) ?? 'support@goracabs.com';
+    final phone = _zonePhone ?? supportPhoneOf(_cfg);
+    // The admin's address, else the default one.
+    final email = supportEmailOf(_cfg);
     final whatsapp = _str(support?['whatsapp']);
     final address = _str(support?['address']);
     return Scaffold(

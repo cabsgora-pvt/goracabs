@@ -4,8 +4,10 @@ import 'package:share_plus/share_plus.dart';
 import '../widgets/premium.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../utils/app_contact.dart';
 import '../utils/pending_coupon.dart';
 import '../l10n/l10n.dart';
+import 'legal_screens.dart' show kRiderPlayStoreUrl;
 
 class OffersScreen extends StatefulWidget {
   const OffersScreen({super.key});
@@ -21,22 +23,19 @@ class _OffersScreenState extends State<OffersScreen> {
   bool? _cfgLoaded;
   Map<String, dynamic>? _referral;
   bool _referralFailed = false;
+  bool _referralAsked = false;
   String? get _referralCode => _referral?['code'] as String?;
+
+  /// Refer & Earn is shown only while the admin has it on — it used to
+  /// promise "₹100 per referral" whether or not anything was ever paid. The
+  /// rider's own answer can switch it off too (turned off since the config
+  /// was read).
+  bool get _referralOn => referralEnabledOf(_cfg) && _referral?['enabled'] != false;
 
   @override
   void initState() {
     super.initState();
     _loadConfig();
-    ApiService.getReferral().then((r) {
-      if (!mounted) return;
-      if (r['code'] == null) {
-        setState(() => _referralFailed = true);
-      } else {
-        setState(() => _referral = r);
-      }
-    }).catchError((_) {
-      if (mounted) setState(() => _referralFailed = true);
-    });
   }
 
   Future<void> _loadConfig({bool force = false}) async {
@@ -53,6 +52,30 @@ class _OffersScreenState extends State<OffersScreen> {
       _cfg = c;
       _cfgLoaded = c.isNotEmpty;
     });
+    if (referralEnabledOf(c)) _loadReferral();
+  }
+
+  void _loadReferral() {
+    if (_referralAsked) return;
+    _referralAsked = true;
+    ApiService.getReferral().then((r) {
+      if (!mounted) return;
+      if (r['code'] == null && r['enabled'] != false) {
+        setState(() => _referralFailed = true);
+      } else {
+        setState(() => _referral = r);
+      }
+    }).catchError((_) {
+      if (mounted) setState(() => _referralFailed = true);
+    });
+  }
+
+  /// What each referral pays: the rider's own answer, else the config.
+  num get _rewardAmount {
+    final mine = _referral?['rewardAmount'];
+    if (mine is num) return mine;
+    final cfg = (_cfg?['referral'] as Map?)?['rewardAmount'];
+    return cfg is num ? cfg : 0;
   }
 
   /// "Apply": keeps [code] for the next booking. That booking's coupon pill
@@ -109,6 +132,7 @@ class _OffersScreenState extends State<OffersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final referral = _referralOn;
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
@@ -118,8 +142,11 @@ class _OffersScreenState extends State<OffersScreen> {
         backgroundColor: Premium.page(context),
         surfaceTintColor: Colors.transparent,
       ),
+      // Keyed on the tab count: the Referral tab comes and goes with the
+      // admin's switch.
       body: DefaultTabController(
-        length: 3,
+        key: ValueKey('offers-tabs-${referral ? 3 : 2}'),
+        length: referral ? 3 : 2,
         child: Column(
           children: [
             Container(
@@ -140,7 +167,7 @@ class _OffersScreenState extends State<OffersScreen> {
                 tabs: [
                   Tab(text: 'Active Offers'.tr),
                   Tab(text: 'Promo Codes'.tr),
-                  Tab(text: 'Referral'.tr),
+                  if (referral) Tab(text: 'Referral'.tr),
                 ],
               ),
             ),
@@ -149,7 +176,7 @@ class _OffersScreenState extends State<OffersScreen> {
                 children: [
                   _buildActiveOffers(context),
                   _buildPromoCodes(context),
-                  _buildReferral(context),
+                  if (referral) _buildReferral(context),
                 ],
               ),
             ),
@@ -162,12 +189,8 @@ class _OffersScreenState extends State<OffersScreen> {
   Widget _buildActiveOffers(BuildContext context) {
     // Only what the admin configured. A hard-coded list of codes (FIRST50,
     // WALLET100 ... "valid till 2024") used to show whenever there was none -
-    // expired codes the server would refuse.
-    final cfgOffers = (_cfg?['offers'] as List?)
-            ?.where((o) => o is Map && o['isActive'] != false)
-            .toList() ??
-        const [];
-
+    // expired codes the server would refuse. An offer past its validTill is
+    // left out too.
     const palette = [
       '0xFF0052CC',
       '0xFFE65100',
@@ -175,20 +198,10 @@ class _OffersScreenState extends State<OffersScreen> {
       '0xFF6A1B9A',
       '0xFFD84315',
     ];
-    final offers = <Map<String, dynamic>>[];
-    for (var i = 0; i < cfgOffers.length; i++) {
-      final o = cfgOffers[i] as Map;
-      offers.add({
-        'title': (o['title'] ?? '').toString(),
-        'desc': (o['desc'] ?? '').toString(),
-        'imageUrl': (o['imageUrl'] ?? '').toString(),
-        'code': (o['code'] ?? '').toString(),
-        'service': (o['service'] ?? '').toString(),
-        'validity': (o['validity'] ?? '').toString(),
-        'color': palette[i % palette.length],
-        'icon': Icons.local_offer,
-      });
-    }
+    final offers = <Map<String, dynamic>>[
+      for (final (i, o) in activeOffers(_cfg?['offers']).indexed)
+        {...o, 'color': palette[i % palette.length], 'icon': Icons.local_offer},
+    ];
     final state = _stateFor(offers.isEmpty,
         emptyTitle: 'No offers right now'.tr,
         emptySub: 'New offers from Gora will show up here.'.tr);
@@ -202,7 +215,10 @@ class _OffersScreenState extends State<OffersScreen> {
         final offer = offers[i];
         final color = offerColor(offer['color']);
         final code = (offer['code'] as String?) ?? '';
-        final validity = (offer['validity'] as String?) ?? '';
+        final till = offer['validTill'] as DateTime?;
+        final validity = till != null
+            ? 'Valid till {date}'.trf({'date': offerDate(till)})
+            : (offer['validity'] as String?) ?? '';
         final imageUrl = (offer['imageUrl'] as String?) ?? '';
         return Container(
           decoration: BoxDecoration(
@@ -267,10 +283,9 @@ class _OffersScreenState extends State<OffersScreen> {
                     ),
                     if (code.isNotEmpty) ...[
                       const SizedBox(height: 16),
-                      // The code chip and the validity text were both unbounded
-                      // either side of a Spacer, so a long promo code with a
-                      // long validity line overflowed by up to 176px. Both are
-                      // flexible now and ellipsise instead of pushing out.
+                      // The code chip (code + Copy) has the row to itself and
+                      // ellipsises a long code; the validity goes below it — side
+                      // by side they overflowed a 320 px phone.
                       Row(
                         children: [
                           Flexible(
@@ -291,38 +306,45 @@ class _OffersScreenState extends State<OffersScreen> {
                                 ),
                                 ),
                                 const SizedBox(width: 8),
-                                GestureDetector(
+                                InkWell(
+                                  key: ValueKey('offer-copy-$code'),
+                                  borderRadius: BorderRadius.circular(6),
                                   onTap: () {
                                     Clipboard.setData(ClipboardData(text: code));
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(content: Text('Code {code} copied!'.trf({'code': code}))),
                                     );
                                   },
-                                  child: Icon(Icons.copy, size: 16, color: color),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                      Icon(Icons.copy, size: 15, color: color),
+                                      const SizedBox(width: 3),
+                                      Text('Copy'.tr, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                                    ]),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                           ),
-                          const SizedBox(width: 8),
-                          if (validity.isNotEmpty)
-                            Flexible(
-                              child: Text(
-                                validity,
-                                maxLines: 1, overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.right,
-                                style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 11.5),
-                              ),
-                            ),
                         ],
                       ),
                     ],
+                    if (validity.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(validity,
+                          maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 11.5)),
+                    ],
                     // An offer with a code is applied to the next booking (and
-                    // checked there by the server); one without a code is just
-                    // news - no button pretending to apply it.
+                    // checked there by the server, through the same pending
+                    // coupon as Promo Codes' "Apply"); one without a code is
+                    // just news - no button pretending to apply it.
                     if (code.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       ElevatedButton(
+                        key: ValueKey('offer-apply-$code'),
                         onPressed: () => _applyForNextRide(code,
                             service: (offer['service'] as String?) ?? ''),
                         style: ElevatedButton.styleFrom(
@@ -447,12 +469,15 @@ class _OffersScreenState extends State<OffersScreen> {
 
   Widget _buildReferral(BuildContext context) {
     final referral = (_cfg?['referral'] as Map?) ?? const {};
-    final rewardAmount = (referral['rewardAmount'] as num?) ?? 100;
-    final rewardText = '₹${rewardAmount % 1 == 0 ? rewardAmount.toInt() : rewardAmount}';
-    final referralMessage = (referral['message'] as String?)?.trim().isNotEmpty == true
-        ? referral['message'] as String
-        : 'Invite your friends and earn {reward} for each successful referral'.trf({'reward': rewardText});
+    final rewardText = rupees(_rewardAmount);
+    // The admin's own line (if any), then exactly how the reward is earned:
+    // the server pays both sides once the friend's first ride is completed.
+    final tagline = (referral['message'] ?? '').toString().trim();
+    final howItPays = 'When a friend signs up with your code and completes their first ride, you both get {amount} in your Gora wallet.'
+        .trf({'amount': rewardText});
+    final earnings = _referral?['referralEarnings'];
     return SingleChildScrollView(
+      key: const ValueKey('referral-tab'),
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
@@ -474,9 +499,18 @@ class _OffersScreenState extends State<OffersScreen> {
                   'Refer & Earn'.tr,
                   style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
                 ),
+                if (tagline.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    tagline,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w700),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Text(
-                  referralMessage,
+                  howItPays,
+                  key: const ValueKey('referral-how-it-pays'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white.withAlpha(230), fontSize: 14),
                 ),
@@ -523,8 +557,8 @@ class _OffersScreenState extends State<OffersScreen> {
                 ElevatedButton.icon(
                   onPressed: _referralCode == null ? null : () {
                     Share.share(
-                      'Ride with Gora Cabs! Use my code {code} when you sign up and we both earn {reward} — download the app to get started.'
-                          .trf({'code': _referralCode, 'reward': rewardText}),
+                      'Ride with Gora Cabs! Sign up with my code {code} and after your first ride we both get {reward} in our Gora wallets. Download: {url}'
+                          .trf({'code': _referralCode, 'reward': rewardText, 'url': kRiderPlayStoreUrl}),
                       subject: 'Join me on Gora Cabs'.tr,
                     );
                   },
@@ -558,7 +592,9 @@ class _OffersScreenState extends State<OffersScreen> {
                     // Equal thirds, so long labels wrap instead of overflowing.
                     Expanded(child: _buildStatColumn('Total Referrals'.tr, '${_referral?['referredCount'] ?? (_referralFailed ? '—' : '…')}', Icons.people)),
                     Container(width: 1, height: 50, color: Premium.hairline(context)),
-                    Expanded(child: _buildStatColumn('Earnings'.tr, _referral != null ? '₹${_referral!['referralEarnings']}' : (_referralFailed ? '—' : '…'), Icons.currency_rupee)),
+                    Expanded(child: _buildStatColumn('Earnings'.tr,
+                        _referral != null ? rupees(earnings is num ? earnings : 0) : (_referralFailed ? '—' : '…'),
+                        Icons.currency_rupee)),
                     Container(width: 1, height: 50, color: Premium.hairline(context)),
                     Expanded(child: _buildStatColumn('Per Referral'.tr, rewardText, Icons.redeem)),
                   ],
@@ -576,27 +612,7 @@ class _OffersScreenState extends State<OffersScreen> {
           _buildHowItWorksStep('3', 'Friend completes ride'.tr, 'They take their first ride'.tr),
           const SizedBox(height: 12),
           _buildHowItWorksStep('4', 'You both earn'.tr, 'Get {reward} in your wallet'.trf({'reward': rewardText})),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Premium.tint(context, Colors.amber),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline, color: Colors.amber),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Referral bonus will be credited within 24 hours after successful ride completion'.tr,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 8),
         ],
       ),
     );
@@ -670,6 +686,43 @@ List<Map<String, String>> activeCoupons(dynamic raw, {DateTime? now}) {
     });
   }
   return out;
+}
+
+/// The admin's active offers (config.offers) as cards: {title, desc, imageUrl,
+/// code, service, validity, validTill}. Inactive ones and ones whose
+/// `validTill` is already past are left out. The offer's coupon is
+/// `couponCode` (an older config named it `code`), upper-cased as the server
+/// keeps codes.
+List<Map<String, dynamic>> activeOffers(dynamic raw, {DateTime? now}) {
+  if (raw is! List) return const [];
+  final at = now ?? DateTime.now();
+  final out = <Map<String, dynamic>>[];
+  for (final o in raw) {
+    if (o is! Map || o['isActive'] == false) continue;
+    final rawTill = (o['validTill'] ?? '').toString().trim();
+    final till = DateTime.tryParse(rawTill);
+    // A bare date ("2026-12-31") is valid through that whole day.
+    final endsAt = till != null && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(rawTill)
+        ? till.add(const Duration(days: 1))
+        : till;
+    if (endsAt != null && !endsAt.isAfter(at)) continue;
+    out.add({
+      'title': (o['title'] ?? '').toString(),
+      'desc': (o['desc'] ?? '').toString(),
+      'imageUrl': (o['imageUrl'] ?? '').toString(),
+      'code': (o['couponCode'] ?? o['code'] ?? '').toString().trim().toUpperCase(),
+      'service': (o['service'] ?? '').toString(),
+      'validity': (o['validity'] ?? '').toString(),
+      'validTill': till?.toLocal(),
+    });
+  }
+  return out;
+}
+
+/// "31 Dec 2026", the month in the app's language.
+String offerDate(DateTime d) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${d.day} ${months[d.month - 1].tr} ${d.year}';
 }
 
 String _serviceLabel(String service) => switch (service) {

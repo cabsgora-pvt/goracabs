@@ -1,15 +1,19 @@
 /// Hindi strings: Login, account, profile, support, settings and other screens. See strings_hi.dart.
 const Map<String, String> hiAccount = {
   // ── Welcome / login / OTP / sign-up ──
-  'Image not found. Please check asset path.': 'तस्वीर नहीं मिली।',
   'Explore new ways to travel with Gora Cabs': 'गोरा कैब्स के साथ सफ़र के नए तरीके खोजें',
   'Continue with Phone Number': 'फ़ोन नंबर से आगे बढ़ें',
-  'By continuing, you agree that you have read and accept our T&Cs and Privacy Policy':
-      'आगे बढ़कर आप मानते हैं कि आपने हमारी नियम व शर्तें और गोपनीयता नीति पढ़ ली हैं और उन्हें स्वीकार करते हैं',
+  'By continuing, you agree that you have read and accept our {terms} and {privacy}':
+      'आगे बढ़कर आप मानते हैं कि आपने हमारी {terms} और {privacy} पढ़ ली हैं और उन्हें स्वीकार करते हैं',
+  "Can't reach Gora right now. Check your internet and try again.":
+      'अभी गोरा से कनेक्ट नहीं हो पा रहा। अपना इंटरनेट देखें और फिर से कोशिश करें।',
+  'Referral code (optional)': 'रेफ़रल कोड (वैकल्पिक)',
+  "Friend's code": 'दोस्त का कोड',
+  'Read the full version online': 'पूरा संस्करण ऑनलाइन पढ़ें',
+  'Could not open the page': 'पेज नहीं खुल सका',
   'Enter a valid 10-digit Indian mobile number (starting with 6, 7, 8 or 9)':
       'सही 10 अंकों का भारतीय मोबाइल नंबर डालें (6, 7, 8 या 9 से शुरू)',
   'Failed to send OTP': 'OTP नहीं भेजा जा सका',
-  'Cannot connect to server. Is the admin running?': 'सर्वर से कनेक्ट नहीं हो सका। कृपया फिर से कोशिश करें।',
   'Cannot connect to server': 'सर्वर से कनेक्ट नहीं हो सका',
   'Phone Number': 'फ़ोन नंबर',
   'Phone number': 'फ़ोन नंबर',
@@ -281,13 +285,15 @@ const Map<String, String> hiAccount = {
   'Hire driver': 'ड्राइवर हायर',
   'All rides': 'सभी राइड',
   'Apply': 'लागू करें',
-  'Invite your friends and earn {reward} for each successful referral':
-      'दोस्तों को बुलाएँ और हर सफल रेफ़रल पर {reward} कमाएँ',
   'Refer & Earn': 'रेफ़र करें और कमाएँ',
+  'When a friend signs up with your code and completes their first ride, you both get {amount} in your Gora wallet.':
+      'जब कोई दोस्त आपके कोड से साइन अप करके अपनी पहली राइड पूरी करेगा, तब आप दोनों को अपने गोरा वॉलेट में {amount} मिलेंगे।',
+  'Ride with Gora Cabs! Sign up with my code {code} and after your first ride we both get {reward} in our Gora wallets. Download: {url}':
+      'गोरा कैब्स के साथ राइड करें! मेरे कोड {code} से साइन अप करें — आपकी पहली राइड के बाद हम दोनों को गोरा वॉलेट में {reward} मिलेंगे। डाउनलोड करें: {url}',
+  'Valid till {date}': '{date} तक मान्य',
+  'Copy': 'कॉपी करें',
   'Your Referral Code': 'आपका रेफ़रल कोड',
   'Referral code copied!': 'रेफ़रल कोड कॉपी हो गया!',
-  'Ride with Gora Cabs! Use my code {code} when you sign up and we both earn {reward} — download the app to get started.':
-      'गोरा कैब्स के साथ राइड करें! साइन अप करते समय मेरा कोड {code} डालें, हम दोनों को {reward} मिलेंगे — शुरू करने के लिए ऐप डाउनलोड करें।',
   'Join me on Gora Cabs': 'गोरा कैब्स पर मेरे साथ जुड़ें',
   'Share with Friends': 'दोस्तों के साथ शेयर करें',
   'Your Referral Stats': 'आपके रेफ़रल',
@@ -303,8 +309,6 @@ const Map<String, String> hiAccount = {
   'They take their first ride': 'वे अपनी पहली राइड लेते हैं',
   'You both earn': 'आप दोनों कमाते हैं',
   'Get {reward} in your wallet': 'अपने वॉलेट में {reward} पाएँ',
-  'Referral bonus will be credited within 24 hours after successful ride completion':
-      'राइड पूरी होने के 24 घंटे के अंदर रेफ़रल बोनस आपके वॉलेट में आ जाएगा',
 
   // ── Account on hold ──
   'Your account is on hold. Please contact support.': 'आपका अकाउंट होल्ड पर है। कृपया सपोर्ट से संपर्क करें।',

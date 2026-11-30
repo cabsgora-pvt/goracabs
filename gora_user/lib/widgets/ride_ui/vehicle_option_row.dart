@@ -1,5 +1,46 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import 'ride_tokens.dart';
+
+/// "High demand · 1.5×" for a fare estimate's surgeMultiplier above 1, else
+/// null (1, missing or not a number: no surge). The fare already includes it.
+String? surgeLabel(dynamic multiplier) {
+  if (multiplier is! num || !multiplier.isFinite || multiplier <= 1) return null;
+  var m = multiplier.toStringAsFixed(2);
+  m = m.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  return 'High demand · {m}×'.trf({'m': m});
+}
+
+/// The small "High demand · 1.5×" chip on a vehicle row (see [surgeLabel]).
+class SurgeChip extends StatelessWidget {
+  final String label;
+  const SurgeChip(this.label, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fg = dark ? const Color(0xFFFFB86B) : const Color(0xFFB45309);
+    return Container(
+      key: const ValueKey('surge-chip'),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: fg.withValues(alpha: dark ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: fg.withValues(alpha: 0.35)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.trending_up_rounded, size: 12, color: fg),
+        const SizedBox(width: 3),
+        Flexible(
+          child: Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+        ),
+      ]),
+    );
+  }
+}
 
 /// Vehicle image for a row: a network image when the admin uploaded one, else
 /// the bundled asset, else an icon — the same fallback chain every booking
@@ -60,6 +101,9 @@ class VehicleOptionRow extends StatelessWidget {
   /// Extra content inside the row's border, under the main line — e.g. a
   /// service's own fare breakdown.
   final Widget? footer;
+  /// The fare estimate's surgeMultiplier for this vehicle: above 1 shows a
+  /// "High demand · 1.5×" chip; 1 or null shows nothing.
+  final num? surgeMultiplier;
 
   const VehicleOptionRow({
     super.key,
@@ -75,11 +119,13 @@ class VehicleOptionRow extends StatelessWidget {
     this.onTap,
     this.badge,
     this.footer,
+    this.surgeMultiplier,
   });
 
   @override
   Widget build(BuildContext context) {
     final accent = RideUi.accent(context);
+    final surge = surgeLabel(surgeMultiplier);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -127,6 +173,10 @@ class VehicleOptionRow extends StatelessWidget {
                   if (tagline != null && tagline!.isNotEmpty) ...[
                     const SizedBox(height: 1),
                     Text(tagline!, maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.caption(context, size: 11.5)),
+                  ],
+                  if (surge != null) ...[
+                    const SizedBox(height: 4),
+                    SurgeChip(surge),
                   ],
                 ]),
               ),

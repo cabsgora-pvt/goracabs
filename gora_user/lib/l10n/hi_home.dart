@@ -34,6 +34,7 @@ const Map<String, String> hiHome = {
   'Saved place: Other': 'अन्य',
   'Saved place: Others': 'अन्य',
   'Add {place}': '{place} जोड़ें',
+  'Remove saved {place}?': 'सेव किया गया {place} हटाएँ?',
   "Couldn't find the saved {place} address. Move the map to it and save it again.":
       'सेव किया गया {place} का पता नहीं मिला। मैप को उस जगह पर ले जाएँ और फिर से सेव करें।',
   'Save again': 'फिर से सेव करें',

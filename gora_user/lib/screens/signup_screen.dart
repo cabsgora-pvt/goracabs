@@ -1,10 +1,11 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../l10n/l10n.dart';
+import '../utils/app_contact.dart';
 import '../widgets/ride_ui/ride_tokens.dart';
 import '../providers/user_provider.dart';
 import '../config/app_config.dart';
@@ -24,7 +25,12 @@ class _SignupScreenState extends State<SignupScreen> {
   late final _phoneController = TextEditingController(text: widget.phone);
   final _emailController = TextEditingController();
   final _idNumberController = TextEditingController();
+  final _referralController = TextEditingController();
   final _cityFocusNode = FocusNode();
+
+  // The admin's app config: the Refer & Earn switch (a friend's code is asked
+  // for only while it is on) and the support email.
+  Map<String, dynamic>? _cfg;
 
   bool _agreedToPolicy = false;
   bool _loading = false;
@@ -33,7 +39,6 @@ class _SignupScreenState extends State<SignupScreen> {
 
   XFile? _profilePhoto;
   Uint8List? _profilePhotoBytes;
-  XFile? _idPhoto;
   Uint8List? _idPhotoBytes;
   final _picker = ImagePicker();
 
@@ -53,6 +58,17 @@ class _SignupScreenState extends State<SignupScreen> {
     'Visakhapatnam',
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _cfg = ApiService.cachedAppConfig;
+    ApiService.getAppConfig().then((c) {
+      if (mounted && c.isNotEmpty) setState(() => _cfg = c);
+    }).catchError((_) {});
+  }
+
+  bool get _referralOn => referralEnabledOf(_cfg);
+
   Future<void> _captureProfilePhoto() async {
     final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
     if (picked != null) {
@@ -65,7 +81,7 @@ class _SignupScreenState extends State<SignupScreen> {
     final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
     if (picked != null) {
       final bytes = await picked.readAsBytes();
-      setState(() { _idPhoto = picked; _idPhotoBytes = bytes; });
+      setState(() { _idPhotoBytes = bytes; });
     }
   }
 
@@ -114,6 +130,7 @@ class _SignupScreenState extends State<SignupScreen> {
         email: _emailController.text.trim(),
         idNumber: _idNumberController.text.trim(),
         profilePicUrl: picUrl,
+        referralCode: _referralOn ? _referralController.text : null,
       );
       if (!mounted) return;
       if (res['success'] == true) {
@@ -186,7 +203,7 @@ class _SignupScreenState extends State<SignupScreen> {
                             '6. Your Rights\n'
                             'You have the right to access, update, or delete your personal information at any time through the app settings or by contacting our support team.\n\n'
                             '7. Contact Us\n'
-                            'If you have any questions about this Privacy Policy, please contact us at support@goracabs.com.',
+                            'If you have any questions about this Privacy Policy, please contact us at ${supportEmailOf(_cfg)}.',
                             style: TextStyle(fontSize: 14, height: 1.6, color: Theme.of(context).colorScheme.onSurface),
                           ),
                         ),
@@ -237,6 +254,7 @@ class _SignupScreenState extends State<SignupScreen> {
     _phoneController.dispose();
     _emailController.dispose();
     _idNumberController.dispose();
+    _referralController.dispose();
     _cityFocusNode.dispose();
     super.dispose();
   }
@@ -430,6 +448,26 @@ class _SignupScreenState extends State<SignupScreen> {
                                         ),
                                 ),
                               ),
+
+                              // A friend's Refer & Earn code — optional, and only
+                              // while the admin has Refer & Earn on.
+                              if (_referralOn) ...[
+                                const SizedBox(height: 16),
+                                _buildLabel('Referral code (optional)'.tr),
+                                TextField(
+                                  key: const ValueKey('signup-referral'),
+                                  controller: _referralController,
+                                  textCapitalization: TextCapitalization.characters,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')),
+                                    LengthLimitingTextInputFormatter(16),
+                                  ],
+                                  decoration: InputDecoration(
+                                    hintText: "Friend's code".tr,
+                                    prefixIcon: const Icon(Icons.card_giftcard_outlined),
+                                  ),
+                                ),
+                              ],
 
                               const SizedBox(height: 20),
 
