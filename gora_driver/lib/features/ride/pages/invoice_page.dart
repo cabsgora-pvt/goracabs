@@ -488,7 +488,7 @@ class _InvoicePageState extends State<InvoicePage> {
   RideRequestModel _fallbackRide() => const RideRequestModel(
         id: '', userName: 'Customer', userPhone: '', userRating: '5.0',
         pickupAddress: '', dropAddress: '', distance: '0 km', fare: '₹ 0', eta: '0 min',
-        rideType: 'taxi', pickupLat: 0, pickupLng: 0, dropLat: 0, dropLng: 0,
+        rideType: 'taxi', pickupLat: null, pickupLng: null, dropLat: null, dropLng: null,
       );
 }
 

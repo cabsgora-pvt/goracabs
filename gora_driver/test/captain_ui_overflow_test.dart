@@ -12,7 +12,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gora_driver/core/theme/app_theme.dart';
 import 'package:gora_driver/features/account/pages/account_page.dart';
 import 'package:gora_driver/features/account/pages/documents_page.dart';
-import 'package:gora_driver/features/account/pages/misc_pages.dart';
 import 'package:gora_driver/features/account/pages/settings_page.dart';
 import 'package:gora_driver/features/auth/bloc/auth_bloc.dart';
 import 'package:gora_driver/features/auth/pages/driver_otp_page.dart';
@@ -358,8 +357,6 @@ void main() {
     'TripDetail': (build: () => const TripDetailPage(trip: trip), args: null, profile: false, interact: null),
     'Documents': (build: () => const DocumentsPage(), args: null, profile: true, interact: null),
     'Settings': (build: () => const SettingsPage(), args: null, profile: false, interact: null),
-    'DriverLevels': (build: () => const DriverLevelsPage(), args: null, profile: true, interact: null),
-    'Rewards': (build: () => const RewardsPage(), args: null, profile: false, interact: null),
   };
 
   group('captain UI redesign - no overflow with real-shaped data', () {

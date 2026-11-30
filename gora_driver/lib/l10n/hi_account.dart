@@ -350,6 +350,7 @@ const Map<String, String> hiAccount = {
   'Privacy Policy': 'प्राइवेसी पॉलिसी',
   'Terms of Service': 'सेवा की शर्तें',
   'Last updated: July 2026': 'आख़िरी बदलाव: जुलाई 2026',
+  'Read the full version online': 'पूरा संस्करण ऑनलाइन पढ़ें',
   'Information We Collect': 'हम कौन सी जानकारी लेते हैं',
   'How We Use It': 'हम इसका कैसे इस्तेमाल करते हैं',
   'Location Data': 'लोकेशन डेटा',

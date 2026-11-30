@@ -5,6 +5,7 @@ import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../l10n/l10n.dart';
+import 'zone_page.dart' show shortDate;
 
 // Incentives with REAL progress.
 //
@@ -19,9 +20,42 @@ class IncentivePage extends StatefulWidget {
   State<IncentivePage> createState() => _IncentivePageState();
 }
 
+/// Where an incentive's bonus is: the server pays it into the wallet itself
+/// once the target is reached (`paid`, `paidAt`).
+class IncentivePayout {
+  final bool achieved, paid;
+  final num reward;
+  final String paidAt; // ISO, '' when not paid
+  const IncentivePayout({this.achieved = false, this.paid = false, this.reward = 0, this.paidAt = ''});
+
+  factory IncentivePayout.fromJson(Map m) => IncentivePayout(
+        achieved: m['achieved'] == true,
+        paid: m['paid'] == true,
+        reward: (m['reward'] as num?) ?? 0,
+        paidAt: (m['paidAt'] ?? '').toString(),
+      );
+
+  /// Target reached (a paid bonus always was).
+  bool get done => achieved || paid;
+
+  /// "₹500 added to your wallet on 28 Nov 2026", "Target reached — bonus on
+  /// its way", or null while the target is still being worked on.
+  String? get statusText {
+    if (paid) {
+      final amount = reward == reward.roundToDouble() ? reward.toStringAsFixed(0) : reward.toStringAsFixed(2);
+      final date = shortDate(paidAt);
+      return date.isEmpty
+          ? '₹{amount} added to your wallet'.trf({'amount': amount})
+          : '₹{amount} added to your wallet on {date}'.trf({'amount': amount, 'date': date});
+    }
+    if (achieved) return 'Target reached — bonus on its way'.tr;
+    return null;
+  }
+}
+
 class _IncentivePageState extends State<IncentivePage> {
   List<IncentiveModel> _items = [];
-  List<bool> _achieved = [];
+  List<IncentivePayout> _payouts = [];
   bool _loading = true;
   String? _error;
 
@@ -64,7 +98,7 @@ class _IncentivePageState extends State<IncentivePage> {
             progress: ((m['progress'] as num?) ?? 0).toDouble(),
           );
         }).toList();
-        _achieved = raw.map((e) => (e as Map)['achieved'] == true).toList();
+        _payouts = raw.map((e) => IncentivePayout.fromJson(e as Map)).toList();
         _loading = false;
       });
     } catch (_) {
@@ -112,7 +146,9 @@ class _IncentivePageState extends State<IncentivePage> {
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (_, i) {
         final inc = _items[i];
-        final done = i < _achieved.length && _achieved[i];
+        final pay = i < _payouts.length ? _payouts[i] : const IncentivePayout();
+        final done = pay.done;
+        final status = pay.statusText;
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -149,25 +185,48 @@ class _IncentivePageState extends State<IncentivePage> {
               Text(inc.description, style: TextStyle(color: AppColors.textGrey, fontSize: 13)),
             ],
             const SizedBox(height: 12),
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Flexible(
-                child: Text('Progress: {c}/{t}'.trf({'c': inc.current, 't': inc.target}),
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textDark)),
+            // Reached: where the bonus is (paid into the wallet, or on its
+            // way). Otherwise how far there is still to go.
+            if (status != null)
+              Container(
+                key: ValueKey('incentive-status-$i'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: (pay.paid ? AppColors.green : AppColors.orange).withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(children: [
+                  Icon(pay.paid ? Icons.account_balance_wallet_rounded : Icons.hourglass_top_rounded,
+                      size: 18, color: pay.paid ? AppColors.green : AppColors.orange),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(status,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+                  ),
+                ]),
+              )
+            else ...[
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Flexible(
+                  child: Text('Progress: {c}/{t}'.trf({'c': inc.current, 't': inc.target}),
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textDark)),
+                ),
+                const SizedBox(width: 8),
+                Text('${(inc.progress * 100).toInt()}%',
+                    style: TextStyle(fontSize: 12, color: Cap.accent, fontWeight: FontWeight.w700)),
+              ]),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: inc.progress, minHeight: 8,
+                  backgroundColor: AppColors.divider,
+                  valueColor: AlwaysStoppedAnimation(Cap.accent),
+                ),
               ),
-              const SizedBox(width: 8),
-              Text('${(inc.progress * 100).toInt()}%',
-                  style: TextStyle(fontSize: 12, color: done ? AppColors.green : Cap.accent, fontWeight: FontWeight.w700)),
-            ]),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: inc.progress, minHeight: 8,
-                backgroundColor: AppColors.divider,
-                valueColor: AlwaysStoppedAnimation(done ? AppColors.green : Cap.accent),
-              ),
-            ),
+            ],
           ]),
         );
       },

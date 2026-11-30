@@ -415,7 +415,7 @@ class _OnRideViewState extends State<_OnRideView> {
           valueListenable: _fix,
           builder: (context, fix, _) {
             final m = metresToPickup(r, fix);
-            final ok = canMarkArrived(m);
+            final ok = arriveAllowed(r, fix);
             return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SwipeToConfirm(
                 key: const Key('arrive-swipe'),

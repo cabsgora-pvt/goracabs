@@ -6,13 +6,11 @@ export 'rate_card_page.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../config/app_config.dart';
-import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../l10n/l10n.dart';
 
@@ -197,7 +195,8 @@ class _ReferralPageState extends State<ReferralPage> {
               const SizedBox(height: 8),
               Text('1. Share your code with a driver friend'.tr, style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
               Text('2. They enter it while creating their profile'.tr, style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
-              Text('3. Reward is added to both wallets instantly'.tr, style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
+              // Paid by the server when Gora approves the referred driver — not on sign-up.
+              Text('3. When Gora approves their account, the reward is added to both wallets'.tr, style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
             ]),
           ),
         ]),
@@ -214,79 +213,6 @@ class _ReferralPageState extends State<ReferralPage> {
       Text(value, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textDark)),
       Text(label, style: TextStyle(fontSize: 11, color: AppColors.textGrey)),
     ]),
-  );
-}
-
-// ── Driver Levels Page ─────────────────────────────────
-class DriverLevelsPage extends StatelessWidget {
-  static const route = '/driver-levels';
-  const DriverLevelsPage({super.key});
-  // (name, min rides, max rides or null, colour, icon)
-  // Platinum's blue follows the theme: the brand navy cannot be read on dark.
-  static List<_Level> get _levels => [
-    const _Level('Bronze', 0, 100, AppColors.orange, Icons.military_tech),
-    const _Level('Silver', 101, 300, Color(0xFF9E9E9E), Icons.military_tech),
-    const _Level('Gold', 301, 600, Color(0xFFFFB300), Icons.emoji_events),
-    _Level('Platinum', 601, null, AppColors.primaryInk, Icons.workspace_premium),
-  ];
-  @override
-  Widget build(BuildContext context) {
-    final dp = context.watch<DriverProvider>();
-    // Only mark a level once the real ride count is known.
-    final rides = dp.data == null ? null : int.tryParse(dp.totalRides);
-    return Scaffold(
-      appBar: blueAppBar('Driver Levels'.tr),
-      backgroundColor: AppColors.cardBg,
-      body: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: _levels.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (_, i) {
-          final l = _levels[i];
-          final current = rides != null && rides >= l.min && (l.max == null || rides <= l.max!);
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: current ? l.color.withOpacity(0.08) : AppColors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: current ? l.color : AppColors.divider, width: current ? 1.5 : 1),
-            ),
-            child: Row(children: [
-              Icon(l.icon, color: l.color, size: 34),
-              const SizedBox(width: 14),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(l.name.tr, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: current ? l.color : AppColors.textDark)),
-                Text(l.max == null ? '{n}+ rides'.trf({'n': l.min}) : '{a} – {b} rides'.trf({'a': l.min, 'b': l.max}), style: TextStyle(color: AppColors.textGrey, fontSize: 12)),
-              ])),
-              if (current)
-                Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(color: l.color.withOpacity(0.15), borderRadius: BorderRadius.circular(8)),
-                  child: Text('CURRENT'.tr, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: l.color))),
-            ]),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _Level {
-  final String name; final int min; final int? max; final Color color; final IconData icon;
-  const _Level(this.name, this.min, this.max, this.color, this.icon);
-}
-
-// ── Rewards Page ─────────────────────────────────────
-class RewardsPage extends StatelessWidget {
-  static const route = '/rewards';
-  const RewardsPage({super.key});
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: blueAppBar('My Rewards'.tr),
-    body: CapEmpty(
-      icon: Icons.card_giftcard_rounded,
-      title: 'No reward points yet'.tr,
-      message: 'Reward points will show here once they are available for your account.'.tr,
-    ),
   );
 }
 
@@ -481,62 +407,3 @@ class _AdminChatPageState extends State<AdminChatPage> {
 }
 
 // Captain Pass (subscription): captain_pass_page.dart (exported below).
-
-// ── Vehicle Info Page ─────────────────────────────────
-class VehicleInfoPage extends StatelessWidget {
-  static const route = '/vehicle-info';
-  const VehicleInfoPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final dp = context.watch<DriverProvider>();
-    return Scaffold(
-      appBar: blueAppBar('Vehicle Info'.tr),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(children: [
-          Container(
-            width: double.infinity, padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(children: [
-              const Icon(Icons.directions_car, color: Colors.white, size: 48),
-              const SizedBox(height: 8),
-              Text(
-                dp.vehicleModel.isNotEmpty ? dp.vehicleModel : 'Vehicle'.tr,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
-              ),
-              Text(
-                dp.vehicleNumber.isNotEmpty ? dp.vehicleNumber : '—',
-                style: const TextStyle(color: Colors.white70, fontSize: 16, letterSpacing: 2),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(16),
-              boxShadow: [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 8)]),
-            child: Column(children: [
-              _row('Vehicle model'.tr, dp.vehicleModel.isNotEmpty ? dp.vehicleModel : '—'),
-              Divider(color: AppColors.divider, height: 20),
-              _row('Registration number'.tr, dp.vehicleNumber.isNotEmpty ? dp.vehicleNumber : '—'),
-              Divider(color: AppColors.divider, height: 20),
-              _row('Vehicle type'.tr, dp.vehicleType.isNotEmpty ? dp.vehicleType : '—'),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  Widget _row(String label, String value) => Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-      Text(label, style: TextStyle(color: AppColors.textGrey, fontSize: 13)),
-      Text(value, style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark, fontSize: 13)),
-    ],
-  );
-}

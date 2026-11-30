@@ -124,8 +124,9 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   }
 
   double? _localPickupKm(RideRequestModel r) {
-    if (_driverLat == null || _driverLng == null || r.pickupLat == 0 || r.pickupLng == 0) return null;
-    return Geolocator.distanceBetween(_driverLat!, _driverLng!, r.pickupLat, r.pickupLng) / 1000;
+    final lat = r.pickupLat, lng = r.pickupLng;
+    if (_driverLat == null || _driverLng == null || lat == null || lng == null) return null;
+    return Geolocator.distanceBetween(_driverLat!, _driverLng!, lat, lng) / 1000;
   }
 
   @override
@@ -880,8 +881,9 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
       final km = '${r.pickupDistanceKm.toStringAsFixed(1)} Km';
       return r.eta != '—' ? '$km · ${r.eta}' : km;
     }
-    if (widget.driverLat != null && widget.driverLng != null && r.pickupLat != 0 && r.pickupLng != 0) {
-      final m = Geolocator.distanceBetween(widget.driverLat!, widget.driverLng!, r.pickupLat, r.pickupLng);
+    final lat = r.pickupLat, lng = r.pickupLng;
+    if (widget.driverLat != null && widget.driverLng != null && lat != null && lng != null) {
+      final m = Geolocator.distanceBetween(widget.driverLat!, widget.driverLng!, lat, lng);
       return '${(m / 1000).toStringAsFixed(1)} Km';
     }
     return ''; // no location yet → show pickup without a distance heading

@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../account/pages/sos_page.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
+import '../../../services/support_contact.dart';
 import '../../../utils/call_util.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 
@@ -26,22 +28,39 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
   static const _policeNumber = '112';
 
   bool _callDefault = false;
-  String _defaultContact = '';
+
+  /// The contact "Place call to default contact" rings: the driver's first
+  /// SOS contact on the server (Account → SOS contacts). It used to be a
+  /// separate phone number kept only on this phone, which the SOS alert and
+  /// the SOS contacts screen knew nothing about.
+  SosDefaultContact? _default;
+  bool _contactsLoaded = false;
 
   @override
   void initState() {
     super.initState();
     _load();
     _loadSafetyNumber();
+    _loadDefaultContact();
     _raiseAlert();
   }
 
   Future<void> _loadSafetyNumber() async {
+    final c = await SupportContact.load();
+    if (c.phone.isNotEmpty && mounted) setState(() => _safetyNumber = c.phone);
+  }
+
+  Future<void> _loadDefaultContact() async {
+    Object? contacts;
     try {
-      final res = await DriverApiService.getAppConfig();
-      final p = (((res['config'] as Map?)?['support'] as Map?)?['phone'] ?? '').toString().trim();
-      if (p.isNotEmpty && mounted) setState(() => _safetyNumber = p);
-    } catch (_) {/* 112 stays */}
+      final res = await DriverApiService.getSosContacts();
+      contacts = res['contacts'];
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _default = defaultSosContact(contacts);
+      _contactsLoaded = true;
+    });
   }
 
   // Notify admin + safety team the moment SOS is opened (with ride + location).
@@ -66,11 +85,10 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    // The old phone-only default (sos_default_contact) is not used any more.
+    await prefs.remove(legacySosDefaultKey);
     if (mounted) {
-      setState(() {
-        _defaultContact = prefs.getString('sos_default_contact') ?? '';
-        _callDefault = prefs.getBool('sos_call_default') ?? false;
-      });
+      setState(() => _callDefault = prefs.getBool('sos_call_default') ?? false);
     }
   }
 
@@ -80,34 +98,23 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
   // shows the number if the dialer cannot open.
   Future<void> _dial(String number) => dialPhone(number, context: context);
 
-  Future<void> _setDefaultContact() async {
-    final ctrl = TextEditingController(text: _defaultContact);
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Default emergency contact'.tr),
-        content: TextField(controller: ctrl, keyboardType: TextInputType.phone, decoration: InputDecoration(hintText: 'Phone number'.tr)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr)),
-          ElevatedButton(onPressed: () => Navigator.pop(context, ctrl.text.trim()), child: Text('Save'.tr)),
-        ],
-      ),
-    );
-    if (saved == null) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('sos_default_contact', saved);
-    if (mounted) setState(() => _defaultContact = saved);
+  /// The SOS contacts screen, where contacts are added and removed; the
+  /// default is read again on the way back.
+  Future<void> _openSosContacts() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const SosPage()));
+    if (mounted) await _loadDefaultContact();
   }
 
   Future<void> _toggleDefault(bool v) async {
-    if (v && _defaultContact.isEmpty) {
-      await _setDefaultContact();
-      if (_defaultContact.isEmpty) return;
+    if (v && _default == null) {
+      await _openSosContacts();
+      if (_default == null) return;
     }
     setState(() => _callDefault = v);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('sos_call_default', v);
-    if (v && _defaultContact.isNotEmpty) _dial(_defaultContact);
+    final d = _default;
+    if (v && d != null) _dial(d.phone);
   }
 
   void _siren() => Navigator.push(context, MaterialPageRoute(builder: (_) => const _SirenPage()));
@@ -129,13 +136,15 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
           decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(12)),
           child: Row(children: [
             Expanded(child: Text('Place call to default contact'.tr, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textDark))),
-            Switch(value: _callDefault, onChanged: _toggleDefault, activeTrackColor: Cap.accent),
+            Switch(
+              key: const Key('sos-default-switch'),
+              value: _callDefault && _default != null,
+              onChanged: _toggleDefault,
+              activeTrackColor: Cap.accent,
+            ),
           ]),
         ),
-        if (_defaultContact.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 6, left: 4),
-            child: GestureDetector(onTap: _setDefaultContact,
-              child: Text('Contact: {phone}  (tap to change)'.trf({'phone': _defaultContact}), style: TextStyle(fontSize: 12, color: AppColors.textGrey)))),
+        if (_contactsLoaded) _defaultContactLine(),
         const SizedBox(height: 16),
         GridView.count(
           crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
@@ -162,6 +171,34 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
           ),
         ),
       ]),
+    );
+  }
+
+  /// Who the default call goes to, or the way to add an SOS contact.
+  Widget _defaultContactLine() {
+    final d = _default;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, left: 4),
+      child: InkWell(
+        key: const Key('sos-default-manage'),
+        onTap: _openSosContacts,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                text: '${d == null ? 'No SOS contact yet.'.tr : 'Calls {name} ({phone}), your first SOS contact.'.trf({'name': d.name, 'phone': d.phone})} ',
+              ),
+              TextSpan(
+                text: d == null ? 'Add SOS Contact'.tr : 'Manage SOS contacts'.tr,
+                style: TextStyle(color: Cap.accent, fontWeight: FontWeight.w700),
+              ),
+            ]),
+            style: TextStyle(fontSize: 12, color: AppColors.textGrey),
+          ),
+        ),
+      ),
     );
   }
 
@@ -241,6 +278,32 @@ class _SirenPageState extends State<_SirenPage> {
       ),
     );
   }
+}
+
+/// The SharedPreferences key of the old phone-only default contact; removed
+/// when the emergency screen opens (and on logout).
+const legacySosDefaultKey = 'sos_default_contact';
+
+/// The contact "Place call to default contact" rings.
+class SosDefaultContact {
+  final String name, phone;
+  const SosDefaultContact(this.name, this.phone);
+}
+
+/// The default from GET /auth/driver/sos-contacts `contacts`: the driver's
+/// own first contact (`editable`), else the first one listed (a Gora
+/// control-room number) — null when there is none with a phone.
+SosDefaultContact? defaultSosContact(Object? contacts) {
+  if (contacts is! List) return null;
+  final rows = [
+    for (final c in contacts)
+      if (c is Map && (c['phone'] ?? '').toString().trim().isNotEmpty) c,
+  ];
+  if (rows.isEmpty) return null;
+  final c = rows.firstWhere((c) => c['editable'] == true, orElse: () => rows.first);
+  final phone = (c['phone'] ?? '').toString().trim();
+  final name = (c['name'] ?? '').toString().trim();
+  return SosDefaultContact(name.isEmpty ? phone : name, phone);
 }
 
 /// The number "Call Safety Team" dials: the configured support number, or

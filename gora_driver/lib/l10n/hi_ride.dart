@@ -492,12 +492,13 @@ const Map<String, String> hiRide = {
   'Chat is closed for this ride.': 'इस राइड की चैट बंद है।',
 
   // ── SOS ──
-  'Default emergency contact': 'इमरजेंसी के लिए मुख्य नंबर',
   'Phone number': 'फ़ोन नंबर',
   'Emergency Actions': 'इमरजेंसी में मदद',
   'Emergency': 'इमरजेंसी',
   'Place call to default contact': 'मुख्य नंबर पर कॉल करें',
-  'Contact: {phone}  (tap to change)': 'नंबर: {phone}  (बदलने के लिए टैप करें)',
+  'No SOS contact yet.': 'अभी कोई SOS कॉन्टैक्ट नहीं है।',
+  'Calls {name} ({phone}), your first SOS contact.': '{name} ({phone}) को कॉल होगी, आपका पहला SOS कॉन्टैक्ट।',
+  'Manage SOS contacts': 'SOS कॉन्टैक्ट बदलें',
   'Call Police': 'पुलिस को कॉल करें',
   'Siren': 'सायरन',
   'Call Safety Team': 'सेफ़्टी टीम को कॉल करें',

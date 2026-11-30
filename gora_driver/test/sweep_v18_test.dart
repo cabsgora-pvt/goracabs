@@ -258,11 +258,18 @@ http.Response _api(http.Request r) {
           'target': 10, 'reward': 500, 'progress': 0.3, 'endsAt': DateTime.now().add(const Duration(days: 2)).toUtc().toIso8601String()},
         {'title': 'Morning rush', 'description': '', 'metric': 'earnings', 'current': 1000, 'target': 1000, 'reward': 150,
           'progress': 1, 'achieved': true, 'endsAt': DateTime.now().add(const Duration(hours: 5)).toUtc().toIso8601String()},
+        {'title': 'Festival bonus', 'description': '', 'metric': 'rides', 'current': 20, 'target': 20, 'reward': 1000,
+          'progress': 1, 'achieved': true, 'paid': true, 'paidAt': '2026-11-26T06:30:00.000Z',
+          'endsAt': DateTime.now().add(const Duration(days: 1)).toUtc().toIso8601String()},
       ],
     });
   }
   if (p.endsWith('/auth/driver/referral')) {
     return _json({'code': 'RAVI2026', 'referrerReward': 100, 'refereeReward': 50, 'referredCount': 3, 'referralEarnings': 300});
+  }
+  // The support contact card (Support tickets, FAQ) in Hindi and dark too.
+  if (p.endsWith('/app-config')) {
+    return _json({'config': {'support': {'phone': '1800 120 4455', 'email': 'captains@goracabs.com', 'whatsapp': '9876500000'}}});
   }
   return _json({});
 }

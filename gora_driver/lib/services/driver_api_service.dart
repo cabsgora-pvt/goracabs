@@ -260,6 +260,10 @@ class DriverApiService {
   /// forceUpdate, message, storeUrl}, …}}. Public.
   static Future<Map<String, dynamic>> getAppConfig() => get('/app-config?app=driver');
 
+  /// The admin's FAQs for drivers (Support → FAQ): {faqs: [{q, a, category}]},
+  /// possibly empty. Public.
+  static Future<Map<String, dynamic>> getFaqs() => get('/faqs?for=driver');
+
   // Real notification feed for this driver (broadcasts + anything addressed to
   // them). The notifications screen used to be served by MockNotificationService.
   static Future<Map<String, dynamic>> getNotifications() =>

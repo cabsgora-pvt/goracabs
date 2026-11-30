@@ -4,6 +4,7 @@ import '../../../widgets/captain_ui/captain_ui.dart';
 import 'reg_motion.dart';
 import 'reg_ui.dart';
 import '../../../l10n/l10n.dart';
+import '../../account/support_contact_card.dart';
 
 /// "Application under review" body shared by the KYC-submitted and
 /// KYC-pending screens. Purely visual: both screens keep their own polling.
@@ -21,11 +22,7 @@ class UnderReviewView extends StatelessWidget {
     this.justSubmitted = false,
   });
 
-  void _support(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Support: {email}'.trf({'email': 'support@goracabs.com'}))),
-    );
-  }
+  void _support(BuildContext context) => showSupportContact(context);
 
   @override
   Widget build(BuildContext context) {

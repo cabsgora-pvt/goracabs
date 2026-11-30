@@ -36,7 +36,10 @@ class DriverModel {
 
 class RideRequestModel {
   final String id, userName, userPhone, userRating, pickupAddress, dropAddress, distance, fare, eta, rideType;
-  final double pickupLat, pickupLng, dropLat, dropLng;
+  /// Where the pickup and the drop are; null when the server sent none (or
+  /// 0,0). Unknown stays unknown: nothing is drawn or measured for it. A
+  /// ride with no coordinates used to be placed in Ahmedabad.
+  final double? pickupLat, pickupLng, dropLat, dropLng;
   final String userProfilePicUrl;
   // When this request was offered exclusively to this driver, the moment that
   // offer lapses. The request card counts down to THIS instead of a hardcoded
@@ -188,6 +191,8 @@ class RideRequestModel {
     final ratingStr = ratingNum is num && ratingNum > 0 ? ratingNum.toStringAsFixed(1) : '5.0';
     final picRaw = (r['riderProfilePicUrl'] ?? '').toString();
     final picUrl = picRaw.isEmpty ? '' : AppConfig.imageUrl(picRaw);
+    final pickup = latLngOf(r['pickupLat'], r['pickupLng']);
+    final drop = latLngOf(r['dropLat'], r['dropLng']);
     return RideRequestModel(
       id: r['id']?.toString() ?? '',
       userName: (r['riderName'] ?? 'Rider').toString(),
@@ -203,10 +208,8 @@ class RideRequestModel {
       // with a made-up default of 4 min.
       eta: r['pickupEtaMin'] != null ? '${r['pickupEtaMin']} min' : '—',
       rideType: (r['vehicleType'] ?? 'taxi').toString(),
-      pickupLat: (r['pickupLat'] ?? 23.0225).toDouble(),
-      pickupLng: (r['pickupLng'] ?? 72.5714).toDouble(),
-      dropLat: (r['dropLat'] ?? 23.0732).toDouble(),
-      dropLng: (r['dropLng'] ?? 72.6208).toDouble(),
+      pickupLat: pickup?.$1, pickupLng: pickup?.$2,
+      dropLat: drop?.$1, dropLng: drop?.$2,
       service: (r['service'] ?? 'taxi').toString(),
       tripType: (r['tripType'] ?? 'one_way').toString(),
       cityFrom: (r['cityFrom'] ?? '').toString(),
@@ -253,6 +256,10 @@ class RideRequestModel {
     );
   }
 
+  /// Whether the pickup / drop point is known.
+  bool get hasPickupPoint => pickupLat != null && pickupLng != null;
+  bool get hasDropPoint => dropLat != null && dropLng != null;
+
   /// The names of a ride's preferences: {key, name} maps from /active, or bare
   /// keys ("extra_luggage" → "Extra luggage") from anything older.
   static List<String> preferenceNamesOf(dynamic v) {
@@ -282,6 +289,16 @@ class RideRequestModel {
     }
     return best;
   }
+}
+
+/// A usable (lat, lng) from a server reply, or null: missing, not a number,
+/// out of range, or 0,0 (which the server never means as a real place).
+(double, double)? latLngOf(Object? lat, Object? lng) {
+  double? n(Object? v) => v is num ? v.toDouble() : (v is String ? double.tryParse(v.trim()) : null);
+  final a = n(lat), b = n(lng);
+  if (a == null || b == null || !a.isFinite || !b.isFinite) return null;
+  if (a.abs() > 90 || b.abs() > 180 || (a == 0 && b == 0)) return null;
+  return (a, b);
 }
 
 /// How long before its due time an accepted booking makes the driver busy —

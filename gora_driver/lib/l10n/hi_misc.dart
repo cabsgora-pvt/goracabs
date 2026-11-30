@@ -94,19 +94,8 @@ const Map<String, String> hiMisc = {
   'How it works': 'यह कैसे काम करता है',
   '1. Share your code with a driver friend': '1. अपना कोड किसी ड्राइवर दोस्त को भेजें',
   '2. They enter it while creating their profile': '2. वे प्रोफ़ाइल बनाते समय यह कोड डालें',
-  '3. Reward is added to both wallets instantly': '3. इनाम तुरंत दोनों के वॉलेट में जुड़ जाएगा',
-  'Driver Levels': 'ड्राइवर लेवल',
-  'Bronze': 'ब्रॉन्ज़',
-  'Silver': 'सिल्वर',
-  'Gold': 'गोल्ड',
-  'Platinum': 'प्लैटिनम',
-  '{n}+ rides': '{n}+ राइड',
-  '{a} – {b} rides': '{a} – {b} राइड',
-  'CURRENT': 'अभी',
-  'My Rewards': 'मेरे रिवॉर्ड',
-  'No reward points yet': 'अभी कोई रिवॉर्ड पॉइंट नहीं',
-  'Reward points will show here once they are available for your account.':
-      'आपके अकाउंट के लिए रिवॉर्ड पॉइंट मिलते ही यहाँ दिखेंगे।',
+  '3. When Gora approves their account, the reward is added to both wallets':
+      '3. Gora के उनका अकाउंट अप्रूव करने पर इनाम दोनों के वॉलेट में जुड़ जाता है',
   'My Reports': 'मेरी रिपोर्ट',
   'Total Earnings': 'कुल कमाई',
   '{n} total rides': 'कुल {n} राइड',
@@ -115,8 +104,6 @@ const Map<String, String> hiMisc = {
   'Support Chat': 'सपोर्ट चैट',
   'Start a conversation with support': 'सपोर्ट से बात शुरू करें',
   'Type message...': 'मैसेज लिखें...',
-  'Vehicle Info': 'गाड़ी की जानकारी',
-  'Vehicle model': 'गाड़ी का मॉडल',
   // ── Zone ──
   'Could not reach the server. Check your connection.': 'सर्वर से कनेक्ट नहीं हो पाया। इंटरनेट चेक करें।',
   'Turn off automatic zone?': 'ऑटोमैटिक ज़ोन बंद करें?',
@@ -221,6 +208,9 @@ const Map<String, String> hiMisc = {
   'No incentives running right now. Check back — new bonuses are added regularly.':
       'अभी कोई इंसेंटिव नहीं चल रहा। बाद में देखें — नए बोनस आते रहते हैं।',
   'Achieved': 'पूरा हुआ',
+  '₹{amount} added to your wallet': '₹{amount} आपके वॉलेट में जुड़ गए',
+  '₹{amount} added to your wallet on {date}': '{date} को ₹{amount} आपके वॉलेट में जुड़ गए',
+  'Target reached — bonus on its way': 'टारगेट पूरा — बोनस जल्द मिलेगा',
   'Progress: {c}/{t}': 'प्रोग्रेस: {c}/{t}',
   'No data yet': 'अभी कोई डेटा नहीं',
   'Zone: {zone}': 'ज़ोन: {zone}',
@@ -233,30 +223,41 @@ const Map<String, String> hiMisc = {
   'Fare = Base Fare + (Distance × Per km Rate) + (Time × Per min Rate). You can view exact rates on the Rate Card page under your account.':
       'किराया = बेस किराया + (दूरी × प्रति किमी रेट) + (समय × प्रति मिनट रेट)। सही रेट अकाउंट में रेट कार्ड पेज पर देखें।',
   'When will I receive my earnings?': 'मेरी कमाई कब मिलेगी?',
-  'Cash payments are received directly from riders. Wallet payments are credited to your in-app wallet immediately after ride completion.':
-      'कैश पेमेंट सीधे राइडर से मिलता है। वॉलेट पेमेंट राइड पूरी होते ही ऐप के वॉलेट में जुड़ जाता है।',
+  'Cash payments are received directly from riders. For wallet and online payments, your earning is added to your in-app wallet once the rider has paid.':
+      'कैश पेमेंट सीधे राइडर से मिलता है। वॉलेट और ऑनलाइन पेमेंट में, राइडर के पेमेंट करते ही आपकी कमाई ऐप के वॉलेट में जुड़ जाती है।',
   'How do I withdraw my wallet balance?': 'वॉलेट बैलेंस कैसे निकालूं?',
-  'Go to Account → Wallet → Withdraw. Enter the amount and confirm. Transfers typically take 24–48 hours to reach your bank account.':
-      'अकाउंट → वॉलेट → पैसे निकालें पर जाएं। रकम डालकर कन्फ़र्म करें। पैसे आमतौर पर 24–48 घंटे में बैंक खाते में आ जाते हैं।',
+  "Go to Account → Wallet → Withdraw. Enter the amount and confirm. Withdrawals are paid to your bank account by Gora's team after review.":
+      'अकाउंट → वॉलेट → पैसे निकालें पर जाएं। रकम डालकर कन्फ़र्म करें। Gora की टीम जांच के बाद पैसे आपके बैंक खाते में भेजती है।',
   'What should I do if a rider cancels?': 'अगर राइडर राइड रद्द कर दे तो क्या करूं?',
-  "If the rider cancels after you've arrived at pickup, you may be eligible for a cancellation fee. This will be auto-credited to your wallet.":
-      'अगर आपके पिकअप पर पहुंचने के बाद राइडर रद्द करता है, तो आपको कैंसलेशन फ़ीस मिल सकती है। यह अपने-आप आपके वॉलेट में जुड़ जाएगी।',
+  "If the rider cancels after you've arrived at pickup, you may be eligible for a cancellation fee. If you have a question about it, raise a support ticket.":
+      'अगर आपके पिकअप पर पहुंचने के बाद राइडर रद्द करता है, तो आपको कैंसलेशन फ़ीस मिल सकती है। इसके बारे में कोई सवाल हो तो सपोर्ट टिकट बनाएं।',
   'How do I raise a complaint about a rider?': 'राइडर की शिकायत कैसे करूं?',
-  'Go to Account → Support Tickets → New Ticket. Describe your issue. Our team will respond within 24 hours.':
-      'अकाउंट → सपोर्ट टिकट → नया टिकट पर जाएं। अपनी समस्या लिखें। हमारी टीम 24 घंटे में जवाब देगी।',
+  'Go to Account → Support Tickets → New Ticket. Describe your issue. Our team will reply in the ticket.':
+      'अकाउंट → सपोर्ट टिकट → नया टिकट पर जाएं। अपनी समस्या लिखें। हमारी टीम टिकट में ही जवाब देगी।',
   'How is my rating calculated?': 'मेरी रेटिंग कैसे तय होती है?',
   'Your rating is the average of all rider reviews. Completing rides without cancellations and maintaining professionalism helps keep your rating high.':
       'आपकी रेटिंग सभी राइडर रिव्यू का औसत है। बिना रद्द किए राइड पूरी करने और अच्छे व्यवहार से रेटिंग ऊंची रहती है।',
   'What documents do I need to drive?': 'गाड़ी चलाने के लिए कौन-से डॉक्यूमेंट चाहिए?',
-  'You need: Driving License, Vehicle RC, Insurance Certificate, and Permit. Upload them under Account → Documents.':
-      'आपको चाहिए: ड्राइविंग लाइसेंस, गाड़ी की RC, इंश्योरेंस सर्टिफ़िकेट और परमिट। इन्हें अकाउंट → डॉक्यूमेंट में अपलोड करें।',
+  'The ones the app asks for during registration — they depend on your vehicle. You can see yours under Account → Documents.':
+      'वही जो रजिस्ट्रेशन के समय ऐप मांगता है — ये आपकी गाड़ी पर निर्भर करते हैं। अपने डॉक्यूमेंट अकाउंट → डॉक्यूमेंट में देखें।',
   'How does the referral program work?': 'रेफ़रल प्रोग्राम कैसे काम करता है?',
-  'Share your referral code with other drivers from Account → Refer & earn. When they join with your code, you both get the reward shown on that page in your wallets.':
-      'अकाउंट → रेफ़र करें और कमाएं से अपना रेफ़रल कोड दूसरे ड्राइवरों को भेजें। जब वे आपके कोड से जुड़ेंगे, तो उस पेज पर दिखाया गया इनाम आप दोनों के वॉलेट में आएगा।',
+  'Share your referral code with other drivers from Account → Refer & earn. When they join with your code and Gora approves their account, you both get the reward shown on that page in your wallets.':
+      'अकाउंट → रेफ़र करें और कमाएं से अपना रेफ़रल कोड दूसरे ड्राइवरों को भेजें। जब वे आपके कोड से जुड़ेंगे और Gora उनका अकाउंट अप्रूव करेगा, तो उस पेज पर दिखाया गया इनाम आप दोनों के वॉलेट में आएगा।',
   'What is the SOS feature?': 'SOS फ़ीचर क्या है?',
   'SOS lets you instantly alert your emergency contacts and our support team in case of danger. Go to Account → SOS Contacts to set up your contacts.':
       'खतरे के समय SOS से आप तुरंत अपने इमरजेंसी कॉन्टैक्ट और हमारी सपोर्ट टीम को अलर्ट कर सकते हैं। कॉन्टैक्ट जोड़ने के लिए अकाउंट → SOS कॉन्टैक्ट पर जाएं।',
   'Search FAQs...': 'सवाल खोजें...',
+  'No questions match your search': 'आपकी खोज से कोई सवाल नहीं मिला',
+  'Driving with Gora': 'Gora के साथ गाड़ी चलाना',
+  'General': 'सामान्य',
+  'Riders': 'राइडर',
+  'Still need help?': 'अब भी मदद चाहिए?',
+  // ── Support contact (App Config → Support) ──
+  'Contact Gora': 'Gora से संपर्क करें',
+  'Call support': 'सपोर्ट को कॉल करें',
+  'WhatsApp support': 'WhatsApp पर सपोर्ट',
+  'Email support': 'सपोर्ट को ईमेल करें',
+  'Could not open it. {v} is copied.': 'खुल नहीं पाया। {v} कॉपी हो गया है।',
   'No image uploaded': 'कोई फ़ोटो अपलोड नहीं हुई',
   'No documents uploaded yet': 'अभी कोई डॉक्यूमेंट अपलोड नहीं हुआ',
   'Tap to view': 'देखने के लिए दबाएं',

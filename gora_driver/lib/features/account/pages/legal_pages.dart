@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../config/app_config.dart';
 import '../../../l10n/l10n.dart';
 import '../../../core/widgets/app_widgets.dart';
+
+/// The full policy on the website (goraadmin app/privacy, app/terms) — the
+/// public link the Play Store listing uses too.
+String legalWebUrl(String path) => '${AppConfig.serverBaseUrl}$path';
 
 class PrivacyPolicyPage extends StatelessWidget {
   static const route = '/privacy';
@@ -8,6 +14,7 @@ class PrivacyPolicyPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const _LegalScaffold(
         title: 'Privacy Policy',
+        webPath: '/privacy',
         sections: [
           ['Information We Collect',
               'We collect your name, phone number, email, vehicle and bank details, uploaded documents, and your live location while you are online — to operate the Gora Captain driver service.'],
@@ -33,6 +40,7 @@ class TermsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const _LegalScaffold(
         title: 'Terms of Service',
+        webPath: '/terms',
         sections: [
           ['Eligibility',
               'You must hold a valid driving licence and vehicle documents and be approved by Gora Captain to accept rides.'],
@@ -56,8 +64,9 @@ class TermsPage extends StatelessWidget {
 
 class _LegalScaffold extends StatelessWidget {
   final String title;
+  final String webPath;
   final List<List<String>> sections;
-  const _LegalScaffold({required this.title, required this.sections});
+  const _LegalScaffold({required this.title, required this.webPath, required this.sections});
   @override
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
@@ -74,6 +83,15 @@ class _LegalScaffold extends StatelessWidget {
                 Text(s[1].tr, style: const TextStyle(fontSize: 13.5, height: 1.5)),
               ]),
             )),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: const ValueKey('legal_read_online'),
+            onPressed: () => launchUrl(Uri.parse(legalWebUrl(webPath)), mode: LaunchMode.externalApplication),
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: Text('Read the full version online'.tr),
+          ),
+        ),
         const SizedBox(height: 20),
       ]),
     );

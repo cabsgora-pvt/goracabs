@@ -5,6 +5,7 @@ import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../l10n/l10n.dart';
+import '../support_contact_card.dart';
 
 // ── Status helpers ──────────────────────────────────────────
 Color _statusColor(String status) {
@@ -91,19 +92,25 @@ class _SupportPageState extends State<SupportPage> {
         IconButton(icon: const Icon(Icons.add_rounded), tooltip: 'New ticket'.tr, onPressed: _newTicket),
       ]),
       backgroundColor: AppColors.cardBg,
-      body: _loading
-          ? const AppLoader()
-          : _tickets.isEmpty
-              ? EmptyState(message: 'No support tickets yet'.tr, icon: Icons.support_agent)
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _tickets.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (_, i) => _ticketCard(_tickets[i]),
-                  ),
-                ),
+      body: Column(children: [
+        // Call / WhatsApp / email Gora — only what the admin has set.
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: SupportContactCard()),
+        Expanded(
+          child: _loading
+              ? const AppLoader()
+              : _tickets.isEmpty
+                  ? EmptyState(message: 'No support tickets yet'.tr, icon: Icons.support_agent)
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.all(16),
+                        itemCount: _tickets.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (_, i) => _ticketCard(_tickets[i]),
+                      ),
+                    ),
+        ),
+      ]),
     );
   }
 

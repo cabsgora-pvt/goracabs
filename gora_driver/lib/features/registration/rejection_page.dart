@@ -5,6 +5,7 @@ import 'widgets/reg_motion.dart';
 import 'widgets/reg_ui.dart';
 import 'widgets/status_views.dart';
 import '../../l10n/l10n.dart';
+import '../account/support_contact_card.dart';
 
 /// How often the "under review" screens ask whether the application has been
 /// decided. Approval takes hours: every 5 s was 720 profile reads an hour per
@@ -84,11 +85,7 @@ class RejectionPage extends StatelessWidget {
           ),
       ],
       bottomTop: TextButton.icon(
-        onPressed: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Support: {email}'.trf({'email': 'support@goracabs.com'}))),
-          );
-        },
+        onPressed: () => showSupportContact(context),
         icon: Icon(Icons.support_agent_rounded, color: Cap.ink, size: 19),
         label: Text('Contact support'.tr, style: Cap.body(size: 14, weight: FontWeight.w700)),
       ),

@@ -95,12 +95,20 @@ const arriveMaxMeters = 100;
 
 /// Metres from [fix] to [r]'s pickup; null without a fix or pickup point.
 double? metresToPickup(RideRequestModel r, LatLng? fix) {
-  if (fix == null || (r.pickupLat == 0 && r.pickupLng == 0)) return null;
-  return Geolocator.distanceBetween(fix.latitude, fix.longitude, r.pickupLat, r.pickupLng);
+  final lat = r.pickupLat, lng = r.pickupLng;
+  if (fix == null || lat == null || lng == null) return null;
+  return Geolocator.distanceBetween(fix.latitude, fix.longitude, lat, lng);
 }
 
 /// The arrived swipe is enabled only with a fix within [arriveMaxMeters].
 bool canMarkArrived(double? metres) => metres != null && metres <= arriveMaxMeters;
+
+/// Whether the arrived swipe is on for [r]: within [arriveMaxMeters] of its
+/// pickup — or always for a ride with no pickup point, which the server does
+/// not measure either (it accepts "arrived" then). Without this the swipe
+/// stayed off for good and the ride could not go on.
+bool arriveAllowed(RideRequestModel r, LatLng? fix) =>
+    !r.hasPickupPoint || canMarkArrived(metresToPickup(r, fix));
 
 /// "240 m" / "1.2 km". Over 100 m it moves in 10 m steps, so a GPS jitter of a
 /// metre or two does not make the hint flicker.

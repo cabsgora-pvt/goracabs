@@ -54,3 +54,34 @@ Future<bool> dialPhone(String phone, {BuildContext? context}) async {
   }
   return opened;
 }
+
+/// The wa.me chat link for [number]: digits only, with 91 in front of a
+/// 10-digit Indian number ("098765 43210" → wa.me/919876543210). Null when it
+/// is too short to be a number.
+Uri? whatsAppUri(String number) {
+  var d = number.replaceAll(RegExp(r'\D'), '');
+  if (d.length == 11 && d.startsWith('0')) d = d.substring(1);
+  if (d.length == 10) d = '91$d';
+  if (d.length < 8) return null;
+  return Uri.parse('https://wa.me/$d');
+}
+
+/// Opens [uri] (WhatsApp, the mail app) outside Gora. Like [dialPhone] it
+/// never fails silently: when nothing opens it, [copy] is copied and shown.
+Future<bool> openContact(Uri uri, String copy, {BuildContext? context}) async {
+  var opened = false;
+  try {
+    opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    opened = false;
+  }
+  if (!opened && context != null && context.mounted) {
+    await Clipboard.setData(ClipboardData(text: copy));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open it. {v} is copied.'.trf({'v': copy}))),
+      );
+    }
+  }
+  return opened;
+}
