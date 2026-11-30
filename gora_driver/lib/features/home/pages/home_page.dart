@@ -29,6 +29,7 @@ import '../../wallet/pages/wallet_page.dart';
 import '../../wallet/widgets/add_balance_sheet.dart';
 import '../widgets/driver_island.dart';
 import '../widgets/home_overlays.dart';
+import '../widgets/home_popup.dart';
 import '../widgets/ride_check_sheet.dart';
 import '../../account/pages/face_reverify_page.dart';
 import '../../../services/location_ping.dart';
@@ -408,10 +409,10 @@ class _HomeTabState extends State<_HomeTab> {
 
         return Scaffold(
           // StackFit.expand: every visible child here is Positioned, and the
-          // only unpositioned one (the online-only poller) is zero-sized. With
-          // the default loose fit the Stack sized itself to that 0x0 child the
-          // moment the driver went online, collapsing the map and both panels
-          // to nothing — a blank home screen.
+          // unpositioned ones (the online-only poller, the popup host) are
+          // empty. With the default loose fit the Stack sized itself to that
+          // 0x0 poller the moment the driver went online, collapsing the map
+          // and both panels to nothing — a blank home screen.
           body: Stack(fit: StackFit.expand, children: [
             // Full-bleed live map, with the zone border and peak areas.
             Positioned.fill(
@@ -423,6 +424,9 @@ class _HomeTabState extends State<_HomeTab> {
             ),
             // Background poller for incoming ride requests (no visual change)
             if (isOnline) const _RidePoller(),
+            // The admin's app-open popup, once home has drawn (no visual
+            // change; like the poller it is empty and lets taps through).
+            const HomePopupHost(),
             // Bottom: resume banner · map controls (+ GO) · status sheet
             Positioned(
               left: 0, right: 0, bottom: 0,
@@ -1036,6 +1040,9 @@ class _RidePollerState extends State<_RidePoller> {
       // Open the multi-request screen (shows up to 5 pending requests at once).
       if (!mounted) return;
       _navigating = true;
+      // A request is never covered by (nor left waiting behind) the app-open
+      // popup.
+      HomePopup.close();
       // Not awaited: polling (and with it the foreground heartbeat that keeps
       // the background service quiet) carries on while the page is open.
       unawaited(Navigator.pushNamed(context, IncomingRequestsPage.route)

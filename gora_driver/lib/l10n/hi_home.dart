@@ -192,4 +192,8 @@ const Map<String, String> hiHome = {
   'Send SOS': 'SOS भेजें',
   'Choose the one service you take': 'आप कौन-सी एक सेवा लेंगे, चुनें',
   'Now: {service}': 'अभी: {service}',
+  // ── App-open popup (the admin's offer / announcement) ──
+  'Know more': 'और जानें',
+  'Announcement': 'घोषणा',
+  'Could not open the link': 'लिंक नहीं खुल सका',
 };

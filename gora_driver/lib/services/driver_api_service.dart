@@ -264,6 +264,11 @@ class DriverApiService {
   /// possibly empty. Public.
   static Future<Map<String, dynamic>> getFaqs() => get('/faqs?for=driver');
 
+  /// The admin's app-open popup for drivers (Admin → Banners, "App-open
+  /// popup"): {popup: {id, title, imageUrl, linkUrl, buttonText, showEvery}
+  /// | null}. Public.
+  static Future<Map<String, dynamic>> getHomePopup() => get('/banners/popup?app=driver');
+
   // Real notification feed for this driver (broadcasts + anything addressed to
   // them). The notifications screen used to be served by MockNotificationService.
   static Future<Map<String, dynamic>> getNotifications() =>

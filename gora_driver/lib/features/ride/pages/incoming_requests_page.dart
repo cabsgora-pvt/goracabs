@@ -29,6 +29,21 @@ import 'on_ride_page.dart';
 class IncomingRequestsPage extends StatefulWidget {
   static const route = '/incoming-requests';
   const IncomingRequestsPage({super.key});
+
+  /// How many request pages are open right now. The home popup is never shown
+  /// while one is, and closes itself when one opens (a request must never be
+  /// covered, nor wait behind an announcement).
+  static int _open = 0;
+  static bool get isOpen => _open > 0;
+  static final ValueNotifier<bool> openNotifier = ValueNotifier(false);
+
+  /// Tests: pretend [n] request pages are open.
+  @visibleForTesting
+  static void debugSetOpen(int n) {
+    _open = n;
+    openNotifier.value = n > 0;
+  }
+
   @override
   State<IncomingRequestsPage> createState() => _IncomingRequestsPageState();
 }
@@ -68,6 +83,8 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   @override
   void initState() {
     super.initState();
+    IncomingRequestsPage._open++;
+    IncomingRequestsPage.openNotifier.value = true;
     _init();
   }
 
@@ -131,6 +148,8 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
 
   @override
   void dispose() {
+    if (IncomingRequestsPage._open > 0) IncomingRequestsPage._open--;
+    IncomingRequestsPage.openNotifier.value = IncomingRequestsPage.isOpen;
     _timer?.cancel();
     _player.stop();
     _player.dispose();
