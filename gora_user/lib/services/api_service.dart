@@ -593,6 +593,22 @@ class ApiService {
     }
   }
 
+  // ── App-open popup (admin "Banners", placement "App-open popup") ──
+  // GET /banners/popup?app=user → {popup: {id, title, imageUrl, linkUrl,
+  // buttonText, showEvery} | null}. Null on any error answer (an older server
+  // without the route answers 404; a 429 / 500 is not trusted even with a
+  // popup in it) or when there is no popup; see widgets/app_open_popup.dart.
+  static Future<Map<String, dynamic>?> getAppOpenPopup() async {
+    try {
+      final res = await get('/banners/popup?app=user');
+      if (res['httpStatus'] != null || res['error'] != null) return null;
+      final p = res['popup'];
+      return p is Map ? p.cast<String, dynamic>() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ── Popular places near the rider (home) ──────────────────
   // GET /places/popular?lat&lng → {places:[{id, name, category, type, address,
   // lat, lng, rating, ratings, photoUrl, distanceKm}]}. Empty list on any error.

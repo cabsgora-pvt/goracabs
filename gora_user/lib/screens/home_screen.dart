@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../providers/user_provider.dart';
 import '../services/api_service.dart';
 import '../services/route_observer.dart';
+import '../services/update_gate.dart';
 import '../utils/active_ride.dart';
 import '../utils/geo.dart';
 import '../utils/home_services.dart';
@@ -36,6 +37,7 @@ import 'profile_screen.dart';
 import 'offers_screen.dart';
 import 'notifications_screen.dart';
 import '../widgets/account_hold.dart';
+import '../widgets/app_open_popup.dart';
 import '../utils/map_styles.dart';
 import '../utils/map_start.dart';
 
@@ -416,6 +418,28 @@ class _HomeScreenState extends State<HomeScreen>
     } finally {
       _activeInFlight = false;
     }
+    // The admin's app-open popup, once per app start: after this first
+    // answer, so a ride resumed at start opens first and keeps it away.
+    if (!_popupAsked && mounted) {
+      _popupAsked = true;
+      unawaited(AppOpenPopups.maybeShow(context, canShow: _popupMayShow));
+    }
+  }
+
+  // The app-open popup has been asked for by this screen.
+  bool _popupAsked = false;
+  // A ride check has answered (so _activeRide is the server's word).
+  bool _activeKnown = false;
+
+  /// The app-open popup only goes over home itself: the Home tab, nothing
+  /// pushed or opened over it (a booking page, the ride screen, a dialog or a
+  /// sheet), no ride in progress, the app in the foreground, no required
+  /// update covering it.
+  bool _popupMayShow() {
+    if (!mounted || _signingOut || _covered || _backgrounded) return false;
+    if (_currentIndex != 0 || !_activeKnown || _activeRide != null) return false;
+    if (UpdateGate.state.value.level == UpdateLevel.required) return false;
+    return ModalRoute.of(context)?.isCurrent ?? false;
   }
 
   Future<void> _checkActiveRideOnce() async {
@@ -429,6 +453,7 @@ class _HomeScreenState extends State<HomeScreen>
       // ride's banner over one failed poll.
       if (st == null || !mounted) return;
       final hadRide = _activeRide != null;
+      _activeKnown = true;
       setState(() {
         _activeRide = st.ride;
         _blocksBooking = st.blocksBooking;

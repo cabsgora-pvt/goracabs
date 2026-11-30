@@ -26,6 +26,9 @@ const Map<String, String> hiHome = {
   'Save as favourite': 'पसंदीदा में सेव करें',
   'Services': 'सेवाएँ',
   'Where to?': 'कहाँ जाना है?',
+  // The app-open popup's button when the admin left its text empty (its
+  // close button and "Could not open the page" come from hiRide / hiAccount).
+  'Know more': 'और जानें',
 
   // ── Saved places (the stored labels stay English; these are for display) ──
   'Saved place: Home': 'घर',

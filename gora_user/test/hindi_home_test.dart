@@ -57,6 +57,7 @@ const _files = [
   'lib/screens/invoice_screen.dart',
   'lib/widgets/popular_places.dart',
   'lib/widgets/payment_method_picker.dart',
+  'lib/widgets/app_open_popup.dart',
   'lib/utils/home_services.dart',
   'lib/utils/tax_invoice.dart',
   'lib/utils/receipt.dart',

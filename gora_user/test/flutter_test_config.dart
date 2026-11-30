@@ -8,6 +8,7 @@ import 'package:customer_app/services/app_foreground.dart';
 import 'package:customer_app/services/session_guard.dart';
 import 'package:customer_app/services/session_refresh.dart';
 import 'package:customer_app/services/update_gate.dart';
+import 'package:customer_app/widgets/app_open_popup.dart';
 
 /// Runs around every test file in this directory.
 ///
@@ -31,6 +32,8 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     FlutterSecureStorage.setMockInitialValues({});
     // A 401 in one test must not leave the next one "already signed out".
     SessionGuard.reset();
+    // Every test is a fresh app start for the app-open popup.
+    AppOpenPopups.reset();
   });
   await testMain();
 }
