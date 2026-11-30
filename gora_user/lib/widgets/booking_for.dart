@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/l10n.dart';
 import '../providers/user_provider.dart';
 
 import '../utils/phone.dart';
@@ -33,7 +34,7 @@ class BookingFor {
       : {'bookingFor': 'self'};
 
   /// The chip label: "Myself" / "Asha".
-  String get label => isOther ? name! : 'Myself';
+  String get label => isOther ? name! : 'Myself'.tr;
 
   Map<String, String> toJson() => {'name': name ?? '', 'phone': phone ?? ''};
 
@@ -50,12 +51,12 @@ String formatIndianMobile(String tenDigits) =>
 /// Checks a passenger entry. Returns an error message, or null when valid.
 String? validatePassenger(String name, String phone, {String? riderPhone}) {
   final n = name.trim();
-  if (n.length < 2) return "Enter the passenger's name";
-  if (n.length > 60) return 'Name is too long';
+  if (n.length < 2) return "Enter the passenger's name".tr;
+  if (n.length > 60) return 'Name is too long'.tr;
   final p = indianMobile(phone);
-  if (p == null) return 'Enter a valid 10-digit mobile number';
+  if (p == null) return 'Enter a valid 10-digit mobile number'.tr;
   final mine = riderPhone == null ? null : indianMobile(riderPhone);
-  if (mine != null && mine == p) return 'That is your own number — choose "Myself" instead';
+  if (mine != null && mine == p) return 'That is your own number — choose "Myself" instead'.tr;
   return null;
 }
 
@@ -64,9 +65,9 @@ String? validatePassenger(String name, String phone, {String? riderPhone}) {
 String? passengerErrorMessage(Map<String, dynamic> res) {
   switch (res['code']) {
     case 'PASSENGER_REQUIRED':
-      return "Add the passenger's name and a valid 10-digit mobile number, then book again.";
+      return "Add the passenger's name and a valid 10-digit mobile number, then book again.".tr;
     case 'PASSENGER_IS_RIDER':
-      return 'That passenger number is your own — choose "Myself" instead.';
+      return 'That passenger number is your own — choose "Myself" instead.'.tr;
   }
   return null;
 }
@@ -78,7 +79,9 @@ String? passengerLine(Map<String, dynamic> ride) {
   if (ride['bookingFor'] != 'other' && name.isEmpty) return null;
   if (name.isEmpty) return null;
   final phone = indianMobile((ride['passengerPhone'] ?? '').toString());
-  return phone == null ? 'Ride for $name' : 'Ride for $name · ${formatIndianMobile(phone)}';
+  return phone == null
+      ? 'Ride for {name}'.trf({'name': name})
+      : 'Ride for {name} · {phone}'.trf({'name': name, 'phone': formatIndianMobile(phone)});
 }
 
 /// The last few people the rider booked for, newest first (max [max]).
@@ -157,7 +160,7 @@ class BookingForChip extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(value.isOther ? Icons.people_alt_rounded : Icons.person_rounded, size: 16, color: RideUi.ink(context)),
             const SizedBox(width: 6),
-            Text('Booking for: ', style: RideUi.caption(context, size: 12.5)),
+            Text('Booking for: '.tr, style: RideUi.caption(context, size: 12.5)),
             Flexible(
               child: Text(value.label, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: RideUi.body(context, size: 13, weight: FontWeight.w800)),
@@ -267,16 +270,16 @@ class _BookingForSheetState extends State<_BookingForSheet> {
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SheetHandle(bottom: 14),
-          Text("Who's riding?", style: RideUi.title(context, size: 20)),
+          Text("Who's riding?".tr, style: RideUi.title(context, size: 20)),
           const SizedBox(height: 14),
-          _option(other: false, icon: Icons.person_rounded, title: 'Myself', sub: 'The ride is for you'),
+          _option(other: false, icon: Icons.person_rounded, title: 'Myself'.tr, sub: 'The ride is for you'.tr),
           const SizedBox(height: 10),
-          _option(other: true, icon: Icons.people_alt_rounded, title: 'Someone else',
-              sub: 'The driver gets their name and number'),
+          _option(other: true, icon: Icons.people_alt_rounded, title: 'Someone else'.tr,
+              sub: 'The driver gets their name and number'.tr),
           if (_other) ...[
             if (_recent.isNotEmpty) ...[
               const SizedBox(height: 14),
-              Text('RECENT', style: RideUi.caption(context, size: 11).copyWith(letterSpacing: 1.2, fontWeight: FontWeight.w800)),
+              Text('RECENT'.tr, style: RideUi.caption(context, size: 11).copyWith(letterSpacing: L10n.isHindi ? 0 : 1.2, fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final r in _recent)
@@ -298,8 +301,8 @@ class _BookingForSheetState extends State<_BookingForSheet> {
               onChanged: (_) { if (_error != null) setState(() => _error = null); },
               textCapitalization: TextCapitalization.words,
               maxLength: 60,
-              decoration: const InputDecoration(labelText: 'Passenger name', counterText: '',
-                  prefixIcon: Icon(Icons.badge_outlined)),
+              decoration: InputDecoration(labelText: 'Passenger name'.tr, counterText: '',
+                  prefixIcon: const Icon(Icons.badge_outlined)),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -308,8 +311,8 @@ class _BookingForSheetState extends State<_BookingForSheet> {
               onChanged: (_) { if (_error != null) setState(() => _error = null); },
               keyboardType: TextInputType.phone,
               inputFormatters: [IndianPhoneInputFormatter()],
-              decoration: const InputDecoration(labelText: 'Passenger mobile', prefixText: '+91 ',
-                  prefixIcon: Icon(Icons.phone_outlined)),
+              decoration: InputDecoration(labelText: 'Passenger mobile'.tr, prefixText: '+91 ',
+                  prefixIcon: const Icon(Icons.phone_outlined)),
             ),
           ],
           if (_error != null) ...[
@@ -322,7 +325,7 @@ class _BookingForSheetState extends State<_BookingForSheet> {
             child: ElevatedButton(
               key: const ValueKey('booking-for-done'),
               onPressed: _done,
-              child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w800)),
+              child: Text('Done'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
           ),
         ]),

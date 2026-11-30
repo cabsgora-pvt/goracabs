@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'home_screen.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../l10n/l10n.dart';
 
 class OutstationRideDetailsScreen extends StatelessWidget {
   final String inquiryId;
@@ -56,17 +57,17 @@ class OutstationRideDetailsScreen extends StatelessWidget {
           (route) => false,
         );
     return ServiceSummaryPage(
-      title: 'Outstation Trip Details',
-      subtitle: 'Inquiry ID: $inquiryId',
-      status: 'Trip Confirmed!',
+      title: 'Outstation Trip Details'.tr,
+      subtitle: 'Inquiry ID: {id}'.trf({'id': inquiryId}),
+      status: 'Trip Confirmed!'.tr,
       onHome: home,
       children: [
         SummaryVehicleTile(
           leading: const VehicleThumb(fallbackIcon: Icons.directions_car, size: 48),
           name: vehicleName,
-          caption: '$vehicleType • $capacity seats',
+          caption: '{type} • {n} seats'.trf({'type': vehicleType, 'n': capacity}),
           price: price,
-          priceCaption: 'Total Fare',
+          priceCaption: 'Total Fare'.tr,
         ),
         const SizedBox(height: 12),
         SummaryRouteTile(
@@ -76,21 +77,21 @@ class OutstationRideDetailsScreen extends StatelessWidget {
             Icon(Icons.route, size: 16, color: RideUi.ink(context)),
             const SizedBox(width: 6),
             Expanded(
-              child: Text('$estimatedDistance · $estimatedDuration · $tripType',
+              child: Text('$estimatedDistance · $estimatedDuration · ${tripType.tr}',
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.body(context, size: 13, weight: FontWeight.w700)),
             ),
           ]),
         ),
         const SizedBox(height: 12),
-        PickerPill(icon: Icons.event_outlined, label: 'Departure', value: '$departureDate • $departureTime'),
+        PickerPill(icon: Icons.event_outlined, label: 'Departure'.tr, value: '$departureDate • $departureTime'),
         if (tripType == 'Round Trip' && returnDate != null) ...[
           const SizedBox(height: 8),
-          PickerPill(icon: Icons.event_repeat, label: 'Return', value: '$returnDate • ${returnTime ?? 'TBD'}'),
+          PickerPill(icon: Icons.event_repeat, label: 'Return'.tr, value: '$returnDate • ${returnTime ?? 'TBD'.tr}'),
         ],
 
         // Driver and vehicle (once assigned)
         if (driverName != null) ...[
-          const ServiceSection('Driver Details', top: 20),
+          ServiceSection('Driver Details'.tr, top: 20),
           AssignedDriverCard(
             name: driverName!,
             rating: driverRating,
@@ -101,38 +102,38 @@ class OutstationRideDetailsScreen extends StatelessWidget {
           ),
         ],
 
-        const ServiceSection('Trip Summary', top: 20),
-        SummaryRow('Trip Type', tripType),
-        SummaryRow('Estimated Distance', estimatedDistance),
-        SummaryRow('Estimated Duration', estimatedDuration),
+        ServiceSection('Trip Summary'.tr, top: 20),
+        SummaryRow('Trip Type'.tr, tripType.tr),
+        SummaryRow('Estimated Distance'.tr, estimatedDistance),
+        SummaryRow('Estimated Duration'.tr, estimatedDuration),
         const RideDivider(vertical: 8),
-        SummaryRow('Total Fare', price, bold: true),
+        SummaryRow('Total Fare'.tr, price, bold: true),
 
         const SizedBox(height: 16),
-        const CollapsibleInfo(
-          title: "What's Included",
+        CollapsibleInfo(
+          title: "What's Included".tr,
           icon: Icons.check_circle_outline,
           children: [
-            InfoLine(Icons.verified_user_outlined, 'Professional verified driver'),
-            InfoLine(Icons.local_gas_station_outlined, 'Fuel included in base fare'),
-            InfoLine(Icons.ac_unit, 'AC vehicle with comfortable seats'),
-            InfoLine(Icons.gps_fixed, 'Live GPS tracking'),
+            InfoLine(Icons.verified_user_outlined, 'Professional verified driver'.tr),
+            InfoLine(Icons.local_gas_station_outlined, 'Fuel included in base fare'.tr),
+            InfoLine(Icons.ac_unit, 'AC vehicle with comfortable seats'.tr),
+            InfoLine(Icons.gps_fixed, 'Live GPS tracking'.tr),
           ],
         ),
         const SizedBox(height: 10),
         CollapsibleInfo(
-          title: 'Additional Charges',
+          title: 'Additional Charges'.tr,
           icon: Icons.receipt_long_outlined,
           children: [
-            const InfoLine(Icons.toll, 'Tolls and state taxi extra pay'),
-            const InfoLine(Icons.local_parking, 'Parking charges extra'),
-            if (tripType != 'One Way') ...const [
-              InfoLine(Icons.route, 'Minimum per day 250km running'),
-              InfoLine(Icons.person_outline, 'Driver allowance per 24 hours - ₹250'),
-              InfoLine(Icons.nightlight_outlined, 'Night drive allowance - ₹250/night'),
+            InfoLine(Icons.toll, 'Tolls and state taxi extra pay'.tr),
+            InfoLine(Icons.local_parking, 'Parking charges extra'.tr),
+            if (tripType != 'One Way') ...[
+              InfoLine(Icons.route, 'Minimum per day 250km running'.tr),
+              InfoLine(Icons.person_outline, 'Driver allowance per 24 hours - ₹250'.tr),
+              InfoLine(Icons.nightlight_outlined, 'Night drive allowance - ₹250/night'.tr),
             ],
             const SizedBox(height: 6),
-            const NoticeRow('Customer - pay the driver directly', icon: Icons.payments_outlined, tone: NoticeTone.warning),
+            NoticeRow('Customer - pay the driver directly'.tr, icon: Icons.payments_outlined, tone: NoticeTone.warning),
           ],
         ),
       ],

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
+import '../l10n/l10n.dart';
 import 'taxi_booking_screen.dart';
 import 'outstation_screen.dart';
 import 'rental_screen.dart';
 import 'hire_driver_screen.dart';
 import 'parcel_booking_screen.dart';
 import 'inquiry_screen.dart';
-import 'support_screen.dart';
 
 class ServiceSelectionScreen extends StatelessWidget {
   const ServiceSelectionScreen({super.key});
@@ -28,9 +27,9 @@ class ServiceSelectionScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Align(
+        title: Align(
           alignment: Alignment.centerLeft,
-          child: Text('All Services'),
+          child: Text('All Services'.tr),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -125,7 +124,10 @@ class ServiceSelectionScreen extends StatelessWidget {
               width: 60,
               height: 60,
               decoration: BoxDecoration(
-                color: service['bgColor'] as Color,
+                // The light tint glares on the dark theme: a soft wash of the service colour there.
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? (service['color'] as Color).withValues(alpha: 0.18)
+                    : service['bgColor'] as Color,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: ClipRRect(
@@ -148,7 +150,8 @@ class ServiceSelectionScreen extends StatelessWidget {
             const SizedBox(width: 16),
             Expanded(
               child: Text(
-                service['label'] as String,
+                // The label stays English for the routing above; shown in the rider's language.
+                (service['label'] as String).tr,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,

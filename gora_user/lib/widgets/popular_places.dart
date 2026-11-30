@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../l10n/l10n.dart';
 import '../services/api_service.dart';
 import 'ride_ui/ride_ui.dart';
 
@@ -44,17 +45,33 @@ IconData iconForPlaceType(String type) => switch (type) {
       'train_station' => Icons.train_rounded,
       'airport' => Icons.flight_rounded,
       'bus_station' => Icons.directions_bus_rounded,
-      'shopping_mall' => Icons.local_mall_rounded,
       _ => Icons.account_balance_rounded,
     };
 
-/// "Popular places near you" — stations, airport, bus stand, malls and tourist
-/// spots around the rider, with photos; tapping one books a ride there.
+// "Phoenix Marketcity", "City Mall", "XYZ Shopping Centre" — but not "Mall
+// Road" (a promenade in hill towns) or "Mallikarjuna Temple".
+final RegExp _mallName = RegExp(
+  r"\bmall\b(?!\s*road)|\bshopping\s*(?:centre|center|complex|plaza|arcade)\b|\bmarket\s*city\b|\bhypermarket\b",
+  caseSensitive: false,
+);
+
+/// A shopping mall / centre — never shown as a popular place. The server
+/// drops them already; this is the safety net for an older server or cache.
+bool isMallPlace(PopularPlace p) =>
+    p.type == 'shopping_mall' || p.type == 'department_store' ||
+    p.category.trim().toLowerCase() == 'mall' || _mallName.hasMatch(p.name);
+
+/// "Popular places near you" — stations, airport, bus stand, tourist spots,
+/// temples, parks … around the rider (no malls), three to a row with the
+/// photo on top and the name under it; tapping one books a ride there.
 /// Hidden when there is nothing to show (no location yet, no places, offline).
 class PopularPlacesSection extends StatefulWidget {
   final LatLng? at;
   final void Function(PopularPlace place) onTap;
   const PopularPlacesSection({super.key, required this.at, required this.onTap});
+
+  /// Three rows of three at most.
+  static const int maxShown = 9;
 
   @override
   State<PopularPlacesSection> createState() => _PopularPlacesSectionState();
@@ -93,7 +110,12 @@ class _PopularPlacesSectionState extends State<PopularPlacesSection> {
     setState(() {
       _loading = false;
       _loadedFor = at;
-      _places = list.map(PopularPlace.fromJson).whereType<PopularPlace>().toList();
+      _places = list
+          .map(PopularPlace.fromJson)
+          .whereType<PopularPlace>()
+          .where((p) => !isMallPlace(p))
+          .take(PopularPlacesSection.maxShown)
+          .toList();
     });
     // The rider's position may have moved on while this was loading (the app
     // starts from the phone's last known fix — another city — and the real one
@@ -108,98 +130,76 @@ class _PopularPlacesSectionState extends State<PopularPlacesSection> {
       key: const ValueKey('popular-places'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 18),
-        const RideSectionTitle('Popular places near you'),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 186,
-          child: _places.isEmpty
-              ? ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: 3,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
-                  itemBuilder: (_, __) => Container(
-                    width: 150,
-                    decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(14)),
-                  ),
-                )
-              : ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _places.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
-                  itemBuilder: (_, i) => _card(_places[i]),
-                ),
-        ),
+        const SizedBox(height: 22),
+        RideSectionTitle('Popular places near you'.tr),
+        const SizedBox(height: 12),
+        LayoutBuilder(builder: (context, box) {
+          const gap = 10.0;
+          final w = ((box.maxWidth - gap * 2) / 3).floorToDouble();
+          final tiles = _places.isEmpty
+              ? [for (var i = 0; i < 3; i++) _skeleton(w)]
+              : [for (final p in _places) _tile(p, w)];
+          return Wrap(spacing: gap, runSpacing: 14, children: tiles);
+        }),
       ],
     );
   }
 
-  Widget _card(PopularPlace p) {
+  Widget _skeleton(double w) => SizedBox(
+        width: w,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            height: w * 0.82,
+            decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(14)),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            height: 12, width: w * 0.7,
+            decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(6)),
+          ),
+        ]),
+      );
+
+  Widget _tile(PopularPlace p, double w) {
     final fallback = Container(
       color: RideUi.tile(context),
       alignment: Alignment.center,
-      child: Icon(iconForPlaceType(p.type), size: 40, color: RideUi.muted(context)),
+      child: Icon(iconForPlaceType(p.type), size: 30, color: RideUi.muted(context)),
     );
+    final km = p.distanceKm == null
+        ? ''
+        : ', ${'{km} km away'.trf({'km': p.distanceKm! < 10 ? p.distanceKm!.toStringAsFixed(1) : p.distanceKm!.round()})}';
     return Semantics(
       button: true,
-      label: 'Book a ride to ${p.name}',
-      child: InkWell(
-        key: ValueKey('popular-${p.id}'),
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => widget.onTap(p),
-        child: Container(
-          width: 150,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: RideUi.surface(context),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: RideUi.divider(context)),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(
-              height: 104,
-              width: double.infinity,
-              child: Stack(fit: StackFit.expand, children: [
-                p.photoUrl == null
+      label: '${'Book a ride to {place}'.trf({'place': p.name})}${p.category.isEmpty ? '' : ', ${p.category}'}$km',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: w,
+        child: InkWell(
+          key: ValueKey('popular-${p.id}'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => widget.onTap(p),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                width: w,
+                height: w * 0.82,
+                child: p.photoUrl == null
                     ? fallback
                     : Image.network(
                         p.photoUrl!,
                         fit: BoxFit.cover,
                         loadingBuilder: (c, child, prog) => prog == null ? child : fallback,
-                        errorBuilder: (_, __, ___) => fallback,
+                        errorBuilder: (_, _, _) => fallback,
                       ),
-                Positioned(
-                  left: 8, top: 8,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(20)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(iconForPlaceType(p.type), size: 12, color: Colors.white),
-                      const SizedBox(width: 4),
-                      Text(p.category, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-                    ]),
-                  ),
-                ),
-              ]),
+              ),
             ),
+            const SizedBox(height: 7),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
               child: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: RideUi.body(context, size: 13.5, weight: FontWeight.w800)),
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-              child: Row(children: [
-                if (p.distanceKm != null)
-                  Text('${p.distanceKm! < 10 ? p.distanceKm!.toStringAsFixed(1) : p.distanceKm!.round()} km',
-                      style: RideUi.caption(context, size: 12)),
-                const Spacer(),
-                if (p.rating != null) ...[
-                  const Icon(Icons.star_rounded, size: 14, color: Color(0xFFF5A524)),
-                  Text(p.rating!.toStringAsFixed(1), style: RideUi.caption(context, size: 12)),
-                ],
-              ]),
+                  style: RideUi.body(context, size: 12.5, weight: FontWeight.w700).copyWith(height: 1.25)),
             ),
           ]),
         ),

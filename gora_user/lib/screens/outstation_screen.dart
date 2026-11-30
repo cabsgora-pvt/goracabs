@@ -5,6 +5,7 @@ import '../config/app_config.dart';
 import '../services/api_service.dart';
 import '../widgets/booking_for.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../l10n/l10n.dart';
 import '../services/location_service.dart';
 import '../utils/map_markers.dart';
 import '../utils/place_names.dart';
@@ -17,13 +18,19 @@ import '../widgets/ride_preferences.dart';
 import '../widgets/account_hold.dart';
 import '../providers/user_provider.dart';
 import 'package:provider/provider.dart';
+import '../utils/map_styles.dart';
 
 class OutstationScreen extends StatefulWidget {
   /// A destination to start with — "Book return to Gondal" from home when the
   /// return trip leaves the city.
   final String? initialTo;
   final double? initialToLat, initialToLng;
-  const OutstationScreen({super.key, this.initialTo, this.initialToLat, this.initialToLng});
+  /// The pickup the rider pinned on the home map (address may be empty: it is
+  /// then looked up). Given, it is the From — GPS does not replace it.
+  final String? initialPickupAddress;
+  final double? initialPickupLat, initialPickupLng;
+  const OutstationScreen({super.key, this.initialTo, this.initialToLat, this.initialToLng,
+      this.initialPickupAddress, this.initialPickupLat, this.initialPickupLng});
 
   @override
   State<OutstationScreen> createState() => _OutstationScreenState();
@@ -116,6 +123,10 @@ class _OutstationScreenState extends State<OutstationScreen>
       _toController.text = widget.initialTo!;
       _toLat = widget.initialToLat; _toLng = widget.initialToLng;
     }
+    if (_pinnedFrom) {
+      _fromLat = widget.initialPickupLat; _fromLng = widget.initialPickupLng;
+      _fromController.text = (widget.initialPickupAddress ?? '').trim();
+    }
     _initCurrentLocation();
     _loadPaymentConfig();
     loadRidePreferences('outstation').then((p) {
@@ -132,8 +143,28 @@ class _OutstationScreenState extends State<OutstationScreen>
     });
   }
 
-  // Pre-fill From field with the user's real current location
+  bool get _pinnedFrom => widget.initialPickupLat != null && widget.initialPickupLng != null;
+
+  // Pre-fill From field with the user's real current location — or, with a
+  // pickup pinned on home, name that point (when home had no name for it yet).
   Future<void> _initCurrentLocation() async {
+    if (_pinnedFrom) {
+      // Off initState: the fare load below sets state.
+      await Future<void>.value();
+      if (!mounted) return;
+      final lat = widget.initialPickupLat!, lng = widget.initialPickupLng!;
+      if (_fromController.text.isEmpty) {
+        final addr = await ApiService.reverseGeocode(lat, lng);
+        if (!mounted) return;
+        if (_fromLat == lat && _fromLng == lng && _fromController.text.isEmpty) {
+          setState(() => _fromController.text = addr.isNotEmpty ? addr : 'Pinned location');
+        }
+      }
+      if (!mounted) return;
+      _mapController?.animateCamera(CameraUpdate.newLatLngZoom(LatLng(lat, lng), 11));
+      if (_toLat != null && _toLng != null) _loadOutstationFares();
+      return;
+    }
     final pos = await LocationService.getCurrentLocation();
     if (pos == null || !mounted) return;
     _fromLat = pos.latitude; _fromLng = pos.longitude;
@@ -223,20 +254,20 @@ class _OutstationScreenState extends State<OutstationScreen>
   // Payment method chooser (Ola-style bottom sheet)
   Future<String?> _pickPayment() {
     Widget tile(String mode, IconData ic, String label, String sub) => ListTile(
-      leading: Icon(ic, color: const Color(0xFF0A3CC8)),
-      title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Text(sub, style: const TextStyle(fontSize: 11)),
-      trailing: _paymentMode == mode ? const Icon(Icons.check_circle, color: Color(0xFF0A3CC8)) : null,
+      leading: Icon(ic, color: RideUi.accent(context)),
+      title: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: RideUi.ink(context))),
+      subtitle: Text(sub, style: TextStyle(fontSize: 11, color: RideUi.muted(context))),
+      trailing: _paymentMode == mode ? Icon(Icons.check_circle, color: RideUi.accent(context)) : null,
       onTap: () => Navigator.pop(context, mode),
     );
     return showModalBottomSheet<String>(
       context: context, backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Padding(padding: EdgeInsets.all(8), child: Text('Payment method', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-        tile('cash', Icons.payments_outlined, 'Cash', 'Pay the driver directly'),
-        if (_walletPayEnabled) tile('wallet', Icons.account_balance_wallet_outlined, 'Gora Wallet', 'Pay from your wallet balance'),
-        if (_onlinePayEnabled) tile('online', Icons.credit_card, 'Online', 'UPI / card / net banking'),
+        Padding(padding: const EdgeInsets.all(8), child: Text('Payment method'.tr, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: RideUi.ink(context)))),
+        tile('cash', Icons.payments_outlined, 'Cash'.tr, 'Pay the driver directly'.tr),
+        if (_walletPayEnabled) tile('wallet', Icons.account_balance_wallet_outlined, 'Gora Wallet'.tr, 'Pay from your wallet balance'.tr),
+        if (_onlinePayEnabled) tile('online', Icons.credit_card, 'Online'.tr, 'UPI / card / net banking'.tr),
       ])),
     );
   }
@@ -246,12 +277,12 @@ class _OutstationScreenState extends State<OutstationScreen>
     final ctrl = TextEditingController(text: _couponCode);
     await showDialog(context: context, builder: (dctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Apply coupon'),
+      title: Text('Apply coupon'.tr),
       content: TextField(controller: ctrl, textCapitalization: TextCapitalization.characters,
-        decoration: InputDecoration(hintText: 'e.g. FLAT100, GORA10', prefixIcon: const Icon(Icons.local_offer_outlined),
+        decoration: InputDecoration(hintText: 'e.g. FLAT100, GORA10'.tr, prefixIcon: const Icon(Icons.local_offer_outlined),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
       actions: [
-        TextButton(onPressed: () { _couponCode = ''; _couponDiscount = 0; Navigator.pop(dctx); }, child: const Text('Remove')),
+        TextButton(onPressed: () { _couponCode = ''; _couponDiscount = 0; Navigator.pop(dctx); }, child: Text('Remove'.tr)),
         ElevatedButton(
           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0A3CC8)),
           onPressed: () async {
@@ -266,21 +297,21 @@ class _OutstationScreenState extends State<OutstationScreen>
             if (p == null) {
               _couponCode = code;
               _couponDiscount = 0;
-              msg = 'Could not check the coupon right now. It is checked again when you book.';
+              msg = 'Could not check the coupon right now. It is checked again when you book.'.tr;
             } else if (p['valid'] == true) {
               _couponCode = code;
               _couponDiscount = ((p['discount'] as num?) ?? 0).round();
-              msg = 'Coupon applied: −₹$_couponDiscount · you pay ₹${((p['payable'] as num?) ?? 0).round()}';
+              msg = 'Coupon applied: −₹{d} · you pay ₹{p}'.trf({'d': _couponDiscount, 'p': ((p['payable'] as num?) ?? 0).round()});
             } else {
               _couponCode = '';
               _couponDiscount = 0;
               final why = (p['reason'] ?? '').toString();
-              msg = why.isNotEmpty ? 'Coupon not applied: $why' : 'Coupon not valid for this trip';
+              msg = why.isNotEmpty ? 'Coupon not applied: {why}'.trf({'why': why}) : 'Coupon not valid for this trip'.tr;
             }
             setState(() {});
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
           },
-          child: const Text('Apply', style: TextStyle(color: Colors.white)),
+          child: Text('Apply'.tr, style: const TextStyle(color: Colors.white)),
         ),
       ],
     ));
@@ -305,7 +336,7 @@ class _OutstationScreenState extends State<OutstationScreen>
 
   String _fmtDateShort(DateTime d) {
     const m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    return '${d.day} ${m[d.month - 1]}, ${_fmtTime(d)}';
+    return '${d.day} ${m[d.month - 1].tr}, ${_fmtTime(d)}';
   }
 
   // Ola-style "Schedule trip" drawer (separate sheet) — Leave on / Return by
@@ -319,7 +350,7 @@ class _OutstationScreenState extends State<OutstationScreen>
           child: PickerPill(
             icon: isReturn ? Icons.event_repeat : Icons.event_outlined,
             label: label,
-            value: dt != null ? _fmtDateShort(dt) : 'Select date & time',
+            value: dt != null ? _fmtDateShort(dt) : 'Select date & time'.tr,
             placeholder: dt == null,
             onTap: () async {
               final date = await showDatePicker(context: ctx, initialDate: dt ?? DateTime.now(),
@@ -341,13 +372,13 @@ class _OutstationScreenState extends State<OutstationScreen>
           padding: EdgeInsets.only(left: 16, right: 16, top: 10, bottom: MediaQuery.of(ctx).viewInsets.bottom + 16 + MediaQuery.of(ctx).viewPadding.bottom),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SheetHandle(bottom: 14),
-            Text(isRT ? 'Schedule round trip' : 'Schedule trip', style: RideUi.title(ctx, size: 22)),
+            Text(isRT ? 'Schedule round trip'.tr : 'Schedule trip'.tr, style: RideUi.title(ctx, size: 22)),
             const SizedBox(height: 16),
-            pickRow('Leave on', _departureDateTime, false),
-            if (isRT) pickRow('Return by', _returnDateTime, true),
+            pickRow('Leave on'.tr, _departureDateTime, false),
+            if (isRT) pickRow('Return by'.tr, _returnDateTime, true),
             const SizedBox(height: 6),
             PrimaryRideButton(
-              label: 'Confirm',
+              label: 'Confirm'.tr,
               onPressed: () { if (mounted && _fromLat != null && _toLat != null) _loadOutstationFares(); Navigator.pop(ctx); },
             ),
           ]),
@@ -384,7 +415,7 @@ class _OutstationScreenState extends State<OutstationScreen>
         padding: EdgeInsets.only(left: 16, right: 16, top: 10, bottom: MediaQuery.of(ctx).viewInsets.bottom + 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SheetHandle(bottom: 14),
-          Text('Add a city / stop', style: RideUi.title(ctx, size: 20)),
+          Text('Add a city / stop'.tr, style: RideUi.title(ctx, size: 20)),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -393,7 +424,7 @@ class _OutstationScreenState extends State<OutstationScreen>
               Icon(Icons.search, size: 20, color: RideUi.muted(ctx)),
               const SizedBox(width: 10),
               Expanded(child: TextField(controller: ctrl, autofocus: true,
-                decoration: RideUi.bareInput(ctx, 'Search city or place', vertical: 14),
+                decoration: RideUi.bareInput(ctx, 'Search city or place'.tr, vertical: 14),
                 style: RideUi.body(ctx, size: 14.5, weight: FontWeight.w600),
                 onChanged: (q) {
                   deb?.cancel();
@@ -421,7 +452,7 @@ class _OutstationScreenState extends State<OutstationScreen>
           if (searching && sugg.isEmpty)
             const SearchStatusLine(searching: true)
           else if (sugg.isEmpty && (problem != null || searched.isNotEmpty))
-            SearchStatusLine(message: problem ?? 'No places found for "$searched"'),
+            SearchStatusLine(message: problem ?? 'No places found for "{q}"'.trf({'q': searched})),
           ...sugg.take(5).map((s) => PlaceSuggestionTile(
             title: s['mainText']?.toString() ?? s['description']?.toString() ?? '',
             subtitle: s['mainText'] != null ? s['secondaryText']?.toString() : null,
@@ -481,7 +512,7 @@ class _OutstationScreenState extends State<OutstationScreen>
         if (!mounted) return;
         setState(() { _vehicles = []; _loadingFares = false; });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text((oneWay['message'] as String?) ?? 'Outstation not available from here')));
+          content: Text((oneWay['message'] as String?) ?? 'Outstation not available from here'.tr)));
         return;
       }
       // Fetch actual road polyline so the map shows the real city-to-city route.
@@ -556,8 +587,8 @@ class _OutstationScreenState extends State<OutstationScreen>
       if (!mounted) return;
       setState(() => _loadingFares = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('Could not load prices. Check your connection.'),
-        action: SnackBarAction(label: 'Retry', onPressed: _loadOutstationFares),
+        content: Text('Could not load prices. Check your connection.'.tr),
+        action: SnackBarAction(label: 'Retry'.tr, onPressed: _loadOutstationFares),
       ));
     }
   }
@@ -580,7 +611,7 @@ class _OutstationScreenState extends State<OutstationScreen>
   /// reports a failure and opens the live ride screen on success.
   Future<Map<String, dynamic>> _bookOutstationRide(String clientRequestId, bool freshQuote) async {
     if (_fromLat == null || _toLat == null || _selectedVehicle == null) {
-      return {'error': 'Choose where from, where to and a vehicle first'};
+      return {'error': 'Choose where from, where to and a vehicle first'.tr};
     }
     final isRoundTrip = _tripType == 'Round Trip';
     final selVehicle = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
@@ -634,7 +665,7 @@ class _OutstationScreenState extends State<OutstationScreen>
     // avoids the buggy in-place panel + Stack layout that was causing hit-test errors.
     if (_showMapPicker) return _buildOutstationMapPicker();
     if (!_locationConfirmed) return _buildOutstationLocationScreen();
-    final dur = _durationMin >= 60 ? '${_durationMin ~/ 60}h ${(_durationMin % 60).toString().padLeft(2, '0')}m' : '$_durationMin min';
+    final dur = _durationMin >= 60 ? '{h}h {m}m'.trf({'h': _durationMin ~/ 60, 'm': (_durationMin % 60).toString().padLeft(2, '0')}) : '{n} min'.trf({'n': _durationMin});
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: RideUi.surface(context),
@@ -643,7 +674,7 @@ class _OutstationScreenState extends State<OutstationScreen>
           Expanded(
             child: LayoutBuilder(builder: (context, box) => Stack(
               children: [
-                PlaceGlyphs(builder: (context, glyphs) => GoogleMap(
+                PlaceGlyphs(builder: (context, glyphs) => GoogleMap(style: mapStyleFor(context), 
                   initialCameraPosition: const CameraPosition(target: LatLng(23.0225, 72.5714), zoom: 6),
                   onMapCreated: (c) {
                     _mapController = c;
@@ -669,7 +700,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                         position: LatLng(_fromLat!, _fromLng!),
                         anchor: glyphs.pickupAnchor,
                         icon: glyphs.pickup,
-                        infoWindow: InfoWindow(title: 'From', snippet: _fromController.text),
+                        infoWindow: InfoWindow(title: 'From'.tr, snippet: _fromController.text),
                       ),
                     if (_toLat != null && _toLng != null)
                       Marker(
@@ -677,7 +708,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                         position: LatLng(_toLat!, _toLng!),
                         anchor: glyphs.dropAnchor,
                         icon: glyphs.drop,
-                        infoWindow: InfoWindow(title: 'To', snippet: _toController.text),
+                        infoWindow: InfoWindow(title: 'To'.tr, snippet: _toController.text),
                       ),
                   },
                   polylines: {
@@ -693,7 +724,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 10,
                   left: 12,
-                  child: MapCircleButton(icon: Icons.arrow_back, tooltip: 'Back', onTap: () => Navigator.maybePop(context)),
+                  child: MapCircleButton(icon: Icons.arrow_back, tooltip: 'Back'.tr, onTap: () => Navigator.maybePop(context)),
                 ),
                 DraggableScrollableSheet(
                   // Key forces the sheet to recreate when confirmed state flips,
@@ -717,23 +748,23 @@ class _OutstationScreenState extends State<OutstationScreen>
                                   rows: [
                                     RouteFieldRow(
                                       marker: RouteMarkerKind.pickup,
-                                      child: Text(_fromController.text.isEmpty ? 'Pickup' : _fromController.text,
+                                      child: Text(_fromController.text.isEmpty ? 'Pickup'.tr : _fromController.text,
                                           maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.body(context, size: 14, weight: FontWeight.w600)),
                                     ),
                                     // Multi-city stops (fare sums the legs pickup → stops → drop)
                                     ..._stops.asMap().entries.map((e) => RouteFieldRow(
                                       marker: RouteMarkerKind.stop,
                                       trailing: IconButton(
-                                        tooltip: 'Remove stop',
+                                        tooltip: 'Remove stop'.tr,
                                         onPressed: () { setState(() => _stops.removeAt(e.key)); _loadOutstationFares(); },
                                         icon: Icon(Icons.close, size: 18, color: RideUi.muted(context)),
                                       ),
-                                      child: Text(e.value['address'] as String? ?? 'Stop',
+                                      child: Text(e.value['address'] as String? ?? 'Stop'.tr,
                                           maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.body(context, size: 14, weight: FontWeight.w600)),
                                     )),
                                     RouteFieldRow(
                                       marker: RouteMarkerKind.drop,
-                                      child: Text(_toController.text.isEmpty ? 'Destination' : _toController.text,
+                                      child: Text(_toController.text.isEmpty ? 'Destination'.tr : _toController.text,
                                           maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.body(context, size: 14, weight: FontWeight.w600)),
                                     ),
                                   ],
@@ -745,8 +776,8 @@ class _OutstationScreenState extends State<OutstationScreen>
                                       Expanded(
                                         child: Text(
                                           _loadingFares
-                                              ? 'Calculating distance & duration...'
-                                              : _distanceKm > 0 ? '${_distanceKm.toStringAsFixed(0)} km · $dur' : 'Estimated distance: —',
+                                              ? 'Calculating distance & duration...'.tr
+                                              : _distanceKm > 0 ? '{km} km · {dur}'.trf({'km': _distanceKm.toStringAsFixed(0), 'dur': dur}) : 'Estimated distance: —'.tr,
                                           maxLines: 1, overflow: TextOverflow.ellipsis,
                                           style: RideUi.body(context, size: 13, weight: FontWeight.w700),
                                         ),
@@ -754,7 +785,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                                       Flexible(child: TextButton.icon(
                                         onPressed: _addStopCity,
                                         icon: const Icon(Icons.add, size: 18),
-                                        label: const Text('Add city / stop', maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        label: Text('Add city / stop'.tr, maxLines: 1, overflow: TextOverflow.ellipsis),
                                         style: TextButton.styleFrom(
                                           foregroundColor: RideUi.accent(context),
                                           visualDensity: VisualDensity.compact,
@@ -767,35 +798,35 @@ class _OutstationScreenState extends State<OutstationScreen>
                                 const SizedBox(height: 12),
                                 // Trip type
                                 ChoiceSegment<String>(
-                                  options: const [
-                                    ChoiceOption('One Way', 'One-way', subtitle: 'Get dropped off'),
-                                    ChoiceOption('Round Trip', 'Round trip', subtitle: 'Keep the car till return'),
+                                  options: [
+                                    ChoiceOption('One Way', 'One-way'.tr, subtitle: 'Get dropped off'.tr),
+                                    ChoiceOption('Round Trip', 'Round trip'.tr, subtitle: 'Keep the car till return'.tr),
                                   ],
                                   selected: _tripType,
                                   onChanged: _selectTripType,
                                 ),
                                 const SizedBox(height: 4),
-                                _sectionHeader('Trip Details', _showTripDetails, () => setState(() => _showTripDetails = !_showTripDetails)),
+                                _sectionHeader('Trip Details'.tr, _showTripDetails, () => setState(() => _showTripDetails = !_showTripDetails)),
                                 // "Booking for … SELECT" — opens the schedule drawer (Ola-style)
                                 if (_showTripDetails)
                                   PickerPill(
                                     icon: Icons.event_outlined,
-                                    label: 'Booking for',
+                                    label: 'Booking for'.tr,
                                     value: _departureDateTime != null
                                         ? '${_fmtDateShort(_departureDateTime!)}${_tripType == 'Round Trip' && _returnDateTime != null ? '  —  ${_fmtDateShort(_returnDateTime!)}' : ''}'
-                                        : 'now',
-                                    trailingText: 'SELECT',
+                                        : 'now'.tr,
+                                    trailingText: 'SELECT'.tr,
                                     onTap: _showScheduleDrawer,
                                   ),
                                 if (_showTripDetails && _departureDateTime != null && _durationMin > 0)
                                   Padding(padding: const EdgeInsets.only(top: 10), child: NoticeRow(
-                                    'Arriving by ${_formatDateTime(_departureDateTime!.add(Duration(minutes: _durationMin)))}',
+                                    'Arriving by {time}'.trf({'time': _formatDateTime(_departureDateTime!.add(Duration(minutes: _durationMin)))}),
                                     icon: Icons.flag_outlined,
                                     tone: NoticeTone.success,
                                   )),
                                 if (_showTripDetails)
                                   const SizedBox(height: 8),
-                                _sectionHeader('Select Vehicle', _showVehicleSelection, () => setState(() => _showVehicleSelection = !_showVehicleSelection)),
+                                _sectionHeader('Select Vehicle'.tr, _showVehicleSelection, () => setState(() => _showVehicleSelection = !_showVehicleSelection)),
                                 // Ola-style horizontal category chips
                                 if (_showVehicleSelection && _vehicles.isNotEmpty)
                                   SizedBox(
@@ -806,7 +837,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                                         final cats = ['All', ...{for (final v in _vehicles) v['cat'] as String}];
                                         return cats.map((c) => Padding(
                                           padding: const EdgeInsets.only(right: 8),
-                                          child: ServiceChip(label: c, selected: _vehCategory == c, onTap: () => setState(() => _vehCategory = c)),
+                                          child: ServiceChip(label: c.tr, selected: _vehCategory == c, onTap: () => setState(() => _vehCategory = c)),
                                         )).toList();
                                       }(),
                                     ),
@@ -847,7 +878,7 @@ class _OutstationScreenState extends State<OutstationScreen>
           ),
           if (_locationConfirmed)
             PrimaryCtaBar(
-              label: _selectedVehicle == null ? 'Select a vehicle' : 'Book Trip',
+              label: _selectedVehicle == null ? 'Select a vehicle'.tr : 'Book Trip'.tr,
               onPressed: _selectedVehicle == null ? null : () {
                 _showBookingConfirmationDialog();
               },
@@ -868,8 +899,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
-          Text(title, style: RideUi.title(context, size: 18)),
-          const Spacer(),
+          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.title(context, size: 18))),
           Icon(open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, color: RideUi.muted(context)),
         ],
       ),
@@ -896,14 +926,14 @@ class _OutstationScreenState extends State<OutstationScreen>
 
   Future<void> _confirmLocations() async {
     if (_fromController.text.trim().isEmpty || _toController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter both From and To cities')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Enter both From and To cities'.tr)));
       return;
     }
     if (_fromLat == null && _fromSuggestions.isNotEmpty) await _selectSuggestion(_fromSuggestions.first, isFrom: true);
     if (_toLat == null && _toSuggestions.isNotEmpty) await _selectSuggestion(_toSuggestions.first, isFrom: false);
     if (_fromLat == null || _toLat == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick cities from the suggestions')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Pick cities from the suggestions'.tr)));
       return;
     }
     if (!mounted) return;
@@ -923,19 +953,19 @@ class _OutstationScreenState extends State<OutstationScreen>
       resizeToAvoidBottomInset: true,
       backgroundColor: RideUi.surface(context),
       body: Column(children: [
-        const ServiceHeader(title: 'Intercity', subtitle: 'Outstation trips — one way or round trip'),
+        ServiceHeader(title: 'Intercity'.tr, subtitle: 'Outstation trips — one way or round trip'.tr),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: RouteInputBlock(rows: [
             RouteFieldRow(
               marker: RouteMarkerKind.pickup,
-              trailing: MapPickAction(tooltip: 'Pick From on map', onTap: () => _openMapPicker(forFrom: true)),
-              child: _buildLocationInput(_fromController, 'From city'),
+              trailing: MapPickAction(tooltip: 'Pick From on map'.tr, onTap: () => _openMapPicker(forFrom: true)),
+              child: _buildLocationInput(_fromController, 'From city'.tr),
             ),
             RouteFieldRow(
               marker: RouteMarkerKind.drop,
-              trailing: MapPickAction(tooltip: 'Pick To on map', onTap: () => _openMapPicker(forFrom: false)),
-              child: _buildLocationInput(_toController, 'To city'),
+              trailing: MapPickAction(tooltip: 'Pick To on map'.tr, onTap: () => _openMapPicker(forFrom: false)),
+              child: _buildLocationInput(_toController, 'To city'.tr),
             ),
           ]),
         ),
@@ -953,8 +983,8 @@ class _OutstationScreenState extends State<OutstationScreen>
                     decoration: BoxDecoration(color: RideUi.tile(context), shape: BoxShape.circle),
                     child: Icon(Icons.my_location, color: RideUi.ink(context), size: 18),
                   ),
-                  title: Text('Use my current location', style: RideUi.body(context, size: 14, weight: FontWeight.w700)),
-                  subtitle: Text('Fetch GPS and fill From', style: RideUi.caption(context, size: 12)),
+                  title: Text('Use my current location'.tr, style: RideUi.body(context, size: 14, weight: FontWeight.w700)),
+                  subtitle: Text('Fetch GPS and fill From'.tr, style: RideUi.caption(context, size: 12)),
                   onTap: _initCurrentLocation,
                 ),
               if (activeIsFrom) const RideDivider(indent: 56),
@@ -962,7 +992,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                 const SearchStatusLine(searching: true)
               else if (suggestions.isEmpty && (_searchProblem != null || _searchedQuery.isNotEmpty) &&
                   (activeIsFrom ? _fromController : _toController).text.trim().length >= 2)
-                SearchStatusLine(message: _searchProblem ?? 'No places found for "$_searchedQuery"')
+                SearchStatusLine(message: _searchProblem ?? 'No places found for "{q}"'.trf({'q': _searchedQuery}))
               else if (suggestions.isNotEmpty) ...[
                 ...suggestions.map((s) => PlaceSuggestionTile(
                   title: s['mainText']?.toString() ?? '',
@@ -979,13 +1009,13 @@ class _OutstationScreenState extends State<OutstationScreen>
                       child: Icon(Icons.search, size: 30, color: RideUi.muted(context)),
                     ),
                     const SizedBox(height: 12),
-                    Text('Type a destination city', style: RideUi.caption(context, size: 14)),
+                    Text('Type a destination city'.tr, style: RideUi.caption(context, size: 14)),
                   ]),
                 ),
             ],
           ),
         ),
-        PrimaryCtaBar(label: 'Confirm Location', onPressed: _confirmLocations),
+        PrimaryCtaBar(label: 'Confirm Location'.tr, onPressed: _confirmLocations),
       ]),
     );
   }
@@ -1006,7 +1036,7 @@ class _OutstationScreenState extends State<OutstationScreen>
   // Full-screen map with a fixed center pin; reverse-geocode on camera idle
   Widget _buildOutstationMapPicker() {
     return ServiceMapPicker(
-      title: _pickingFrom ? 'Pick From location' : 'Pick To location',
+      title: _pickingFrom ? 'Pick From location'.tr : 'Pick To location'.tr,
       forPickup: _pickingFrom,
       address: _pickerAddress,
       onBack: () => setState(() => _showMapPicker = false),
@@ -1019,7 +1049,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       map: ValueListenableBuilder<Set<Marker>>(
         // Only the map rebuilds as the vehicles glide.
         valueListenable: serviceFleetListenable,
-        builder: (_, fleet, _) => GoogleMap(
+        builder: (_, fleet, _) => GoogleMap(style: mapStyleFor(context), 
         initialCameraPosition: CameraPosition(target: _pickerCenter, zoom: 13),
         onMapCreated: (c) => _pickerMapController = c,
         onCameraMove: (pos) => _pickerCenter = pos.target,
@@ -1086,7 +1116,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       ),
       name: v['name'] as String,
       seats: v['capacity'] != null ? '${v['capacity']}' : null,
-      subtitle: tagline,
+      subtitle: tagline.tr,
       // ⓘ details (fleet, features, fare breakdown, inclusions)
       badge: InkWell(
         onTap: () => _showCabDetailSheet(v, bk),
@@ -1114,9 +1144,10 @@ class _OutstationScreenState extends State<OutstationScreen>
     final img = (v['networkImage'] as String?) ?? '';
     final cap = int.tryParse('${v['capacity']}') ?? 4;
     final models = (v['models'] is List) ? (v['models'] as List).map((e) => '$e').where((e) => e.trim().isNotEmpty).toList() : const <String>[];
-    final fleet = models.isNotEmpty
-        ? '${models.join(', ')} or similar'
-        : cap >= 6 ? 'Ertiga, Innova, Marazzo or similar' : (cap >= 4 ? 'Swift Dzire, Etios, Aura or similar' : 'WagonR, Celerio or similar');
+    final fleetModels = models.isNotEmpty
+        ? models.join(', ')
+        : cap >= 6 ? 'Ertiga, Innova, Marazzo' : (cap >= 4 ? 'Swift Dzire, Etios, Aura' : 'WagonR, Celerio');
+    final fleet = '{models} or similar'.trf({'models': fleetModels});
     showModalBottomSheet(
       context: context, isScrollControlled: true, backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -1132,32 +1163,32 @@ class _OutstationScreenState extends State<OutstationScreen>
               size: 56,
             ),
             name: v['name'] as String? ?? '',
-            caption: '$cap seats • AC • Outstation',
+            caption: '{n} seats • AC • Outstation'.trf({'n': cap}),
             price: currentPrice.toString(),
           ),
           const SizedBox(height: 16),
           // Feature icons row
           Row(children: [
-            Expanded(child: _featBig(Icons.ac_unit, 'Comfy ride')),
-            Expanded(child: _featBig(Icons.account_balance_wallet_outlined, 'Pocket-friendly')),
-            Expanded(child: _featBig(Icons.verified_user_outlined, 'Verified driver')),
+            Expanded(child: _featBig(Icons.ac_unit, 'Comfy ride'.tr)),
+            Expanded(child: _featBig(Icons.account_balance_wallet_outlined, 'Pocket-friendly'.tr)),
+            Expanded(child: _featBig(Icons.verified_user_outlined, 'Verified driver'.tr)),
           ]),
           const SizedBox(height: 16),
           // Our fleet
-          InfoLine(Icons.directions_car_outlined, 'Our fleet', subtitle: fleet),
-          const ServiceSection('Fare breakup', top: 12),
-          ..._fareLines(v, bk).map((l) => _bkRow(context, l.label, _money(l.amount))),
+          InfoLine(Icons.directions_car_outlined, 'Our fleet'.tr, subtitle: fleet),
+          ServiceSection('Fare breakup'.tr, top: 12),
+          ..._fareLines(v, bk).map((l) => _bkRow(context, l.label.tr, _money(l.amount))),
           const RideDivider(vertical: 6),
-          _bkRow(context, 'Estimated total', currentPrice.toString(), bold: true),
+          _bkRow(context, 'Estimated total'.tr, currentPrice.toString(), bold: true),
           const SizedBox(height: 6),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(onPressed: () { Navigator.pop(ctx); _showInclusionsSheet(bk); },
               style: TextButton.styleFrom(foregroundColor: RideUi.accent(context)),
-              icon: const Icon(Icons.info_outline, size: 16), label: const Text('View inclusions & exclusions')),
+              icon: const Icon(Icons.info_outline, size: 16), label: Text('View inclusions & exclusions'.tr)),
           ),
           const SizedBox(height: 6),
-          PrimaryRideButton(label: 'Done', onPressed: () => Navigator.pop(ctx)),
+          PrimaryRideButton(label: 'Done'.tr, onPressed: () => Navigator.pop(ctx)),
         ]),
       ),
     );
@@ -1167,7 +1198,7 @@ class _OutstationScreenState extends State<OutstationScreen>
     Container(width: 46, height: 46, decoration: BoxDecoration(color: RideUi.tile(context), shape: BoxShape.circle),
       child: Icon(ic, color: RideUi.ink(context), size: 22)),
     const SizedBox(height: 6),
-    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.body(context, size: 11, weight: FontWeight.w700)),
+    Text(label, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: RideUi.body(context, size: 11, weight: FontWeight.w700)),
   ]);
 
   // Ola-style inclusions & exclusions bottom sheet
@@ -1184,22 +1215,22 @@ class _OutstationScreenState extends State<OutstationScreen>
         padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + MediaQuery.of(ctx).viewPadding.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SheetHandle(bottom: 14),
-          Text('Fare Inclusions', style: RideUi.title(ctx, size: 18)),
+          Text('Fare Inclusions'.tr, style: RideUi.title(ctx, size: 18)),
           const SizedBox(height: 8),
-          _incRow(true, kmLimit > 0 ? '${kmLimit.toStringAsFixed(0)} km included in fare' : 'Distance-based fare'),
-          _incRow(true, 'Base fare + per-km + driving time'),
-          if (driverAllowance > 0) _incRow(true, 'Driver allowance (₹${driverAllowance.toStringAsFixed(0)})'),
-          if (nightHalt > 0) _incRow(true, 'Night halt charge included'),
-          _incRow(true, 'Pickup & drop at your chosen points'),
+          _incRow(true, kmLimit > 0 ? '{km} km included in fare'.trf({'km': kmLimit.toStringAsFixed(0)}) : 'Distance-based fare'.tr),
+          _incRow(true, 'Base fare + per-km + driving time'.tr),
+          if (driverAllowance > 0) _incRow(true, 'Driver allowance (₹{n})'.trf({'n': driverAllowance.toStringAsFixed(0)})),
+          if (nightHalt > 0) _incRow(true, 'Night halt charge included'.tr),
+          _incRow(true, 'Pickup & drop at your chosen points'.tr),
           const SizedBox(height: 16),
-          Text('Exclusions (pay extra)', style: RideUi.title(ctx, size: 18)),
+          Text('Exclusions (pay extra)'.tr, style: RideUi.title(ctx, size: 18)),
           const SizedBox(height: 8),
-          if (extraKmRate > 0) _incRow(false, 'Extra distance beyond limit — ₹${extraKmRate.toStringAsFixed(0)}/km'),
-          _incRow(false, 'Toll, parking & state permit charges'),
-          if (gstPercent == 0) _incRow(false, 'GST as applicable'),
-          _incRow(false, 'Any waiting beyond free time'),
+          if (extraKmRate > 0) _incRow(false, 'Extra distance beyond limit — ₹{n}/km'.trf({'n': extraKmRate.toStringAsFixed(0)})),
+          _incRow(false, 'Toll, parking & state permit charges'.tr),
+          if (gstPercent == 0) _incRow(false, 'GST as applicable'.tr),
+          _incRow(false, 'Any waiting beyond free time'.tr),
           const SizedBox(height: 18),
-          PrimaryRideButton(label: 'Got it', onPressed: () => Navigator.pop(ctx)),
+          PrimaryRideButton(label: 'Got it'.tr, onPressed: () => Navigator.pop(ctx)),
         ]),
       ),
     );
@@ -1218,19 +1249,19 @@ class _OutstationScreenState extends State<OutstationScreen>
     return CollapsibleInfo(
       // Re-created per trip type so the list matches the chosen trip.
       key: ValueKey('conditions-$_tripType'),
-      title: '$_tripType Trip Conditions',
+      title: '{type} Trip Conditions'.trf({'type': _tripType.tr}),
       icon: Icons.info_outline,
       children: [
-        const InfoLine(Icons.toll, 'Tolls and state taxi extra pay'),
-        const InfoLine(Icons.local_parking, 'Parking charges extra'),
-        if (_tripType != 'One Way') ...const [
-          InfoLine(Icons.route, 'Minimum per day 250km running'),
-          InfoLine(Icons.add_road, 'Per km will be charged for extra km'),
-          InfoLine(Icons.person_outline, 'Driver allowance per 24 hours - ₹250'),
-          InfoLine(Icons.nightlight_outlined, 'Night time drive allowance (11:00PM - 06:00AM) - ₹250/night'),
+        InfoLine(Icons.toll, 'Tolls and state taxi extra pay'.tr),
+        InfoLine(Icons.local_parking, 'Parking charges extra'.tr),
+        if (_tripType != 'One Way') ...[
+          InfoLine(Icons.route, 'Minimum per day 250km running'.tr),
+          InfoLine(Icons.add_road, 'Per km will be charged for extra km'.tr),
+          InfoLine(Icons.person_outline, 'Driver allowance per 24 hours - ₹250'.tr),
+          InfoLine(Icons.nightlight_outlined, 'Night time drive allowance (11:00PM - 06:00AM) - ₹250/night'.tr),
         ],
         const SizedBox(height: 6),
-        const NoticeRow('Customer - pay the driver directly', icon: Icons.payments_outlined, tone: NoticeTone.warning),
+        NoticeRow('Customer - pay the driver directly'.tr, icon: Icons.payments_outlined, tone: NoticeTone.warning),
       ],
     );
   }
@@ -1247,15 +1278,15 @@ class _OutstationScreenState extends State<OutstationScreen>
     final String cityTo = cityOf(_toController.text);
     // Dynamic Rules & Restrictions (all values come from admin zone pricing)
     final List<String> rules = [
-      'Excludes toll costs, parking, permits and state tax',
-      if (cPerHour > 0) '₹${cPerHour.toStringAsFixed(0)}/hr will be charged for additional hours',
-      if (cExtraKm > 0) '₹${cExtraKm.toStringAsFixed(0)}/km will be charged for extra km',
-      if (cDriverAllow > 0) 'Driver allowance per 24 hours - ₹${cDriverAllow.toStringAsFixed(0)}',
-      if (cNightHalt > 0) 'Night time allowance (11:00 PM - 06:00 AM) - ₹${cNightHalt.toStringAsFixed(0)}/night',
-      'Extra fare may apply if you don\'t end trip at ${cityTo.isEmpty ? "drop city" : cityTo}',
+      'Excludes toll costs, parking, permits and state tax'.tr,
+      if (cPerHour > 0) '₹{n}/hr will be charged for additional hours'.trf({'n': cPerHour.toStringAsFixed(0)}),
+      if (cExtraKm > 0) '₹{n}/km will be charged for extra km'.trf({'n': cExtraKm.toStringAsFixed(0)}),
+      if (cDriverAllow > 0) 'Driver allowance per 24 hours - ₹{n}'.trf({'n': cDriverAllow.toStringAsFixed(0)}),
+      if (cNightHalt > 0) 'Night time allowance (11:00 PM - 06:00 AM) - ₹{n}/night'.trf({'n': cNightHalt.toStringAsFixed(0)}),
+      "Extra fare may apply if you don't end trip at {city}".trf({'city': cityTo.isEmpty ? 'drop city'.tr : cityTo}),
     ];
     final img = (selectedVehicleData['networkImage'] as String?) ?? '';
-    final dur = _durationMin >= 60 ? '${_durationMin ~/ 60}h ${(_durationMin % 60).toString().padLeft(2, "0")}m' : '$_durationMin min';
+    final dur = _durationMin >= 60 ? '{h}h {m}m'.trf({'h': _durationMin ~/ 60, 'm': (_durationMin % 60).toString().padLeft(2, '0')}) : '{n} min'.trf({'n': _durationMin});
 
     showModalBottomSheet(
       context: context,
@@ -1275,9 +1306,9 @@ class _OutstationScreenState extends State<OutstationScreen>
                   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     const SheetHandle(),
                     Row(children: [
-                      Expanded(child: Text('$_tripType Trip', style: RideUi.title(context, size: 22))),
+                      Expanded(child: Text('{type} Trip'.trf({'type': _tripType.tr}), style: RideUi.title(context, size: 22))),
                       IconButton(
-                        tooltip: 'Close',
+                        tooltip: 'Close'.tr,
                         onPressed: () => Navigator.pop(context),
                         icon: const Icon(Icons.close, size: 22),
                       ),
@@ -1301,60 +1332,62 @@ class _OutstationScreenState extends State<OutstationScreen>
                             size: 48,
                           ),
                           name: _selectedVehicle!,
-                          caption: '${selectedVehicleData['type']} • ${selectedVehicleData['capacity']} seats',
+                          caption: '{type} • {n} seats'.trf({'type': (selectedVehicleData['type'] ?? '').toString().tr, 'n': selectedVehicleData['capacity']}),
                           price: currentPrice,
                         ),
                         const SizedBox(height: 16),
                         // Pickup and drop
                         TripRouteSummary(
-                          pickup: _fromController.text.isEmpty ? 'Current Location' : _fromController.text,
-                          drop: _toController.text.isEmpty ? 'Select destination' : _toController.text,
+                          pickup: _fromController.text.isEmpty ? 'Current Location'.tr : _fromController.text,
+                          drop: _toController.text.isEmpty ? 'Select destination'.tr : _toController.text,
                           maxLines: 2,
                           fontSize: 14,
                         ),
                         const SizedBox(height: 14),
                         PickerPill(
                           icon: Icons.event_outlined,
-                          label: 'Departure',
-                          value: '${_departureDateController.text.isEmpty ? 'Today' : _departureDateController.text} • ${_departureTimeController.text.isEmpty ? 'Now' : _departureTimeController.text}',
+                          label: 'Departure'.tr,
+                          value: '${_departureDateController.text.isEmpty ? 'Today'.tr : _departureDateController.text} • ${_departureTimeController.text.isEmpty ? 'Now'.tr : _departureTimeController.text}',
                         ),
                         if (_tripType == 'Round Trip') ...[
                           const SizedBox(height: 8),
                           PickerPill(
                             icon: Icons.event_repeat,
-                            label: 'Return',
-                            value: '${_returnDateController.text.isEmpty ? 'Select date' : _returnDateController.text} • ${_returnTimeController.text.isEmpty ? 'Select time' : _returnTimeController.text}',
+                            label: 'Return'.tr,
+                            value: '${_returnDateController.text.isEmpty ? 'Select date'.tr : _returnDateController.text} • ${_returnTimeController.text.isEmpty ? 'Select time'.tr : _returnTimeController.text}',
                           ),
                         ],
                         // Estimated arrival at destination
                         if (_departureDateTime != null && _durationMin > 0) ...[
                           const SizedBox(height: 8),
-                          NoticeRow('Reach destination by ~${_fmtTime(_departureDateTime!.add(Duration(minutes: _durationMin)))}', icon: Icons.schedule),
+                          NoticeRow('Reach destination by ~{time}'.trf({'time': _fmtTime(_departureDateTime!.add(Duration(minutes: _durationMin)))}), icon: Icons.schedule),
                         ],
 
                         // Trip summary
-                        const ServiceSection('Trip Summary', top: 20),
-                        SummaryRow('Trip Type', _tripType),
-                        SummaryRow('Estimated Distance', '${_distanceKm.toStringAsFixed(0)} km'),
-                        SummaryRow('Estimated Duration', dur),
+                        ServiceSection('Trip Summary'.tr, top: 20),
+                        SummaryRow('Trip Type'.tr, _tripType.tr),
+                        SummaryRow('Estimated Distance'.tr, '{km} km'.trf({'km': _distanceKm.toStringAsFixed(0)})),
+                        SummaryRow('Estimated Duration'.tr, dur),
 
                         // ── Estimated fare + breakup (Ola-style) ──
-                        ServiceSection('Estimated fare',
-                            subtitle: '${_distanceKm.toStringAsFixed(0)} km, ${_durationMin >= 60 ? "${_durationMin ~/ 60} hour" : "$_durationMin min"}',
+                        ServiceSection('Estimated fare'.tr,
+                            subtitle: _durationMin >= 60
+                                ? '{km} km, {h} hour'.trf({'km': _distanceKm.toStringAsFixed(0), 'h': _durationMin ~/ 60})
+                                : '{km} km, {n} min'.trf({'km': _distanceKm.toStringAsFixed(0), 'n': _durationMin}),
                             top: 16),
                         RideTile(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                           child: Column(children: [
-                            ..._fareLines(selectedVehicleData, cbk).map((l) => _bkRow(context, l.label, _money(l.amount))),
+                            ..._fareLines(selectedVehicleData, cbk).map((l) => _bkRow(context, l.label.tr, _money(l.amount))),
                             const RideDivider(vertical: 6),
-                            _bkRow(context, 'Total Fare', currentPrice, bold: true),
+                            _bkRow(context, 'Total Fare'.tr, currentPrice, bold: true),
                           ]),
                         ),
 
                         const SizedBox(height: 16),
                         // ── Rules & Restrictions (dynamic from admin) ──
                         CollapsibleInfo(
-                          title: 'Rules & Restrictions',
+                          title: 'Rules & Restrictions'.tr,
                           icon: Icons.gavel_outlined,
                           initiallyExpanded: true,
                           children: rules.map((r) => InfoLine(Icons.chevron_right, r)).toList(),
@@ -1362,14 +1395,14 @@ class _OutstationScreenState extends State<OutstationScreen>
                         const SizedBox(height: 10),
                         // ── Terms and Conditions ──
                         CollapsibleInfo(
-                          title: 'Terms and Conditions',
+                          title: 'Terms and Conditions'.tr,
                           icon: Icons.description_outlined,
                           children: rules.map((r) => InfoLine(Icons.circle, r, iconColor: RideUi.muted(context))).toList(),
                         ),
                         const SizedBox(height: 16),
                         // Payment · Coupon · Who's travelling
                         StatefulBuilder(builder: (context, setSheet) {
-                          final payLabel = _paymentMode == 'online' ? 'Online' : (_paymentMode == 'wallet' ? 'Wallet' : 'Cash');
+                          final payLabel = _paymentMode == 'online' ? 'Online'.tr : (_paymentMode == 'wallet' ? 'Wallet'.tr : 'Cash'.tr);
                           final payIcon = _paymentMode == 'online' ? Icons.credit_card : (_paymentMode == 'wallet' ? Icons.account_balance_wallet_outlined : Icons.payments_outlined);
                           return Row(children: [
                             Expanded(child: RidePillChip(icon: payIcon, label: payLabel, onTap: () async {
@@ -1379,8 +1412,10 @@ class _OutstationScreenState extends State<OutstationScreen>
                             const SizedBox(width: 8),
                             Expanded(child: RidePillChip(
                               icon: Icons.local_offer_outlined,
-                              label: _couponDiscount > 0 ? '−₹$_couponDiscount' : 'Coupon',
-                              labelColor: _couponDiscount > 0 ? Colors.green[700] : null,
+                              label: _couponDiscount > 0 ? '−₹$_couponDiscount' : 'Coupon'.tr,
+                              labelColor: _couponDiscount > 0
+                                  ? (Theme.of(context).brightness == Brightness.dark ? Colors.green[300] : Colors.green[700])
+                                  : null,
                               onTap: () async {
                                 await _pickCoupon(selectedVehicleData);
                                 setSheet(() {});
@@ -1388,7 +1423,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                             )),
                             const SizedBox(width: 8),
                             Expanded(child: RidePillChip(icon: _bookingFor.isOther ? Icons.people_alt_outlined : Icons.person_outline,
-                                label: _bookingFor.isOther ? 'For ${_bookingFor.label}' : 'Myself', onTap: () async {
+                                label: _bookingFor.isOther ? 'For {name}'.trf({'name': _bookingFor.label}) : 'Myself'.tr, onTap: () async {
                               final who = await showBookingForSheet(context, current: _bookingFor,
                                   riderPhone: riderPhoneOf(context));
                               if (who != null) setSheet(() => _bookingFor = who);
@@ -1402,7 +1437,7 @@ class _OutstationScreenState extends State<OutstationScreen>
 
                 // Book button
                 PrimaryCtaBar(
-                  label: 'Confirm Booking',
+                  label: 'Confirm Booking'.tr,
                   onPressed: () {
                     Navigator.pop(context);
                     _confirmOutstation();
@@ -1450,8 +1485,8 @@ class _OutstationScreenState extends State<OutstationScreen>
         final p = await _previewCoupon(_couponCode, rawFare);
         if (!mounted) return;
         if (p == null) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Could not check your coupon. Try again, or remove the coupon.')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Could not check your coupon. Try again, or remove the coupon.'.tr)));
           return;
         }
         final serverPayable = (p['payable'] as num).round();
@@ -1467,8 +1502,10 @@ class _OutstationScreenState extends State<OutstationScreen>
           final why = (p['reason'] ?? '').toString();
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(p['valid'] == true
-                ? 'Your coupon now takes ₹$_couponDiscount off — you pay ₹$serverPayable. Tap confirm again.'
-                : 'Coupon not applied${why.isNotEmpty ? ': $why' : ''}. You pay ₹$serverPayable. Tap confirm again.'),
+                ? 'Your coupon now takes ₹{d} off — you pay ₹{p}. Tap confirm again.'.trf({'d': _couponDiscount, 'p': serverPayable})
+                : why.isNotEmpty
+                    ? 'Coupon not applied: {why}. You pay ₹{p}. Tap confirm again.'.trf({'why': why, 'p': serverPayable})
+                    : 'Coupon not applied. You pay ₹{p}. Tap confirm again.'.trf({'p': serverPayable})),
             duration: const Duration(seconds: 6),
           ));
           return;
@@ -1500,8 +1537,7 @@ class _OutstationScreenState extends State<OutstationScreen>
         // need a new payment); the money comes back when no driver is found.
         canRebook: !paidUpfront,
         failureMessage: paidUpfront
-            ? (error) => 'Your payment went through, but the trip could not be booked ($error). '
-                'Please contact support with this message. Do not pay again.'
+            ? (error) => 'Your payment went through, but the trip could not be booked ({error}). Please contact support with this message. Do not pay again.'.trf({'error': error})
             : null,
         onFailed: (res) {
           if (res['code'] == 'prepaymentRequired') needPrepay = res;
@@ -1525,16 +1561,16 @@ class _OutstationScreenState extends State<OutstationScreen>
     context: context,
     builder: (dctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Payment needed', style: TextStyle(fontWeight: FontWeight.w800)),
-      content: Text('This trip needs ₹${due.round()} paid upfront (fare + tip − coupon).'
-          '${refunded is num && refunded > 0 ? '\n\nYour earlier payment of ₹${refunded.round()} is back in your Gora wallet.' : ''}'),
+      title: Text('Payment needed'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
+      content: Text('${'This trip needs ₹{n} paid upfront (fare + tip − coupon).'.trf({'n': due.round()})}'
+          '${refunded is num && refunded > 0 ? '\n\n${'Your earlier payment of ₹{n} is back in your Gora wallet.'.trf({'n': refunded.round()})}' : ''}'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Not now')),
+        TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Not now'.tr)),
         ElevatedButton(
           key: const ValueKey('pay-amount-due'),
           onPressed: () => Navigator.pop(dctx, true),
           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0A3CC8), foregroundColor: Colors.white),
-          child: Text('Pay ₹${due.round()}'),
+          child: Text('Pay ₹{n}'.trf({'n': due.round()})),
         ),
       ],
     ),

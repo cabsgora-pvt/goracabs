@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
+import '../widgets/ride_ui/ride_tokens.dart';
 import 'home_screen.dart';
 
 class BookingInquiryScreen extends StatelessWidget {
@@ -50,9 +52,9 @@ class BookingInquiryScreen extends StatelessWidget {
               );
             },
           ),
-          title: const Text(
-            'Booking Details',
-            style: TextStyle(
+          title: Text(
+            'Booking Details'.tr,
+            style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w500,
             ),
@@ -77,23 +79,23 @@ class BookingInquiryScreen extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  _buildDetailRow(context, 'Inquiry Id', inquiryId),
+                  _buildDetailRow(context, 'Inquiry Id'.tr, inquiryId),
                   const SizedBox(height: 12),
-                  _buildDetailRow(context, 'Pickup Location', pickupLocation),
+                  _buildDetailRow(context, 'Pickup Location'.tr, pickupLocation),
                   const SizedBox(height: 12),
-                  _buildDetailRow(context, 'Drop Location', dropLocation),
+                  _buildDetailRow(context, 'Drop Location'.tr, dropLocation),
                   const SizedBox(height: 12),
-                  _buildDetailRow(context, 'Car type', carType),
+                  _buildDetailRow(context, 'Car type'.tr, carType),
                   const SizedBox(height: 12),
-                  _buildDetailRow(context, 'Trip Type', tripType),
+                  _buildDetailRow(context, 'Trip Type'.tr, tripType.tr),
                   const SizedBox(height: 12),
-                  _buildDetailRow(context, 'Trip start date', tripStartDate),
+                  _buildDetailRow(context, 'Trip start date'.tr, tripStartDate),
                   if (tripType == 'Round Trip') ...[
                     const SizedBox(height: 12),
-                    _buildDetailRow(context, 'Trip end date', tripEndDate),
+                    _buildDetailRow(context, 'Trip end date'.tr, tripEndDate),
                   ],
                   const SizedBox(height: 12),
-                  _buildDetailRow(context, 'Trip time', tripTime),
+                  _buildDetailRow(context, 'Trip time'.tr, tripTime),
                 ],
               ),
             ),
@@ -114,28 +116,28 @@ class BookingInquiryScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Trip Conditions',
-                    style: TextStyle(
+                  Text(
+                    'Trip Conditions'.tr,
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 12),
                   if (tripType == 'One Way') ...[
-                    _buildConditionItem(Icons.toll, 'Tolls and state taxi extra pay'),
+                    _buildConditionItem(context, Icons.toll, 'Tolls and state taxi extra pay'.tr),
                     const SizedBox(height: 8),
-                    _buildConditionItem(Icons.local_parking, 'Parking charges extra'),
+                    _buildConditionItem(context, Icons.local_parking, 'Parking charges extra'.tr),
                   ] else ...[
-                    _buildConditionItem(Icons.toll, 'Tolls and state taxi extra pay'),
+                    _buildConditionItem(context, Icons.toll, 'Tolls and state taxi extra pay'.tr),
                     const SizedBox(height: 8),
-                    _buildConditionItem(Icons.local_parking, 'Parking charges extra'),
+                    _buildConditionItem(context, Icons.local_parking, 'Parking charges extra'.tr),
                     const SizedBox(height: 8),
-                    _buildConditionItem(Icons.route, 'Minimum per day 250km running'),
+                    _buildConditionItem(context, Icons.route, 'Minimum per day 250km running'.tr),
                     const SizedBox(height: 8),
-                    _buildConditionItem(Icons.person, 'Driver allowance per 24 hours - ₹250'),
+                    _buildConditionItem(context, Icons.person, 'Driver allowance per 24 hours - ₹250'.tr),
                     const SizedBox(height: 8),
-                    _buildConditionItem(Icons.nightlight, 'Night drive allowance - ₹250/night'),
+                    _buildConditionItem(context, Icons.nightlight, 'Night drive allowance - ₹250/night'.tr),
                   ],
                   const SizedBox(height: 16),
                   Container(
@@ -151,10 +153,10 @@ class BookingInquiryScreen extends StatelessWidget {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Customer - pay the driver directly',
+                            'Customer - pay the driver directly'.tr,
                             style: TextStyle(
                               fontSize: 13,
-                              color: Colors.orange[800],
+                              color: Theme.of(context).brightness == Brightness.dark ? Colors.orange[300] : Colors.orange[800],
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -183,9 +185,9 @@ class BookingInquiryScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                 ),
-                child: const Text(
-                  'Go Home',
-                  style: TextStyle(
+                child: Text(
+                  'Go Home'.tr,
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 16,
                     fontWeight: FontWeight.w500,
@@ -200,17 +202,17 @@ class BookingInquiryScreen extends StatelessWidget {
   );
 }
 
-  Widget _buildConditionItem(IconData icon, String text) {
+  Widget _buildConditionItem(BuildContext context, IconData icon, String text) {
     return Row(
       children: [
-        Icon(icon, size: 18, color: Colors.grey[600]),
+        Icon(icon, size: 18, color: RideUi.muted(context)),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             text,
             style: TextStyle(
               fontSize: 14,
-              color: Colors.grey[700],
+              color: RideUi.muted(context),
             ),
           ),
         ),
@@ -226,9 +228,9 @@ class BookingInquiryScreen extends StatelessWidget {
           width: 120,
           child: Text(
             '$label :',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
-              color: Colors.grey,
+              color: RideUi.muted(context),
             ),
           ),
         ),

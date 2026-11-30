@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/app_config.dart';
 import '../services/api_service.dart';
+import '../l10n/l10n.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 
 /// The rider's notification feed: admin broadcasts and messages sent to this
@@ -27,7 +28,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     try {
       res = await ApiService.getNotifications();
     } catch (_) {
-      res = const {'error': 'Could not reach Gora. Check your connection and try again.'};
+      res = {'error': 'Could not reach Gora. Check your connection and try again.'.tr};
     }
     if (!mounted) return;
     final list = res['notifications'];
@@ -40,7 +41,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           // depends on it.
           ..sort((a, b) => (_time(b['sentAt']) ?? DateTime(0)).compareTo(_time(a['sentAt']) ?? DateTime(0)));
       } else {
-        _error = (res['error'] ?? 'Could not load notifications').toString();
+        _error = (res['error'] ?? 'Could not load notifications'.tr).toString();
       }
     });
   }
@@ -52,10 +53,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final t = _time(v);
     if (t == null) return '';
     final d = DateTime.now().difference(t);
-    if (d.inMinutes < 1) return 'Just now';
-    if (d.inMinutes < 60) return '${d.inMinutes} min ago';
-    if (d.inHours < 24) return '${d.inHours} h ago';
-    if (d.inDays == 1) return 'Yesterday';
+    if (d.inMinutes < 1) return 'Just now'.tr;
+    if (d.inMinutes < 60) return '{n} min ago'.trf({'n': d.inMinutes});
+    if (d.inHours < 24) return '{n} h ago'.trf({'n': d.inHours});
+    if (d.inDays == 1) return 'Yesterday'.tr;
     final s = serviceDate(t);
     return t.year == DateTime.now().year ? s : '$s ${t.year}';
   }
@@ -67,7 +68,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       appBar: AppBar(
         elevation: 0,
         backgroundColor: RideUi.surface(context),
-        title: Text('Notifications', style: RideUi.title(context, size: 18)),
+        title: Text('Notifications'.tr, style: RideUi.title(context, size: 18)),
         centerTitle: false,
       ),
       body: _loading
@@ -108,9 +109,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text('No notifications yet', textAlign: TextAlign.center, style: RideUi.title(context, size: 17)),
+          Text('No notifications yet'.tr, textAlign: TextAlign.center, style: RideUi.title(context, size: 17)),
           const SizedBox(height: 6),
-          Text('Offers and updates from Gora will show up here.',
+          Text('Offers and updates from Gora will show up here.'.tr,
               textAlign: TextAlign.center, style: RideUi.caption(context, size: 13.5)),
         ],
       );

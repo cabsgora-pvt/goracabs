@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../config/app_config.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import '../widgets/premium.dart';
+import '../l10n/l10n.dart';
 
 /// Rider profile: photo, name and contact details, in the same tile style as
 /// the booking screens. Viewing is read-only; "Edit profile" turns the rows
@@ -87,17 +88,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ...?context.read<UserProvider>().user,
         'profilePicUrl': relUrl,
       });
-      _snack('Photo updated', ok: true);
+      _snack('Photo updated'.tr, ok: true);
     } else {
       setState(() => _newPicBytes = null);
-      _snack('Could not upload the photo. Please try again.', ok: false);
+      _snack('Could not upload the photo. Please try again.'.tr, ok: false);
     }
   }
 
   Future<void> _save(UserProvider u) async {
     final email = _email?.text.trim() ?? u.email;
     if (email.isNotEmpty && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-      _snack('Please enter a valid email address', ok: false);
+      _snack('Please enter a valid email address'.tr, ok: false);
       return;
     }
     FocusScope.of(context).unfocus();
@@ -114,7 +115,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _disposeControllers();
       setState(() => _isEditing = false);
     }
-    _snack(ok ? 'Profile updated' : 'Failed to update. Please try again.', ok: ok);
+    _snack(ok ? 'Profile updated'.tr : 'Failed to update. Please try again.'.tr, ok: ok);
   }
 
   void _snack(String msg, {required bool ok}) {
@@ -142,7 +143,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           elevation: 0,
           backgroundColor: Premium.page(context),
           surfaceTintColor: Colors.transparent,
-          title: Text(_isEditing ? 'Edit profile' : 'Profile', style: Premium.title(context, size: 20)),
+          title: Text(_isEditing ? 'Edit profile'.tr : 'Profile'.tr, style: Premium.title(context, size: 20)),
           centerTitle: false,
           actions: [
             if (u.loading && !_isEditing)
@@ -153,7 +154,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             else if (_isEditing)
               TextButton(
                 onPressed: _saving ? null : _cancelEditing,
-                child: Text('Cancel', style: RideUi.body(context, size: 14, weight: FontWeight.w700)),
+                child: Text('Cancel'.tr, style: RideUi.body(context, size: 14, weight: FontWeight.w700)),
               ),
           ],
         ),
@@ -166,11 +167,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 26),
               Padding(
                 padding: const EdgeInsets.only(left: 4, bottom: 4),
-                child: Text('ACCOUNT', style: Premium.overline(context)),
+                child: Text('ACCOUNT'.tr, style: Premium.overline(context)),
               ),
               Padding(
                 padding: const EdgeInsets.only(left: 4),
-                child: Text('Personal information', style: Premium.title(context, size: 18)),
+                child: Text('Personal information'.tr, style: Premium.title(context, size: 18)),
               ),
               const SizedBox(height: 12),
               if (_isEditing) ..._editFields() else _detailsCard(u),
@@ -182,7 +183,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ? Padding(
                 padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
                 child: PrimaryCtaBar(
-                  label: _saving ? 'Saving…' : 'Save changes',
+                  label: _saving ? 'Saving…'.tr : 'Save changes'.tr,
                   icon: Icons.check_rounded,
                   onPressed: _saving ? null : () => _save(u),
                 ),
@@ -246,7 +247,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
-                u.name.isNotEmpty ? u.name : (u.loading ? 'Loading…' : 'Add your name'),
+                u.name.isNotEmpty ? u.name : (u.loading ? 'Loading…'.tr : 'Add your name'.tr),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -0.4, height: 1.15),
@@ -287,8 +288,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: OutlinedButton.icon(
               onPressed: u.loading && u.user == null ? null : () => _startEditing(u),
               icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.white),
-              label: const Text('Edit profile',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+              label: Text('Edit profile'.tr,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 backgroundColor: Colors.white.withValues(alpha: 0.12),
@@ -317,12 +318,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // ── View mode: one tile with a row per detail ───────────────────────────
   Widget _detailsCard(UserProvider u) {
     final rows = <Widget>[
-      _detailRow(Icons.person_outline_rounded, 'Full name', u.name),
-      _detailRow(Icons.phone_outlined, 'Phone number', u.phone.isNotEmpty ? '+91 ${u.phone}' : '',
+      _detailRow(Icons.person_outline_rounded, 'Full name'.tr, u.name),
+      _detailRow(Icons.phone_outlined, 'Phone number'.tr, u.phone.isNotEmpty ? '+91 ${u.phone}' : '',
           trailing: _verifiedBadge()),
-      _detailRow(Icons.email_outlined, 'Email', u.email),
-      _detailRow(Icons.location_city_outlined, 'City', u.city),
-      _detailRow(Icons.badge_outlined, 'ID number', u.idNumber),
+      _detailRow(Icons.email_outlined, 'Email'.tr, u.email),
+      _detailRow(Icons.location_city_outlined, 'City'.tr, u.city),
+      _detailRow(Icons.badge_outlined, 'ID number'.tr, u.idNumber),
     ];
     return PremiumCard(
       margin: EdgeInsets.zero,
@@ -348,7 +349,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Text(label, style: Premium.label(context, size: 12)),
             const SizedBox(height: 2),
             Text(
-              empty ? 'Not added' : value,
+              empty ? 'Not added'.tr : value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: empty
@@ -365,20 +366,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _verifiedBadge() => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-        child: Text('Verified',
-            style: TextStyle(color: Colors.green.shade700, fontSize: 11, fontWeight: FontWeight.w800)),
+        child: Text('Verified'.tr,
+            style: TextStyle(
+                color: Theme.of(context).brightness == Brightness.dark ? Colors.green.shade300 : Colors.green.shade700,
+                fontSize: 11,
+                fontWeight: FontWeight.w800)),
       );
 
   // ── Edit mode: grey field boxes ─────────────────────────────────────────
   List<Widget> _editFields() {
     final u = context.read<UserProvider>();
     return [
-      _editField(Icons.person_outline_rounded, 'Full name', 'Add your name', _name!,
+      _editField(Icons.person_outline_rounded, 'Full name'.tr, 'Add your name'.tr, _name!,
           capitalization: TextCapitalization.words),
-      _lockedField(Icons.phone_outlined, 'Phone number', u.phone.isNotEmpty ? '+91 ${u.phone}' : ''),
-      _editField(Icons.email_outlined, 'Email', 'Add email', _email!, keyboard: TextInputType.emailAddress),
-      _editField(Icons.location_city_outlined, 'City', 'Add city', _city!, capitalization: TextCapitalization.words),
-      _editField(Icons.badge_outlined, 'ID number', 'Add ID number', _idNumber!,
+      _lockedField(Icons.phone_outlined, 'Phone number'.tr, u.phone.isNotEmpty ? '+91 ${u.phone}' : ''),
+      _editField(Icons.email_outlined, 'Email'.tr, 'Add email'.tr, _email!, keyboard: TextInputType.emailAddress),
+      _editField(Icons.location_city_outlined, 'City'.tr, 'Add city'.tr, _city!, capitalization: TextCapitalization.words),
+      _editField(Icons.badge_outlined, 'ID number'.tr, 'Add ID number'.tr, _idNumber!,
           capitalization: TextCapitalization.characters),
     ];
   }
@@ -429,7 +433,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ]),
         ),
         const SizedBox(height: 4),
-        Text('Phone number is your login and cannot be changed here.', style: RideUi.caption(context, size: 11.5)),
+        Text('Phone number is your login and cannot be changed here.'.tr, style: RideUi.caption(context, size: 11.5)),
       ]),
     );
   }

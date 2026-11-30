@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'providers/user_provider.dart';
 import 'providers/theme_provider.dart';
@@ -9,11 +10,14 @@ import 'services/route_observer.dart';
 import 'services/session_guard.dart';
 import 'services/update_gate.dart';
 import 'theme/app_theme.dart';
+import 'l10n/l10n.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Headings in the display font (see AppTheme.useDisplayFont).
   AppTheme.useDisplayFont = true;
+  // The saved language (English / Hindi) before the first frame.
+  await L10n.instance.load();
   runApp(
     MultiProvider(
       providers: [
@@ -57,6 +61,15 @@ class _GoraCabsAppState extends State<GoraCabsApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final themeMode = context.watch<ThemeProvider>().mode;
+    // Rebuild on a language change (listens to L10n directly, so a test or
+    // preview that pumps the app without the provider still works).
+    return ListenableBuilder(
+      listenable: L10n.instance,
+      builder: (context, _) => _app(themeMode),
+    );
+  }
+
+  Widget _app(ThemeMode themeMode) {
     return MaterialApp(
       // Lets a rejected token (401) sign the rider out from wherever they are.
       navigatorKey: SessionGuard.navigatorKey,
@@ -64,6 +77,15 @@ class _GoraCabsAppState extends State<GoraCabsApp> with WidgetsBindingObserver {
       navigatorObservers: [appRouteObserver],
       title: 'Gora Cabs',
       debugShowCheckedModeBanner: false,
+      // English or Hindi (Settings → Language): app texts come from L10n;
+      // these make the Material ones (date / time pickers, OK/Cancel) match.
+      locale: Locale(L10n.code),
+      supportedLocales: const [Locale('en'), Locale('hi')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,

@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+
+import '../config/app_config.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The service tiles on the rider home ("Bike", "Auto", "Cab" …).
+//
+// The admin manages them in app config: GET /api/app-config?app=user →
+// config.services = [{ key, label?, imageUrl?, active? }]. A tile takes the
+// admin's label and image when set and is hidden when active is false; the
+// admin's order is the order shown. Without that field (an older server) the
+// tiles are exactly the built-in ones below, in this order.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The built-in tiles. 'key' picks the booking flow; 'short' is the caption
+/// (English: the home screen shows it in the app's language, `.tr`); 'tile'
+/// is the bundled artwork (also the placeholder and fallback for an admin
+/// image); 'tileIcon' stands in where there is no artwork.
+const List<Map<String, dynamic>> kHomeServices = [
+  {'key': 'bike', 'icon': 'assets/images/bike-bluebg.png', 'tile': 'assets/images/services/bike.png', 'short': 'Bike', 'label': 'Bike ride'},
+  {'key': 'auto', 'icon': 'assets/images/auto-bluebg.png', 'tile': 'assets/images/services/auto.png', 'short': 'Auto', 'label': 'Auto ride'},
+  {'key': 'cab', 'icon': 'assets/images/texi2-bluebg.png', 'tile': 'assets/images/services/cab.png', 'short': 'Cab', 'label': 'Cab ride'},
+  {'key': 'rental', 'icon': 'assets/images/rental-bluebg.png', 'tile': 'assets/images/services/rental.png', 'short': 'Rental', 'label': 'Rentals'},
+  {'key': 'outstation', 'icon': 'assets/images/out-station-bluebg.png', 'tile': 'assets/images/services/outstation.png', 'short': 'Outstation', 'label': 'Outstation'},
+  {'key': 'parcel', 'icon': 'assets/images/parcel-bluebg.png', 'tile': 'assets/images/services/parcel.png', 'short': 'Parcel', 'label': 'Parcel'},
+  {'key': 'hire_driver', 'icon': 'assets/images/hiredriver-bluebg.png', 'tile': 'assets/images/services/hire_driver.png', 'short': 'Hire driver', 'label': 'Hire driver'},
+  {'key': 'inquiry', 'icon': 'assets/images/query-bluebg.png', 'tileIcon': Icons.support_agent_rounded, 'short': 'Inquiry', 'label': 'Any inquiry'},
+];
+
+/// The tiles to show for the admin's `config.services` ([cfg]).
+///
+/// Each entry the admin lists, in the admin's order: its 'short' caption
+/// replaced by `label` and an 'imageUrl' (absolute, via AppConfig.imageUrl)
+/// added when those are set; `active: false` hides it. Keys the app has no
+/// booking flow for are skipped, a repeated key counts once, and built-in
+/// tiles the list does not mention keep their place after the listed ones.
+/// Anything but a non-empty list (an older server) gives the built-in tiles.
+List<Map<String, dynamic>> homeServicesFrom(Object? cfg) {
+  if (cfg is! List || cfg.isEmpty) return kHomeServices;
+  final byKey = {for (final d in kHomeServices) d['key'] as String: d};
+  final seen = <String>{};
+  final out = <Map<String, dynamic>>[];
+  for (final e in cfg.whereType<Map>()) {
+    final key = (e['key'] ?? '').toString().trim();
+    final base = byKey[key];
+    if (base == null || !seen.add(key)) continue;
+    if (e['active'] == false) continue;
+    final label = (e['label'] ?? '').toString().trim();
+    var image = (e['imageUrl'] ?? '').toString().trim();
+    if (image.isNotEmpty && !image.startsWith('http') && !image.startsWith('/')) image = '/$image';
+    out.add({
+      ...base,
+      if (label.isNotEmpty) 'short': label,
+      if (image.isNotEmpty) 'imageUrl': AppConfig.imageUrl(image),
+    });
+  }
+  for (final d in kHomeServices) {
+    if (!seen.contains(d['key'])) out.add(d);
+  }
+  return out;
+}

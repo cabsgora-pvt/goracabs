@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/l10n.dart';
 import '../../utils/call_util.dart';
 import 'driver_card.dart';
 import 'ride_actions.dart';
@@ -31,7 +32,7 @@ class ServiceBackBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
           child: Row(children: [
             IconButton(
-              tooltip: 'Back',
+              tooltip: 'Back'.tr,
               icon: Icon(Icons.arrow_back, color: RideUi.ink(context)),
               onPressed: onBack ?? () => Navigator.maybePop(context),
             ),
@@ -181,12 +182,13 @@ class RouteInputBlock extends StatelessWidget {
 /// Small "map" action used at the end of a [RouteFieldRow].
 class MapPickAction extends StatelessWidget {
   final VoidCallback onTap;
-  final String tooltip;
-  const MapPickAction({super.key, required this.onTap, this.tooltip = 'Pick on map'});
+  /// Null shows "Pick on map".
+  final String? tooltip;
+  const MapPickAction({super.key, required this.onTap, this.tooltip});
 
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: tooltip,
+        tooltip: tooltip ?? 'Pick on map'.tr,
         onPressed: onTap,
         icon: Icon(Icons.map_outlined, size: 20, color: RideUi.muted(context)),
       );
@@ -237,7 +239,7 @@ class SearchStatusLine extends StatelessWidget {
             Icon(Icons.search_off_rounded, size: 20, color: RideUi.muted(context)),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(searching ? 'Searching…' : (message ?? ''),
+            child: Text(searching ? 'Searching…'.tr : (message ?? ''),
                 style: RideUi.caption(context, size: 13)),
           ),
         ]),
@@ -395,7 +397,7 @@ class PickerPill extends StatelessWidget {
           ),
           if (onClear != null)
             IconButton(
-              tooltip: 'Clear',
+              tooltip: 'Clear'.tr,
               visualDensity: VisualDensity.compact,
               onPressed: onClear,
               icon: Icon(Icons.close, size: 18, color: RideUi.muted(context)),
@@ -438,12 +440,12 @@ class StepperPill extends StatelessWidget {
         Container(
           decoration: BoxDecoration(color: RideUi.surface(context), borderRadius: BorderRadius.circular(24)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            btn(Icons.remove, onMinus, 'Decrease'),
+            btn(Icons.remove, onMinus, 'Decrease'.tr),
             ConstrainedBox(
               constraints: const BoxConstraints(minWidth: 28),
               child: Text(value, textAlign: TextAlign.center, style: RideUi.body(context, size: 17, weight: FontWeight.w800)),
             ),
-            btn(Icons.add, onPlus, 'Increase'),
+            btn(Icons.add, onPlus, 'Increase'.tr),
           ]),
         ),
       ]),
@@ -557,9 +559,11 @@ class NoticeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The deep amber / green icons are too dim on the dark tile: brighter shades there.
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final c = switch (tone) {
-      NoticeTone.warning => const Color(0xFFB45309),
-      NoticeTone.success => const Color(0xFF15803D),
+      NoticeTone.warning => dark ? const Color(0xFFF59E0B) : const Color(0xFFB45309),
+      NoticeTone.success => dark ? const Color(0xFF22C55E) : const Color(0xFF15803D),
       NoticeTone.neutral => RideUi.ink(context),
     };
     return RideTile(
@@ -573,7 +577,7 @@ class NoticeRow extends StatelessWidget {
             onPressed: onRetry,
             style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10), minimumSize: const Size(0, 32),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-            child: const Text('Retry'),
+            child: Text('Retry'.tr),
           ),
       ]),
     );
@@ -770,7 +774,8 @@ class ServiceMapPicker extends StatelessWidget {
   final VoidCallback onBack;
   final VoidCallback? onConfirm;
   final VoidCallback? onLocate;
-  final String confirmLabel;
+  /// Null shows "Confirm Location".
+  final String? confirmLabel;
   const ServiceMapPicker({
     super.key,
     required this.map,
@@ -780,7 +785,7 @@ class ServiceMapPicker extends StatelessWidget {
     required this.onConfirm,
     this.forPickup = true,
     this.onLocate,
-    this.confirmLabel = 'Confirm Location',
+    this.confirmLabel,
   });
 
   @override
@@ -794,7 +799,7 @@ class ServiceMapPicker extends StatelessWidget {
         Positioned(
           top: top + 10,
           left: 12,
-          child: MapCircleButton(icon: Icons.arrow_back, tooltip: 'Back', onTap: onBack),
+          child: MapCircleButton(icon: Icons.arrow_back, tooltip: 'Back'.tr, onTap: onBack),
         ),
         Positioned(
           left: 0,
@@ -804,7 +809,7 @@ class ServiceMapPicker extends StatelessWidget {
             if (onLocate != null)
               Padding(
                 padding: const EdgeInsets.only(right: 12, bottom: 12),
-                child: MapCircleButton(icon: Icons.my_location, tooltip: 'My location', onTap: onLocate),
+                child: MapCircleButton(icon: Icons.my_location, tooltip: 'My location'.tr, onTap: onLocate),
               ),
             RideSheetContainer(
               child: SafeArea(
@@ -815,7 +820,7 @@ class ServiceMapPicker extends StatelessWidget {
                     const SheetHandle(),
                     Text(title, style: RideUi.title(context, size: 20)),
                     const SizedBox(height: 4),
-                    Text('Drag the map to move the pin', style: RideUi.caption(context, size: 13)),
+                    Text('Drag the map to move the pin'.tr, style: RideUi.caption(context, size: 13)),
                     const SizedBox(height: 12),
                     RideTile(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -824,7 +829,7 @@ class ServiceMapPicker extends StatelessWidget {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            address.isEmpty ? 'Locating address…' : address,
+                            address.isEmpty ? 'Locating address…'.tr : address,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: address.isEmpty
@@ -835,7 +840,7 @@ class ServiceMapPicker extends StatelessWidget {
                       ]),
                     ),
                     const SizedBox(height: 14),
-                    PrimaryRideButton(label: confirmLabel, onPressed: onConfirm),
+                    PrimaryRideButton(label: confirmLabel ?? 'Confirm Location'.tr, onPressed: onConfirm),
                   ]),
                 ),
               ),
@@ -853,18 +858,20 @@ class ServiceMapPicker extends StatelessWidget {
 class ServiceSummaryPage extends StatelessWidget {
   final String title;
   final String? subtitle;
-  final String status;
+  /// Null shows "Booking Confirmed!".
+  final String? status;
   final List<Widget> children;
   final VoidCallback onHome;
-  final String homeLabel;
+  /// Null shows "Back to Home".
+  final String? homeLabel;
   const ServiceSummaryPage({
     super.key,
     required this.title,
     this.subtitle,
-    this.status = 'Booking Confirmed!',
+    this.status,
     required this.children,
     required this.onHome,
-    this.homeLabel = 'Back to Home',
+    this.homeLabel,
   });
 
   @override
@@ -881,12 +888,12 @@ class ServiceSummaryPage extends StatelessWidget {
             Expanded(
               child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
                 ServiceTitle(title: title, subtitle: subtitle),
-                NoticeRow(status, icon: Icons.check_circle, tone: NoticeTone.success),
+                NoticeRow(status ?? 'Booking Confirmed!'.tr, icon: Icons.check_circle, tone: NoticeTone.success),
                 const SizedBox(height: 16),
                 ...children,
               ]),
             ),
-            PrimaryCtaBar(label: homeLabel, onPressed: onHome),
+            PrimaryCtaBar(label: homeLabel ?? 'Back to Home'.tr, onPressed: onHome),
           ]),
         ),
       );
@@ -930,10 +937,10 @@ class AssignedDriverCard extends StatelessWidget {
       card,
       const SizedBox(height: 10),
       Tooltip(
-        message: 'Call driver',
+        message: 'Call driver'.tr,
         child: RidePillChip(
           icon: Icons.call,
-          label: 'Call driver',
+          label: 'Call driver'.tr,
           showChevron: false,
           onTap: () => dialPhone(phone!, context: context),
         ),
@@ -946,7 +953,8 @@ class AssignedDriverCard extends StatelessWidget {
 String serviceDate(DateTime d) {
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return '${days[d.weekday - 1]}, ${d.day} ${months[d.month - 1]}';
+  // Day and month names in the rider's language (the lists stay English keys).
+  return '${days[d.weekday - 1].tr}, ${d.day} ${months[d.month - 1].tr}';
 }
 
 /// "Wed, 29 Oct · 9:30 AM".

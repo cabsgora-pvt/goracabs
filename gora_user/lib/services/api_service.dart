@@ -544,6 +544,21 @@ class ApiService {
     }
   }
 
+  // ── Home ads from the admin "Banners" page ────────────────
+  // GET /banners/active → {banners:[{title, imageUrl, color, linkUrl}]} (active,
+  // home screen, in the admin's order). Empty list on any error — an older
+  // server without the route answers 404.
+  static Future<List<Map<String, dynamic>>> getHomeBanners() async {
+    try {
+      final res = await get('/banners/active');
+      final list = res['banners'];
+      if (list is! List) return const [];
+      return list.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   // ── Popular places near the rider (home) ──────────────────
   // GET /places/popular?lat&lng → {places:[{id, name, category, type, address,
   // lat, lng, rating, ratings, photoUrl, distanceKm}]}. Empty list on any error.

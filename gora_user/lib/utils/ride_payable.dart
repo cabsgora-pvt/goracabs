@@ -1,3 +1,4 @@
+import '../l10n/l10n.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // What a rider pays for a ride — the SERVER's figure.
 //
@@ -61,13 +62,13 @@ String? paymentOutcome(Map<String, dynamic> ride) {
   final debit = _n(ride['riderWalletDebit']);
   if (ride['paymentSwitchedToCash'] == true && mode == 'cash') {
     final cash = ride['cashToCollect'] is num ? _n(ride['cashToCollect']) : due;
-    if (ride['cashCollectedAt'] != null) return 'Paid ${money(cash)} in cash to your driver.';
-    return 'Your Gora wallet balance was too low, so this ride is paid in cash. Please pay ${money(cash)} to your driver.';
+    if (ride['cashCollectedAt'] != null) return 'Paid {amount} in cash to your driver.'.trf({'amount': money(cash)});
+    return 'Your Gora wallet balance was too low, so this ride is paid in cash. Please pay {amount} to your driver.'.trf({'amount': money(cash)});
   }
-  if (debit > 0) return 'Paid ${money(debit)} from your Gora wallet.';
+  if (debit > 0) return 'Paid {amount} from your Gora wallet.'.trf({'amount': money(debit)});
   if (mode == 'online' && ride['paymentStatus'] == 'paid') {
-    return due > 0 ? 'Paid ${money(due)} online.' : 'Paid online.';
+    return due > 0 ? 'Paid {amount} online.'.trf({'amount': money(due)}) : 'Paid online.'.tr;
   }
-  if ((mode == 'cash' || mode == 'cod') && due > 0) return 'Please pay ${money(due)} in cash to your driver.';
+  if ((mode == 'cash' || mode == 'cod') && due > 0) return 'Please pay {amount} in cash to your driver.'.trf({'amount': money(due)});
   return null;
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../utils/place_names.dart';
@@ -50,7 +51,8 @@ class _UsageBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final over = included > 0 && used > included;
     final frac = included > 0 ? (used / included).clamp(0.0, 1.0).toDouble() : 0.0;
-    final color = over ? Colors.orange[800]! : AppTheme.primaryBlue;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = over ? (dark ? Colors.orange[300]! : Colors.orange[800]!) : RideUi.accent(context);
     String fmt(num v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
@@ -58,7 +60,7 @@ class _UsageBar extends StatelessWidget {
         const SizedBox(width: 6),
         Expanded(child: Text(label,
           maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 12.5, color: Colors.grey[700], fontWeight: FontWeight.w600))),
+          style: TextStyle(fontSize: 12.5, color: RideUi.muted(context), fontWeight: FontWeight.w600))),
         Text('${fmt(used)} / ${fmt(included)} $unit',
           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: color)),
       ]),
@@ -75,9 +77,12 @@ class _UsageBar extends StatelessWidget {
   }
 }
 
-Widget _accruing(num amount, String label) => amount <= 0
-    ? const SizedBox.shrink()
-    : Container(
+Widget _accruing(BuildContext context, num amount, String label) {
+  if (amount <= 0) return const SizedBox.shrink();
+  // The deep oranges read poorly on the dark sheet: lighter shades there.
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final strong = dark ? Colors.orange[300] : Colors.orange[900];
+  return Container(
         margin: const EdgeInsets.only(top: 12),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
@@ -86,16 +91,17 @@ Widget _accruing(num amount, String label) => amount <= 0
           border: Border.all(color: Colors.orange.withOpacity(0.35)),
         ),
         child: Row(children: [
-          Icon(Icons.trending_up_rounded, size: 18, color: Colors.orange[800]),
+          Icon(Icons.trending_up_rounded, size: 18, color: dark ? Colors.orange[300] : Colors.orange[800]),
           const SizedBox(width: 8),
           Expanded(child: Text(label,
             maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12.5, color: Colors.orange[900], fontWeight: FontWeight.w600))),
+            style: TextStyle(fontSize: 12.5, color: strong, fontWeight: FontWeight.w600))),
           const SizedBox(width: 8),
           Text('+${_money(amount)}',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.orange[900])),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: strong)),
         ]),
       );
+}
 
 /// Rental in progress: package hours and km used, and extras accruing.
 ///
@@ -108,12 +114,12 @@ class RentalUsagePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(children: [
-    _UsageBar(icon: Icons.timer_outlined, label: 'Time used',
-      used: _n(ride['actualHours']), included: _n(ride['packageHours']), unit: 'hr'),
+    _UsageBar(icon: Icons.timer_outlined, label: 'Time used'.tr,
+      used: _n(ride['actualHours']), included: _n(ride['packageHours']), unit: 'hr'.tr),
     const SizedBox(height: 12),
-    _UsageBar(icon: Icons.route, label: 'Distance used',
-      used: _n(ride['actualKm']), included: _n(ride['packageKm']), unit: 'km'),
-    _accruing(_n(ride['liveExtraCharge']), 'Extra charges so far — beyond your package'),
+    _UsageBar(icon: Icons.route, label: 'Distance used'.tr,
+      used: _n(ride['actualKm']), included: _n(ride['packageKm']), unit: 'km'.tr),
+    _accruing(context, _n(ride['liveExtraCharge']), 'Extra charges so far — beyond your package'.tr),
   ]);
 }
 
@@ -124,9 +130,9 @@ class HireUsagePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(children: [
-    _UsageBar(icon: Icons.timer_outlined, label: 'Hours on duty',
-      used: _n(ride['hireActualHours']), included: _n(ride['hireTotalHours']), unit: 'hr'),
-    _accruing(_n(ride['liveExtraCharge']), 'Overtime so far — beyond your booked hours'),
+    _UsageBar(icon: Icons.timer_outlined, label: 'Hours on duty'.tr,
+      used: _n(ride['hireActualHours']), included: _n(ride['hireTotalHours']), unit: 'hr'.tr),
+    _accruing(context, _n(ride['liveExtraCharge']), 'Overtime so far — beyond your booked hours'.tr),
   ]);
 }
 
@@ -141,8 +147,8 @@ class OutstationTripPanel extends StatelessWidget {
   static (IconData, String)? legStatus(Map<String, dynamic> ride) {
     if (ride['tripType'] != 'round_trip' || ride['status'] != 'ongoing') return null;
     return switch ('${ride['outstationPhase'] ?? ''}') {
-      'at_destination' => (Icons.flag_outlined, 'At destination — your driver is waiting'),
-      'returning' => (Icons.replay, 'Return journey in progress'),
+      'at_destination' => (Icons.flag_outlined, 'At destination — your driver is waiting'.tr),
+      'returning' => (Icons.replay, 'Return journey in progress'.tr),
       _ => null,
     };
   }
@@ -155,18 +161,20 @@ class OutstationTripPanel extends StatelessWidget {
     final roundTrip = ride['tripType'] == 'round_trip';
     if (from.isEmpty && to.isEmpty) return const SizedBox.shrink();
     final leg = legStatus(ride);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = RideUi.accent(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppTheme.primaryBlue.withOpacity(0.06),
+        color: AppTheme.primaryBlue.withOpacity(dark ? 0.22 : 0.06),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        const Icon(Icons.map_outlined, color: AppTheme.primaryBlue, size: 20),
+        Icon(Icons.map_outlined, color: accent, size: 20),
         const SizedBox(width: 10),
         Expanded(child: Text(
-          '${from.isEmpty ? 'Pickup' : from}  ${roundTrip ? '⇄' : '→'}  ${to.isEmpty ? 'Drop' : to}',
+          '${from.isEmpty ? 'Pickup'.tr : from}  ${roundTrip ? '⇄' : '→'}  ${to.isEmpty ? 'Drop'.tr : to}',
           maxLines: 1, overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: RideUi.ink(context)),
         )),
@@ -175,18 +183,18 @@ class OutstationTripPanel extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
             color: AppTheme.primaryBlue, borderRadius: BorderRadius.circular(6)),
-          child: Text(roundTrip ? 'ROUND TRIP' : 'ONE WAY',
+          child: Text(roundTrip ? 'ROUND TRIP'.tr : 'ONE WAY'.tr,
             style: const TextStyle(fontSize: 11.5, color: Colors.white, fontWeight: FontWeight.w900)),
         ),
       ]),
       if (leg != null) ...[
         const SizedBox(height: 8),
         Row(children: [
-          Icon(leg.$1, size: 16, color: AppTheme.primaryBlue),
+          Icon(leg.$1, size: 16, color: accent),
           const SizedBox(width: 8),
           Expanded(child: Text(leg.$2,
             maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primaryBlue))),
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: accent))),
         ]),
       ],
       ]),
@@ -244,13 +252,13 @@ Future<bool> reportToll(BuildContext context, String rideId, Toll toll) async {
   try {
     res = await ApiService.reportToll(rideId, toll.id, choice.$1, choice.$2);
   } catch (_) {
-    res = const {'error': 'No connection'};
+    res = {'error': 'No connection'.tr};
   }
   final ok = res['error'] == null;
   messenger.showSnackBar(SnackBar(
     content: Text(ok
-        ? 'Report sent. Our support team will look into this toll.'
-        : 'Could not send the report: ${res['error']}'),
+        ? 'Report sent. Our support team will look into this toll.'.tr
+        : 'Could not send the report: {error}'.trf({'error': res['error']})),
     backgroundColor: ok ? Colors.green[700] : Colors.red,
   ));
   return ok;
@@ -277,16 +285,17 @@ class _ReportTollSheetState extends State<_ReportTollSheet> {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
     child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Report this toll', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: RideUi.ink(context))),
+      Text('Report this toll'.tr, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: RideUi.ink(context))),
       const SizedBox(height: 4),
-      Text(tollSummary(widget.toll), style: TextStyle(fontSize: 13, color: Colors.grey[700])),
+      Text(tollSummary(widget.toll), style: TextStyle(fontSize: 13, color: RideUi.muted(context))),
       const SizedBox(height: 12),
       for (final (code, label) in _reportReasons)
         RadioListTile<String>(
           value: code,
           groupValue: _reason,
           onChanged: (v) => setState(() => _reason = v),
-          title: Text(label),
+          // The code is what is sent; the label is shown in the rider's language.
+          title: Text(label.tr),
           contentPadding: EdgeInsets.zero,
           dense: true,
         ),
@@ -294,16 +303,16 @@ class _ReportTollSheetState extends State<_ReportTollSheet> {
         controller: _note,
         maxLength: 300,
         maxLines: 2,
-        decoration: const InputDecoration(labelText: 'Details (optional)', border: OutlineInputBorder()),
+        decoration: InputDecoration(labelText: 'Details (optional)'.tr, border: const OutlineInputBorder()),
       ),
       const SizedBox(height: 8),
       Row(children: [
-        Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))),
+        Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(context), child: Text('Cancel'.tr))),
         const SizedBox(width: 10),
         Expanded(child: ElevatedButton(
           onPressed: _reason == null ? null : () => Navigator.pop(context, (_reason!, _note.text.trim())),
           style: ElevatedButton.styleFrom(backgroundColor: Colors.red[700], foregroundColor: Colors.white),
-          child: const Text('Send report'),
+          child: Text('Send report'.tr),
         )),
       ]),
     ])),
@@ -338,14 +347,14 @@ class _TollListState extends State<TollList> {
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Toll ${i + 1}${t.at != null ? ' · ${_clock(t.at!)}' : ''}',
+              Text('${'Toll {n}'.trf({'n': i + 1})}${t.at != null ? ' · ${_clock(t.at!)}' : ''}',
                 maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, color: Colors.grey[800])),
+                style: TextStyle(fontSize: 13, color: RideUi.ink(context))),
               if (t.place.isNotEmpty)
                 Text(t.place, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey[600])),
+                  style: TextStyle(fontSize: 11.5, color: RideUi.muted(context))),
               if (t.reported || _justReported.contains(t.id))
-                Text('Reported — our team will review it',
+                Text('Reported — our team will review it'.tr,
                   style: TextStyle(fontSize: 11.5, color: Colors.red[700], fontWeight: FontWeight.w700)),
             ])),
             const SizedBox(width: 8),
@@ -366,7 +375,7 @@ class _TollListState extends State<TollList> {
                     setState(() { _sending = null; if (ok) _justReported.add(t.id); });
                     if (ok) widget.onReported?.call();
                   },
-                  child: Text('Report', semanticsLabel: 'Report toll ${i + 1}'),
+                  child: Text('Report'.tr, semanticsLabel: 'Report toll {n}'.trf({'n': i + 1})),
                 ),
             ]),
           ]),
@@ -394,24 +403,24 @@ class OutstationTollPanel extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.withOpacity(0.3)),
+        border: Border.all(color: RideUi.divider(context)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Icon(Icons.toll, size: 18, color: AppTheme.primaryBlue),
+          Icon(Icons.toll, size: 18, color: RideUi.accent(context)),
           const SizedBox(width: 8),
-          Expanded(child: Text('Tolls', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: RideUi.ink(context)))),
+          Expanded(child: Text('Tolls'.tr, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: RideUi.ink(context)))),
           Text(_money(tollTotalOf(ride)), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: RideUi.ink(context))),
         ]),
         const SizedBox(height: 6),
         if (tolls.isEmpty)
-          Text('No tolls added yet. Your driver adds each toll they pay.',
-            style: TextStyle(fontSize: 12.5, color: Colors.grey[700]))
+          Text('No tolls added yet. Your driver adds each toll they pay.'.tr,
+            style: TextStyle(fontSize: 12.5, color: RideUi.muted(context)))
         else
           TollList(ride: ride, rideId: rideId, onReported: onReported),
         const SizedBox(height: 6),
-        Text('You pay tolls to your driver at the end of the trip.',
-          style: TextStyle(fontSize: 11.5, color: Colors.grey[600])),
+        Text('You pay tolls to your driver at the end of the trip.'.tr,
+          style: TextStyle(fontSize: 11.5, color: RideUi.muted(context))),
       ]),
     );
   }
@@ -444,13 +453,13 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
     final mode = '${ride['paymentMode'] ?? 'cash'}';
     final prepaid = mode != 'cash' && mode != 'cod';
     rows = [
-      _billRow(prepaid ? 'Fare (paid at booking)' : 'Fare', _money(base)),
+      _billRow(prepaid ? 'Fare (paid at booking)'.tr : 'Fare'.tr, _money(base)),
     ];
     final list = tollsOf(ride);
     final rideId = '${ride['_id'] ?? ride['id'] ?? ''}';
     tolls = tollTotalOf(ride);
     tollRows.addAll([
-      _billRow('Tolls (${list.length}) · paid to driver', _money(tolls)),
+      _billRow('Tolls ({n}) · paid to driver'.trf({'n': list.length}), _money(tolls)),
       // Each toll with where it was paid; one that looks wrong can be
       // reported from the bill.
       if (list.isNotEmpty)
@@ -464,27 +473,30 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
     final exKm = _n(ride['extraKmCharge']);
     final night = _n(ride['nightChargeRental']);
     rows = [
-      _billRow('Used', '${_n(ride['actualHours']).toStringAsFixed(1)} hr / ${_n(ride['actualKm']).toStringAsFixed(1)} km'),
-      _billRow('Package', '${_n(ride['packageHours'])} hr / ${_n(ride['packageKm'])} km'),
+      _billRow('Used'.tr, '{h} hr / {k} km'.trf({
+        'h': _n(ride['actualHours']).toStringAsFixed(1),
+        'k': _n(ride['actualKm']).toStringAsFixed(1),
+      })),
+      _billRow('Package'.tr, '{h} hr / {k} km'.trf({'h': _n(ride['packageHours']), 'k': _n(ride['packageKm'])})),
       const Divider(),
-      _billRow('Base fare', _money(base)),
-      if (exHr > 0) _billRow('Extra hours', _money(exHr), color: Colors.orange[800]),
-      if (exKm > 0) _billRow('Extra km', _money(exKm), color: Colors.orange[800]),
-      if (night > 0) _billRow('Night charge', _money(night)),
+      _billRow('Base fare'.tr, _money(base)),
+      if (exHr > 0) _billRow('Extra hours'.tr, _money(exHr), color: Colors.orange[800]),
+      if (exKm > 0) _billRow('Extra km'.tr, _money(exKm), color: Colors.orange[800]),
+      if (night > 0) _billRow('Night charge'.tr, _money(night)),
     ];
   } else {
     final exCharge = _n(ride['hireExtraCharge']);
     rows = [
-      _billRow('On duty', '${_n(ride['hireActualHours']).toStringAsFixed(1)} hr'),
-      _billRow('Booked', '${_n(ride['hireTotalHours'])} hr'),
+      _billRow('On duty'.tr, '{n} hr'.trf({'n': _n(ride['hireActualHours']).toStringAsFixed(1)})),
+      _billRow('Booked'.tr, '{n} hr'.trf({'n': _n(ride['hireTotalHours'])})),
       const Divider(),
-      _billRow('Base fare', _money(base)),
+      _billRow('Base fare'.tr, _money(base)),
       if (exCharge > 0)
-        _billRow('Overtime (${_n(ride['hireExtraHours'])} hr)', _money(exCharge), color: Colors.orange[800]),
+        _billRow('Overtime ({n} hr)'.trf({'n': _n(ride['hireExtraHours'])}), _money(exCharge), color: Colors.orange[800]),
     ];
   }
   final waiting = _n(ride['waitingChargeTotal']);
-  if (waiting > 0) rows.add(_billRow('Waiting charges', _money(waiting)));
+  if (waiting > 0) rows.add(_billRow('Waiting charges'.tr, _money(waiting)));
   // A rental's coupon is already inside its server fare, so a coupon line only
   // appears where one was applied on top of the bill.
   final mode = '${ride['paymentMode'] ?? 'cash'}';
@@ -512,22 +524,23 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
       // The theme's body text is grey, which made the bill read as disabled.
       child: DefaultTextStyle.merge(style: TextStyle(color: RideUi.ink(ctx)),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(isRental ? 'Rental Bill' : isOutstation ? 'Trip Bill' : 'Hire Bill',
+        Text(isRental ? 'Rental Bill'.tr : isOutstation ? 'Trip Bill'.tr : 'Hire Bill'.tr,
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         const SizedBox(height: 14),
         ...rows,
-        if (showCoupon) _billRow('Coupon', '−${_money(couponDiscount)}', color: Colors.green[700]),
+        if (showCoupon) _billRow('Coupon'.tr, '−${_money(couponDiscount)}', color: Colors.green[700]),
         ...tollRows,
         const Divider(),
-        _billRow('Total', _money(total), bold: true, color: AppTheme.primaryBlue),
+        // The logo blue is too dark on the dark sheet: RideUi.accent lightens it there.
+        _billRow('Total'.tr, _money(total), bold: true, color: RideUi.accent(ctx)),
         const SizedBox(height: 18),
         SizedBox(width: double.infinity, child: ElevatedButton(
           onPressed: () => Navigator.pop(ctx),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppTheme.primaryBlue,
             padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Rate your trip',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+          child: Text('Rate your trip'.tr,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
         )),
       ])),
     ),

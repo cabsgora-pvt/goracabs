@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../l10n/l10n.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 
 const _red = Color(0xFFD32F2F);
@@ -39,7 +40,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     try {
       res = await ApiService.getAccountRequests();
     } catch (_) {
-      res = const {'error': 'Could not reach Gora. Check your connection and try again.'};
+      res = {'error': 'Could not reach Gora. Check your connection and try again.'.tr};
     }
     if (!mounted) return;
     setState(() {
@@ -54,7 +55,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
             .toList();
         if (_reason != null && !_reasons.contains(_reason)) _reason = null;
       } else {
-        _loadError = (res['error'] ?? 'Could not load this page').toString();
+        _loadError = (res['error'] ?? 'Could not load this page'.tr).toString();
       }
     });
   }
@@ -97,17 +98,17 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
       context: context,
       builder: (dctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Delete your account?', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: const Text(
-          'Your request goes to our team for review. Once it is approved your account is closed and '
-          'you are signed out of the app.\n\nYour ride and payment history is kept for our records.',
+        title: Text('Delete your account?'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
+        content: Text(
+          'Your request goes to our team for review. Once it is approved your account is closed and you are signed out of the app.\n\nYour ride and payment history is kept for our records.'
+              .tr,
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Cancel'.tr)),
           ElevatedButton(
             onPressed: () => Navigator.pop(dctx, true),
             style: ElevatedButton.styleFrom(backgroundColor: _red, foregroundColor: Colors.white),
-            child: const Text('Yes, request deletion'),
+            child: Text('Yes, request deletion'.tr),
           ),
         ],
       ),
@@ -118,7 +119,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     try {
       res = await ApiService.requestAccountDeletion(reason, _note.text.trim());
     } catch (_) {
-      res = const {'error': 'Could not reach Gora. Check your connection and try again.'};
+      res = {'error': 'Could not reach Gora. Check your connection and try again.'.tr};
     }
     if (!mounted) return;
     if (res['success'] == true && res['request'] is Map) {
@@ -129,10 +130,11 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
         _note.clear();
         _reason = null;
       });
-      _snack('Deletion request sent', ok: true);
+      _snack('Deletion request sent'.tr, ok: true);
     } else {
       setState(() => _busy = false);
-      _snack((res['error'] ?? 'Could not send the request. Please try again.').toString(), ok: false);
+      // The server's own words ("Please choose a reason" …), in Hindi when known.
+      _snack((res['error'] ?? 'Could not send the request. Please try again.').toString().tr, ok: false);
     }
   }
 
@@ -143,7 +145,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     try {
       res = await ApiService.withdrawAccountRequest(id);
     } catch (_) {
-      res = const {'error': 'Could not reach Gora. Check your connection and try again.'};
+      res = {'error': 'Could not reach Gora. Check your connection and try again.'.tr};
     }
     if (!mounted) return;
     if (res['success'] == true) {
@@ -151,10 +153,10 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
         _busy = false;
         _requests = _requests.map((r) => r['id'] == id ? {...r, 'status': 'cancelled'} : r).toList();
       });
-      _snack('Request withdrawn. Your account stays active.', ok: true);
+      _snack('Request withdrawn. Your account stays active.'.tr, ok: true);
     } else {
       setState(() => _busy = false);
-      _snack((res['error'] ?? 'Could not withdraw the request. Please try again.').toString(), ok: false);
+      _snack((res['error'] ?? 'Could not withdraw the request. Please try again.'.tr).toString(), ok: false);
     }
   }
 
@@ -167,7 +169,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
       appBar: AppBar(
         elevation: 0,
         backgroundColor: RideUi.surface(context),
-        title: Text('Delete account', style: RideUi.title(context, size: 18)),
+        title: Text('Delete account'.tr, style: RideUi.title(context, size: 18)),
         centerTitle: false,
       ),
       body: _loading
@@ -217,22 +219,22 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           Row(children: [
             const Icon(Icons.hourglass_top_rounded, color: Color(0xFFB45309), size: 22),
             const SizedBox(width: 8),
-            Expanded(child: Text('Deletion requested', style: RideUi.title(context, size: 16))),
+            Expanded(child: Text('Deletion requested'.tr, style: RideUi.title(context, size: 16))),
           ]),
           const SizedBox(height: 8),
           Text(
             on.isNotEmpty
-                ? 'Deletion requested on $on — our team will review it'
-                : 'Deletion requested — our team will review it',
+                ? 'Deletion requested on {date} — our team will review it'.trf({'date': on})
+                : 'Deletion requested — our team will review it'.tr,
             style: RideUi.body(context, size: 14, weight: FontWeight.w600).copyWith(height: 1.35),
           ),
           if (reason.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text('Reason: $reason', style: RideUi.caption(context, size: 13)),
+            Text('Reason: {reason}'.trf({'reason': reason.tr}), style: RideUi.caption(context, size: 13)),
           ],
           const SizedBox(height: 10),
           Text(
-            'You can keep using Gora until then. Changed your mind? Withdraw the request and your account stays as it is.',
+            'You can keep using Gora until then. Changed your mind? Withdraw the request and your account stays as it is.'.tr,
             style: RideUi.caption(context, size: 12.5).copyWith(height: 1.35),
           ),
         ]),
@@ -245,7 +247,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           icon: _busy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.undo_rounded, size: 18),
-          label: const Text('Withdraw request'),
+          label: Text('Withdraw request'.tr),
           style: OutlinedButton.styleFrom(
             foregroundColor: RideUi.accent(context),
             padding: const EdgeInsets.symmetric(vertical: 13),
@@ -264,20 +266,22 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
   List<Widget> _formView() {
     final rejected = _lastRejected;
     return [
-      Text('We are sorry to see you go', style: RideUi.title(context, size: 20)),
+      Text('We are sorry to see you go'.tr, style: RideUi.title(context, size: 20)),
       const SizedBox(height: 6),
-      Text('Tell us why you want to delete your account. Our team reviews every request.',
+      Text('Tell us why you want to delete your account. Our team reviews every request.'.tr,
           style: RideUi.caption(context, size: 13.5).copyWith(height: 1.35)),
       if (rejected != null) ...[
         const SizedBox(height: 14),
         NoticeRow(
-          'Your request of ${_date(rejected['createdAt'])} was declined'
-          '${(rejected['adminNote'] ?? '').toString().isNotEmpty ? ': ${rejected['adminNote']}' : '.'}',
+          (rejected['adminNote'] ?? '').toString().isNotEmpty
+              ? 'Your request of {date} was declined: {note}'
+                  .trf({'date': _date(rejected['createdAt']), 'note': rejected['adminNote']})
+              : 'Your request of {date} was declined.'.trf({'date': _date(rejected['createdAt'])}),
           tone: NoticeTone.warning,
         ),
       ],
       const SizedBox(height: 20),
-      const RideSectionTitle('Why are you leaving?', size: 16),
+      RideSectionTitle('Why are you leaving?'.tr, size: 16),
       const SizedBox(height: 10),
       RideTile(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -289,7 +293,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
         ]),
       ),
       const SizedBox(height: 18),
-      Text('Anything else? (optional)', style: RideUi.caption(context, size: 12.5)),
+      Text('Anything else? (optional)'.tr, style: RideUi.caption(context, size: 12.5)),
       const SizedBox(height: 6),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -301,7 +305,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           maxLines: 5,
           maxLength: 500,
           textCapitalization: TextCapitalization.sentences,
-          decoration: RideUi.bareInput(context, 'Tell us more so we can improve', vertical: 10)
+          decoration: RideUi.bareInput(context, 'Tell us more so we can improve'.tr, vertical: 10)
               .copyWith(counterText: ''),
           style: RideUi.body(context, size: 14.5, weight: FontWeight.w500),
         ),
@@ -326,7 +330,9 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
                 size: 22, color: selected ? RideUi.accent(context) : RideUi.muted(context)),
             const SizedBox(width: 14),
             Expanded(
-              child: Text(reason,
+              // The server's reasons are English; shown in Hindi when known,
+              // and sent back unchanged.
+              child: Text(reason.tr,
                   style: RideUi.body(context, size: 14.5, weight: selected ? FontWeight.w800 : FontWeight.w600)),
             ),
           ]),
@@ -339,12 +345,12 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
   Widget _whatHappens() => Padding(
         padding: const EdgeInsets.only(left: 2),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('What happens next', style: RideUi.body(context, size: 15, weight: FontWeight.w800)),
+          Text('What happens next'.tr, style: RideUi.body(context, size: 15, weight: FontWeight.w800)),
           const SizedBox(height: 6),
-          const InfoLine(Icons.fact_check_outlined, 'Our team reviews your request'),
-          const InfoLine(Icons.logout_rounded, 'Once approved, your account is closed and you are signed out'),
-          const InfoLine(Icons.receipt_long_outlined, 'Your ride and payment history is kept for our records'),
-          const InfoLine(Icons.undo_rounded, 'You can withdraw the request while it is under review'),
+          InfoLine(Icons.fact_check_outlined, 'Our team reviews your request'.tr),
+          InfoLine(Icons.logout_rounded, 'Once approved, your account is closed and you are signed out'.tr),
+          InfoLine(Icons.receipt_long_outlined, 'Your ride and payment history is kept for our records'.tr),
+          InfoLine(Icons.undo_rounded, 'You can withdraw the request while it is under review'.tr),
         ]),
       );
 
@@ -359,8 +365,8 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             child: PrimaryRideButton(
               label: _busy
-                  ? 'Sending…'
-                  : (_reason == null ? 'Choose a reason' : 'Request account deletion'),
+                  ? 'Sending…'.tr
+                  : (_reason == null ? 'Choose a reason'.tr : 'Request account deletion'.tr),
               icon: Icons.delete_outline_rounded,
               color: _red,
               onPressed: _busy || _reason == null ? null : _submit,

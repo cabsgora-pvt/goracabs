@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service.dart';
+import '../widgets/premium.dart';
+import '../widgets/ride_ui/ride_tokens.dart';
 
 // In-ride chat between the rider and the assigned driver. Polls every 3s.
 // Includes ready-made quick replies (like Ola/Rapido).
@@ -112,11 +115,11 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
         setState(() => _messages = _messages.where((m) => !(m['createdAt'] == '' && m['text'] == t)).toList());
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
           res['code'] == 'CHAT_CLOSED'
-              ? 'Chat is closed — it is open only while your ride is live.'
+              ? 'Chat is closed — it is open only while your ride is live.'.tr
               // 429: a burst of messages. Not a fault — wait and send again.
               : res['code'] == 'RATE_LIMITED' || res['httpStatus'] == 429
-                  ? 'You are sending messages too fast. Please wait a moment and try again.'
-                  : 'Message not sent: ${res['error']}')));
+                  ? 'You are sending messages too fast. Please wait a moment and try again.'.tr
+                  : 'Message not sent: {error}'.trf({'error': res['error']}))));
       }
     } catch (_) {}
     if (mounted) setState(() => _sending = false);
@@ -125,16 +128,17 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F5F9),
+      backgroundColor: Premium.page(context),
       appBar: AppBar(
         backgroundColor: _brand,
         foregroundColor: Colors.white,
-        title: Text(widget.otherName, style: const TextStyle(fontWeight: FontWeight.w700)),
+        // The default name is ours to translate; a real driver's name is not.
+        title: Text(widget.otherName == 'Driver' ? 'Driver'.tr : widget.otherName, style: const TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: Column(children: [
         Expanded(
           child: _messages.isEmpty
-              ? Center(child: Text('Say hi to ${widget.otherName} 👋', style: TextStyle(color: Colors.grey[500])))
+              ? Center(child: Text('Say hi to {name} 👋'.trf({'name': widget.otherName == 'Driver' ? 'Driver'.tr : widget.otherName}), style: TextStyle(color: RideUi.muted(context))))
               : ListView.builder(
                   controller: _scroll,
                   padding: const EdgeInsets.all(12),
@@ -150,24 +154,26 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             itemCount: _quickReplies.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
+            // The rider sends the reply as they read it (in their language),
+            // the same as text they type themselves.
             itemBuilder: (_, i) => GestureDetector(
-              onTap: () => _send(_quickReplies[i]),
+              onTap: () => _send(_quickReplies[i].tr),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: RideUi.surface(context),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: _brand.withOpacity(0.3)),
+                  border: Border.all(color: RideUi.accent(context).withOpacity(0.3)),
                 ),
-                child: Text(_quickReplies[i], style: const TextStyle(fontSize: 12.5, color: _brand, fontWeight: FontWeight.w600)),
+                child: Text(_quickReplies[i].tr, style: TextStyle(fontSize: 12.5, color: RideUi.accent(context), fontWeight: FontWeight.w600)),
               ),
             ),
           ),
         ),
         // Input
         Container(
-          color: Colors.white,
+          color: RideUi.surface(context),
           padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.of(context).padding.bottom + 8),
           child: Row(children: [
             Expanded(
@@ -176,9 +182,9 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
                 textInputAction: TextInputAction.send,
                 onSubmitted: _send,
                 decoration: InputDecoration(
-                  hintText: 'Type a message…',
+                  hintText: 'Type a message…'.tr,
                   filled: true,
-                  fillColor: const Color(0xFFF0F2F6),
+                  fillColor: RideUi.tile(context),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                 ),
@@ -204,7 +210,7 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
         decoration: BoxDecoration(
-          color: mine ? _brand : Colors.white,
+          color: mine ? _brand : RideUi.surface(context),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(14),
             topRight: const Radius.circular(14),
@@ -214,7 +220,7 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4)],
         ),
         child: Text(m['text']?.toString() ?? '',
-            style: TextStyle(color: mine ? Colors.white : const Color(0xFF1A1A1A), fontSize: 14)),
+            style: TextStyle(color: mine ? Colors.white : RideUi.ink(context), fontSize: 14)),
       ),
     );
   }

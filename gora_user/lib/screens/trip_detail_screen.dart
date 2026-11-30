@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import '../config/app_config.dart';
+import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import '../utils/receipt.dart';
 import '../utils/trip_map.dart';
 import '../widgets/ride_service_panels.dart';
+import '../widgets/ride_ui/ride_ui.dart';
 import '../utils/map_markers.dart';
 import 'invoice_screen.dart';
 import 'rating_screen.dart';
 import 'support_screen.dart';
+import '../utils/map_styles.dart';
 
 // Unified trip detail page — works for taxi, bike, cab, rental, outstation.
 // Shows route map, driver card, car image, full fare breakdown + service-specific extras.
@@ -35,13 +38,13 @@ class TripDetailScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Trip Details', style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.bold)),
+        title: Text('Trip Details'.tr, style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.bold)),
         elevation: 0,
         leading: IconButton(icon: Icon(Icons.arrow_back, color: Theme.of(context).colorScheme.onSurface), onPressed: () => Navigator.pop(context)),
         actions: [
           IconButton(
             icon: Icon(Icons.share_outlined, color: Theme.of(context).colorScheme.onSurface),
-            onPressed: () => Share.share(_receiptText(), subject: 'Your Gora Cabs receipt'),
+            onPressed: () => Share.share(_receiptText(), subject: 'Your Gora Cabs receipt'.tr),
           ),
         ],
       ),
@@ -50,7 +53,7 @@ class TripDetailScreen extends StatelessWidget {
         if (center != null)
           SizedBox(
             height: 200,
-            child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(
+            child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(style: mapStyleFor(context), 
               initialCameraPosition: CameraPosition(target: center, zoom: 12),
               onMapCreated: (c) {
                 final b = m.bounds;
@@ -72,77 +75,94 @@ class TripDetailScreen extends StatelessWidget {
 
         // Service badge + status + date
         // The date takes what the badge leaves and wraps, rather than overflow
-        // with a long label ("OUTSTATION · One Way") at a large text size.
+        // with a long label ("OUTSTATION · One Way") at a large text size. The
+        // badge may take up to 3/5 of the row and ellipsizes past that (a
+        // Hindi label is longer).
         _card(context, Row(children: [
-          _badge(_serviceLabel(), _serviceColor()),
+          Flexible(flex: 3, child: _badge(context, _serviceLabel(), _serviceColor(context))),
           const SizedBox(width: 12),
-          Expanded(child: Text(ride['date']?.toString() ?? '', textAlign: TextAlign.right,
-            style: TextStyle(fontSize: 12, color: Colors.grey[600]))),
+          Expanded(flex: 2, child: Text(ride['date']?.toString() ?? '', textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 12, color: RideUi.muted(context)))),
         ])),
 
         // Route
         _card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _locRow(context, Icons.radio_button_checked, Colors.green, 'PICKUP', from),
+          _locRow(context, Icons.radio_button_checked, Colors.green, 'PICKUP'.tr, from),
           for (final (i, s) in receipt.stops.indexed) ...[
             const Padding(padding: EdgeInsets.only(left: 9), child: SizedBox(height: 14, child: VerticalDivider(width: 2, thickness: 2))),
-            _locRow(context, Icons.more_vert, Colors.orange, 'STOP ${i + 1}', s),
+            _locRow(context, Icons.more_vert, Colors.orange, 'STOP {n}'.trf({'n': i + 1}), s),
           ],
           if (to.isNotEmpty) ...[
             const Padding(padding: EdgeInsets.only(left: 9), child: SizedBox(height: 18, child: VerticalDivider(width: 2, thickness: 2))),
-            _locRow(context, Icons.location_on, Colors.red, 'DROP', to),
+            _locRow(context, Icons.location_on, Colors.red, 'DROP'.tr, to),
           ],
         ])),
 
         // Cancelled: who and why
         if (receipt.isCancelled)
           _card(context, Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Icon(Icons.cancel_outlined, color: Color(0xFFB91C1C), size: 20),
+            Icon(Icons.cancel_outlined, color: _cancelRed(context), size: 20),
             const SizedBox(width: 10),
-            Expanded(child: Text(receipt.cancellationLine,
+            Expanded(child: Text(_cancellationLine(receipt),
                 key: const ValueKey('trip-cancel-line'),
                 style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
           ])),
 
-        // Driver + car
+        // Driver + car — the full driver card (photo, name, rating, trips,
+        // vehicle, plate); a tap opens every detail.
         if (ride['driver'] != null && ride['driver'] != '—')
-          _card(context, Row(children: [
-            CircleAvatar(radius: 26, backgroundColor: AppTheme.primaryBlue.withOpacity(0.1),
-              backgroundImage: driverPic.isNotEmpty ? NetworkImage(driverPic) : null,
-              child: driverPic.isEmpty ? Text((ride['driver'] as String).isNotEmpty ? (ride['driver'] as String)[0].toUpperCase() : 'D',
-                style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryBlue, fontSize: 18)) : null),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(ride['driver']?.toString() ?? 'Driver', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 2),
-              Text([ride['driverVehicleModel'], ride['driverVehicleNumber']].where((s) => (s as String?)?.isNotEmpty == true).join(' • '),
-                style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-              if (_d(ride['driverRatingVal']) > 0) Row(children: [
-                const Icon(Icons.star, size: 14, color: Colors.amber), const SizedBox(width: 2),
-                Text(_d(ride['driverRatingVal']).toStringAsFixed(1), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-              ]),
-            ])),
-            if (carImgUrl.isNotEmpty) SizedBox(width: 80, height: 54, child: Image.network(carImgUrl, fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const Icon(Icons.directions_car, size: 40, color: Colors.grey))),
-          ])),
+          Builder(builder: (context) {
+            final info = ride['driverInfo'] is Map
+                ? Map<String, dynamic>.from(ride['driverInfo'] as Map)
+                : <String, dynamic>{
+                    'name': ride['driver'],
+                    'vehicleModel': ride['driverVehicleModel'],
+                    'vehicleNumber': ride['driverVehicleNumber'],
+                    'rating': ride['driverRatingVal'],
+                  };
+            final d = DriverDetails.fromApi(info,
+                ride: {'service': _service, 'vehicleType': ride['vehicleType'], 'driverName': ride['driver']},
+                photoUrl: driverPic);
+            final car = carImgUrl.isEmpty
+                ? null
+                : Image.network(carImgUrl, fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => Icon(Icons.directions_car, size: 36, color: RideUi.muted(context)));
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: DriverInfoCard(
+                key: const ValueKey('trip-driver-card'),
+                name: d.name,
+                photoUrl: d.photoUrl,
+                rating: d.rating > 0 ? d.rating : null,
+                trips: d.trips,
+                vehicleType: d.vehicleType,
+                vehicleModel: d.modelLine,
+                plate: d.plate,
+                stats: d.drivesYourCar ? 'Drove your car'.tr : d.onGoraSince,
+                vehicleImage: d.drivesYourCar ? null : car,
+                onTap: () => showDriverDetails(context, d, vehicleImage: d.drivesYourCar ? null : car),
+              ),
+            );
+          }),
 
         // Fare breakdown
         _card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Fare Breakdown', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          Text('Fare Breakdown'.tr, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
           const SizedBox(height: 12),
           ..._fareRows(context, receipt),
         ])),
 
         // Same actions as the trip's row in "Your trips"
         _card(context, Wrap(spacing: 8, runSpacing: 8, children: [
-          _action(context, const ValueKey('trip-help'), Icons.support_agent, 'Help with this trip', () =>
+          _action(context, const ValueKey('trip-help'), Icons.support_agent, 'Help with this trip'.tr, () =>
               Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportScreen()))),
           if (!receipt.isCancelled)
-            _action(context, const ValueKey('trip-invoice'), Icons.receipt_long_outlined, 'Invoice', () =>
+            _action(context, const ValueKey('trip-invoice'), Icons.receipt_long_outlined, 'Invoice'.tr, () =>
                 Navigator.push(context, MaterialPageRoute(builder: (_) => InvoiceScreen(ride: ride)))),
           if (_canRate)
-            _action(context, const ValueKey('trip-rate'), Icons.star_border_rounded, 'Rate', () =>
+            _action(context, const ValueKey('trip-rate'), Icons.star_border_rounded, 'Rate'.tr, () =>
                 Navigator.push(context, MaterialPageRoute(builder: (_) => RatingScreen(
-                  driverName: (ride['driver'] ?? 'Driver').toString(),
+                  driverName: (ride['driver'] ?? 'Driver'.tr).toString(),
                   vehicleName: (ride['vehicle'] ?? '').toString(),
                   selectedTip: 0,
                   rideId: (ride['id'] ?? '').toString().isEmpty ? null : ride['id'].toString(),
@@ -187,24 +207,24 @@ class TripDetailScreen extends StatelessWidget {
   List<Widget> _fareRows(BuildContext context, TripReceipt receipt) {
     final rows = <Widget>[];
     final base = _n(ride['baseFare'] ?? ride['fare']);
-    rows.add(_fareRow(context, 'Base fare', '₹$base'));
+    rows.add(_fareRow(context, 'Base fare'.tr, '₹$base'));
 
     if (_service == 'rental') {
-      rows.add(_fareRow(context, 'Package', '${_n(ride['packageHours'])} hr / ${_n(ride['packageKm'])} km'));
+      rows.add(_fareRow(context, 'Package'.tr, '{h} hr / {km} km'.trf({'h': _n(ride['packageHours']), 'km': _n(ride['packageKm'])})));
       if (_d(ride['actualHours']) > 0 || _d(ride['actualKm']) > 0)
-        rows.add(_fareRow(context, 'Used', '${_d(ride['actualHours']).toStringAsFixed(1)} hr / ${_d(ride['actualKm']).toStringAsFixed(1)} km'));
-      if (_n(ride['extraHoursCharge']) > 0) rows.add(_fareRow(context, 'Extra hours', '₹${_n(ride['extraHoursCharge'])}', color: Colors.orange));
-      if (_n(ride['extraKmCharge']) > 0) rows.add(_fareRow(context, 'Extra km', '₹${_n(ride['extraKmCharge'])}', color: Colors.orange));
-      if (_n(ride['nightChargeRental']) > 0) rows.add(_fareRow(context, 'Night charge', '₹${_n(ride['nightChargeRental'])}'));
+        rows.add(_fareRow(context, 'Used'.tr, '{h} hr / {km} km'.trf({'h': _d(ride['actualHours']).toStringAsFixed(1), 'km': _d(ride['actualKm']).toStringAsFixed(1)})));
+      if (_n(ride['extraHoursCharge']) > 0) rows.add(_fareRow(context, 'Extra hours'.tr, '₹${_n(ride['extraHoursCharge'])}', color: Colors.orange));
+      if (_n(ride['extraKmCharge']) > 0) rows.add(_fareRow(context, 'Extra km'.tr, '₹${_n(ride['extraKmCharge'])}', color: Colors.orange));
+      if (_n(ride['nightChargeRental']) > 0) rows.add(_fareRow(context, 'Night charge'.tr, '₹${_n(ride['nightChargeRental'])}'));
     } else if (_service == 'outstation') {
-      rows.add(_fareRow(context, 'Trip type', ride['tripType'] == 'round_trip' ? 'Round Trip' : 'One Way'));
-      if (_n(ride['numPassengers']) > 0) rows.add(_fareRow(context, 'Passengers', '${_n(ride['numPassengers'])}'));
-      rows.add(_fareRow(context, 'Distance', '${_d(ride['distance']).toStringAsFixed(0)} km'));
-      if (_n(ride['nightHaltCharge']) > 0) rows.add(_fareRow(context, 'Night halt', '₹${_n(ride['nightHaltCharge'])}', color: Colors.orange));
-      if (_n(ride['emptyReturnCharge']) > 0) rows.add(_fareRow(context, 'Empty return', '₹${_n(ride['emptyReturnCharge'])}', color: Colors.orange));
+      rows.add(_fareRow(context, 'Trip type'.tr, ride['tripType'] == 'round_trip' ? 'Round Trip'.tr : 'One Way'.tr));
+      if (_n(ride['numPassengers']) > 0) rows.add(_fareRow(context, 'Passengers'.tr, '${_n(ride['numPassengers'])}'));
+      rows.add(_fareRow(context, 'Distance'.tr, '{km} km'.trf({'km': _d(ride['distance']).toStringAsFixed(0)})));
+      if (_n(ride['nightHaltCharge']) > 0) rows.add(_fareRow(context, 'Night halt'.tr, '₹${_n(ride['nightHaltCharge'])}', color: Colors.orange));
+      if (_n(ride['emptyReturnCharge']) > 0) rows.add(_fareRow(context, 'Empty return'.tr, '₹${_n(ride['emptyReturnCharge'])}', color: Colors.orange));
       // Always shown for outstation, even at ₹0. Paid to the driver directly,
       // so it sits outside the fare and is added to the total below.
-      rows.add(_fareRow(context, 'Tolls (paid to driver)', '₹${_n(ride['tollCharge'])}'));
+      rows.add(_fareRow(context, 'Tolls (paid to driver)'.tr, '₹${_n(ride['tollCharge'])}'));
       if (tollsOf(ride).isNotEmpty) {
         final id = (ride['id'] ?? '').toString();
         rows.add(Padding(
@@ -213,58 +233,88 @@ class TripDetailScreen extends StatelessWidget {
         ));
       }
     } else if (_service == 'hire_driver') {
-      rows.add(_fareRow(context, 'Transmission', ride['transmission'] == 'automatic' ? 'Automatic' : 'Manual'));
-      rows.add(_fareRow(context, 'Duration', '${_n(ride['hireTotalHours'])} hr'));
-      rows.add(_fareRow(context, 'Rate', '₹${_n(ride['hirePerHour'])}/hr'));
+      rows.add(_fareRow(context, 'Transmission'.tr, ride['transmission'] == 'automatic' ? 'Automatic'.tr : 'Manual'.tr));
+      rows.add(_fareRow(context, 'Duration'.tr, '{h} hr'.trf({'h': _n(ride['hireTotalHours'])})));
+      rows.add(_fareRow(context, 'Rate'.tr, '₹{n}/hr'.trf({'n': _n(ride['hirePerHour'])})));
       final s = _fmtDt(ride['hireStartAt']?.toString() ?? ''), e = _fmtDt(ride['hireEndAt']?.toString() ?? '');
-      if (s.isNotEmpty || e.isNotEmpty) rows.add(_fareRow(context, 'Schedule', '$s → $e'));
+      if (s.isNotEmpty || e.isNotEmpty) rows.add(_fareRow(context, 'Schedule'.tr, '$s → $e'));
     } else if (_service == 'delivery') {
-      rows.add(_fareRow(context, 'Item', (ride['itemType'] ?? 'Parcel').toString()));
-      if (_d(ride['weightKg']) > 0) rows.add(_fareRow(context, 'Weight', '${_d(ride['weightKg']).toStringAsFixed(0)} kg'));
-      if ((ride['packageSize'] ?? '').toString().isNotEmpty) rows.add(_fareRow(context, 'Size', ride['packageSize'].toString()));
-      rows.add(_fareRow(context, 'Sender', (ride['senderName'] ?? '').toString()));
-      rows.add(_fareRow(context, 'Receiver', (ride['receiverName'] ?? '').toString()));
-      if ((ride['isFragile'] as bool?) ?? false) rows.add(_fareRow(context, 'Handling', 'Fragile', color: Colors.orange));
-      if (_n(ride['codAmount']) > 0) rows.add(_fareRow(context, 'COD collected', '₹${_n(ride['codAmount'])}', color: Colors.orange));
-      rows.add(_fareRow(context, 'Distance', '${_d(ride['distance']).toStringAsFixed(1)} km'));
+      rows.add(_fareRow(context, 'Item'.tr, (ride['itemType'] ?? 'Parcel').toString().tr));
+      if (_d(ride['weightKg']) > 0) rows.add(_fareRow(context, 'Weight'.tr, '{n} kg'.trf({'n': _d(ride['weightKg']).toStringAsFixed(0)})));
+      if ((ride['packageSize'] ?? '').toString().isNotEmpty) rows.add(_fareRow(context, 'Size'.tr, ride['packageSize'].toString().tr));
+      rows.add(_fareRow(context, 'Sender'.tr, (ride['senderName'] ?? '').toString()));
+      rows.add(_fareRow(context, 'Receiver'.tr, (ride['receiverName'] ?? '').toString()));
+      if ((ride['isFragile'] as bool?) ?? false) rows.add(_fareRow(context, 'Handling'.tr, 'Fragile'.tr, color: Colors.orange));
+      if (_n(ride['codAmount']) > 0) rows.add(_fareRow(context, 'COD collected'.tr, '₹${_n(ride['codAmount'])}', color: Colors.orange));
+      rows.add(_fareRow(context, 'Distance'.tr, '{km} km'.trf({'km': _d(ride['distance']).toStringAsFixed(1)})));
     } else {
-      rows.add(_fareRow(context, 'Distance', '${_d(ride['distance']).toStringAsFixed(1)} km'));
+      rows.add(_fareRow(context, 'Distance'.tr, '{km} km'.trf({'km': _d(ride['distance']).toStringAsFixed(1)})));
     }
 
-    if (receipt.waiting > 0) rows.add(_fareRow(context, 'Waiting charge', '₹${receipt.waiting}'));
-    if (_n(ride['tip']) > 0) rows.add(_fareRow(context, 'Tip', '₹${_n(ride['tip'])}', color: Colors.green));
+    if (receipt.waiting > 0) rows.add(_fareRow(context, 'Waiting charge'.tr, '₹${receipt.waiting}'));
+    if (_n(ride['tip']) > 0) rows.add(_fareRow(context, 'Tip'.tr, '₹${_n(ride['tip'])}', color: Colors.green));
     if (receipt.couponDiscount > 0) {
       final code = receipt.couponCode.isEmpty ? '' : ' (${receipt.couponCode})';
       // A rental's fare already has the coupon off: shown, not subtracted again.
       rows.add(receipt.couponOff > 0
-          ? _fareRow(context, 'Coupon$code', '-₹${receipt.couponOff}', color: Colors.green)
-          : _fareRow(context, 'Coupon$code (included)', '₹${receipt.couponDiscount}', color: Colors.green));
+          ? _fareRow(context, '${'Coupon'.tr}$code', '-₹${receipt.couponOff}', color: Colors.green)
+          : _fareRow(context, '${'Coupon'.tr}$code ${'(included)'.tr}', '₹${receipt.couponDiscount}', color: Colors.green));
     }
     if (receipt.isCancelled && receipt.cancellationFee > 0) {
-      rows.add(_fareRow(context, 'Cancellation fee', '₹${receipt.cancellationFee}', color: Colors.orange));
+      rows.add(_fareRow(context, 'Cancellation fee'.tr, '₹${receipt.cancellationFee}', color: Colors.orange));
     }
     rows.add(const Divider(height: 20));
-    rows.add(_fareRow(context, receipt.totalLabel(), '₹${receipt.totalValue}', bold: true,
-        color: receipt.isCancelled ? const Color(0xFFB91C1C) : AppTheme.primaryBlue));
+    rows.add(_fareRow(context, receipt.totalLabel().tr, '₹${receipt.totalValue}', bold: true,
+        color: receipt.isCancelled ? _cancelRed(context) : RideUi.accent(context)));
     rows.add(const SizedBox(height: 4));
-    rows.add(Text('Payment: ${TripReceipt.paymentLine((ride['paymentMode'] ?? 'Cash').toString(), receipt.paymentStatus)}',
-        style: TextStyle(fontSize: 12, color: Colors.grey[600])));
+    rows.add(Text('Payment: {line}'.trf({'line': _paymentLine(receipt)}),
+        style: TextStyle(fontSize: 12, color: RideUi.muted(context))));
     return rows;
   }
 
   String _serviceLabel() {
     switch (_service) {
-      case 'rental': return 'RENTAL · ${_n(ride['packageHours'])}hr';
-      case 'outstation': return 'OUTSTATION · ${ride['tripType'] == 'round_trip' ? 'Round' : 'One Way'}';
-      case 'hire_driver': return 'HIRE DRIVER · ${_n(ride['hireTotalHours'])}hr';
-      case 'delivery': return 'PARCEL · ${(ride['itemType'] ?? '').toString()}';
-      default: return (ride['vehicle'] ?? 'TAXI').toString().toUpperCase();
+      case 'rental': return 'RENTAL · {h}hr'.trf({'h': _n(ride['packageHours'])});
+      case 'outstation': return ride['tripType'] == 'round_trip' ? 'OUTSTATION · Round'.tr : 'OUTSTATION · One Way'.tr;
+      case 'hire_driver': return 'HIRE DRIVER · {h}hr'.trf({'h': _n(ride['hireTotalHours'])});
+      case 'delivery': return 'PARCEL · {item}'.trf({'item': (ride['itemType'] ?? '').toString().tr});
+      default: return (ride['vehicle'] ?? 'TAXI'.tr).toString().toUpperCase();
     }
   }
-  Color _serviceColor() => _service == 'outstation' ? Colors.orange
-      : _service == 'rental' ? Colors.purple
-      : _service == 'hire_driver' ? Colors.indigo
-      : _service == 'delivery' ? Colors.teal : AppTheme.primaryBlue;
+  /// The badge colour; on the dark theme the darker hues are lifted so the
+  /// badge text stays readable on the navy card.
+  Color _serviceColor(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return _service == 'outstation' ? Colors.orange
+        : _service == 'rental' ? (dark ? Colors.purple.shade200 : Colors.purple)
+        : _service == 'hire_driver' ? (dark ? Colors.indigo.shade200 : Colors.indigo)
+        : _service == 'delivery' ? (dark ? Colors.teal.shade200 : Colors.teal) : RideUi.accent(context);
+  }
+
+  static Color _cancelRed(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
+
+  /// [TripReceipt.cancellationLine] in the rider's language (the same text in
+  /// English): who cancelled, then the reason (a known reason is translated).
+  static String _cancellationLine(TripReceipt r) {
+    if (!r.isCancelled) return '';
+    final head = switch (r.cancelledBy) {
+      'rider' || 'user' => 'Cancelled by you'.tr,
+      'driver' => 'Cancelled by the driver'.tr,
+      'admin' || 'system' => 'Cancelled by Gora'.tr,
+      _ => 'Cancelled'.tr,
+    };
+    return r.cancellationReason.isEmpty ? head : '$head · ${r.cancellationReason.tr}';
+  }
+
+  /// [TripReceipt.paymentLine] in the rider's language: "CASH · Paid".
+  String _paymentLine(TripReceipt receipt) {
+    final mode = TripReceipt.paymentLine((ride['paymentMode'] ?? 'Cash').toString(), '');
+    final p = receipt.paymentStatus.trim().toLowerCase();
+    if (p == 'paid') return '${mode.tr} · ${'Paid'.tr}';
+    if (p == 'pending') return '${mode.tr} · ${'Pending'.tr}';
+    return mode.tr;
+  }
 
   String _fmtDt(String iso) {
     if (iso.isEmpty) return '';
@@ -281,32 +331,32 @@ class TripDetailScreen extends StatelessWidget {
     final receipt = TripReceipt.from(ride);
     final id = (ride['id'] ?? '').toString();
     final lines = <String>[
-      'Gora Cabs — ${_serviceLabel()}',
+      'Gora Cabs — {service}'.trf({'service': _serviceLabel()}),
       if ((ride['date'] ?? '').toString().isNotEmpty) (ride['date']).toString(),
       '',
-      'From: $from',
-      for (final (i, s) in receipt.stops.indexed) 'Stop ${i + 1}: $s',
-      if (to.isNotEmpty) 'To: $to',
-      if (driver != null && driver.isNotEmpty && driver != '—') 'Driver: $driver',
-      if (receipt.isCancelled) receipt.cancellationLine,
+      'From: {a}'.trf({'a': from}),
+      for (final (i, s) in receipt.stops.indexed) 'Stop {n}: {a}'.trf({'n': i + 1, 'a': s}),
+      if (to.isNotEmpty) 'To: {a}'.trf({'a': to}),
+      if (driver != null && driver.isNotEmpty && driver != '—') 'Driver: {name}'.trf({'name': driver}),
+      if (receipt.isCancelled) _cancellationLine(receipt),
       '',
-      if (receipt.waiting > 0) 'Waiting charge: ₹${receipt.waiting}',
-      if (receipt.couponOff > 0) 'Coupon: -₹${receipt.couponOff}',
-      '${receipt.totalLabel()}: ₹${receipt.totalValue}',
-      'Payment: ${TripReceipt.paymentLine((ride['paymentMode'] ?? 'Cash').toString(), receipt.paymentStatus)}',
-      if (id.isNotEmpty) 'Ride ID: $id',
+      if (receipt.waiting > 0) 'Waiting charge: ₹{n}'.trf({'n': receipt.waiting}),
+      if (receipt.couponOff > 0) 'Coupon: -₹{n}'.trf({'n': receipt.couponOff}),
+      '${receipt.totalLabel().tr}: ₹${receipt.totalValue}',
+      'Payment: {line}'.trf({'line': _paymentLine(receipt)}),
+      if (id.isNotEmpty) 'Ride ID: {id}'.trf({'id': id}),
     ];
     return lines.join('\n');
   }
 
   Widget _card(BuildContext context, Widget child) => Container(
     margin: const EdgeInsets.fromLTRB(16, 12, 16, 0), padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.grey[100]!)),
+    decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: RideUi.divider(context))),
     child: child,
   );
-  Widget _badge(String t, Color c) => Container(
+  Widget _badge(BuildContext context, String t, Color c) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(color: c.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
+    decoration: BoxDecoration(color: c.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.2 : 0.12), borderRadius: BorderRadius.circular(8)),
     child: Text(t, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c, letterSpacing: 0.3)),
   );
   Widget _locRow(BuildContext context, IconData i, Color c, String label, String addr) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

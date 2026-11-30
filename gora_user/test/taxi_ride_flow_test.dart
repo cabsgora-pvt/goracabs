@@ -342,9 +342,13 @@ void main() {
       await advance(tester, const Duration(milliseconds: 600));
     }
 
-    Future<Map<String, dynamic>> bookAndReadBody(WidgetTester tester) async {
-      await tester.tap(find.text('Confirm Location'));
-      await advance(tester, const Duration(seconds: 1));
+    // [confirm]: tap "Confirm Location" first. A drop tapped in the list goes
+    // straight on to the vehicles once the pickup is a picked place.
+    Future<Map<String, dynamic>> bookAndReadBody(WidgetTester tester, {bool confirm = true}) async {
+      if (confirm) {
+        await tester.tap(find.text('Confirm Location'));
+        await advance(tester, const Duration(seconds: 1));
+      }
       await tester.tap(find.text('Choose Bike'));
       await advance(tester, const Duration(milliseconds: 600));
       await tester.tap(find.text('Confirm Pickup'));
@@ -368,7 +372,10 @@ void main() {
         await advance(tester, const Duration(milliseconds: 600));
         expect(find.text('Use current location'), findsNothing);
         await pickDrop(tester);
-        body = await bookAndReadBody(tester);
+        // The picked pickup + a tapped drop: on to the vehicle list, no Confirm.
+        expect(find.text('Confirm Location'), findsNothing);
+        expect(find.text('Choose Bike'), findsOneWidget);
+        body = await bookAndReadBody(tester, confirm: false);
       });
       expect(body['pickupLat'], 22.28);
       expect(body['pickupLng'], 70.76);

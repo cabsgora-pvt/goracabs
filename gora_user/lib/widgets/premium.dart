@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../l10n/l10n.dart';
 
 /// Shared building blocks for the account pages riders open most (wallet,
 /// profile, settings, support, trips, offers): one type scale, one card,
@@ -16,6 +17,11 @@ class Premium {
   static Color card(BuildContext c) => _dark(c) ? AppTheme.darkSurface : Colors.white;
   static Color page(BuildContext c) => _dark(c) ? AppTheme.darkBg : const Color(0xFFF5F7FB);
   static Color hairline(BuildContext c) => _dark(c) ? Colors.white10 : const Color(0xFFE8ECF3);
+  /// The brand blue for text, icons and links: the logo blue on light, a
+  /// lighter blue on dark (the logo blue is too dark to read on navy).
+  static Color accent(BuildContext c) => _dark(c) ? AppTheme.darkPrimary : AppTheme.primaryBlue;
+  /// A light tinted panel (info notes, tips) that stays a soft tint on dark.
+  static Color tint(BuildContext c, Color color) => color.withValues(alpha: _dark(c) ? 0.16 : 0.08);
 
   static const double radius = 20;
 
@@ -54,15 +60,17 @@ class Premium {
 
   /// Row text.
   static TextStyle body(BuildContext c, {double size = 14.5, FontWeight weight = FontWeight.w600, Color? color}) =>
-      TextStyle(fontSize: size, fontWeight: weight, color: color ?? ink(c));
+      AppTheme.text(TextStyle(fontSize: size, fontWeight: weight, color: color ?? ink(c)));
 
   /// Small muted labels.
   static TextStyle label(BuildContext c, {double size = 12.5, Color? color}) =>
-      TextStyle(fontSize: size, fontWeight: FontWeight.w500, color: color ?? muted(c), height: 1.3);
+      AppTheme.text(TextStyle(fontSize: size, fontWeight: FontWeight.w500, color: color ?? muted(c), height: 1.3));
 
   /// Uppercase, tracked overline ("AVAILABLE BALANCE").
   static TextStyle overline(BuildContext c, {Color? color}) => TextStyle(
-        fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4, color: color ?? muted(c));
+        fontSize: 11, fontWeight: FontWeight.w800,
+        // Tracking breaks Devanagari's joined letters apart, so none in Hindi.
+        letterSpacing: L10n.isHindi ? 0 : 1.4, color: color ?? muted(c));
 }
 
 /// A rounded card with a soft shadow.
@@ -107,7 +115,7 @@ class PremiumSection extends StatelessWidget {
         padding: padding,
         child: Row(children: [
           Expanded(child: Text(text.toUpperCase(), style: Premium.overline(context))),
-          if (trailing != null) trailing!,
+          ?trailing,
         ]),
       );
 }

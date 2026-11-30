@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import '../config/app_config.dart';
+import '../l10n/l10n.dart';
 import '../utils/duration_format.dart';
 import '../services/api_service.dart';
 import '../utils/vehicle_marker.dart';
@@ -22,7 +23,7 @@ import '../widgets/driver_waiting_timer.dart';
 import '../widgets/ride_service_panels.dart';
 import '../utils/ride_payable.dart';
 import '../utils/active_ride.dart';
-import '../utils/book_again.dart' show haversineMeters;
+import '../utils/geo.dart' show haversineMeters;
 import '../utils/driver_distance.dart';
 import '../widgets/booking_for.dart' show passengerLine;
 import '../widgets/rental_stops_panel.dart';
@@ -395,7 +396,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _sheetHandle(),
           if (changed) ...[
-            Text('Updated request — please check the new price',
+            Text('Updated request — please check the new price'.tr,
                 key: const ValueKey('extension-changed'),
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.orange[800])),
             const SizedBox(height: 8),
@@ -427,7 +428,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       res = await ApiService.answerExtension(widget.rideId, (r['service'] ?? '').toString(),
           confirm: confirm, extension: p);
     } catch (_) {
-      res = const {'error': 'Could not reach Gora. Check your connection.'};
+      res = {'error': 'Could not reach Gora. Check your connection.'.tr};
     } finally {
       _answeringExtension = false;
     }
@@ -439,9 +440,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       final fresh = pendingExtensionOf(now);
       if (fresh != null) {
         setState(() => _ride = Map<String, dynamic>.from(now));
-        messenger.showSnackBar(const SnackBar(
-          content: Text('The driver changed the request. Check the new price and confirm again.'),
-          duration: Duration(seconds: 5),
+        messenger.showSnackBar(SnackBar(
+          content: Text('The driver changed the request. Check the new price and confirm again.'.tr),
+          duration: const Duration(seconds: 5),
         ));
         _askExtension(now, fresh, changed: true);
         _poll();
@@ -450,11 +451,13 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     }
     final String text;
     if (code == 'NO_PENDING_EXTENSION' || code == 'EXTENSION_CHANGED' || code == 'EXTENSION_DETAILS_REQUIRED') {
-      text = 'That request is no longer open — it expired or was already answered.';
+      text = 'That request is no longer open — it expired or was already answered.'.tr;
     } else if (res['error'] != null) {
-      text = 'Could not ${confirm ? 'confirm' : 'decline'}: ${res['error']}';
+      text = confirm
+          ? 'Could not confirm: {error}'.trf({'error': res['error']})
+          : 'Could not decline: {error}'.trf({'error': res['error']});
     } else {
-      text = confirm ? 'Extension confirmed.' : 'Extension declined.';
+      text = confirm ? 'Extension confirmed.'.tr : 'Extension declined.'.tr;
     }
     // The answer replaces any earlier note ("the driver changed the request").
     messenger.hideCurrentSnackBar();
@@ -473,28 +476,28 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       key: const ValueKey('extension-card'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppTheme.primaryBlue.withValues(alpha: 0.07),
+        color: RideUi.accent(context).withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.primaryBlue.withValues(alpha: 0.25)),
+        border: Border.all(color: RideUi.accent(context).withValues(alpha: 0.25)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Driver asked to extend by $h h for ${String.fromCharCode(0x20B9)}${amount.round()}',
+        Text('Driver asked to extend by {h} h for {amount}'.trf({'h': h, 'amount': '${String.fromCharCode(0x20B9)}${amount.round()}'}),
             style: RideUi.body(ctx, size: 14.5, weight: FontWeight.w800)),
         if (addKm > 0) ...[
           const SizedBox(height: 3),
-          Text('Includes ${addKm.round()} km more', style: RideUi.caption(ctx, size: 12.5)),
+          Text('Includes {km} km more'.trf({'km': addKm.round()}), style: RideUi.caption(ctx, size: 12.5)),
         ],
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: OutlinedButton(
             onPressed: () => _answerExtension(r, p, confirm: false, sheet: inSheet ? ctx : null),
-            child: const Text('Decline'),
+            child: Text('Decline'.tr),
           )),
           const SizedBox(width: 10),
           Expanded(child: ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white),
             onPressed: () => _answerExtension(r, p, confirm: true, sheet: inSheet ? ctx : null),
-            child: const Text('Confirm'),
+            child: Text('Confirm'.tr),
           )),
         ]),
       ]),
@@ -523,19 +526,23 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     String? err;
     String? ok;
     if (res.paid || res.code == 'alreadyProcessed' && res.success) {
-      ok = 'Payment received. Thank you!';
+      ok = 'Payment received. Thank you!'.tr;
     } else if (res.success && res.paymentStatus == 'pending') {
-      ok = 'Payment received. Your ride will close when the driver ends the trip.';
+      ok = 'Payment received. Your ride will close when the driver ends the trip.'.tr;
     } else if (res.code == 'amountShort') {
-      err = res.error ?? 'The payment did not cover $rupee${(res.amountDue ?? due).round()}. '
-          '$rupee${res.refundedToWallet.round()} was added to your Gora wallet; please pay again.';
+      err = res.error ?? 'The payment did not cover {due}. {refund} was added to your Gora wallet; please pay again.'.trf({
+        'due': '$rupee${(res.amountDue ?? due).round()}',
+        'refund': '$rupee${res.refundedToWallet.round()}',
+      });
     } else if (res.code == 'notAwaitingPayment') {
-      ok = res.error ?? 'This ride is no longer waiting for an online payment.'
-          '${res.refundedToWallet > 0 ? ' $rupee${res.refundedToWallet.round()} was added to your Gora wallet.' : ''}';
+      final refund = res.refundedToWallet > 0
+          ? ' ${'{amount} was added to your Gora wallet.'.trf({'amount': '$rupee${res.refundedToWallet.round()}'})}'
+          : '';
+      ok = res.error ?? '${'This ride is no longer waiting for an online payment.'.tr}$refund';
     } else {
       err = res.cancelled
-          ? 'Payment not completed. Tap "Pay" to try again.'
-          : (res.error ?? 'Payment failed. Tap "Pay" to try again.');
+          ? 'Payment not completed. Tap "Pay" to try again.'.tr
+          : (res.error ?? 'Payment failed. Tap "Pay" to try again.'.tr);
     }
     setState(() { _paying = false; _payError = err; });
     if (res.refundedToWallet > 0) _payNotice = err ?? ok;
@@ -556,7 +563,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (!mounted) return;
     setState(() { _paying = false; _payError = err; });
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(err ?? 'Paid from your Gora wallet. Thank you!'),
+      content: Text(err ?? 'Paid from your Gora wallet. Thank you!'.tr),
       backgroundColor: err != null ? Colors.red : null,
     ));
     _poll();
@@ -578,7 +585,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     try {
       res = await ApiService.reportRideIssue(widget.rideId, picked.kind, note: picked.note);
     } catch (_) {
-      res = const {'error': 'Could not reach Gora. Check your connection.'};
+      res = {'error': 'Could not reach Gora. Check your connection.'.tr};
     } finally {
       _reporting = false;
     }
@@ -588,22 +595,21 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       // Cancelled by Gora: no fee, and anything prepaid is refunded. Home.
       _closing = true;
       _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
-      messenger.showSnackBar(const SnackBar(
-        key: ValueKey('unreachable-cancelled'),
-        content: Text('Your ride was cancelled with no cancellation fee. '
-            'Anything you paid upfront is refunded. Sorry about that!'),
-        duration: Duration(seconds: 7),
+      messenger.showSnackBar(SnackBar(
+        key: const ValueKey('unreachable-cancelled'),
+        content: Text('Your ride was cancelled with no cancellation fee. Anything you paid upfront is refunded. Sorry about that!'.tr),
+        duration: const Duration(seconds: 7),
       ));
       Navigator.of(context).popUntil((route) => route.isFirst);
       return;
     }
     final String text;
     if (res['success'] == true) {
-      text = 'Thanks for telling us. Our team is checking this ride.';
+      text = 'Thanks for telling us. Our team is checking this ride.'.tr;
     } else if (res['httpStatus'] == 429 || res['code'] == 'RATE_LIMITED') {
-      text = (res['error'] ?? 'Too many reports. Please wait a few minutes or call support.').toString();
+      text = (res['error'] ?? 'Too many reports. Please wait a few minutes or call support.'.tr).toString();
     } else {
-      text = 'Could not send the report: ${res['error'] ?? 'please try again'}';
+      text = 'Could not send the report: {error}'.trf({'error': res['error'] ?? 'please try again'.tr});
     }
     messenger.showSnackBar(SnackBar(
       content: Text(text),
@@ -621,7 +627,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       child: Row(children: [
         Icon(Icons.phone_disabled_rounded, size: 19, color: Colors.red[700]),
         const SizedBox(width: 10),
-        Expanded(child: Text('Driver not reachable?', style: RideUi.body(context, size: 13.5, weight: FontWeight.w700))),
+        Expanded(child: Text('Driver not reachable?'.tr, style: RideUi.body(context, size: 13.5, weight: FontWeight.w700))),
         Icon(Icons.chevron_right_rounded, size: 20, color: RideUi.muted(context)),
       ]),
     ),
@@ -639,7 +645,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     child: Row(children: [
       Icon(Icons.account_balance_wallet_outlined, color: Colors.green[700], size: 20),
       const SizedBox(width: 10),
-      Expanded(child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.green[800]))),
+      Expanded(child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _dark ? Colors.green[300] : Colors.green[800]))),
     ]),
   );
 
@@ -650,14 +656,14 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     margin: const EdgeInsets.only(bottom: 12),
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: AppTheme.primaryBlue.withValues(alpha: 0.07),
+      color: RideUi.accent(context).withValues(alpha: 0.07),
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: AppTheme.primaryBlue.withValues(alpha: 0.25)),
+      border: Border.all(color: RideUi.accent(context).withValues(alpha: 0.25)),
     ),
     child: Row(children: [
-      const Icon(Icons.support_agent_rounded, color: AppTheme.primaryBlue, size: 22),
+      Icon(Icons.support_agent_rounded, color: RideUi.accent(context), size: 22),
       const SizedBox(width: 10),
-      Expanded(child: Text('Our team is checking this ride',
+      Expanded(child: Text('Our team is checking this ride'.tr,
           style: RideUi.body(context, size: 13.5, weight: FontWeight.w800))),
     ]),
   );
@@ -680,6 +686,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   }
 
   bool get _reconnecting => _failedPolls >= kReconnectAfter;
+
+  bool get _dark => Theme.of(context).brightness == Brightness.dark;
 
   /// Counts the driver's messages for the chat badge. Lite polls carry no
   /// messages, so the chat endpoint is read on every 3rd poll (~15 s) — the
@@ -726,7 +734,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     child: Row(children: [
       const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.orange)),
       const SizedBox(width: 10),
-      Expanded(child: Text('Reconnecting… check your internet',
+      Expanded(child: Text('Reconnecting… check your internet'.tr,
           style: RideUi.body(context, size: 13.5, weight: FontWeight.w800))),
     ]),
   );
@@ -743,7 +751,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (fresh.isEmpty || !mounted) return;
     final t = fresh.last;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Your driver added a toll: ${tollSummary(t)}'),
+      content: Text('Your driver added a toll: {toll}'.trf({'toll': tollSummary(t)})),
       duration: const Duration(seconds: 8),
       // A snack bar with an action stays until tapped unless told otherwise:
       // this one stayed up for the rest of the trip, held every later toll back
@@ -751,7 +759,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       // can still be reported from the tolls panel and the bill.
       persist: false,
       action: t.reported ? null : SnackBarAction(
-        label: 'Report',
+        label: 'Report'.tr,
         onPressed: () async {
           if (await reportToll(context, widget.rideId, t)) _poll();
         },
@@ -785,7 +793,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (svc == 'delivery') {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ParcelBillScreen(
         amount: amount,
-        vehicleName: (r['vehicleType'] ?? 'Delivery').toString(),
+        vehicleName: (r['vehicleType'] ?? 'Delivery'.tr).toString(),
         returned: r['deliveryPhase'] == 'returned',
       )));
       if (!mounted) return;
@@ -796,7 +804,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
 
     final dr = r['driver'] as Map<String, dynamic>?;
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => RatingScreen(
-      driverName: (dr?['name'] ?? r['driverName'] ?? 'Driver').toString(),
+      driverName: (dr?['name'] ?? r['driverName'] ?? 'Driver'.tr).toString(),
       vehicleName: (r['vehicleType'] ?? '').toString(),
       selectedTip: 0,
       rideId: widget.rideId,
@@ -1006,7 +1014,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       // not spam on every poll.
       if (mins != null && _etaMin != null && mins - _etaMin! >= 3 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Traffic ahead — ETA is now ${formatMinutes(mins)} (was ${formatMinutes(_etaMin!)})'),
+          content: Text('Traffic ahead — ETA is now {now} (was {was})'.trf({'now': formatMinutes(mins), 'was': formatMinutes(_etaMin!)})),
           duration: const Duration(seconds: 5),
         ));
       }
@@ -1107,7 +1115,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       // Previously ignored: the screen closed as if cancelled while the ride
       // stayed live on the server and a driver kept driving to the pickup.
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Could not cancel: $error'),
+        content: Text('Could not cancel: {error}'.trf({'error': error})),
         backgroundColor: Colors.red,
       ));
       return;
@@ -1124,7 +1132,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// link is used only when the token cannot be had.
   Future<void> _shareTrip(Map<String, dynamic> r) async {
     final dr = r['driver'] as Map<String, dynamic>?;
-    final name = (dr?['name'] ?? r['driverName'] ?? 'Driver').toString();
+    final name = (dr?['name'] ?? r['driverName'] ?? 'Driver'.tr).toString();
     final veh = [dr?['vehicleModel'], dr?['vehicleNumber']].where((s) => (s as String?)?.isNotEmpty == true).join(' ');
     final track = await trackingLinkFor(widget.rideId);
     if (!mounted) return;
@@ -1135,24 +1143,28 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (r['service'] == 'delivery') {
       final dropOtp = (r['dropOtp'] ?? '').toString();
       Share.share(
-        'Your Gora parcel is on its way 📦\n'
-        'Track it live: $track'
-        '${dropOtp.isNotEmpty ? '\nDelivery PIN: $dropOtp (give this to the driver when it arrives)' : ''}',
-        subject: 'Track your Gora parcel',
+        [
+          'Your Gora parcel is on its way 📦'.tr,
+          'Track it live: {link}'.trf({'link': track}),
+          if (dropOtp.isNotEmpty) 'Delivery PIN: {pin} (give this to the driver when it arrives)'.trf({'pin': dropOtp}),
+        ].join('\n'),
+        subject: 'Track your Gora parcel'.tr,
       );
       return;
     }
 
     final phone = (r['driverPhone'] ?? dr?['phone'] ?? '').toString();
     final otp = (r['otp'] ?? '').toString();
-    final msg = 'I\'m on a Gora ride 🚖\n'
-        'Track me live: $track\n'
-        'Driver: $name${veh.isNotEmpty ? ' ($veh)' : ''}\n'
-        '${phone.isNotEmpty ? 'Driver phone: $phone\n' : ''}'
-        'From: ${r['pickupAddress'] ?? ''}'
-        '${(r['dropAddress'] ?? '').toString().isNotEmpty ? '\nTo: ${r['dropAddress']}' : ''}'
-        '${otp.isNotEmpty ? '\nOTP: $otp' : ''}';
-    Share.share(msg, subject: 'Track my Gora ride');
+    final msg = [
+      "I'm on a Gora ride 🚖".tr,
+      'Track me live: {link}'.trf({'link': track}),
+      'Driver: {name}'.trf({'name': veh.isNotEmpty ? '$name ($veh)' : name}),
+      if (phone.isNotEmpty) 'Driver phone: {phone}'.trf({'phone': phone}),
+      'From: {address}'.trf({'address': r['pickupAddress'] ?? ''}),
+      if ((r['dropAddress'] ?? '').toString().isNotEmpty) 'To: {address}'.trf({'address': r['dropAddress']}),
+      if (otp.isNotEmpty) 'OTP: $otp',
+    ].join('\n');
+    Share.share(msg, subject: 'Track my Gora ride'.tr);
   }
 
   /// Lets the rider add up to 3 co-riders to split this ride's fare with.
@@ -1176,7 +1188,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             _sheetHandle(),
-            _splitHeader('Split fare', 'Total fare ₹${fare.toStringAsFixed(0)}'),
+            _splitHeader('Split fare'.tr, 'Total fare {amount}'.trf({'amount': '₹${fare.toStringAsFixed(0)}'})),
             const SizedBox(height: 18),
             ...existing.map((c) => _splitPersonCard(name: '${c['name']}', share: (c['share'] as num?) ?? 0, paid: c['status'] == 'paid')),
             const SizedBox(height: 6),
@@ -1187,9 +1199,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  side: BorderSide(color: Colors.grey.shade300),
+                  side: BorderSide(color: RideUi.divider(context)),
                 ),
-                child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+                child: Text('Close'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
             ),
           ]),
@@ -1214,20 +1226,24 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               _sheetHandle(),
-              _splitHeader('Split this fare',
-                  '₹${fare.toStringAsFixed(0)} split $people ways — ₹${each.toStringAsFixed(0)} each, from each person\'s own Gora wallet.'),
+              _splitHeader('Split this fare'.tr,
+                  "{fare} split {n} ways — {each} each, from each person's own Gora wallet.".trf({
+                    'fare': '₹${fare.toStringAsFixed(0)}',
+                    'n': people,
+                    'each': '₹${each.toStringAsFixed(0)}',
+                  })),
               const SizedBox(height: 20),
               for (int i = 0; i < fields.length; i++) ...[
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(child: Column(children: [
-                    TextField(controller: fields[i].name, decoration: _splitFieldDecoration('Name', Icons.person_outline)),
+                    TextField(controller: fields[i].name, decoration: _splitFieldDecoration('Name'.tr, Icons.person_outline)),
                     const SizedBox(height: 10),
                     TextField(controller: fields[i].phone, keyboardType: TextInputType.phone,
-                        decoration: _splitFieldDecoration('Phone number', Icons.phone_outlined)),
+                        decoration: _splitFieldDecoration('Phone number'.tr, Icons.phone_outlined)),
                   ])),
                   if (fields.length > 1)
                     IconButton(
-                      icon: Icon(Icons.close_rounded, color: Colors.grey[500], size: 20),
+                      icon: Icon(Icons.close_rounded, color: RideUi.muted(context), size: 20),
                       onPressed: () => setSheetState(() => fields.removeAt(i)),
                     ),
                 ]),
@@ -1238,8 +1254,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                   onPressed: () => setSheetState(
                       () => fields.add((name: TextEditingController(), phone: TextEditingController()))),
                   icon: const Icon(Icons.add_circle_outline, size: 18),
-                  label: const Text('Add another friend'),
-                  style: TextButton.styleFrom(foregroundColor: AppTheme.primaryBlue),
+                  label: Text('Add another friend'.tr),
+                  style: TextButton.styleFrom(foregroundColor: RideUi.accent(context)),
                 ),
               const SizedBox(height: 8),
               SizedBox(
@@ -1251,13 +1267,13 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                     padding: const EdgeInsets.symmetric(vertical: 15),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('Split fare', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5)),
+                  child: Text('Split fare'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5)),
                 ),
               ),
               const SizedBox(height: 6),
               SizedBox(
                 width: double.infinity,
-                child: TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                child: TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
               ),
             ]),
           ),
@@ -1276,8 +1292,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
       res2['success'] == true
-          ? 'Split! Each pays ₹${((res2['share'] as num?) ?? 0).toStringAsFixed(0)} from their Gora wallet.'
-          : (res2['error'] ?? 'Could not split the fare.').toString(),
+          ? 'Split! Each pays {amount} from their Gora wallet.'.trf({'amount': '₹${((res2['share'] as num?) ?? 0).toStringAsFixed(0)}'})
+          : (res2['error'] ?? 'Could not split the fare.'.tr).toString(),
     )));
   }
 
@@ -1285,32 +1301,32 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     child: Container(
       width: 40, height: 4,
       margin: const EdgeInsets.only(bottom: 18),
-      decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
+      decoration: BoxDecoration(color: RideUi.divider(context), borderRadius: BorderRadius.circular(2)),
     ),
   );
 
   Widget _splitHeader(String title, String subtitle) => Row(children: [
     Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: AppTheme.primaryBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-      child: const Icon(Icons.call_split, color: AppTheme.primaryBlue),
+      decoration: BoxDecoration(color: RideUi.accent(context).withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+      child: Icon(Icons.call_split, color: RideUi.accent(context)),
     ),
     const SizedBox(width: 12),
     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: RideUi.ink(context))),
       const SizedBox(height: 2),
-      Text(subtitle, style: TextStyle(fontSize: 12.5, color: Colors.grey[600], height: 1.3)),
+      Text(subtitle, style: TextStyle(fontSize: 12.5, color: RideUi.muted(context), height: 1.3)),
     ])),
   ]);
 
   InputDecoration _splitFieldDecoration(String label, IconData icon) => InputDecoration(
     labelText: label,
-    prefixIcon: Icon(icon, size: 19, color: Colors.grey[500]),
+    prefixIcon: Icon(icon, size: 19, color: RideUi.muted(context)),
     isDense: true,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
-    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppTheme.primaryBlue, width: 1.5)),
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: RideUi.divider(context))),
+    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: RideUi.divider(context))),
+    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: RideUi.accent(context), width: 1.5)),
   );
 
   Widget _splitPersonCard({required String name, required num share, required bool paid}) {
@@ -1327,8 +1343,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       child: Row(children: [
         CircleAvatar(
           radius: 18,
-          backgroundColor: AppTheme.primaryBlue.withOpacity(0.12),
-          child: Text(initial, style: const TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.w700)),
+          backgroundColor: RideUi.accent(context).withOpacity(0.12),
+          child: Text(initial, style: TextStyle(color: RideUi.accent(context), fontWeight: FontWeight.w700)),
         ),
         const SizedBox(width: 12),
         Expanded(child: Text(name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: RideUi.ink(context)))),
@@ -1337,7 +1353,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
-          child: Text(paid ? 'Paid' : 'Pending', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+          child: Text(paid ? 'Paid'.tr : 'Pending'.tr, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
         ),
       ]),
     );
@@ -1439,7 +1455,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                 position: s.$1,
                 anchor: _stopIcons.containsKey(i + 1) ? const Offset(0.5, 0.5) : const Offset(0.5, 1.0),
                 icon: _stopIcon(i + 1),
-                infoWindow: InfoWindow(title: 'Stop ${i + 1}', snippet: s.$2),
+                infoWindow: InfoWindow(title: 'Stop {n}'.trf({'n': i + 1}), snippet: s.$2),
               ),
             if (_driverLatLng != null)
               Marker(
@@ -1521,11 +1537,11 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: _recenter,
-                child: const SizedBox(
+                child: SizedBox(
                   width: 48, height: 48,
                   child: Tooltip(
-                    message: 'Recenter on driver',
-                    child: Icon(Icons.my_location, color: AppTheme.primaryBlue),
+                    message: 'Recenter on driver'.tr,
+                    child: Icon(Icons.my_location, color: RideUi.accent(context)),
                   ),
                 ),
               ),
@@ -1587,7 +1603,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
               child: Row(children: [
                 _floatingButton(
                   icon: Icons.arrow_back,
-                  tooltip: 'Back',
+                  tooltip: 'Back'.tr,
                   onTap: () => Navigator.maybePop(context),
                 ),
                 const SizedBox(width: 10),
@@ -1597,14 +1613,14 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                 const Spacer(),
                 _floatingButton(
                   icon: Icons.share,
-                  tooltip: 'Share trip',
+                  tooltip: 'Share trip'.tr,
                   onTap: () => _shareTrip(r),
                 ),
                 const SizedBox(width: 8),
                 // Safety stays visually distinct: red, never tucked in a menu.
                 _floatingButton(
                   icon: Icons.sos,
-                  tooltip: 'Emergency SOS',
+                  tooltip: 'Emergency SOS'.tr,
                   onTap: _sos,
                   foreground: Colors.white,
                   background: Colors.red,
@@ -1627,7 +1643,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       child: Row(children: [
         Icon(Icons.call_split, size: 19, color: RideUi.ink(context)),
         const SizedBox(width: 10),
-        Expanded(child: Text('Split this fare with friends', style: RideUi.body(context, size: 13.5, weight: FontWeight.w700))),
+        Expanded(child: Text('Split this fare with friends'.tr, style: RideUi.body(context, size: 13.5, weight: FontWeight.w700))),
         Icon(Icons.chevron_right_rounded, size: 20, color: RideUi.muted(context)),
       ]),
     ),
@@ -1668,7 +1684,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 18, color: AppTheme.primaryBlue),
+        Icon(icon, size: 18, color: RideUi.accent(context)),
         const SizedBox(width: 6),
         Flexible(
           child: Text(label,
@@ -1680,11 +1696,11 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   );
 
   String _serviceLabel(String svc) => switch (svc) {
-    'rental' => 'Rental',
-    'outstation' => 'Outstation',
-    'delivery' => 'Parcel',
-    'hire_driver' => 'Hire driver',
-    _ => 'Ride',
+    'rental' => 'Rental'.tr,
+    'outstation' => 'Outstation'.tr,
+    'delivery' => 'Parcel'.tr,
+    'hire_driver' => 'Hire driver'.tr,
+    _ => 'Ride'.tr,
   };
 
   // -- Sheet content, by phase -------------------------------------------------
@@ -1756,7 +1772,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
-          Icon(toPickup ? Icons.near_me_rounded : Icons.flag_rounded, size: 16, color: AppTheme.primaryBlue),
+          Icon(toPickup ? Icons.near_me_rounded : Icons.flag_rounded, size: 16, color: RideUi.accent(context)),
           const SizedBox(width: 8),
           Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
               style: RideUi.body(context, size: 13.5, weight: FontWeight.w800))),
@@ -1791,8 +1807,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     child: Row(children: [
       Icon(Icons.lock_outline, color: Colors.red[700]),
       const SizedBox(width: 10),
-      Expanded(child: Text('Too many wrong codes — contact support',
-        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Colors.red[800]))),
+      Expanded(child: Text('Too many wrong codes — contact support'.tr,
+        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _dark ? Colors.red[300] : Colors.red[800]))),
     ]),
   );
 
@@ -1800,12 +1816,12 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   ///
   /// [label] lets a parcel say which PIN this is: the pickup PIN before the
   /// parcel is collected, the delivery PIN once it is on its way.
-  Widget _otpRow(String otp, {String label = 'Share PIN with driver to start'}) => RideTile(
+  Widget _otpRow(String otp, {String? label}) => RideTile(
     padding: const EdgeInsets.all(10),
     child: Row(children: [
       PinChip(otp),
       const SizedBox(width: 12),
-      Expanded(child: Text(label,
+      Expanded(child: Text(label ?? 'Share PIN with driver to start'.tr,
         maxLines: 2, overflow: TextOverflow.ellipsis,
         style: RideUi.body(context, size: 12.5, weight: FontWeight.w600))),
     ]),
@@ -1813,17 +1829,17 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
 
   /// The driver is outside and the only thing the rider has to do is read four
   /// digits aloud, so here the PIN stops being a row and becomes the panel.
-  Widget _otpHero(String otp, {String label = 'SHARE THIS PIN WITH YOUR DRIVER'}) => Container(
+  Widget _otpHero(String otp, {String? label}) => Container(
     width: double.infinity,
     padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
     decoration: BoxDecoration(
       color: AppTheme.primaryBlue,
       borderRadius: BorderRadius.circular(RideUi.radius)),
     child: Column(children: [
-      Text(label,
+      Text(label ?? 'SHARE THIS PIN WITH YOUR DRIVER'.tr,
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
-          letterSpacing: 1.1, color: Colors.white70)),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+          letterSpacing: L10n.isHindi ? 0 : 1.1, color: Colors.white70)),
       const SizedBox(height: 8),
       Text(otp, style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900,
         letterSpacing: 12, color: Colors.white)),
@@ -1847,10 +1863,10 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         const Icon(Icons.verified_user_outlined, color: Colors.green, size: 20),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Verify before boarding', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: RideUi.ink(context))),
+          Text('Verify before boarding'.tr, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: RideUi.ink(context))),
           const SizedBox(height: 2),
-          Text("Check the driver's photo and plate number below match your car.",
-            style: TextStyle(fontSize: 11, color: Colors.grey[700])),
+          Text("Check the driver's photo and plate number below match your car.".tr,
+            style: TextStyle(fontSize: 11, color: RideUi.muted(context))),
         ])),
         if (plate.isNotEmpty) ...[
           const SizedBox(width: 8),
@@ -1907,7 +1923,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// screen.
   Widget _driverCard(Map<String, dynamic> r, Map<String, dynamic> dr, String pic,
       {bool compact = false}) {
-    final name = (dr['name'] ?? r['driverName'] ?? 'Driver').toString();
+    final name = (dr['name'] ?? r['driverName'] ?? 'Driver'.tr).toString();
     // Hire a driver: they drive the rider's own car, so their own vehicle is
     // not what arrives — showing its model and plate would mislead.
     final hire = (r['service'] ?? '') == 'hire_driver';
@@ -1917,10 +1933,6 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     final rating = (dr['rating'] as num?)?.toDouble() ?? 0;
     final trips = (dr['totalRides'] as num?)?.toInt();
     final years = (dr['yearsActive'] as num?)?.toInt() ?? 0;
-    final extra = [
-      if (hire) 'Drives your car',
-      if (years > 0) '$years ${years == 1 ? 'year' : 'years'} on Gora',
-    ].join(' · ');
     final photo = pic.isNotEmpty ? AppConfig.imageUrl(pic) : '';
     // Chat was not reachable from this screen at all — RideChatScreen was
     // linked from five booking screens but not from the one a rider actually
@@ -1935,71 +1947,73 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     // and dial by hand. It now opens the dialer, and falls back to copying the
     // number when a dialer is not available. The live Driver record first; the
     // copy stamped on the ride at accept time only as a fallback.
-    void call() => dialPhone((dr['phone'] ?? r['driverPhone'] ?? '').toString(), context: context);
+    final phone = (dr['phone'] ?? r['driverPhone'] ?? '').toString();
+    void call() => dialPhone(phone, context: context);
+    // Every detail of the driver, in full, in every phase of the ride (the
+    // client asked for it on booking, on the way to pickup and on the trip):
+    // the card shows them all, and a tap opens the big photo + vehicle sheet.
+    final details = DriverDetails.fromApi(dr, ride: r, photoUrl: photo);
+    final since = details.onGoraSince;
+    void open() => showDriverDetails(context, details,
+        onCall: phone.isNotEmpty ? call : null,
+        onMessage: _chatOpen(r) ? chat : null,
+        vehicleImage: hire ? null : _vehicleArt(r));
+    final card = DriverInfoCard(
+      name: name,
+      photoUrl: photo,
+      rating: rating > 0 ? rating : null,
+      trips: trips,
+      vehicleType: vType,
+      vehicleModel: details.modelLine.isNotEmpty ? details.modelLine : model,
+      plate: plate,
+      // "On Gora since Mar 2025" (as in Trip details); the years count only
+      // from an older server that sends no join date.
+      stats: [
+        if (hire) 'Drives your car'.tr,
+        if (since.isNotEmpty) since
+        else if (years > 0) years == 1 ? '1 year on Gora'.tr : '{n} years on Gora'.trf({'n': years}),
+      ].join(' · '),
+      vehicleImage: hire ? null : _vehicleArt(r),
+      onTap: open,
+    );
 
     if (compact) {
-      return DriverInfoCard(
-        compact: true,
-        name: name,
-        photoUrl: photo,
-        rating: rating > 0 ? rating : null,
-        trips: trips,
-        vehicleType: vType,
-        vehicleModel: [model, plate].where((s) => s.isNotEmpty).join(' · '),
-        stats: hire ? 'Drives your car' : null,
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          _withChatBadge(_roundAction(icon: Icons.chat_bubble_outline, color: AppTheme.primaryBlue, tooltip: 'Message driver', onTap: chat)),
-          const SizedBox(width: 8),
-          _roundAction(icon: Icons.call, color: Colors.green, tooltip: 'Call driver', onTap: call),
+      // Trip under way / paying: the same full card, with call and message
+      // under it (share and safety stay on the floating bar).
+      if (phone.isEmpty && !_chatOpen(r)) return card;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        card,
+        const SizedBox(height: 10),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+          if (phone.isNotEmpty)
+            RoundActionButton(icon: Icons.call_rounded, label: 'Call'.tr, color: const Color(0xFF16A34A),
+                tooltip: 'Call driver'.tr, onTap: call),
+          if (_chatOpen(r))
+            _withChatBadge(RoundActionButton(icon: Icons.chat_bubble_rounded, label: 'Message'.tr,
+                tooltip: 'Message driver'.tr, onTap: chat)),
         ]),
-      );
+      ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      DriverInfoCard(
-        name: name,
-        photoUrl: photo,
-        rating: rating > 0 ? rating : null,
-        trips: trips,
-        vehicleType: vType,
-        vehicleModel: model,
-        plate: plate,
-        stats: extra.isEmpty ? null : extra,
-        vehicleImage: hire ? null : _vehicleArt(r),
-      ),
+      card,
       const SizedBox(height: 14),
       Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-        RoundActionButton(icon: Icons.call_rounded, label: 'Call', color: const Color(0xFF16A34A),
-            tooltip: 'Call driver', onTap: call),
-        _withChatBadge(RoundActionButton(icon: Icons.chat_bubble_rounded, label: 'Message',
-            tooltip: 'Message driver', onTap: chat)),
+        RoundActionButton(icon: Icons.call_rounded, label: 'Call'.tr, color: const Color(0xFF16A34A),
+            tooltip: 'Call driver'.tr, onTap: call),
+        _withChatBadge(RoundActionButton(icon: Icons.chat_bubble_rounded, label: 'Message'.tr,
+            tooltip: 'Message driver'.tr, onTap: chat)),
         // The floating bar above carries the "Share trip" / "Emergency SOS"
         // tooltips; these are the same actions within thumb reach.
-        RoundActionButton(icon: Icons.ios_share_rounded, label: 'Share', onTap: () => _shareTrip(r)),
-        RoundActionButton(icon: Icons.shield_rounded, label: 'Safety', color: Colors.white,
+        RoundActionButton(icon: Icons.ios_share_rounded, label: 'Share'.tr, onTap: () => _shareTrip(r)),
+        RoundActionButton(icon: Icons.shield_rounded, label: 'Safety'.tr, color: Colors.white,
             background: const Color(0xFFD32F2F), onTap: _sos),
       ]),
     ]);
   }
 
-  /// Circular tinted action — a 44pt hit target, the platform minimum for a
-  /// control people tap one-handed while walking to a pickup point.
-  Widget _roundAction({
-    required IconData icon,
-    required Color color,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) => Tooltip(
-    message: tooltip,
-    child: Material(
-      color: color.withValues(alpha: 0.12),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(width: 44, height: 44, child: Icon(icon, color: color, size: 20)),
-      ),
-    ),
-  );
+  /// Chat with the driver works while the ride is live.
+  static bool _chatOpen(Map<String, dynamic> r) =>
+      const {'accepted', 'arrived', 'ongoing'}.contains((r['status'] ?? '').toString());
 
   // Pickup → drop with the dot–line–square connector. A rental or hire booked
   // without a destination has no drop to show.
@@ -2044,27 +2058,28 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           value: f,
           minHeight: 6,
           backgroundColor: RideUi.tile(context),
-          valueColor: const AlwaysStoppedAnimation(AppTheme.primaryBlue)),
+          valueColor: AlwaysStoppedAnimation(RideUi.accent(context))),
       ),
       const SizedBox(height: 6),
-      Text('${(f * 100).round()}% covered - ${leftKm.toStringAsFixed(1)} km to go',
+      Text('{p}% covered - {km} km to go'.trf({'p': (f * 100).round(), 'km': leftKm.toStringAsFixed(1)}),
         style: RideUi.caption(context, size: 11.5)),
     ]);
   }
 
   Widget _cancelButton() => Padding(
     padding: const EdgeInsets.only(top: 10),
-    child: RideTextAction(label: 'Cancel Ride', onPressed: _cancel),
+    child: RideTextAction(label: 'Cancel Ride'.tr, onPressed: _cancel),
   );
 
   /// "Arrive by 9:42 AM" from the live ETA, or null while it is unknown.
   String? _arriveBy() => _etaMin == null
       ? null
-      : 'Arrive by ${RideUi.clock(DateTime.now().add(Duration(minutes: _etaMin!)))}';
+      : 'Arrive by {time}'.trf({'time': RideUi.clock(DateTime.now().add(Duration(minutes: _etaMin!)))});
 
   List<Widget> _sheetChildren(Map<String, dynamic> r, Map<String, dynamic>? dr,
       String pic, String otp, String status) {
-    final heading = _phaseLabel.isNotEmpty
+    // The server's label (or ours) is English; shown in the rider's language.
+    final heading = (_phaseLabel.isNotEmpty
         ? _phaseLabel
         : (const {
             'finding': 'Looking for nearby drivers',
@@ -2072,7 +2087,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             'arrived': 'Driver has arrived',
             'ongoing': 'Trip in progress',
             'payment': 'Payment due',
-          }[_phase] ?? status);
+          }[_phase] ?? status)).tr;
     final svc = (r['service'] ?? '').toString();
     final parcel = svc == 'delivery';
     // Billed on time (and km) used rather than a fixed trip to a destination.
@@ -2089,18 +2104,18 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         final at = _scheduledFor(r)!;
         return [
           _handle(),
-          _title('Ride scheduled'),
+          _title('Ride scheduled'.tr),
           const SizedBox(height: 14),
           RideTile(
             padding: const EdgeInsets.all(14),
             child: Row(children: [
-              const Icon(Icons.event_available_rounded, color: AppTheme.primaryBlue, size: 28),
+              Icon(Icons.event_available_rounded, color: RideUi.accent(context), size: 28),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(_formatWhen(at),
                   style: RideUi.body(context, size: 16, weight: FontWeight.w800)),
                 const SizedBox(height: 2),
-                Text("We'll assign a driver before your pickup time and let you know.",
+                Text("We'll assign a driver before your pickup time and let you know.".tr,
                   style: RideUi.caption(context, size: 12.5)),
               ])),
             ]),
@@ -2122,7 +2137,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           _handle(),
           // Same words as the booking screen's search view, whatever label the
           // server sends ("Finding a driver"): one booking, one name for it.
-          _title('Looking for nearby drivers'),
+          _title('Looking for nearby drivers'.tr),
           const SizedBox(height: 12),
           // The radar on the map carries the "searching" signal; a large
           // spinner here as well would compete with it.
@@ -2131,11 +2146,11 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             child: LinearProgressIndicator(
               minHeight: 4,
               backgroundColor: RideUi.tile(context),
-              valueColor: const AlwaysStoppedAnimation(AppTheme.primaryBlue),
+              valueColor: AlwaysStoppedAnimation(RideUi.accent(context)),
             ),
           ),
           const SizedBox(height: 10),
-          Text('Connecting you with nearby drivers', style: RideUi.caption(context, size: 13)),
+          Text('Connecting you with nearby drivers'.tr, style: RideUi.caption(context, size: 13)),
           const RideDivider(vertical: 12),
           ..._addresses(r),
           if (vt.isNotEmpty || fare > 0) ...[
@@ -2155,10 +2170,11 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
               Padding(
                 padding: const EdgeInsets.only(top: 6, left: 4),
                 child: Text(
-                  'Coupon ${(r['couponCode'] ?? '').toString().isNotEmpty ? '${r['couponCode']} ' : ''}applied: '
-                  '${String.fromCharCode(0x20B9)}${coupon.round()} off',
+                  (r['couponCode'] ?? '').toString().isNotEmpty
+                      ? 'Coupon {code} applied: {amount} off'.trf({'code': r['couponCode'], 'amount': '${String.fromCharCode(0x20B9)}${coupon.round()}'})
+                      : 'Coupon applied: {amount} off'.trf({'amount': '${String.fromCharCode(0x20B9)}${coupon.round()}'}),
                   key: const ValueKey('ride-coupon'),
-                  style: TextStyle(fontSize: 12.5, color: Colors.green[700], fontWeight: FontWeight.w700)),
+                  style: TextStyle(fontSize: 12.5, color: _dark ? Colors.green[300] : Colors.green[700], fontWeight: FontWeight.w700)),
               ),
           ],
           _cancelButton(),
@@ -2172,7 +2188,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           const SizedBox(height: 14),
           if (r['otpLocked'] == true) _otpLocked()
           else if (otp.isNotEmpty) parcel
-              ? _otpHero(otp, label: 'GIVE THIS PICKUP PIN TO THE DRIVER')
+              ? _otpHero(otp, label: 'GIVE THIS PICKUP PIN TO THE DRIVER'.tr)
               : _otpHero(otp),
           const SizedBox(height: 10),
           // How long the driver has been waiting — a gentle nudge to head out.
@@ -2213,7 +2229,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             subtitle: arrive == null
                 ? null
                 : [
-                    if (dropShort.isNotEmpty) 'Heading to $dropShort',
+                    if (dropShort.isNotEmpty) 'Heading to {place}'.trf({'place': dropShort}),
                     arrive,
                   ].join(' · ')),
           if (!metered)
@@ -2279,8 +2295,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
               color: RideUi.tile(context),
               borderRadius: BorderRadius.circular(RideUi.radius)),
             child: Column(children: [
-              Text(shortfall ? 'STILL DUE' : (prepaid ? 'PAID AT BOOKING' : 'AMOUNT DUE'), style: RideUi.caption(context, size: 11).copyWith(
-                fontWeight: FontWeight.w800, letterSpacing: 1.1)),
+              Text(shortfall ? 'STILL DUE'.tr : (prepaid ? 'PAID AT BOOKING'.tr : 'AMOUNT DUE'.tr), style: RideUi.caption(context, size: 11).copyWith(
+                fontWeight: FontWeight.w800, letterSpacing: L10n.isHindi ? 0 : 1.1)),
               const SizedBox(height: 6),
               Text('${String.fromCharCode(0x20B9)}${due.round()}',
                 style: TextStyle(fontSize: 38,
@@ -2292,12 +2308,14 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           // a retry. The driver can also take cash instead, which the next poll
           // picks up. Cash and prepaid rides have nothing to pay in the app.
           if (shortfall) ...[
-            _hint('$rupee${owed.round()} still due — your payment at booking '
-                '($rupee${paidUpfront.round()}) did not cover the whole trip.'),
+            _hint('{owed} still due — your payment at booking ({paid}) did not cover the whole trip.'.trf({
+              'owed': '$rupee${owed.round()}',
+              'paid': '$rupee${paidUpfront.round()}',
+            })),
             const SizedBox(height: 10),
             if (_payError != null) ...[
               Text(_payError!, key: const ValueKey('pay-error'), textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: Colors.red[700], fontWeight: FontWeight.w600)),
+                  style: TextStyle(fontSize: 12.5, color: _dark ? Colors.red[300] : Colors.red[700], fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
             ],
             if (owed > 0)
@@ -2306,38 +2324,43 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                 onPressed: _paying ? null : () => mode == 'wallet' ? _payShortfallFromWallet() : _payOnline(r),
                 icon: mode == 'wallet' ? Icons.account_balance_wallet_outlined : Icons.lock_outline,
                 label: _paying
-                    ? 'Processing payment…'
-                    : 'Pay $rupee${owed.round()}${mode == 'wallet' ? ' from wallet' : ''}',
+                    ? 'Processing payment…'.tr
+                    : mode == 'wallet'
+                        ? 'Pay {amount} from wallet'.trf({'amount': '$rupee${owed.round()}'})
+                        : 'Pay {amount}'.trf({'amount': '$rupee${owed.round()}'}),
               ),
             if (toll > 0) ...[
               const SizedBox(height: 6),
-              _hint('Please pay $rupee${toll.round()} for tolls to your driver.'),
+              _hint('Please pay {amount} for tolls to your driver.'.trf({'amount': '$rupee${toll.round()}'})),
             ],
           ] else if (prepaid)
             _hint(toll > 0
-                ? 'Fare paid when you booked. Please pay ${String.fromCharCode(0x20B9)}${toll.round()} for tolls to your driver.'
-                : 'Already paid when you booked. Nothing more to pay.')
+                ? 'Fare paid when you booked. Please pay {amount} for tolls to your driver.'.trf({'amount': '${String.fromCharCode(0x20B9)}${toll.round()}'})
+                : 'Already paid when you booked. Nothing more to pay.'.tr)
           else if (byCash)
             _hint(toll > 0
-                ? 'Please pay ${String.fromCharCode(0x20B9)}${due.round()} to your driver in cash — fare plus ${String.fromCharCode(0x20B9)}${toll.round()} tolls.'
-                : 'Please pay ${String.fromCharCode(0x20B9)}${due.round()} to your driver in cash.')
+                ? 'Please pay {amount} to your driver in cash — fare plus {toll} tolls.'.trf({
+                    'amount': '${String.fromCharCode(0x20B9)}${due.round()}',
+                    'toll': '${String.fromCharCode(0x20B9)}${toll.round()}',
+                  })
+                : 'Please pay {amount} to your driver in cash.'.trf({'amount': '${String.fromCharCode(0x20B9)}${due.round()}'}))
           else if (mode == 'wallet')
-            _hint('Gora takes this from your wallet when the trip ends.')
+            _hint('Gora takes this from your wallet when the trip ends.'.tr)
           else if (owed > 0) ...[
             if (_payError != null) ...[
               Text(_payError!, key: const ValueKey('pay-error'), textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: Colors.red[700], fontWeight: FontWeight.w600)),
+                  style: TextStyle(fontSize: 12.5, color: _dark ? Colors.red[300] : Colors.red[700], fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
             ],
             PrimaryRideButton(
               onPressed: _paying ? null : () => _payOnline(r),
               icon: Icons.lock_outline,
-              label: _paying ? 'Processing payment…' : 'Pay $rupee${owed.round()}',
+              label: _paying ? 'Processing payment…'.tr : 'Pay {amount}'.trf({'amount': '$rupee${owed.round()}'}),
             ),
             const SizedBox(height: 6),
-            _hint('You can also pay your driver in cash; they will mark it collected.'),
+            _hint('You can also pay your driver in cash; they will mark it collected.'.tr),
           ] else
-            _hint('Nothing more to pay.'),
+            _hint('Nothing more to pay.'.tr),
           const SizedBox(height: 14),
           if (svc == 'outstation') ...[
             OutstationTollPanel(ride: r, rideId: widget.rideId, onReported: _poll),
@@ -2354,15 +2377,15 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         return [
           _handle(),
           if (_driverArrivingNow(r))
-            _title('Arriving now', subtitle: 'Meet at the pickup point')
+            _title('Arriving now'.tr, subtitle: 'Meet at the pickup point'.tr)
           else
-            _title(heading, trailing: _etaTrailing(), subtitle: 'Meet at the pickup point'),
+            _title(heading, trailing: _etaTrailing(), subtitle: 'Meet at the pickup point'.tr),
           if (status == 'accepted')
             if (_awayLine(r, toPickup: true) case final w?) w,
           const SizedBox(height: 14),
           if (r['otpLocked'] == true) _otpLocked()
           else if (otp.isNotEmpty) parcel
-              ? _otpRow(otp, label: 'Pickup PIN — give it to the driver when they collect')
+              ? _otpRow(otp, label: 'Pickup PIN — give it to the driver when they collect'.tr)
               : _otpRow(otp),
           const SizedBox(height: 12),
           if (dr != null) _driverCard(r, dr, pic),
@@ -2409,11 +2432,11 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     final h = at.hour % 12 == 0 ? 12 : at.hour % 12;
     final time = '$h:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'AM' : 'PM'}';
     final diff = day.difference(today).inDays;
-    if (diff == 0) return 'Today, $time';
-    if (diff == 1) return 'Tomorrow, $time';
+    if (diff == 0) return 'Today, {time}'.trf({'time': time});
+    if (diff == 1) return 'Tomorrow, {time}'.trf({'time': time});
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return '${days[at.weekday - 1]} ${at.day} ${months[at.month - 1]}, $time';
+    return '${days[at.weekday - 1].tr} ${at.day} ${months[at.month - 1].tr}, $time';
   }
 
   /// A parcel carries two PINs. The pickup PIN started the job and is spent; the
@@ -2436,10 +2459,10 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             Icon(Icons.keyboard_return_rounded, color: Colors.orange[800]),
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Your parcel is coming back to you',
+              Text('Your parcel is coming back to you'.tr,
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Colors.orange[900])),
               const SizedBox(height: 2),
-              Text(reason.isEmpty ? 'The receiver could not take it.' : reason,
+              Text(reason.isEmpty ? 'The receiver could not take it.'.tr : reason,
                 maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: Colors.orange[900])),
             ])),
@@ -2452,7 +2475,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     final dropOtp = (r['dropOtp'] ?? '').toString();
     if (dropOtp.isEmpty) return const [];
     return [
-      _otpRow(dropOtp, label: 'Delivery PIN — share it with the receiver'),
+      _otpRow(dropOtp, label: 'Delivery PIN — share it with the receiver'.tr),
       const SizedBox(height: 12),
     ];
   }
@@ -2461,7 +2484,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     padding: const EdgeInsets.symmetric(horizontal: 4),
     child: Text(text,
       textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 13, color: Colors.grey[700], fontWeight: FontWeight.w600)),
+      style: TextStyle(fontSize: 13, color: RideUi.muted(context), fontWeight: FontWeight.w600)),
   );
 
 }
@@ -2502,9 +2525,9 @@ Future<DriverIssue?> showReportDriverIssueSheet(BuildContext context) {
       padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
       child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const SheetHandle(bottom: 14),
-        Text('Problem with your driver?', style: RideUi.title(ctx, size: 18)),
+        Text('Problem with your driver?'.tr, style: RideUi.title(ctx, size: 18)),
         const SizedBox(height: 4),
-        Text('Tell us and we will sort it out.', style: RideUi.caption(ctx, size: 13)),
+        Text('Tell us and we will sort it out.'.tr, style: RideUi.caption(ctx, size: 13)),
         const SizedBox(height: 14),
         for (final o in options)
           Padding(
@@ -2514,12 +2537,12 @@ Future<DriverIssue?> showReportDriverIssueSheet(BuildContext context) {
               onTap: () => setS(() => kind = o.$1),
               child: Row(children: [
                 Icon(kind == o.$1 ? Icons.radio_button_checked : Icons.radio_button_off,
-                    size: 20, color: kind == o.$1 ? AppTheme.primaryBlue : RideUi.muted(ctx)),
+                    size: 20, color: kind == o.$1 ? RideUi.accent(ctx) : RideUi.muted(ctx)),
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(o.$2, style: RideUi.body(ctx, size: 14, weight: FontWeight.w700)),
+                  Text(o.$2.tr, style: RideUi.body(ctx, size: 14, weight: FontWeight.w700)),
                   const SizedBox(height: 2),
-                  Text(o.$3, style: RideUi.caption(ctx, size: 12)),
+                  Text(o.$3.tr, style: RideUi.caption(ctx, size: 12)),
                 ])),
               ]),
             ),
@@ -2530,7 +2553,7 @@ Future<DriverIssue?> showReportDriverIssueSheet(BuildContext context) {
           maxLength: 500,
           maxLines: 2,
           decoration: InputDecoration(
-            hintText: 'Add a note (optional)',
+            hintText: 'Add a note (optional)'.tr,
             isDense: true,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
@@ -2539,7 +2562,7 @@ Future<DriverIssue?> showReportDriverIssueSheet(BuildContext context) {
         PrimaryRideButton(
           key: const ValueKey('issue-send'),
           onPressed: () => Navigator.pop(ctx, (kind: kind, note: note.text.trim())),
-          label: 'Send to Gora',
+          label: 'Send to Gora'.tr,
         ),
       ])),
     )),

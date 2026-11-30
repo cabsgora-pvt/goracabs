@@ -1,26 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:customer_app/utils/book_again.dart';
+import 'package:customer_app/utils/geo.dart';
 import 'package:customer_app/utils/driver_distance.dart';
 import 'package:customer_app/widgets/booking_for.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Return-trip "Book again", live driver distance + time, and booking a ride
-// for someone else — the pure logic behind each.
+// Live driver distance + time and booking a ride for someone else — the pure
+// logic behind each. (The home "Book again" card and its return-trip plan are
+// gone; haversineMeters moved to utils/geo.dart.)
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Gondal → Rajkot, as the server stores a completed ride.
-const _gondal = 'Station Road, Gondal, Gujarat 360311, India';
-const _rajkot = 'Race Course, Sadar, Rajkot, Gujarat 360001, India';
+// Gondal and Rajkot.
 const _gondalLL = (21.9612, 70.7939);
 const _rajkotLL = (22.3039, 70.8022);
-
-Map<String, dynamic> _lastRide() => {
-      'pickupAddress': _gondal, 'pickupLat': _gondalLL.$1, 'pickupLng': _gondalLL.$2,
-      'dropAddress': _rajkot, 'dropLat': _rajkotLL.$1, 'dropLng': _rajkotLL.$2,
-      'vehicleType': 'Cab',
-    };
 
 void main() {
   group('haversine', () {
@@ -30,57 +23,6 @@ void main() {
     });
     test('a point to itself is zero', () {
       expect(haversineMeters(22.3, 70.8, 22.3, 70.8), 0);
-    });
-  });
-
-  group('book again', () {
-    test('standing at the last drop offers the way back', () {
-      // ~500 m from the Rajkot drop.
-      final p = bookAgainPlan(_lastRide(), hereLat: 22.3080, hereLng: 70.8040)!;
-      expect(p.isReturn, isTrue);
-      expect(p.title, 'Return to Gondal');
-      expect(p.dropAddress, _gondal);
-      expect(p.dropLat, _gondalLL.$1);
-      expect(p.dropLng, _gondalLL.$2);
-      expect(p.fromLabel, _rajkot);
-    });
-
-    test('far from the last drop repeats the same trip', () {
-      final p = bookAgainPlan(_lastRide(), hereLat: _gondalLL.$1, hereLng: _gondalLL.$2)!;
-      expect(p.isReturn, isFalse);
-      expect(p.title, 'Book again to Rajkot');
-      expect(p.dropAddress, _rajkot);
-      expect(p.dropLat, _rajkotLL.$1);
-    });
-
-    test('just outside 1.5 km is not a return', () {
-      // ~2 km north of the drop.
-      final p = bookAgainPlan(_lastRide(), hereLat: 22.3219, hereLng: 70.8022)!;
-      expect(p.isReturn, isFalse);
-    });
-
-    test('no location fix keeps the old behaviour', () {
-      expect(bookAgainPlan(_lastRide())!.isReturn, isFalse);
-    });
-
-    test('a return needs the old pickup coordinates', () {
-      final r = _lastRide()..remove('pickupLat');
-      final p = bookAgainPlan(r, hereLat: _rajkotLL.$1, hereLng: _rajkotLL.$2)!;
-      expect(p.isReturn, isFalse);
-    });
-
-    test('a trip inside one town is named by the place, not the town', () {
-      final r = {
-        'pickupAddress': 'Crystal Mall, Kalavad Road, Rajkot, Gujarat, India',
-        'pickupLat': 22.2900, 'pickupLng': 70.7700,
-        'dropAddress': _rajkot, 'dropLat': _rajkotLL.$1, 'dropLng': _rajkotLL.$2,
-      };
-      final p = bookAgainPlan(r, hereLat: _rajkotLL.$1, hereLng: _rajkotLL.$2)!;
-      expect(p.title, 'Return to Crystal Mall');
-    });
-
-    test('a ride without a drop pin offers nothing', () {
-      expect(bookAgainPlan({'dropAddress': _rajkot}), isNull);
     });
   });
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../l10n/l10n.dart';
 import 'ride_ui/ride_tokens.dart';
 import 'ride_ui/service_form.dart' show SearchStatusLine;
 
@@ -49,7 +50,7 @@ class _RentalStopsPanelState extends State<RentalStopsPanel> {
     // post() never throws, so a 401 or 400 still showed "driver notified".
     final error = res['error'];
     messenger.showSnackBar(SnackBar(
-      content: Text(error == null ? 'Destination added — driver notified' : 'Could not add destination: $error'),
+      content: Text(error == null ? 'Destination added — driver notified'.tr : 'Could not add destination: {error}'.trf({'error': error})),
       backgroundColor: error == null ? Colors.green : Colors.red,
     ));
     if (error == null) widget.onAdded();
@@ -79,16 +80,16 @@ class _RentalStopsPanelState extends State<RentalStopsPanel> {
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.withOpacity(0.25)),
+        border: Border.all(color: RideUi.divider(context)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Icon(Icons.route, size: 18, color: AppTheme.primaryBlue),
+          Icon(Icons.route, size: 18, color: RideUi.accent(context)),
           const SizedBox(width: 8),
           // Heading colour: left unset it took the theme's grey body text.
-          Expanded(child: Text('Where to next?',
+          Expanded(child: Text('Where to next?'.tr,
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: RideUi.ink(context)))),
-          Text('${stops.length} added', style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+          Text('{n} added'.trf({'n': stops.length}), style: TextStyle(fontSize: 11, color: RideUi.muted(context))),
         ]),
         for (final (i, s) in stops.indexed)
           Padding(
@@ -112,13 +113,13 @@ class _RentalStopsPanelState extends State<RentalStopsPanel> {
           child: OutlinedButton.icon(
             onPressed: _adding ? null : _openSearch,
             icon: _adding
-                ? const SizedBox(width: 16, height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryBlue))
+                ? SizedBox(width: 16, height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: RideUi.accent(context)))
                 : const Icon(Icons.add_location_alt_outlined, size: 18),
-            label: Text(stops.isEmpty ? 'Add destination' : 'Add another destination'),
+            label: Text(stops.isEmpty ? 'Add destination'.tr : 'Add another destination'.tr),
             style: OutlinedButton.styleFrom(
-              foregroundColor: AppTheme.primaryBlue,
-              side: const BorderSide(color: AppTheme.primaryBlue),
+              foregroundColor: RideUi.accent(context),
+              side: BorderSide(color: RideUi.accent(context)),
               padding: const EdgeInsets.symmetric(vertical: 12),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
@@ -184,7 +185,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
     if (!mounted) return;
     if (details == null || details['lat'] == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not find that place. Try another.')));
+          SnackBar(content: Text('Could not find that place. Try another.'.tr)));
       return;
     }
     Navigator.pop(context);
@@ -200,16 +201,16 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
     padding: EdgeInsets.only(left: 16, right: 16, top: 16,
         bottom: MediaQuery.of(context).viewInsets.bottom + 16),
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Add destination', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: RideUi.ink(context))),
+      Text('Add destination'.tr, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: RideUi.ink(context))),
       const SizedBox(height: 4),
-      Text('Your driver will be notified of the new stop',
-        style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+      Text('Your driver will be notified of the new stop'.tr,
+        style: TextStyle(fontSize: 12, color: RideUi.muted(context))),
       const SizedBox(height: 14),
       TextField(
         controller: _ctrl,
         autofocus: true,
         decoration: InputDecoration(
-          hintText: 'Search a place',
+          hintText: 'Search a place'.tr,
           prefixIcon: const Icon(Icons.search),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         ),
@@ -219,13 +220,13 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
       if (_suggestions.isEmpty && _searching)
         const SearchStatusLine(searching: true)
       else if (_suggestions.isEmpty && (_problem != null || _searched.isNotEmpty))
-        SearchStatusLine(message: _problem ?? 'No places found for "$_searched"'),
+        SearchStatusLine(message: _problem ?? 'No places found for "{q}"'.trf({'q': _searched})),
       for (final s in _suggestions.take(6))
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.location_on_outlined, color: AppTheme.primaryBlue),
+          leading: Icon(Icons.location_on_outlined, color: RideUi.accent(context)),
           title: Text((s['description'] ?? '').toString(),
-            maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+            maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: RideUi.ink(context))),
           onTap: () => _pick(s),
         ),
       const SizedBox(height: 8),

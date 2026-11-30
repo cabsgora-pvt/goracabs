@@ -1,3 +1,5 @@
+import '../l10n/l10n.dart';
+
 /// One line of a fare breakdown, as shown to the rider.
 class FareLine {
   final String label;
@@ -30,22 +32,27 @@ List<FareLine> outstationFareLines(
     if (v > 0 || always) lines.add(FareLine(label, v));
   }
 
+  // Labels in the app's language (English by default).
   final km = n('totalKm') > 0 ? n('totalKm') : distanceKm;
-  add('Base fare', n('base'), always: true);
-  add('Fare for ${km.toStringAsFixed(0)} km @ ₹${n('perKm').toStringAsFixed(0)}/km', n('kmCharge'), always: true);
+  add('Base fare'.tr, n('base'), always: true);
+  add('Fare for {km} km @ ₹{rate}/km'.trf({'km': km.toStringAsFixed(0), 'rate': n('perKm').toStringAsFixed(0)}),
+      n('kmCharge'), always: true);
   if (n('perHour') > 0) {
-    add('Driving time (${n('totalHrs').toStringAsFixed(0)} hr × ₹${n('perHour').toStringAsFixed(0)}/hr)', n('hourCharge'));
+    add('Driving time ({h} hr × ₹{rate}/hr)'.trf({'h': n('totalHrs').toStringAsFixed(0), 'rate': n('perHour').toStringAsFixed(0)}),
+        n('hourCharge'));
   }
-  add(emptyReturnPercent > 0 ? 'Empty return (${emptyReturnPercent.toStringAsFixed(0)}%)' : 'Empty return charge', n('emptyReturn'));
+  add(emptyReturnPercent > 0
+      ? 'Empty return ({p}%)'.trf({'p': emptyReturnPercent.toStringAsFixed(0)})
+      : 'Empty return charge'.tr, n('emptyReturn'));
   final nights = n('nights');
-  add(nights > 1 ? 'Night halt ($nights nights)' : 'Night halt', n('nightHalt'));
+  add(nights > 1 ? 'Night halt ({n} nights)'.trf({'n': nights}) : 'Night halt'.tr, n('nightHalt'));
   final days = n('days');
-  add(days > 1 ? 'Driver allowance ($days days)' : 'Driver allowance', n('driverAllowance'));
-  add('Tolls', n('tollCharge'));
+  add(days > 1 ? 'Driver allowance ({n} days)'.trf({'n': days}) : 'Driver allowance'.tr, n('driverAllowance'));
+  add('Tolls'.tr, n('tollCharge'));
   add(n('gstPercent') > 0 ? 'GST (${n('gstPercent').toStringAsFixed(0)}%)' : 'GST', n('gst'));
 
   final sum = lines.fold<num>(0, (a, l) => a + l.amount);
   final rest = total - sum;
-  if (rest.abs() >= 1) lines.add(FareLine(rest > 0 ? 'Other charges' : 'Adjustment', rest));
+  if (rest.abs() >= 1) lines.add(FareLine(rest > 0 ? 'Other charges'.tr : 'Adjustment'.tr, rest));
   return lines;
 }

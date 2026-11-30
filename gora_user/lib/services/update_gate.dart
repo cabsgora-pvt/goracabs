@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_version.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../l10n/l10n.dart';
 import 'api_service.dart';
 
 /// What the server's version settings mean for this build.
@@ -158,7 +159,7 @@ class _UpdateBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final msg = (policy?.message ?? '').isNotEmpty
         ? policy!.message
-        : 'A new version of Gora Cabs is available.';
+        : 'A new version of Gora Cabs is available.'.tr;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Material(
@@ -179,7 +180,7 @@ class _UpdateBanner extends StatelessWidget {
             TextButton(
               onPressed: () => UpdateGate.openStore(policy),
               style: TextButton.styleFrom(foregroundColor: Colors.white),
-              child: const Text('Update', style: TextStyle(fontWeight: FontWeight.w800)),
+              child: Text('Update'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
             IconButton(
               key: const ValueKey('update-banner-close'),
@@ -202,7 +203,7 @@ class _UpdateRequired extends StatelessWidget {
   Widget build(BuildContext context) {
     final msg = (policy?.message ?? '').isNotEmpty
         ? policy!.message
-        : 'This version of Gora Cabs is no longer supported. Please update to continue.';
+        : 'This version of Gora Cabs is no longer supported. Please update to continue.'.tr;
     return Material(
       key: const ValueKey('update-required'),
       color: Colors.black54,
@@ -217,13 +218,15 @@ class _UpdateRequired extends StatelessWidget {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 const Icon(Icons.system_update_rounded, color: RideUi.navy, size: 44),
                 const SizedBox(height: 12),
-                Text('Update required', style: RideUi.title(context, size: 19)),
+                Text('Update required'.tr, style: RideUi.title(context, size: 19)),
                 const SizedBox(height: 8),
                 Text(msg, textAlign: TextAlign.center,
                     style: RideUi.body(context, size: 14, weight: FontWeight.w500).copyWith(height: 1.4)),
                 if ((policy?.latestVersion ?? '').isNotEmpty) ...[
                   const SizedBox(height: 6),
-                  Text('You have ${UpdateGate.currentVersion} · latest ${policy!.latestVersion}',
+                  Text(
+                      'You have {current} · latest {latest}'
+                          .trf({'current': UpdateGate.currentVersion, 'latest': policy!.latestVersion}),
                       style: RideUi.caption(context, size: 12)),
                 ],
                 const SizedBox(height: 18),
@@ -237,7 +240,7 @@ class _UpdateRequired extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Update', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    child: Text('Update'.tr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                   ),
                 ),
               ]),

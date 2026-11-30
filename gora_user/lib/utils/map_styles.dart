@@ -136,3 +136,8 @@ Color routeCasingColor(bool night) =>
 Color routeTravelledColor(bool night) => night
     ? const Color(0xFF5B9DFF).withOpacity(0.28)
     : const Color(0xFF6B7280).withOpacity(0.40);
+
+/// The basemap style for the app's theme: the night style in dark mode (so a
+/// bright map doesn't glare out of a dark screen), Google's own in light.
+String? mapStyleFor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? kMapStyleNight : null;

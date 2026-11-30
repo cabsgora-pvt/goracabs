@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../config/app_config.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../utils/net_errors.dart';
@@ -9,13 +10,19 @@ import '../utils/ride_booking.dart';
 import '../widgets/booking_for.dart';
 import '../widgets/payment_coupon_bar.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../utils/map_styles.dart';
 
 // Hire a Driver — customer's own car, priced by hours (pickup time → drop time).
 class HireDriverScreen extends StatefulWidget {
   /// Start and end of the hire, when already known (a repeat booking, a test).
   final DateTime? initialStartAt;
   final DateTime? initialEndAt;
-  const HireDriverScreen({super.key, this.initialStartAt, this.initialEndAt});
+  /// The pickup the rider pinned on the home map (address may be empty: it is
+  /// then looked up). Given, it is the pickup — GPS does not replace it.
+  final String? initialPickupAddress;
+  final double? initialPickupLat, initialPickupLng;
+  const HireDriverScreen({super.key, this.initialStartAt, this.initialEndAt,
+      this.initialPickupAddress, this.initialPickupLat, this.initialPickupLng});
   @override
   State<HireDriverScreen> createState() => _HireDriverScreenState();
 }
@@ -73,6 +80,23 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
   void dispose() { _debounce?.cancel(); _pickupCtrl.dispose(); _dropCtrl.dispose(); super.dispose(); }
 
   Future<void> _initLocation() async {
+    final pinLat = widget.initialPickupLat, pinLng = widget.initialPickupLng;
+    if (pinLat != null && pinLng != null) {
+      _pickupLat = pinLat; _pickupLng = pinLng;
+      _pickupCtrl.text = (widget.initialPickupAddress ?? '').trim();
+      // Off initState: the fare load below sets state.
+      await Future<void>.value();
+      if (!mounted) return;
+      if (_pickupCtrl.text.isEmpty) {
+        final addr = await ApiService.reverseGeocode(pinLat, pinLng);
+        if (!mounted) return;
+        if (_pickupLat == pinLat && _pickupLng == pinLng && _pickupCtrl.text.isEmpty) {
+          setState(() => _pickupCtrl.text = addr.isNotEmpty ? addr : 'Pinned location');
+        }
+      }
+      if (mounted && _totalHours > 0) _loadFares();
+      return;
+    }
     final pos = await LocationService.getCurrentLocation();
     if (pos == null || !mounted) return;
     _pickupLat = pos.latitude; _pickupLng = pos.longitude;
@@ -109,7 +133,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
     if (_searching) return const SearchStatusLine(searching: true);
     if (_searchProblem != null) return SearchStatusLine(message: _searchProblem);
     final text = (_searchingPickup ? _pickupCtrl : _dropCtrl).text.trim();
-    if (_searched.isNotEmpty && text.length >= 2) return SearchStatusLine(message: 'No places found for "$_searched"');
+    if (_searched.isNotEmpty && text.length >= 2) return SearchStatusLine(message: 'No places found for "{q}"'.trf({'q': _searched}));
     return const SizedBox.shrink();
   }
 
@@ -152,7 +176,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
           _vehicles = [];
           _errorOffline = failed && f == LoadFailure.offline;
           _errorRetry = failed;
-          _error = failed ? loadFailureMessage(f, what: 'hire prices') : (res['message'] ?? 'Not available').toString();
+          _error = failed ? loadFailureMessage(f, what: 'hire prices') : (res['message'] ?? 'Not available'.tr).toString();
         });
         return;
       }
@@ -161,7 +185,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
             .where((v) => v['fare'] is! num || (v['fare'] as num) > 0).toList();
         _loading = false;
         _errorRetry = false;
-        _error = _vehicles.isEmpty ? 'No hire pricing configured for this zone' : null;
+        _error = _vehicles.isEmpty ? 'No hire pricing configured for this zone'.tr : null;
       });
     } catch (e) {
       if (!mounted || seq != _faresSeq) return;
@@ -238,69 +262,72 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
       body: Column(children: [
         const ServiceBackBar(),
         Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-          const ServiceTitle(title: 'Hire a driver', subtitle: 'A verified driver for your own car, paid by the hour'),
+          ServiceTitle(title: 'Hire a driver'.tr, subtitle: 'A verified driver for your own car, paid by the hour'.tr),
           RouteInputBlock(rows: [
             RouteFieldRow(
               marker: RouteMarkerKind.pickup,
-              trailing: MapPickAction(tooltip: 'Pick pickup on map', onTap: () => _openMap(pickup: true)),
-              child: _locInput(_pickupCtrl, 'Pickup location', pickup: true),
+              trailing: MapPickAction(tooltip: 'Pick pickup on map'.tr, onTap: () => _openMap(pickup: true)),
+              child: _locInput(_pickupCtrl, 'Pickup location'.tr, pickup: true),
             ),
             RouteFieldRow(
               marker: RouteMarkerKind.drop,
-              trailing: MapPickAction(tooltip: 'Pick drop on map', onTap: () => _openMap(pickup: false)),
-              child: _locInput(_dropCtrl, 'Drop location', pickup: false),
+              trailing: MapPickAction(tooltip: 'Pick drop on map'.tr, onTap: () => _openMap(pickup: false)),
+              child: _locInput(_dropCtrl, 'Drop location'.tr, pickup: false),
             ),
           ]),
           ..._pickSug.map((s) => _sugTile(s, pickup: true)),
           ..._dropSug.map((s) => _sugTile(s, pickup: false)),
           _searchStatus(),
 
-          const ServiceSection('When do you need the driver?', subtitle: 'The driver is paid from pickup time to drop time'),
+          ServiceSection('When do you need the driver?'.tr, subtitle: 'The driver is paid from pickup time to drop time'.tr),
           PickerPill(
             icon: Icons.schedule,
-            label: 'Pickup time',
-            value: _startAt == null ? 'Select date & time' : serviceDateTime(_startAt!),
+            label: 'Pickup time'.tr,
+            value: _startAt == null ? 'Select date & time'.tr : serviceDateTime(_startAt!),
             placeholder: _startAt == null,
             onTap: () => _pickDateTime(isStart: true),
           ),
           const SizedBox(height: 10),
           PickerPill(
             icon: Icons.flag_outlined,
-            label: 'Drop time',
-            value: _endAt == null ? 'Select date & time' : serviceDateTime(_endAt!),
+            label: 'Drop time'.tr,
+            value: _endAt == null ? 'Select date & time'.tr : serviceDateTime(_endAt!),
             placeholder: _endAt == null,
             onTap: () => _pickDateTime(isStart: false),
           ),
           if (_totalHours > 0) Padding(padding: const EdgeInsets.only(top: 10),
-            child: NoticeRow('Total: $_totalHours hour${_totalHours > 1 ? 's' : ''} — driver paid for this duration',
+            child: NoticeRow(
+              _totalHours > 1
+                  ? 'Total: {n} hours — driver paid for this duration'.trf({'n': _totalHours})
+                  : 'Total: {n} hour — driver paid for this duration'.trf({'n': _totalHours}),
               icon: Icons.timelapse)),
 
-          const ServiceSection('Trip type'),
+          ServiceSection('Trip type'.tr),
           ChoiceSegment<String>(
-            options: const [ChoiceOption('one_way', 'One Way'), ChoiceOption('round_trip', 'Round Trip')],
+            options: [ChoiceOption('one_way', 'One Way'.tr), ChoiceOption('round_trip', 'Round Trip'.tr)],
             selected: _tripType,
             onChanged: (val) { setState(() => _tripType = val); if (_totalHours > 0) _loadFares(); },
           ),
           const SizedBox(height: 10),
           NoticeRow(
             _tripType == 'one_way'
-              ? 'One Way: you also pay the driver\'s return charge from the drop location.'
-              : 'Round Trip: driver returns with you — no extra return charge.',
+              ? "One Way: you also pay the driver's return charge from the drop location.".tr
+              : 'Round Trip: driver returns with you — no extra return charge.'.tr,
             icon: _tripType == 'one_way' ? Icons.info_outline : Icons.check_circle_outline,
             tone: _tripType == 'one_way' ? NoticeTone.warning : NoticeTone.success,
           ),
 
-          const ServiceSection('Car transmission'),
+          ServiceSection('Car transmission'.tr),
           ChoiceSegment<String>(
-            options: const [
-              ChoiceOption('manual', 'Manual', icon: Icons.settings_outlined),
-              ChoiceOption('automatic', 'Automatic', icon: Icons.motion_photos_auto_outlined),
+            options: [
+              ChoiceOption('manual', 'Manual'.tr, icon: Icons.settings_outlined),
+              ChoiceOption('automatic', 'Automatic'.tr, icon: Icons.motion_photos_auto_outlined),
             ],
             selected: _transmission,
             onChanged: (val) => setState(() => _transmission = val),
           ),
 
-          const ServiceSection('Select vehicle type'),
+          ServiceSection('Select vehicle type'.tr),
           if (_loading) const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
           else if (_error != null && _errorRetry)
             NoticeRow(_error!,
@@ -308,7 +335,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
                 icon: _errorOffline ? Icons.wifi_off_rounded : Icons.error_outline,
                 onRetry: _loadFares)
           else if (_error != null) _info(_error!)
-          else if (_vehicles.isEmpty) _info('Set pickup + times to see hire prices')
+          else if (_vehicles.isEmpty) _info('Set pickup + times to see hire prices'.tr)
           else ..._vehicles.map(_vehicleCard),
         ])),
         _bottomBar(),
@@ -336,7 +363,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
           onChanged: (pm, cc, _) => setState(() { _paymentMode = pm; _couponCode = cc; }),
         ),
       ]),
-      label: ready ? 'Book Driver · ₹${v['fare'] ?? ''}' : 'Select time & vehicle',
+      label: ready ? 'Book Driver · ₹{fare}'.trf({'fare': v['fare'] ?? ''}) : 'Select time & vehicle'.tr,
       onPressed: ready ? _showConfirm : null,
     );
   }
@@ -351,12 +378,12 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
           padding: EdgeInsets.only(left: 16, right: 16, top: 10, bottom: 16 + MediaQuery.of(ctx).viewPadding.bottom),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SheetHandle(bottom: 14),
-            Text('Confirm Hire', style: RideUi.title(ctx, size: 22)),
+            Text('Confirm Hire'.tr, style: RideUi.title(ctx, size: 22)),
             const SizedBox(height: 14),
             SummaryVehicleTile(
               leading: VehicleThumb(networkUrl: raw.isEmpty ? '' : AppConfig.imageUrl(raw), fallbackIcon: Icons.directions_car, size: 48),
               name: _selectedVehicle ?? '',
-              caption: '$_totalHours hr · ${_tripType == 'one_way' ? 'One Way' : 'Round Trip'}',
+              caption: '{n} hr · {trip}'.trf({'n': _totalHours, 'trip': _tripType == 'one_way' ? 'One Way'.tr : 'Round Trip'.tr}),
               price: '₹${v['fare'] ?? 0}',
             ),
             if (_pickupCtrl.text.isNotEmpty) ...[
@@ -364,15 +391,15 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
               TripRouteSummary(pickup: _pickupCtrl.text, drop: _dropCtrl.text, fontSize: 13.5),
             ],
             const RideDivider(vertical: 12),
-            SummaryRow('Vehicle', _selectedVehicle ?? ''),
-            SummaryRow('Transmission', _transmission == 'manual' ? 'Manual' : 'Automatic'),
-            SummaryRow('Duration', '$_totalHours hr'),
-            SummaryRow('Rate', '₹${v['perHour'] ?? 0}/hr'),
+            SummaryRow('Vehicle'.tr, _selectedVehicle ?? ''),
+            SummaryRow('Transmission'.tr, _transmission == 'manual' ? 'Manual'.tr : 'Automatic'.tr),
+            SummaryRow('Duration'.tr, '{n} hr'.trf({'n': _totalHours})),
+            SummaryRow('Rate'.tr, '₹{rate}/hr'.trf({'rate': v['perHour'] ?? 0})),
             const RideDivider(vertical: 6),
-            SummaryRow('Total', '₹${v['fare'] ?? 0}', bold: true),
+            SummaryRow('Total'.tr, '₹${v['fare'] ?? 0}', bold: true),
             const SizedBox(height: 16),
             PrimaryRideButton(
-              label: 'Confirm & Find Driver',
+              label: 'Confirm & Find Driver'.tr,
               onPressed: () { Navigator.pop(ctx); _confirmHire(); },
             ),
           ]));
@@ -382,7 +409,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
   // ── Map picker ──
   Widget _buildMapPicker() {
     return ServiceMapPicker(
-      title: _pickingPickup ? 'Pick pickup' : 'Pick drop',
+      title: _pickingPickup ? 'Pick pickup'.tr : 'Pick drop'.tr,
       forPickup: _pickingPickup,
       address: _mapAddr,
       onBack: () => setState(() => _showMap = false),
@@ -391,7 +418,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
         if (pos == null) return;
         _mapCtrl?.animateCamera(CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 15));
       },
-      map: GoogleMap(initialCameraPosition: CameraPosition(target: _center, zoom: 14),
+      map: GoogleMap(style: mapStyleFor(context), initialCameraPosition: CameraPosition(target: _center, zoom: 14),
         onMapCreated: (c) => _mapCtrl = c, onCameraMove: (p) => _center = p.target,
         onCameraIdle: () async { final a = await ApiService.reverseGeocode(_center.latitude, _center.longitude); if (mounted) setState(() => _mapAddr = a); },
         myLocationEnabled: true, myLocationButtonEnabled: false, zoomControlsEnabled: false),
@@ -433,8 +460,10 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
       leading: VehicleThumb(networkUrl: img, fallbackIcon: Icons.directions_car),
       name: v['name']?.toString() ?? '',
       // The base fee is part of the price; without it ₹120/hr × 3 hr read as ₹460.
-      subtitle: '₹${v['perHour'] ?? 0}/hr × $_totalHours hr${base > 0 ? ' + ₹${base.round()} base' : ''}',
-      tagline: v['etaMin'] != null ? 'Driver ~${v['etaMin']} min away' : null,
+      subtitle: base > 0
+          ? '₹{rate}/hr × {n} hr + ₹{base} base'.trf({'rate': v['perHour'] ?? 0, 'n': _totalHours, 'base': base.round()})
+          : '₹{rate}/hr × {n} hr'.trf({'rate': v['perHour'] ?? 0, 'n': _totalHours}),
+      tagline: v['etaMin'] != null ? 'Driver ~{m} min away'.trf({'m': v['etaMin']}) : null,
       price: '₹${v['fare'] ?? 0}',
       // The breakdown of the SELECTED vehicle only: on every card it turned the
       // list into a wall of near-identical numbers.
@@ -443,11 +472,11 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
               padding: const EdgeInsets.only(left: 4, right: 2),
               child: Column(children: [
                 const RideDivider(vertical: 8),
-                _bk('Base fare', '₹${base.toStringAsFixed(0)}'),
-                _bk('Driver time ($_totalHours hr × ₹${v['perHour'] ?? 0})', '₹${hourCharge.toStringAsFixed(0)}'),
-                if (retCharge > 0) _bk('Driver return (one-way)', '₹${retCharge.toStringAsFixed(0)}', color: Colors.orange),
+                _bk('Base fare'.tr, '₹${base.toStringAsFixed(0)}'),
+                _bk('Driver time ({n} hr × ₹{rate})'.trf({'n': _totalHours, 'rate': v['perHour'] ?? 0}), '₹${hourCharge.toStringAsFixed(0)}'),
+                if (retCharge > 0) _bk('Driver return (one-way)'.tr, '₹${retCharge.toStringAsFixed(0)}', color: Colors.orange),
                 const RideDivider(vertical: 6),
-                _bk('Total', '₹${v['fare'] ?? 0}', bold: true),
+                _bk('Total'.tr, '₹${v['fare'] ?? 0}', bold: true),
               ]),
             )
           : null,

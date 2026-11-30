@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../l10n/l10n.dart';
+import '../widgets/ride_ui/ride_tokens.dart';
 
 // Ola-style bill screen shown when a delivery completes.
 class ParcelBillScreen extends StatelessWidget {
@@ -29,7 +31,7 @@ class ParcelBillScreen extends StatelessWidget {
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Icon(returned ? Icons.keyboard_return_rounded : Icons.check_circle, color: Colors.white, size: 56),
                 const SizedBox(height: 8),
-                Text(returned ? 'Parcel Returned' : 'Parcel Delivered',
+                Text(returned ? 'Parcel Returned'.tr : 'Parcel Delivered'.tr,
                   style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
               ]),
             ),
@@ -40,57 +42,57 @@ class ParcelBillScreen extends StatelessWidget {
             padding: const EdgeInsets.all(20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-                  Text('Parcel', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-                  SizedBox(height: 2),
-                  Text('Deliver anything', style: TextStyle(fontSize: 14, color: Colors.grey)),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Parcel'.tr, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: RideUi.ink(context))),
+                  const SizedBox(height: 2),
+                  Text('Deliver anything'.tr, style: TextStyle(fontSize: 14, color: RideUi.muted(context))),
                 ])),
                 Container(
                   width: 60, height: 60,
-                  decoration: BoxDecoration(color: AppTheme.primaryBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
-                  child: const Icon(Icons.local_shipping, color: AppTheme.primaryBlue, size: 30),
+                  decoration: BoxDecoration(color: RideUi.accent(context).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+                  child: Icon(Icons.local_shipping, color: RideUi.accent(context), size: 30),
                 ),
               ]),
               const SizedBox(height: 20),
               // Feature row
-              Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: const [
-                _Feature(Icons.door_front_door_outlined, 'Doorstep\nDelivery'),
-                _Feature(Icons.bolt, 'Fast\nDelivery'),
-                _Feature(Icons.auto_awesome, 'Best in Class\nExperience'),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                Flexible(child: _Feature(Icons.door_front_door_outlined, 'Doorstep\nDelivery'.tr)),
+                Flexible(child: _Feature(Icons.bolt, 'Fast\nDelivery'.tr)),
+                Flexible(child: _Feature(Icons.auto_awesome, 'Best in Class\nExperience'.tr)),
               ]),
               const SizedBox(height: 24),
               // Bill card
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.grey.withOpacity(0.25))),
+                decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(16), border: Border.all(color: RideUi.divider(context))),
                 child: Column(children: [
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    const Expanded(child: Text('Total Bill (with convenience fees)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800))),
-                    Text(amt, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                    Expanded(child: Text('Total Bill (with convenience fees)'.tr, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: RideUi.ink(context)))),
+                    Text(amt, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: RideUi.ink(context))),
                   ]),
                   const SizedBox(height: 14),
-                  _row('Delivery charge', amt),
+                  _row(context, 'Delivery charge'.tr, amt),
                   const SizedBox(height: 8),
-                  _row('Total Bill (with convenience fees)', amt),
+                  _row(context, 'Total Bill (with convenience fees)'.tr, amt),
                   const SizedBox(height: 12),
                   Text(
-                    'A 100% fee will be charged if orders are cancelled any time after they are accepted. However, in case of unusual delays you will not be charged a cancellation fee.',
-                    style: TextStyle(fontSize: 11.5, color: Colors.grey[500], height: 1.4),
+                    'A 100% fee will be charged if orders are cancelled any time after they are accepted. However, in case of unusual delays you will not be charged a cancellation fee.'.tr,
+                    style: TextStyle(fontSize: 11.5, color: RideUi.muted(context), height: 1.4),
                   ),
                 ]),
               ),
               const SizedBox(height: 24),
-              const Text('Our fleet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              Text('Our fleet'.tr, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: RideUi.ink(context))),
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: const [
-                  Icon(Icons.two_wheeler, size: 40, color: Colors.grey), SizedBox(width: 16),
-                  Icon(Icons.electric_moped, size: 40, color: Colors.grey), SizedBox(width: 16),
-                  Icon(Icons.moped, size: 40, color: Colors.grey),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(Icons.two_wheeler, size: 40, color: RideUi.muted(context)), const SizedBox(width: 16),
+                  Icon(Icons.electric_moped, size: 40, color: RideUi.muted(context)), const SizedBox(width: 16),
+                  Icon(Icons.moped, size: 40, color: RideUi.muted(context)),
                 ]),
               ),
-              Text(vehicleName, style: TextStyle(fontSize: 13, color: Colors.grey[600])),
+              Text(vehicleName.tr, style: TextStyle(fontSize: 13, color: RideUi.muted(context))),
             ]),
           ),
         ),
@@ -104,7 +106,7 @@ class ParcelBillScreen extends StatelessWidget {
               child: ElevatedButton(
                 onPressed: () => Navigator.pop(context),
                 style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                child: const Text('Done', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                child: Text('Done'.tr, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
               ),
             ),
           ),
@@ -113,9 +115,10 @@ class ParcelBillScreen extends StatelessWidget {
     );
   }
 
-  static Widget _row(String l, String v) => Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(l, style: TextStyle(fontSize: 13, color: Colors.grey[700])),
-        Text(v, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+  static Widget _row(BuildContext context, String l, String v) => Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Expanded(child: Text(l, style: TextStyle(fontSize: 13, color: RideUi.muted(context)))),
+        const SizedBox(width: 8),
+        Text(v, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: RideUi.ink(context))),
       ]);
 }
 
@@ -127,6 +130,6 @@ class _Feature extends StatelessWidget {
   Widget build(BuildContext context) => Column(children: [
         Icon(icon, size: 26, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.87)),
         const SizedBox(height: 8),
-        Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey[700], height: 1.3)),
+        Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: RideUi.muted(context), height: 1.3)),
       ]);
 }

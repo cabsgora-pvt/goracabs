@@ -1,3 +1,15 @@
+import '../l10n/l10n.dart';
+
+/// [en] in the app's language — or in English with [english] (the tax
+/// invoice PDF stays English whatever the app's language). `{name}`
+/// placeholders are filled from [args] either way.
+String localized(String en, {bool english = false, Map<String, Object?> args = const {}}) {
+  if (!english) return en.trf(args);
+  var s = en;
+  args.forEach((k, v) => s = s.replaceAll('{$k}', '${v ?? ''}'));
+  return s;
+}
+
 /// The money on one trip's receipt, read from the ride record (display only:
 /// nothing here is ever charged).
 ///
@@ -123,12 +135,14 @@ class TripReceipt {
   int get total => isCancelled ? cancellationFee : gross - couponOff + tolls;
 
   /// What the total row says: "Total Paid" only when the server says paid.
-  /// [unknown] is used when the record carries no payment status at all.
-  String totalLabel({String unknown = 'Total'}) {
-    if (isCancelled) return cancellationFee > 0 ? 'Cancellation fee' : 'Cancelled';
-    if (isPaid) return 'Total Paid';
-    if (paymentStatus == 'pending') return isCompleted ? 'Amount due' : 'Estimated fare';
-    return unknown;
+  /// [unknown] (English) is used when the record carries no payment status at
+  /// all. In the app's language, or in English with [english].
+  String totalLabel({String unknown = 'Total', bool english = false}) {
+    String t(String s) => localized(s, english: english);
+    if (isCancelled) return cancellationFee > 0 ? t('Cancellation fee') : t('Cancelled');
+    if (isPaid) return t('Total Paid');
+    if (paymentStatus == 'pending') return isCompleted ? t('Amount due') : t('Estimated fare');
+    return t(unknown);
   }
 
   /// The amount on the total row: what is still owed when the trip is
@@ -140,25 +154,33 @@ class TripReceipt {
     return total;
   }
 
-  /// "Cancelled by you · Driver not moving" style line, or ''.
-  String get cancellationLine {
+  /// "Cancelled by you · Driver not moving" style line, or '' (in the app's
+  /// language; the reason as the record has it).
+  String get cancellationLine => cancellationLineIn();
+
+  /// [cancellationLine], in English with [english] (the PDF).
+  String cancellationLineIn({bool english = false}) {
     if (!isCancelled) return '';
-    final who = switch (cancelledBy) {
-      'rider' || 'user' => 'by you',
-      'driver' => 'by the driver',
-      'admin' || 'system' => 'by Gora',
-      _ => '',
+    String t(String s) => localized(s, english: english);
+    final head = switch (cancelledBy) {
+      'rider' || 'user' => t('Cancelled by you'),
+      'driver' => t('Cancelled by the driver'),
+      'admin' || 'system' => t('Cancelled by Gora'),
+      _ => t('Cancelled'),
     };
-    final head = who.isEmpty ? 'Cancelled' : 'Cancelled $who';
     return cancellationReason.isEmpty ? head : '$head · $cancellationReason';
   }
 
-  /// Payment line, e.g. "CASH · Paid" / "WALLET · Pending".
-  static String paymentLine(String mode, String paymentStatus) {
+  /// Payment line, e.g. "CASH · Paid" / "WALLET · Pending" — in the app's
+  /// language, or in English with [english] (the PDF).
+  static String paymentLine(String mode, String paymentStatus, {bool english = false}) {
+    String t(String s) => localized(s, english: english);
     final m = mode.trim().isEmpty ? 'CASH' : mode.trim().toUpperCase();
+    // CASH / WALLET / ONLINE translated; any other mode as it is.
+    final shown = t(m);
     final p = paymentStatus.trim().toLowerCase();
-    if (p == 'paid') return '$m · Paid';
-    if (p == 'pending') return '$m · Pending';
-    return m;
+    if (p == 'paid') return '$shown · ${t('Paid')}';
+    if (p == 'pending') return '$shown · ${t('Pending')}';
+    return shown;
   }
 }

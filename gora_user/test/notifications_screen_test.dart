@@ -130,13 +130,15 @@ void main() {
     expect(find.text('No notifications yet'), findsOneWidget);
   });
 
-  testWidgets('home menu has a Notifications entry that opens the feed', (tester) async {
+  // The home menu button is gone; Notifications lives on the Account tab.
+  testWidgets('the Account tab has a Notifications entry that opens the feed', (tester) async {
     SharedPreferences.setMockInitialValues({'token': 't', 'user_token': 't'});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('flutter.baseflow.com/geolocator'), (call) async => null);
     await open(tester, home: const HomeScreen());
+    expect(find.byTooltip('Menu'), findsNothing);
     await act(() async {
-      await tester.tap(find.byTooltip('Menu'));
+      await tester.tap(find.byIcon(Icons.person_rounded));
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../config/app_config.dart';
+import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import 'trip_detail_screen.dart';
 import '../services/api_service.dart';
@@ -12,6 +13,7 @@ import '../widgets/ride_ui/ride_ui.dart';
 import 'invoice_screen.dart';
 import 'hire_driver_booking_details_screen.dart';
 import 'rating_screen.dart';
+import '../utils/map_styles.dart';
 
 /// "Your trips": every booking the rider has made, newest first, across all
 /// services (rides, parcels, rentals, intercity, hire a driver), in one list.
@@ -120,6 +122,8 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
             'driverVehicleModel': (dr?['vehicleModel'] ?? '').toString(),
             'driverVehicleNumber': (dr?['vehicleNumber'] ?? '').toString(),
             'driverRatingVal': _numOf(dr?['rating'])?.toDouble() ?? 0,
+            // The whole driver object, for the full card in Trip details.
+            'driverInfo': dr,
             'fare': '₹$total',
             'baseFare': fare,
             'tip': tip,
@@ -230,7 +234,7 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
     final center = m.center;
     if (center == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No route was recorded for this trip')));
+          SnackBar(content: Text('No route was recorded for this trip'.tr)));
       return;
     }
     final pickup = m.pickup, drop = m.drop, pts = m.route;
@@ -250,21 +254,20 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
                 child: Container(
                   width: 40, height: 4,
                   margin: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
+                  decoration: BoxDecoration(color: RideUi.divider(context), borderRadius: BorderRadius.circular(2)),
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                 child: Row(children: [
-                  const Icon(Icons.route, color: AppTheme.primaryBlue),
+                  Icon(Icons.route, color: RideUi.accent(context)),
                   const SizedBox(width: 8),
-                  const Text('Trip Route', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                  const Spacer(),
+                  Expanded(child: Text('Trip Route'.tr, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
                   IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
                 ]),
               ),
               Expanded(
-                child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(
+                child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(style: mapStyleFor(context), 
                   initialCameraPosition: CameraPosition(target: center, zoom: 13),
                   onMapCreated: (c) {
                     final b = m.bounds;
@@ -280,9 +283,9 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
                   zoomControlsEnabled: true,
                   markers: {
                     if (pickup != null)
-                      Marker(markerId: const MarkerId('pickup'), position: pickup, anchor: glyphs.pickupAnchor, icon: glyphs.pickup, infoWindow: InfoWindow(title: 'Pickup', snippet: ride['from']?.toString())),
+                      Marker(markerId: const MarkerId('pickup'), position: pickup, anchor: glyphs.pickupAnchor, icon: glyphs.pickup, infoWindow: InfoWindow(title: 'Pickup'.tr, snippet: ride['from']?.toString())),
                     if (drop != null)
-                      Marker(markerId: const MarkerId('drop'),   position: drop, anchor: glyphs.dropAnchor, icon: glyphs.drop,   infoWindow: InfoWindow(title: 'Drop',   snippet: ride['to']?.toString())),
+                      Marker(markerId: const MarkerId('drop'),   position: drop, anchor: glyphs.dropAnchor, icon: glyphs.drop,   infoWindow: InfoWindow(title: 'Drop'.tr,   snippet: ride['to']?.toString())),
                   },
                   polylines: {
                     if (pts.length >= 2)
@@ -292,16 +295,16 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
               ),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: Theme.of(context).cardColor, border: Border(top: BorderSide(color: Colors.grey[200]!))),
+                decoration: BoxDecoration(color: Theme.of(context).cardColor, border: Border(top: BorderSide(color: RideUi.divider(context)))),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [const Icon(Icons.radio_button_checked, size: 14, color: Colors.green), const SizedBox(width: 8), Expanded(child: Text(ride['from']?.toString() ?? '', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)))]),
                   const SizedBox(height: 6),
                   Row(children: [const Icon(Icons.location_on, size: 14, color: Colors.red), const SizedBox(width: 8), Expanded(child: Text(ride['to']?.toString() ?? '', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)))]),
                   const SizedBox(height: 8),
                   Row(children: [
-                    Text(ride['date']?.toString() ?? '', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    Text(ride['date']?.toString() ?? '', style: TextStyle(fontSize: 11, color: RideUi.muted(context))),
                     const Spacer(),
-                    Text(ride['fare']?.toString() ?? '', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.primaryBlue)),
+                    Text(ride['fare']?.toString() ?? '', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: RideUi.accent(context))),
                   ]),
                 ]),
               ),
@@ -341,7 +344,7 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               children: [
-                const ServiceTitle(title: 'Your trips'),
+                ServiceTitle(title: 'Your trips'.tr),
                 if (!_loadingRides && _myRides.isNotEmpty) _summaryStrip(),
                 if (!_loadingRides && chips.length > 2) ...[
                   SizedBox(
@@ -350,7 +353,7 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
                       scrollDirection: Axis.horizontal,
                       children: chips.map((c) => Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: ServiceChip(label: c, selected: _filter == c, onTap: () => setState(() => _filter = c)),
+                        child: ServiceChip(label: c.tr, selected: _filter == c, onTap: () => setState(() => _filter = c)),
                       )).toList(),
                     ),
                   ),
@@ -392,10 +395,10 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
       child: Row(children: [
-        stat('${_myRides.length}${_hasMore ? '+' : ''}', 'Trips'),
+        stat('${_myRides.length}${_hasMore ? '+' : ''}', 'Trips'.tr),
         Container(width: 1, height: 34, color: Premium.hairline(context)),
         const SizedBox(width: 18),
-        stat('$done', 'Completed'),
+        stat('$done', 'Completed'.tr),
       ]),
     );
   }
@@ -410,7 +413,7 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
           ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.4))
           : TextButton(
               onPressed: _loadMore,
-              child: Text(_moreFailed ? 'Could not load more — try again' : 'Load more trips',
+              child: Text(_moreFailed ? 'Could not load more — try again'.tr : 'Load more trips'.tr,
                   style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
     ),
@@ -425,9 +428,9 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
         child: Icon(Icons.receipt_long_outlined, size: 32, color: RideUi.muted(context)),
       ),
       const SizedBox(height: 14),
-      Text('No trips yet', style: RideUi.title(context, size: 17)),
+      Text('No trips yet'.tr, style: RideUi.title(context, size: 17)),
       const SizedBox(height: 4),
-      Text('Your rides, parcels and bookings will appear here', textAlign: TextAlign.center, style: RideUi.caption(context, size: 13)),
+      Text('Your rides, parcels and bookings will appear here'.tr, textAlign: TextAlign.center, style: RideUi.caption(context, size: 13)),
     ]),
   );
 
@@ -438,9 +441,9 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
       inquiryId: id.length >= 6 ? 'HRD${id.substring(id.length - 6).toUpperCase()}' : 'HRD',
       pickupLocation: ride['from']?.toString() ?? '',
       dropLocation: ride['to']?.toString() ?? '',
-      carType: (ride['vehicle']?.toString().isNotEmpty ?? false) ? ride['vehicle'].toString() : 'Car',
-      hireDuration: '${ride['hireTotalHours'] ?? 0} hr',
-      package: '${_hireDays(ride)} Day${_hireDays(ride) > 1 ? 's' : ''}',
+      carType: (ride['vehicle']?.toString().isNotEmpty ?? false) ? ride['vehicle'].toString() : 'Car'.tr,
+      hireDuration: '{h} hr'.trf({'h': ride['hireTotalHours'] ?? 0}),
+      package: _hireDays(ride) > 1 ? '{n} Days'.trf({'n': _hireDays(ride)}) : '{n} Day'.trf({'n': _hireDays(ride)}),
       price: ride['fare']?.toString() ?? '₹0',
       tripStartDate: _isoDmy(ride['hireStartAt']) ?? _dateOnly(ride['date']),
       tripTime: _isoTime(ride['hireStartAt']) ?? (_timeOnly(ride['date']) ?? ''),
@@ -514,11 +517,11 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
   };
 
   static String _serviceName(String s) => switch (s) {
-    'delivery' => 'Parcel',
-    'rental' => 'Rental',
-    'outstation' => 'Intercity',
-    'hire_driver' => 'Hire driver',
-    _ => 'Ride',
+    'delivery' => 'Parcel'.tr,
+    'rental' => 'Rental'.tr,
+    'outstation' => 'Intercity'.tr,
+    'hire_driver' => 'Hire driver'.tr,
+    _ => 'Ride'.tr,
   };
 
   /// "28 Oct · 3:59 PM" from the ride's own timestamp.
@@ -527,7 +530,7 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
     if (d == null) return (ride['date'] ?? '').toString();
     const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     final now = DateTime.now();
-    final day = '${d.day} ${m[d.month - 1]}${d.year != now.year ? ' ${d.year}' : ''}';
+    final day = '${d.day} ${m[d.month - 1].tr}${d.year != now.year ? ' ${d.year}' : ''}';
     return '$day · ${RideUi.clock(d)}';
   }
 
@@ -539,29 +542,32 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
     switch (ride['service']) {
       case 'delivery':
         final who = (ride['receiverName'] ?? '').toString().trim();
-        return who.isNotEmpty ? 'Parcel to $who' : (short.isNotEmpty ? 'Parcel to $short' : 'Parcel');
+        return who.isNotEmpty ? 'Parcel to {name}'.trf({'name': who}) : (short.isNotEmpty ? 'Parcel to {name}'.trf({'name': short}) : 'Parcel'.tr);
       case 'rental':
         final h = ride['packageHours'];
-        return h is num && h > 0 ? 'Rental · $h hr' : 'Rental';
+        return h is num && h > 0 ? 'Rental · {h} hr'.trf({'h': h}) : 'Rental'.tr;
       case 'hire_driver':
-        return short.isNotEmpty ? 'Driver hire · $short' : 'Driver hire';
+        return short.isNotEmpty ? 'Driver hire · {place}'.trf({'place': short}) : 'Driver hire'.tr;
       case 'outstation':
         final f = from.split(',').first.trim();
-        return f.isNotEmpty && short.isNotEmpty ? '$f → $short' : (short.isNotEmpty ? short : 'Intercity');
+        return f.isNotEmpty && short.isNotEmpty ? '$f → $short' : (short.isNotEmpty ? short : 'Intercity'.tr);
     }
-    return short.isNotEmpty ? short : 'Ride';
+    return short.isNotEmpty ? short : 'Ride'.tr;
   }
 
   Widget _statusChip(String status) {
     final s = status.toLowerCase();
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final Color fg = s == 'completed'
-        ? const Color(0xFF15803D)
-        : s == 'cancelled' ? const Color(0xFFB91C1C) : RideUi.ink(context);
-    final label = status.isEmpty ? '' : status[0].toUpperCase() + status.substring(1);
+        ? (dark ? const Color(0xFF4ADE80) : const Color(0xFF15803D))
+        : s == 'cancelled' ? (dark ? const Color(0xFFF87171) : const Color(0xFFB91C1C)) : RideUi.ink(context);
+    // 'Completed' / 'Cancelled' / a raw live status ('ongoing' → 'Ongoing'),
+    // shown in the rider's language.
+    final label = status.isEmpty ? '' : (status[0].toUpperCase() + status.substring(1)).tr;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(color: fg.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
-      child: Text(label, maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: fg)),
+      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: fg)),
     );
   }
 
@@ -618,15 +624,15 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
               ]),
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                if (!isCancelled) _action(Icons.receipt_long_outlined, 'Invoice', () {
+                if (!isCancelled) _action(Icons.receipt_long_outlined, 'Invoice'.tr, () {
                   // The invoice renders this real ride (and refreshes it from GET /rides/:id).
                   Navigator.push(context, MaterialPageRoute(builder: (context) => InvoiceScreen(ride: ride)));
                 }),
-                if (!isCancelled && service != 'hire_driver') _action(Icons.route, 'Route', () => _showRouteReplay(ride)),
+                if (!isCancelled && service != 'hire_driver') _action(Icons.route, 'Route'.tr, () => _showRouteReplay(ride)),
                 // Rate — only when the ride is completed AND not yet rated
                 if (isCompleted && ((ride['rating'] as double?) ?? 0) <= 0)
-                  _action(Icons.star_border_rounded, 'Rate', () => Navigator.push(context, MaterialPageRoute(builder: (_) => RatingScreen(
-                    driverName: (ride['driver'] as String?) ?? 'Driver',
+                  _action(Icons.star_border_rounded, 'Rate'.tr, () => Navigator.push(context, MaterialPageRoute(builder: (_) => RatingScreen(
+                    driverName: (ride['driver'] as String?) ?? 'Driver'.tr,
                     vehicleName: (ride['vehicle'] as String?) ?? '',
                     selectedTip: 0,
                     rideId: ride['id'] as String?,

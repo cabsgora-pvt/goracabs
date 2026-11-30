@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
+import '../l10n/l10n.dart';
+import 'ride_ui/ride_tokens.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // "Your driver has been waiting 2:05" — shown to the rider once the driver is at
@@ -62,13 +63,13 @@ class _DriverWaitingTimerState extends State<DriverWaitingTimer> {
   Widget build(BuildContext context) {
     final elapsed = Duration(seconds: _seed) + _clock.elapsed;
     final nudge = elapsed >= widget.nudgeAfter;
-    final color = nudge ? Colors.orange[800]! : AppTheme.primaryBlue;
+    final color = nudge ? Colors.orange[800]! : RideUi.accent(context);
     final mm = elapsed.inMinutes;
     final ss = (elapsed.inSeconds % 60).toString().padLeft(2, '0');
 
     return Semantics(
       // One announcement a minute is informative; one a second is noise.
-      label: 'Your driver has been waiting $mm minutes',
+      label: 'Your driver has been waiting {m} minutes'.trf({'m': mm}),
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -83,7 +84,7 @@ class _DriverWaitingTimerState extends State<DriverWaitingTimer> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              nudge ? 'Please head to your pickup point' : 'Your driver is waiting',
+              nudge ? 'Please head to your pickup point'.tr : 'Your driver is waiting'.tr,
               maxLines: 1, overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 13, color: color, fontWeight: FontWeight.w700),
             ),

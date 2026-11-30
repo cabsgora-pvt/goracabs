@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import 'ride_ui/ride_ui.dart';
 
 /// The one "why are you cancelling?" sheet, shared by the booking screen and the
@@ -53,9 +54,9 @@ class _CancelReasonsSheetState extends State<CancelReasonsSheet> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SheetHandle(bottom: 16),
-                Text('Cancel Ride', style: RideUi.title(context, size: 22)),
+                Text('Cancel Ride'.tr, style: RideUi.title(context, size: 22)),
                 const SizedBox(height: 4),
-                Text('Please select a reason for cancellation', style: RideUi.caption(context, size: 13.5)),
+                Text('Please select a reason for cancellation'.tr, style: RideUi.caption(context, size: 13.5)),
                 if (widget.cancelFee > 0) ...[
                   const SizedBox(height: 12),
                   Container(
@@ -69,7 +70,7 @@ class _CancelReasonsSheetState extends State<CancelReasonsSheet> {
                       const Icon(Icons.info_outline, size: 18, color: Colors.orange),
                       const SizedBox(width: 8),
                       Expanded(child: Text(
-                        'A ₹${widget.cancelFee.toStringAsFixed(0)} cancellation fee applies — your driver is already on the way.',
+                        'A ₹{fee} cancellation fee applies — your driver is already on the way.'.trf({'fee': widget.cancelFee.toStringAsFixed(0)}),
                         style: const TextStyle(fontSize: 12.5, color: Colors.orange, fontWeight: FontWeight.w600),
                       )),
                     ]),
@@ -82,13 +83,13 @@ class _CancelReasonsSheetState extends State<CancelReasonsSheet> {
                 ],
                 const SizedBox(height: 16),
                 PrimaryRideButton(
-                  label: 'Confirm Cancellation',
+                  label: 'Confirm Cancellation'.tr,
                   color: const Color(0xFFD32F2F),
                   onPressed: _reason == null ? null : () => Navigator.pop(context, _reason),
                 ),
                 const SizedBox(height: 4),
                 RideTextAction(
-                  label: "Don't cancel",
+                  label: "Don't cancel".tr,
                   color: RideUi.muted(context),
                   onPressed: () => Navigator.pop(context),
                 ),
@@ -107,7 +108,9 @@ class _CancelReasonsSheetState extends State<CancelReasonsSheet> {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
         child: Row(children: [
-          Expanded(child: Text(r, style: RideUi.body(context, size: 15, weight: FontWeight.w600))),
+          // The reason goes back to the caller (and the server) in English;
+          // only its label is shown in the rider's language.
+          Expanded(child: Text(r.tr, style: RideUi.body(context, size: 15, weight: FontWeight.w600))),
           Icon(sel ? Icons.radio_button_checked : Icons.radio_button_unchecked,
               color: sel ? RideUi.accent(context) : RideUi.muted(context), size: 22),
         ]),

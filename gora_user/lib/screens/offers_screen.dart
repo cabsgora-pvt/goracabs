@@ -5,6 +5,7 @@ import '../widgets/premium.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../utils/pending_coupon.dart';
+import '../l10n/l10n.dart';
 
 class OffersScreen extends StatefulWidget {
   const OffersScreen({super.key});
@@ -64,7 +65,7 @@ class _OffersScreenState extends State<OffersScreen> {
     await Clipboard.setData(ClipboardData(text: c));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('$c will be applied to your next booking - the discount is confirmed on the fare screen.'),
+      content: Text('{code} will be applied to your next booking - the discount is confirmed on the fare screen.'.trf({'code': c})),
     ));
   }
 
@@ -75,8 +76,8 @@ class _OffersScreenState extends State<OffersScreen> {
       return const Center(key: ValueKey('offers-loading'), child: CircularProgressIndicator());
     }
     if (_cfgLoaded == false) {
-      return _message(Icons.cloud_off_rounded, "Couldn't load offers",
-          'Check your internet connection and try again.', retry: true);
+      return _message(Icons.cloud_off_rounded, "Couldn't load offers".tr,
+          'Check your internet connection and try again.'.tr, retry: true);
     }
     if (empty) return _message(Icons.local_offer_outlined, emptyTitle, emptySub);
     return null;
@@ -86,20 +87,20 @@ class _OffersScreenState extends State<OffersScreen> {
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 56, color: AppTheme.textGrey),
+            Icon(icon, size: 56, color: Premium.muted(context)),
             const SizedBox(height: 12),
             Text(title, textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             Text(sub, textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: AppTheme.textGrey)),
+                style: TextStyle(fontSize: 13, color: Premium.muted(context))),
             if (retry) ...[
               const SizedBox(height: 16),
               OutlinedButton.icon(
                 key: const ValueKey('offers-retry'),
                 onPressed: () => _loadConfig(force: true),
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
+                label: Text('Retry'.tr),
               ),
             ],
           ]),
@@ -111,7 +112,7 @@ class _OffersScreenState extends State<OffersScreen> {
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
-        title: Text('Offers & Promos', style: Premium.title(context, size: 20)),
+        title: Text('Offers & Promos'.tr, style: Premium.title(context, size: 20)),
         elevation: 0,
         centerTitle: false,
         backgroundColor: Premium.page(context),
@@ -136,10 +137,10 @@ class _OffersScreenState extends State<OffersScreen> {
                   gradient: Premium.headerGradient,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                tabs: const [
-                  Tab(text: 'Active Offers'),
-                  Tab(text: 'Promo Codes'),
-                  Tab(text: 'Referral'),
+                tabs: [
+                  Tab(text: 'Active Offers'.tr),
+                  Tab(text: 'Promo Codes'.tr),
+                  Tab(text: 'Referral'.tr),
                 ],
               ),
             ),
@@ -189,8 +190,8 @@ class _OffersScreenState extends State<OffersScreen> {
       });
     }
     final state = _stateFor(offers.isEmpty,
-        emptyTitle: 'No offers right now',
-        emptySub: 'New offers from Gora will show up here.');
+        emptyTitle: 'No offers right now'.tr,
+        emptySub: 'New offers from Gora will show up here.'.tr);
     if (state != null) return state;
 
     return ListView.separated(
@@ -294,7 +295,7 @@ class _OffersScreenState extends State<OffersScreen> {
                                   onTap: () {
                                     Clipboard.setData(ClipboardData(text: code));
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('Code $code copied!')),
+                                      SnackBar(content: Text('Code {code} copied!'.trf({'code': code}))),
                                     );
                                   },
                                   child: Icon(Icons.copy, size: 16, color: color),
@@ -330,7 +331,7 @@ class _OffersScreenState extends State<OffersScreen> {
                           minimumSize: const Size(double.infinity, 44),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        child: const Text('Apply to next ride', style: TextStyle(fontWeight: FontWeight.bold)),
+                        child: Text('Apply to next ride'.tr, style: const TextStyle(fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ],
@@ -346,8 +347,8 @@ class _OffersScreenState extends State<OffersScreen> {
   Widget _buildPromoCodes(BuildContext context) {
     final promoCodes = activeCoupons(_cfg?['coupons']);
     final state = _stateFor(promoCodes.isEmpty,
-        emptyTitle: 'No promo codes right now',
-        emptySub: 'Codes from Gora will show up here.');
+        emptyTitle: 'No promo codes right now'.tr,
+        emptySub: 'Codes from Gora will show up here.'.tr);
     if (state != null) return state;
 
     return Column(
@@ -356,18 +357,18 @@ class _OffersScreenState extends State<OffersScreen> {
           margin: const EdgeInsets.all(16),
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AppTheme.primaryBlue.withAlpha(20),
+            color: Premium.tint(context, Premium.accent(context)),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppTheme.primaryBlue.withAlpha(60)),
+            border: Border.all(color: Premium.accent(context).withValues(alpha: 0.3)),
           ),
           child: Row(
             children: [
-              const Icon(Icons.info_outline, color: AppTheme.primaryBlue),
+              Icon(Icons.info_outline, color: Premium.accent(context)),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Tap Apply and the code is used on your next booking - the discount is confirmed on the fare screen.',
-                  style: TextStyle(fontSize: 13),
+                  'Tap Apply and the code is used on your next booking - the discount is confirmed on the fare screen.'.tr,
+                  style: const TextStyle(fontSize: 13),
                 ),
               ),
             ],
@@ -391,25 +392,35 @@ class _OffersScreenState extends State<OffersScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          // A Wrap, not a Row: a long code or a long (Hindi)
+                          // service label moves the label to the next line
+                          // instead of overflowing on a narrow phone.
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  promo['code']!,
-                                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5, letterSpacing: 0.8, color: AppTheme.primaryBlue),
-                                ),
+                              Text(
+                                promo['code']!,
+                                maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5, letterSpacing: 0.8, color: Premium.accent(context)),
                               ),
-                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: Colors.green[50],
+                                  color: Premium.tint(context, Colors.green),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
-                                  promo['type']!,
-                                  style: TextStyle(fontSize: 11.5, color: Colors.green[800], fontWeight: FontWeight.bold),
+                                  promo['type']!.tr,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Theme.of(context).brightness == Brightness.dark
+                                          ? Colors.green.shade300
+                                          : Colors.green.shade800,
+                                      fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ],
@@ -422,7 +433,7 @@ class _OffersScreenState extends State<OffersScreen> {
                     TextButton(
                       key: ValueKey('apply-${promo['code']}'),
                       onPressed: () => _applyForNextRide(promo['code']!, service: promo['service'] ?? ''),
-                      child: const Text('Apply', style: TextStyle(color: AppTheme.primaryBlue, fontWeight: FontWeight.bold)),
+                      child: Text('Apply'.tr, style: TextStyle(color: Premium.accent(context), fontWeight: FontWeight.bold)),
                     ),
                   ],
                 ),
@@ -440,7 +451,7 @@ class _OffersScreenState extends State<OffersScreen> {
     final rewardText = '₹${rewardAmount % 1 == 0 ? rewardAmount.toInt() : rewardAmount}';
     final referralMessage = (referral['message'] as String?)?.trim().isNotEmpty == true
         ? referral['message'] as String
-        : 'Invite your friends and earn $rewardText for each successful referral';
+        : 'Invite your friends and earn {reward} for each successful referral'.trf({'reward': rewardText});
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -459,9 +470,9 @@ class _OffersScreenState extends State<OffersScreen> {
               children: [
                 const Icon(Icons.card_giftcard, color: Colors.white, size: 60),
                 const SizedBox(height: 16),
-                const Text(
-                  'Refer & Earn',
-                  style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                Text(
+                  'Refer & Earn'.tr,
+                  style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -478,24 +489,30 @@ class _OffersScreenState extends State<OffersScreen> {
                   ),
                   child: Column(
                     children: [
-                      const Text('Your Referral Code', style: TextStyle(fontSize: 12, color: AppTheme.textGrey)),
+                      Text('Your Referral Code'.tr, style: TextStyle(fontSize: 12, color: Premium.muted(context))),
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(
-                            _referralCode ?? (_referralFailed ? '—' : '…'),
-                            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: AppTheme.primaryBlue, letterSpacing: 2),
+                          // Shrinks a long code to fit a narrow phone.
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _referralCode ?? (_referralFailed ? '—' : '…'),
+                                style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Premium.accent(context), letterSpacing: 2),
+                              ),
+                            ),
                           ),
                           const SizedBox(width: 12),
                           IconButton(
                             onPressed: _referralCode == null ? null : () {
                               Clipboard.setData(ClipboardData(text: _referralCode!));
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Referral code copied!')),
+                                SnackBar(content: Text('Referral code copied!'.tr)),
                               );
                             },
-                            icon: const Icon(Icons.copy, color: AppTheme.primaryBlue),
+                            icon: Icon(Icons.copy, color: Premium.accent(context)),
                           ),
                         ],
                       ),
@@ -506,12 +523,13 @@ class _OffersScreenState extends State<OffersScreen> {
                 ElevatedButton.icon(
                   onPressed: _referralCode == null ? null : () {
                     Share.share(
-                      'Ride with Gora Cabs! Use my code $_referralCode when you sign up and we both earn $rewardText — download the app to get started.',
-                      subject: 'Join me on Gora Cabs',
+                      'Ride with Gora Cabs! Use my code {code} when you sign up and we both earn {reward} — download the app to get started.'
+                          .trf({'code': _referralCode, 'reward': rewardText}),
+                      subject: 'Join me on Gora Cabs'.tr,
                     );
                   },
                   icon: const Icon(Icons.share),
-                  label: const Text('Share with Friends'),
+                  label: Text('Share with Friends'.tr),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.white,
                     foregroundColor: AppTheme.primaryBlue,
@@ -528,51 +546,52 @@ class _OffersScreenState extends State<OffersScreen> {
             decoration: BoxDecoration(
               color: Theme.of(context).cardColor,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey[300]!),
+              border: Border.all(color: Premium.hairline(context)),
             ),
             child: Column(
               children: [
-                const Text('Your Referral Stats', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text('Your Referral Stats'.tr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _buildStatColumn('Total Referrals', '${_referral?['referredCount'] ?? (_referralFailed ? '—' : '…')}', Icons.people),
-                    Container(width: 1, height: 50, color: Colors.grey[300]),
-                    _buildStatColumn('Earnings', _referral != null ? '₹${_referral!['referralEarnings']}' : (_referralFailed ? '—' : '…'), Icons.currency_rupee),
-                    Container(width: 1, height: 50, color: Colors.grey[300]),
-                    _buildStatColumn('Per Referral', rewardText, Icons.redeem),
+                    // Equal thirds, so long labels wrap instead of overflowing.
+                    Expanded(child: _buildStatColumn('Total Referrals'.tr, '${_referral?['referredCount'] ?? (_referralFailed ? '—' : '…')}', Icons.people)),
+                    Container(width: 1, height: 50, color: Premium.hairline(context)),
+                    Expanded(child: _buildStatColumn('Earnings'.tr, _referral != null ? '₹${_referral!['referralEarnings']}' : (_referralFailed ? '—' : '…'), Icons.currency_rupee)),
+                    Container(width: 1, height: 50, color: Premium.hairline(context)),
+                    Expanded(child: _buildStatColumn('Per Referral'.tr, rewardText, Icons.redeem)),
                   ],
                 ),
               ],
             ),
           ),
           const SizedBox(height: 24),
-          const Text('How it Works', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Text('How it Works'.tr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 16),
-          _buildHowItWorksStep('1', 'Share your referral code', 'Send your unique code to friends'),
+          _buildHowItWorksStep('1', 'Share your referral code'.tr, 'Send your unique code to friends'.tr),
           const SizedBox(height: 12),
-          _buildHowItWorksStep('2', 'Friend signs up', 'They register using your code'),
+          _buildHowItWorksStep('2', 'Friend signs up'.tr, 'They register using your code'.tr),
           const SizedBox(height: 12),
-          _buildHowItWorksStep('3', 'Friend completes ride', 'They take their first ride'),
+          _buildHowItWorksStep('3', 'Friend completes ride'.tr, 'They take their first ride'.tr),
           const SizedBox(height: 12),
-          _buildHowItWorksStep('4', 'You both earn', 'Get $rewardText in your wallet'),
+          _buildHowItWorksStep('4', 'You both earn'.tr, 'Get {reward} in your wallet'.trf({'reward': rewardText})),
           const SizedBox(height: 24),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.amber[50],
+              color: Premium.tint(context, Colors.amber),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.amber[200]!),
+              border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
             ),
             child: Row(
               children: [
                 const Icon(Icons.info_outline, color: Colors.amber),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Referral bonus will be credited within 24 hours after successful ride completion',
-                    style: TextStyle(fontSize: 12),
+                    'Referral bonus will be credited within 24 hours after successful ride completion'.tr,
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
@@ -586,11 +605,14 @@ class _OffersScreenState extends State<OffersScreen> {
   Widget _buildStatColumn(String label, String value, IconData icon) {
     return Column(
       children: [
-        Icon(icon, color: AppTheme.primaryBlue, size: 28),
+        Icon(icon, color: Premium.accent(context), size: 28),
         const SizedBox(height: 8),
-        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        ),
         const SizedBox(height: 4),
-        Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, color: AppTheme.textGrey)),
+        Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: Premium.muted(context))),
       ],
     );
   }
@@ -616,7 +638,7 @@ class _OffersScreenState extends State<OffersScreen> {
             children: [
               Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
               const SizedBox(height: 2),
-              Text(desc, style: const TextStyle(fontSize: 12, color: AppTheme.textGrey)),
+              Text(desc, style: TextStyle(fontSize: 12, color: Premium.muted(context))),
             ],
           ),
         ),

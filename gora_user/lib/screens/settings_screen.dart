@@ -8,6 +8,8 @@ import '../utils/emergency_contacts_store.dart';
 import '../utils/phone_input_formatter.dart';
 import 'delete_account_screen.dart';
 import '../widgets/premium.dart';
+import '../l10n/l10n.dart';
+import 'language_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -23,7 +25,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
-        title: Text('Settings', style: Premium.title(context, size: 20)),
+        title: Text('Settings'.tr, style: Premium.title(context, size: 20)),
         elevation: 0,
         centerTitle: false,
         backgroundColor: Premium.page(context),
@@ -32,56 +34,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
-          const PremiumSection('App Preferences', padding: EdgeInsets.fromLTRB(20, 8, 20, 10)),
+          PremiumSection('App Preferences'.tr, padding: const EdgeInsets.fromLTRB(20, 8, 20, 10)),
           _group([
-            // Quick dark mode switch
-            _buildSwitchTile(
-              themeProv.isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-              'Dark Mode',
-              themeProv.isDark ? 'Dark theme is on' : 'Light theme is on',
-              themeProv.isDark,
-              (val) => context.read<ThemeProvider>().toggleDark(val),
+            _buildSettingTile(
+              Icons.translate_rounded,
+              'Language'.tr,
+              L10n.supported[L10n.code] ?? 'English',
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LanguageScreen())),
+            ),
+            // Light / Dark / same as the phone.
+            _buildSettingTile(
+              themeProv.mode == ThemeMode.dark
+                  ? Icons.dark_mode_rounded
+                  : themeProv.mode == ThemeMode.system ? Icons.brightness_auto_rounded : Icons.light_mode_rounded,
+              'Appearance'.tr,
+              _modeLabel(themeProv.mode),
+              () => _pickAppearance(themeProv.mode),
             ),
             _buildSettingTile(
               Icons.contacts_rounded,
-              'Emergency Contacts',
-              'Manage SOS contacts',
+              'Emergency Contacts'.tr,
+              'Manage SOS contacts'.tr,
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmergencyContactsScreen())),
             ),
           ]),
-          const PremiumSection('Legal'),
+          PremiumSection('Legal'.tr),
           _group([
             _buildSettingTile(
               Icons.shield_rounded,
-              'Privacy Policy',
-              'Read our privacy policy',
+              'Privacy Policy'.tr,
+              'Read our privacy policy'.tr,
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RiderPrivacyScreen())),
             ),
             _buildSettingTile(
               Icons.description_rounded,
-              'Terms & Conditions',
-              'Read terms of service',
+              'Terms & Conditions'.tr,
+              'Read terms of service'.tr,
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RiderTermsScreen())),
             ),
           ]),
-          const PremiumSection('About'),
+          PremiumSection('About'.tr),
           _group([
             _buildSettingTile(
               Icons.info_rounded,
-              'About Gora Cabs',
-              'Version $kAppVersion',
+              'About Gora Cabs'.tr,
+              'Version {v}'.trf({'v': kAppVersion}),
               () => showAboutGora(context),
             ),
             _buildSettingTile(
               Icons.star_rounded,
-              'Rate Us',
-              'Rate us on Play Store',
+              'Rate Us'.tr,
+              'Rate us on Play Store'.tr,
               () => openRiderStorePage(context),
             ),
             _buildSettingTile(
               Icons.ios_share_rounded,
-              'Share App',
-              'Invite friends to Gora Cabs',
+              'Share App'.tr,
+              'Invite friends to Gora Cabs'.tr,
               () => shareRiderApp(),
             ),
           ]),
@@ -89,8 +98,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _group([
             _buildSettingTile(
               Icons.delete_outline_rounded,
-              'Delete Account',
-              'Ask us to close your account',
+              'Delete Account'.tr,
+              'Ask us to close your account'.tr,
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeleteAccountScreen())),
               color: Colors.red,
             ),
@@ -99,6 +108,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Center(child: Text('Gora Cabs · v$kAppVersion', style: Premium.label(context, size: 11.5))),
         ],
       ),
+    );
+  }
+
+  static String _modeLabel(ThemeMode m) =>
+      m == ThemeMode.dark ? 'Dark'.tr : m == ThemeMode.system ? 'Same as phone'.tr : 'Light'.tr;
+
+  /// Appearance sheet: Light, Dark, or follow the phone's setting.
+  void _pickAppearance(ThemeMode current) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Premium.page(context),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) {
+        Widget opt(ThemeMode m, IconData icon) {
+          final sel = m == current;
+          return ListTile(
+            key: ValueKey('appearance-${m.name}'),
+            leading: PremiumIcon(icon, size: 40),
+            title: Text(_modeLabel(m), style: Premium.body(ctx, size: 15.5, weight: FontWeight.w700)),
+            trailing: Icon(sel ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                color: sel ? Premium.accent(ctx) : Premium.muted(ctx)),
+            onTap: () {
+              Navigator.pop(ctx);
+              context.read<ThemeProvider>().setMode(m);
+            },
+          );
+        }
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 16, 4, 12),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('Appearance'.tr, style: Premium.title(ctx, size: 20)),
+              ),
+              opt(ThemeMode.light, Icons.light_mode_rounded),
+              opt(ThemeMode.dark, Icons.dark_mode_rounded),
+              opt(ThemeMode.system, Icons.brightness_auto_rounded),
+            ]),
+          ),
+        );
+      },
     );
   }
 
@@ -124,19 +176,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildSwitchTile(IconData icon, String title, String subtitle, bool value, Function(bool) onChanged) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      leading: PremiumIcon(icon, size: 40),
-      title: Text(title, style: Premium.body(context, size: 15, weight: FontWeight.w700)),
-      subtitle: Text(subtitle, style: Premium.label(context, size: 12)),
-      trailing: Switch(
-        value: value,
-        onChanged: onChanged,
-        activeColor: AppTheme.primaryBlue,
-      ),
-    );
-  }
 }
 
 class EmergencyContactsScreen extends StatefulWidget {
@@ -177,7 +216,7 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
     final list = await EmergencyContactsStore.load();
     if (!mounted) return;
     setState(() { _busy = false; _contacts = list; });
-    if (err != null) _say(err);
+    if (err != null) _say(err.tr);
   }
 
   @override
@@ -185,12 +224,12 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
     final full = _contacts.length >= EmergencyContactsStore.maxContacts;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Emergency Contacts'),
+        title: Text('Emergency Contacts'.tr),
         backgroundColor: AppTheme.primaryBlue,
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            tooltip: 'Add contact',
+            tooltip: 'Add contact'.tr,
             onPressed: full || _busy ? null : _showAddContactDialog,
             icon: const Icon(Icons.add),
           ),
@@ -203,14 +242,14 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.contacts_outlined, size: 80, color: Colors.grey[400]),
+                  Icon(Icons.contacts_outlined, size: 80, color: Premium.muted(context).withValues(alpha: 0.5)),
                   const SizedBox(height: 16),
-                  Text('No emergency contacts added', style: TextStyle(fontSize: 16, color: Colors.grey[600])),
+                  Text('No emergency contacts added'.tr, style: TextStyle(fontSize: 16, color: Premium.muted(context))),
                   const SizedBox(height: 20),
                   ElevatedButton.icon(
                     onPressed: _showAddContactDialog,
                     icon: const Icon(Icons.add),
-                    label: const Text('Add Contact'),
+                    label: Text('Add Contact'.tr),
                     style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue),
                   ),
                 ],
@@ -224,9 +263,9 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
                 if (i == _contacts.length) {
                   return Text(
                     full
-                        ? 'You can keep up to ${EmergencyContactsStore.maxContacts} contacts.'
-                        : 'Saved to your Gora account, so they move with you to a new phone.',
-                    style: const TextStyle(fontSize: 12, color: AppTheme.textGrey),
+                        ? 'You can keep up to {n} contacts.'.trf({'n': EmergencyContactsStore.maxContacts})
+                        : 'Saved to your Gora account, so they move with you to a new phone.'.tr,
+                    style: TextStyle(fontSize: 12, color: Premium.muted(context)),
                   );
                 }
                 final contact = _contacts[i];
@@ -243,7 +282,7 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
                       CircleAvatar(
                         radius: 28,
                         backgroundColor: AppTheme.primaryBlue.withAlpha(30),
-                        child: const Icon(Icons.person, color: AppTheme.primaryBlue, size: 28),
+                        child: Icon(Icons.person, color: Premium.accent(context), size: 28),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -252,22 +291,22 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
                           children: [
                             Text(contact['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                             const SizedBox(height: 4),
-                            Text(contact['phone'] ?? '', style: const TextStyle(fontSize: 13, color: AppTheme.textGrey)),
+                            Text(contact['phone'] ?? '', style: TextStyle(fontSize: 13, color: Premium.muted(context))),
                             if ((contact['relation'] ?? '').isNotEmpty) ...[
                               const SizedBox(height: 2),
-                              Text(contact['relation']!, style: const TextStyle(fontSize: 12, color: AppTheme.textGrey)),
+                              Text(contact['relation']!.tr, style: TextStyle(fontSize: 12, color: Premium.muted(context))),
                             ],
                             if (!synced)
-                              const Padding(
-                                padding: EdgeInsets.only(top: 2),
-                                child: Text('Saved on this phone — syncs when online',
-                                    style: TextStyle(fontSize: 11.5, color: AppTheme.textGrey)),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text('Saved on this phone — syncs when online'.tr,
+                                    style: TextStyle(fontSize: 11.5, color: Premium.muted(context))),
                               ),
                           ],
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Remove',
+                        tooltip: 'Remove'.tr,
                         onPressed: _busy ? null : () => _remove(contact),
                         icon: const Icon(Icons.delete_outline, color: Colors.red),
                       ),
@@ -289,7 +328,7 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
     showDialog(
       context: context,
       builder: (dctx) => StatefulBuilder(builder: (dctx, setD) => AlertDialog(
-        title: const Text('Add Emergency Contact'),
+        title: Text('Add Emergency Contact'.tr),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -298,7 +337,7 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
                 controller: nameController,
                 textCapitalization: TextCapitalization.words,
                 decoration: InputDecoration(
-                  labelText: 'Name',
+                  labelText: 'Name'.tr,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 ),
               ),
@@ -309,7 +348,7 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
                 keyboardType: TextInputType.phone,
                 inputFormatters: const [IndianPhoneInputFormatter()],
                 decoration: InputDecoration(
-                  labelText: 'Mobile number',
+                  labelText: 'Mobile number'.tr,
                   prefixText: '+91 ',
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 ),
@@ -318,19 +357,19 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
               TextField(
                 controller: relationController,
                 decoration: InputDecoration(
-                  labelText: 'Relation',
+                  labelText: 'Relation'.tr,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 ),
               ),
               if (error != null) ...[
                 const SizedBox(height: 10),
-                Text(error!, style: const TextStyle(color: Colors.red, fontSize: 12.5)),
+                Text(error!.tr, style: const TextStyle(color: Colors.red, fontSize: 12.5)),
               ],
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dctx), child: Text('Cancel'.tr)),
           ElevatedButton(
             key: const ValueKey('sos-contact-add'),
             onPressed: saving ? null : () async {
@@ -348,7 +387,7 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
               if (mounted) setState(() => _contacts = list);
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue),
-            child: const Text('Add', style: TextStyle(color: Colors.white)),
+            child: Text('Add'.tr, style: const TextStyle(color: Colors.white)),
           ),
         ],
       )),

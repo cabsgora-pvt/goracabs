@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../services/payment_service.dart';
@@ -13,23 +14,23 @@ String walletMoney(num v) => '₹${v.toStringAsFixed(2)}';
 
 /// What a wallet row's `source` means to a rider.
 String walletSourceLabel(String source) => switch (source) {
-      'recharge' => 'Money added',
-      'ride' => 'Ride payment',
-      'admin' => 'Adjusted by Gora',
-      'refund' => 'Refund',
-      'cashback' => 'Cashback',
-      'cod' => 'Parcel cash on delivery',
-      _ => source.isEmpty ? 'Wallet' : source[0].toUpperCase() + source.substring(1),
+      'recharge' => 'Money added'.tr,
+      'ride' => 'Ride payment'.tr,
+      'admin' => 'Adjusted by Gora'.tr,
+      'refund' => 'Refund'.tr,
+      'cashback' => 'Cashback'.tr,
+      'cod' => 'Parcel cash on delivery'.tr,
+      _ => source.isEmpty ? 'Wallet'.tr : source[0].toUpperCase() + source.substring(1),
     };
 
 /// Filter chip label for a source.
 String walletSourceChip(String source) => switch (source) {
-      'recharge' => 'Added',
-      'ride' => 'Rides',
-      'admin' => 'Adjustments',
-      'refund' => 'Refunds',
-      'cashback' => 'Cashback',
-      'cod' => 'Parcel COD',
+      'recharge' => 'Added'.tr,
+      'ride' => 'Rides'.tr,
+      'admin' => 'Adjustments'.tr,
+      'refund' => 'Refunds'.tr,
+      'cashback' => 'Cashback'.tr,
+      'cod' => 'Parcel COD'.tr,
       _ => walletSourceLabel(source),
     };
 
@@ -56,16 +57,16 @@ class TopupLimits {
     return TopupLimits(lo, hi);
   }
 
-  String get hint => 'Min ₹$min · Max ₹$max';
+  String get hint => 'Min ₹{min} · Max ₹{max}'.trf({'min': min, 'max': max});
 
   /// Null when [text] is a whole-rupee amount within bounds, else why not.
   String? check(String text) {
     final t = text.trim();
-    if (t.isEmpty) return 'Enter an amount';
+    if (t.isEmpty) return 'Enter an amount'.tr;
     final v = int.tryParse(t);
-    if (v == null || v <= 0) return 'Enter a valid amount';
-    if (v < min) return 'Minimum top-up is ₹$min';
-    if (v > max) return 'Maximum top-up is ₹$max';
+    if (v == null || v <= 0) return 'Enter a valid amount'.tr;
+    if (v < min) return 'Minimum top-up is ₹{n}'.trf({'n': min});
+    if (v > max) return 'Maximum top-up is ₹{n}'.trf({'n': max});
     return null;
   }
 }
@@ -124,16 +125,12 @@ class _WalletScreenState extends State<WalletScreen> {
     if (d == null) return '';
     const m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     final h = d.hour == 0 ? 12 : (d.hour > 12 ? d.hour - 12 : d.hour);
-    return '${d.day} ${m[d.month - 1]}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour >= 12 ? 'PM' : 'AM'}';
+    return '${d.day} ${m[d.month - 1].tr}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour >= 12 ? 'PM' : 'AM'}';
   }
 
   Future<void> _openAddMoney() async {
-    final added = await showModalBottomSheet<bool>(
-      context: context, isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => const AddMoneySheet(),
-    );
-    if (added == true && mounted) _load();
+    final added = await showAddMoneySheet(context);
+    if (added && mounted) _load();
   }
 
   @override
@@ -144,7 +141,7 @@ class _WalletScreenState extends State<WalletScreen> {
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
-        title: Text('My Wallet', style: Premium.title(context, size: 20)),
+        title: Text('My Wallet'.tr, style: Premium.title(context, size: 20)),
         elevation: 0, centerTitle: false,
         backgroundColor: Premium.page(context),
         surfaceTintColor: Colors.transparent,
@@ -161,9 +158,10 @@ class _WalletScreenState extends State<WalletScreen> {
           if (!failedFirst) ...[
             Padding(padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Expanded(child: Text('Transactions', style: Premium.title(context, size: 18))),
+                Expanded(child: Text('Transactions'.tr, style: Premium.title(context, size: 18))),
                 if (_txns.isNotEmpty)
-                  Text('${_txns.length} ${_txns.length == 1 ? 'entry' : 'entries'}', style: Premium.label(context, size: 12)),
+                  Text(_txns.length == 1 ? '1 entry'.tr : '{n} entries'.trf({'n': _txns.length}),
+                      style: Premium.label(context, size: 12)),
               ])),
             if (sources.length > 1)
               Padding(
@@ -171,7 +169,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 child: Wrap(
                   runSpacing: 4,
                   children: [
-                    _chip('All', null),
+                    _chip('All'.tr, null),
                     for (final s in sources) _chip(walletSourceChip(s), s),
                   ],
                 ),
@@ -184,10 +182,10 @@ class _WalletScreenState extends State<WalletScreen> {
                 child: Center(child: Column(children: [
                   const PremiumIcon(Icons.receipt_long_rounded, size: 56),
                   const SizedBox(height: 14),
-                  Text(_source == null ? 'No transactions yet' : 'No transactions of this kind',
+                  Text(_source == null ? 'No transactions yet'.tr : 'No transactions of this kind'.tr,
                       style: Premium.body(context, size: 15, weight: FontWeight.w700)),
                   const SizedBox(height: 4),
-                  Text('Money added, ride payments and refunds show here', textAlign: TextAlign.center,
+                  Text('Money added, ride payments and refunds show here'.tr, textAlign: TextAlign.center,
                       style: Premium.label(context)),
                 ])),
               )
@@ -227,10 +225,10 @@ class _WalletScreenState extends State<WalletScreen> {
           child: const Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: 20),
         ),
         const SizedBox(width: 10),
-        Text('GORA WALLET', style: Premium.overline(context, color: Colors.white70)),
+        Text('GORA WALLET'.tr, style: Premium.overline(context, color: Colors.white70)),
       ]),
       const SizedBox(height: 20),
-      const Text('Available Balance', style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+      Text('Available Balance'.tr, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
       const SizedBox(height: 6),
       _balance == null
           ? const SizedBox(height: 44, child: Align(alignment: Alignment.centerLeft, child: SizedBox(width: 26, height: 26,
@@ -242,12 +240,12 @@ class _WalletScreenState extends State<WalletScreen> {
                   style: Premium.figure(context, size: 40, color: Colors.white)),
             ),
       const SizedBox(height: 6),
-      const Text('Use it to pay for rides, rentals and parcels', style: TextStyle(color: Colors.white60, fontSize: 12)),
+      Text('Use it to pay for rides, rentals and parcels'.tr, style: const TextStyle(color: Colors.white60, fontSize: 12)),
       const SizedBox(height: 20),
       SizedBox(width: double.infinity, child: ElevatedButton.icon(
         onPressed: _balance == null ? null : _openAddMoney,
         icon: const Icon(Icons.add_rounded, size: 20),
-        label: const Text('Add Money', style: TextStyle(fontWeight: FontWeight.w800)),
+        label: Text('Add Money'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.white, foregroundColor: AppTheme.primaryBlue,
           disabledBackgroundColor: Colors.white.withValues(alpha: 0.4),
@@ -263,17 +261,17 @@ class _WalletScreenState extends State<WalletScreen> {
     key: const ValueKey('wallet-error'),
     padding: const EdgeInsets.fromLTRB(24, 60, 24, 24),
     child: Column(children: [
-      Icon(Icons.cloud_off_rounded, size: 56, color: Colors.grey[500]),
+      Icon(Icons.cloud_off_rounded, size: 56, color: Premium.muted(context)),
       const SizedBox(height: 14),
-      Text('Couldn\'t load your wallet', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+      Text("Couldn't load your wallet".tr, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: 6),
-      Text(msg, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey[600])),
+      Text(msg, textAlign: TextAlign.center, style: TextStyle(color: Premium.muted(context))),
       const SizedBox(height: 18),
       ElevatedButton.icon(
         key: const ValueKey('wallet-retry'),
         onPressed: _load,
         icon: const Icon(Icons.refresh),
-        label: const Text('Retry'),
+        label: Text('Retry'.tr),
       ),
     ]),
   );
@@ -282,12 +280,12 @@ class _WalletScreenState extends State<WalletScreen> {
   Widget _staleBanner(String msg) => Container(
     margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
     padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-    decoration: BoxDecoration(color: Colors.orange.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+    decoration: BoxDecoration(color: Premium.tint(context, Colors.orange), borderRadius: BorderRadius.circular(10)),
     child: Row(children: [
       const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 20),
       const SizedBox(width: 8),
-      Expanded(child: Text(msg, style: const TextStyle(fontSize: 12.5))),
-      TextButton(onPressed: _load, child: const Text('Retry')),
+      Expanded(child: Text(msg, style: Premium.body(context, size: 12.5, weight: FontWeight.w500))),
+      TextButton(onPressed: _load, child: Text('Retry'.tr)),
     ]),
   );
 
@@ -302,7 +300,7 @@ class _WalletScreenState extends State<WalletScreen> {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       leading: PremiumIcon(isCredit ? Icons.south_west_rounded : Icons.north_east_rounded, color: tone, size: 42),
-      title: Text(note.isNotEmpty ? note : (isCredit ? 'Credited' : 'Debited'),
+      title: Text(note.isNotEmpty ? note : (isCredit ? 'Credited'.tr : 'Debited'.tr),
           maxLines: 1, overflow: TextOverflow.ellipsis, style: Premium.body(context, size: 14.5, weight: FontWeight.w700)),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 2),
@@ -315,14 +313,50 @@ class _WalletScreenState extends State<WalletScreen> {
         Text('${isCredit ? '+' : '-'}${walletMoney(amount)}',
           style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: -0.2, color: tone)),
         if (after is num)
-          Text('Bal ${walletMoney(after)}', style: Premium.label(context, size: 11.5)),
+          Text('Bal {amount}'.trf({'amount': walletMoney(after)}), style: Premium.label(context, size: 11.5)),
       ]),
     );
   }
 }
 
+/// Opens the Add Money sheet; true when money was added (the server credited
+/// it after verifying the payment). [initialAmount] pre-fills the amount, e.g.
+/// what a booking is short by.
+Future<bool> showAddMoneySheet(BuildContext context, {int? initialAmount}) async {
+  final added = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Premium.card(context),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (_) => AddMoneySheet(initialAmount: initialAmount),
+  );
+  return added == true;
+}
+
+/// A way to pay for a top-up. [key] is Razorpay's method name; the checkout
+/// opens with it first (PaymentService.checkoutOptions). [label] and [hint]
+/// are English; the sheet shows them in the app's language.
+class TopupMethod {
+  final String key;
+  final String label;
+  final String hint;
+  final IconData icon;
+  const TopupMethod(this.key, this.label, this.hint, this.icon);
+}
+
+const kTopupMethods = <TopupMethod>[
+  TopupMethod('upi', 'UPI', 'GPay, PhonePe, Paytm or any UPI app', Icons.qr_code_2_rounded),
+  TopupMethod('card', 'Debit / Credit card', 'Visa, Mastercard, RuPay', Icons.credit_card_rounded),
+  TopupMethod('netbanking', 'Net banking', 'All major banks', Icons.account_balance_rounded),
+  TopupMethod('wallet', 'Wallets', 'Mobile wallets', Icons.account_balance_wallet_outlined),
+];
+
+/// Whether online payment (Razorpay) can take a top-up right now.
+enum TopupGateway { checking, on, off, unknown }
+
 class AddMoneySheet extends StatefulWidget {
-  const AddMoneySheet({super.key});
+  final int? initialAmount;
+  const AddMoneySheet({super.key, this.initialAmount});
   @override
   State<AddMoneySheet> createState() => _AddMoneySheetState();
 }
@@ -334,13 +368,54 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
   final amounts = ['100', '200', '500', '1000', '2000'];
   TopupLimits _limits = TopupLimits.fallback;
   String? _fieldError;
+  TopupGateway _gateway = TopupGateway.checking;
+  String _method = kTopupMethods.first.key;
 
   @override
   void initState() {
     super.initState();
+    _suggest();
     ApiService.getAppConfig().then((c) {
-      if (mounted) setState(() => _limits = TopupLimits.fromConfig(c));
+      if (mounted) setState(() { _limits = TopupLimits.fromConfig(c); _suggest(); });
     }).catchError((_) {});
+    _checkGateway();
+  }
+
+  /// Pre-fills [AddMoneySheet.initialAmount] (what a booking is short by),
+  /// raised to the minimum top-up and capped at the maximum. Leaves an amount
+  /// the rider has typed alone.
+  void _suggest() {
+    final a = widget.initialAmount;
+    if (a == null || a <= 0) return;
+    final text = _customAmountController.text.trim();
+    final prev = int.tryParse(text);
+    if (text.isNotEmpty && prev != a && prev != _suggested) return;
+    final v = a < _limits.min ? _limits.min : (a > _limits.max ? _limits.max : a);
+    _suggested = v;
+    _customAmountController.text = '$v';
+  }
+
+  int? _suggested;
+
+  /// Asks the server whether online payment is set up: Razorpay on and a
+  /// key. An answer that never came (offline, a 502) is "unknown", not "off".
+  Future<TopupGateway> _checkGateway() async {
+    // (Already "checking" on the first call, from initState.)
+    if (mounted && _gateway != TopupGateway.checking) setState(() => _gateway = TopupGateway.checking);
+    TopupGateway g;
+    try {
+      final res = await ApiService.get('/payment/config');
+      final rzp = res['razorpay'];
+      if (res['error'] != null || rzp is! Map) {
+        g = TopupGateway.unknown;
+      } else {
+        g = rzp['enabled'] == true && '${rzp['keyId'] ?? ''}'.trim().isNotEmpty ? TopupGateway.on : TopupGateway.off;
+      }
+    } catch (_) {
+      g = TopupGateway.unknown;
+    }
+    if (mounted) setState(() => _gateway = g);
+    return g;
   }
 
   @override
@@ -350,6 +425,9 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
       ? _customAmountController.text.trim()
       : (_selectedAmount ?? '');
 
+  static String get _offMessage => ('Online payment isn’t set up yet, so money can’t be added to the wallet right now. '
+      'You can still pay for rides in cash.').tr;
+
   Future<void> _add() async {
     final problem = _limits.check(_amountText);
     if (problem != null) {
@@ -357,54 +435,115 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
       return;
     }
     final amt = int.parse(_amountText.trim());
+    final messenger = ScaffoldMessenger.of(context);
     setState(() { _busy = true; _fieldError = null; });
     try {
-      final cfg = await ApiService.getPaymentConfig();
-      final rzpEnabled = (cfg['razorpay'] is Map) && (cfg['razorpay']['enabled'] == true);
+      // Not known yet (or the last check failed): ask once more.
+      final gateway = _gateway == TopupGateway.on ? TopupGateway.on : await _checkGateway();
       if (!mounted) return;
-
-      if (rzpEnabled) {
-        // Real payment via Razorpay — server credits wallet after verification.
-        final user = context.read<UserProvider>().user;
-        final res = await PaymentService.topUpWallet(
-          amount: amt,
-          contact: user?['phone']?.toString(),
-          email: user?['email']?.toString(),
-        );
-        if (!mounted) return;
-        if (res.success) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('₹$amt added to wallet')));
-          Navigator.pop(context, true);
-        } else {
-          setState(() => _busy = false);
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.error ?? 'Payment failed')));
-        }
+      if (gateway != TopupGateway.on) {
+        // No gateway: there is no other way to add money. The old fallback
+        // credited the wallet with no payment at all (POST /wallet, now 410).
+        setState(() => _busy = false);
+        messenger.showSnackBar(SnackBar(content: Text(gateway == TopupGateway.off
+            ? _offMessage
+            : 'Couldn’t reach Gora to start the payment. Check your connection and try again.'.tr)));
         return;
       }
 
-      // No gateway: there is no other way to add money. The old fallback
-      // credited the wallet with no payment at all (POST /wallet, now 410).
-      setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Online payment is not available right now, so money cannot be added. Please try again later.')));
+      // Real payment via Razorpay — the server credits the wallet only after
+      // it has verified the payment.
+      final user = context.read<UserProvider>().user;
+      final res = await PaymentService.topUpWallet(
+        amount: amt,
+        contact: user?['phone']?.toString(),
+        email: user?['email']?.toString(),
+        method: _method,
+      );
+      if (!mounted) return;
+      if (res.success) {
+        messenger.showSnackBar(SnackBar(content: Text('₹{n} added to wallet'.trf({'n': amt}))));
+        Navigator.pop(context, true);
+      } else {
+        setState(() => _busy = false);
+        messenger.showSnackBar(SnackBar(content: Text(res.error?.tr ?? 'Payment failed'.tr)));
+      }
     } catch (_) {
-      if (mounted) { setState(() => _busy = false); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Failed to add money'))); }
+      if (mounted) { setState(() => _busy = false); messenger.showSnackBar(SnackBar(content: Text('Failed to add money'.tr))); }
     }
+  }
+
+  Widget _notice({required Key key, required IconData icon, required String title, required String body, VoidCallback? onRetry}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: key,
+      padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: Premium.tint(context, Colors.orange),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.orange.withValues(alpha: 0.35)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, color: Colors.orange[800], size: 22),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: Premium.body(context, size: 14, weight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          Text(body, style: Premium.label(context, size: 12.5)),
+        ])),
+        if (onRetry != null)
+          TextButton(onPressed: onRetry, style: TextButton.styleFrom(foregroundColor: scheme.primary), child: Text('Retry'.tr)),
+      ]),
+    );
+  }
+
+  Widget _methodTile(TopupMethod m) {
+    final selected = _method == m.key;
+    final accent = Premium.accent(context);
+    return Material(
+      color: selected ? Premium.tint(context, accent) : Premium.card(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: selected ? accent : Premium.hairline(context), width: selected ? 1.6 : 1),
+      ),
+      child: InkWell(
+        key: ValueKey('topup-method-${m.key}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: _busy ? null : () => setState(() => _method = m.key),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+          child: Row(children: [
+            Icon(m.icon, color: selected ? accent : Premium.muted(context), size: 24),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(m.label.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: Premium.body(context, size: 14, weight: FontWeight.w700)),
+              Text(m.hint.tr, maxLines: 1, overflow: TextOverflow.ellipsis, style: Premium.label(context, size: 11.5)),
+            ])),
+            Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                color: selected ? accent : Premium.muted(context), size: 20),
+          ]),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final valid = _limits.check(_amountText) == null;
+    final chosen = _amountText.isNotEmpty;
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text('Add Money to Wallet', style: Premium.title(context, size: 20))),
-            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+            Expanded(child: Text('Add Money to Wallet'.tr, style: Premium.title(context, size: 20))),
+            IconButton(tooltip: 'Close'.tr, onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
           ]),
           const SizedBox(height: 16),
-          Text('SELECT AMOUNT', style: Premium.overline(context)),
+          Text('SELECT AMOUNT'.tr, style: Premium.overline(context)),
           const SizedBox(height: 12),
           Wrap(spacing: 10, runSpacing: 10, children: amounts.where((a) {
             final v = int.parse(a);
@@ -416,11 +555,11 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppTheme.primaryBlue : Theme.of(context).cardColor,
+                  color: isSelected ? AppTheme.primaryBlue : Premium.card(context),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: isSelected ? AppTheme.primaryBlue : Colors.grey[300]!),
+                  border: Border.all(color: isSelected ? AppTheme.primaryBlue : Premium.hairline(context)),
                 ),
-                child: Text('₹$amt', style: TextStyle(color: isSelected ? Colors.white : Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w600)),
+                child: Text('₹$amt', style: TextStyle(color: isSelected ? Colors.white : scheme.onSurface, fontWeight: FontWeight.w600)),
               ),
             );
           }).toList()),
@@ -435,7 +574,7 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
               LengthLimitingTextInputFormatter(6),
             ],
             decoration: InputDecoration(
-              hintText: 'Enter custom amount',
+              hintText: 'Enter custom amount'.tr,
               helperText: _limits.hint,
               errorText: _fieldError,
               prefixIcon: const Icon(Icons.currency_rupee, size: 18),
@@ -446,8 +585,41 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
               _fieldError = null;
             }),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
+          // How to pay: shown once an amount is chosen and online payment is on.
+          if (_gateway == TopupGateway.checking)
+            Row(key: const ValueKey('topup-gateway-checking'), children: [
+              const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 10),
+              // Expanded: the label wraps on a narrow phone instead of overflowing.
+              Expanded(child: Text('Checking payment options…'.tr, style: Premium.label(context))),
+            ])
+          else if (_gateway == TopupGateway.off)
+            _notice(
+              key: const ValueKey('topup-online-off'),
+              icon: Icons.info_outline_rounded,
+              title: 'Online payment isn’t set up yet'.tr,
+              body: 'Money can’t be added to the wallet right now. You can still pay for rides in cash.'.tr,
+            )
+          else if (_gateway == TopupGateway.unknown)
+            _notice(
+              key: const ValueKey('topup-online-unknown'),
+              icon: Icons.wifi_off_rounded,
+              title: 'Couldn’t load payment options'.tr,
+              body: 'Check your connection and try again.'.tr,
+              onRetry: _busy ? null : _checkGateway,
+            )
+          else if (chosen) ...[
+            Text('PAY USING'.tr, style: Premium.overline(context)),
+            const SizedBox(height: 10),
+            for (final m in kTopupMethods) ...[
+              _methodTile(m),
+              const SizedBox(height: 8),
+            ],
+          ],
+          const SizedBox(height: 16),
           ElevatedButton(
+            key: const ValueKey('wallet-topup-add'),
             onPressed: _busy ? null : _add,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.primaryBlue, minimumSize: const Size(double.infinity, 50),
@@ -455,7 +627,8 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
             ),
             child: _busy
               ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, valueColor: AlwaysStoppedAnimation(Colors.white)))
-              : const Text('Add Money', style: TextStyle(fontSize: 16, color: Colors.white)),
+              : Text(valid && _gateway == TopupGateway.on ? 'Add ₹{n}'.trf({'n': _amountText.trim()}) : 'Add Money'.tr,
+                  style: const TextStyle(fontSize: 16, color: Colors.white)),
           ),
         ]),
       ),

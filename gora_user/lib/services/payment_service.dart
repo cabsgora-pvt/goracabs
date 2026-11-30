@@ -224,6 +224,65 @@ class PaymentService {
     return completer.future;
   }
 
+  /// Razorpay checkout methods the rider can ask to see first.
+  static const checkoutMethods = {'upi', 'card', 'netbanking', 'wallet'};
+
+  /// The Razorpay checkout options for [order] (from POST /payment/razorpay/order).
+  ///
+  /// [method] ('upi' | 'card' | 'netbanking' | 'wallet') is the rider's
+  /// preferred way to pay: it is put first as its own block
+  /// (`config.display`, the other methods stay available below it), and
+  /// pre-selected with `prefill.method`, which Razorpay honours only when the
+  /// contact and email are prefilled too. Only how the sheet opens changes:
+  /// the amount and order are the server's, and the server verifies the
+  /// payment as before.
+  static Map<String, dynamic> checkoutOptions(
+    Map<String, dynamic> order, {
+    String? contact,
+    String? email,
+    String description = 'Gora Cabs',
+    String? method,
+  }) {
+    final m = method != null && checkoutMethods.contains(method) ? method : null;
+    final hasContact = contact != null && contact.isNotEmpty;
+    final hasEmail = email != null && email.isNotEmpty;
+    return {
+      'key': order['keyId'],
+      'amount': order['amount'], // paise (from server)
+      'order_id': order['orderId'],
+      'currency': order['currency'] ?? 'INR',
+      'name': 'Gora Cabs',
+      'description': description,
+      if (hasContact)
+        'prefill': {
+          'contact': contact,
+          if (hasEmail) 'email': email,
+          if (m != null && hasEmail) 'method': m,
+        },
+      if (m != null)
+        'config': {
+          'display': {
+            'blocks': {
+              'gora_preferred': {
+                'name': switch (m) {
+                  'upi' => 'Pay using UPI',
+                  'card' => 'Pay using a card',
+                  'netbanking' => 'Pay using net banking',
+                  _ => 'Pay using a wallet',
+                },
+                'instruments': [
+                  {'method': m},
+                ],
+              },
+            },
+            'sequence': ['block.gora_preferred'],
+            'preferences': {'show_default_blocks': true},
+          },
+        },
+      'theme': {'color': '#0A3CC8'},
+    };
+  }
+
   /// Creates an order, runs the checkout, and verifies it with the server.
   /// Returns the order error, the checkout outcome, and the verify answer.
   static Future<({String? orderError, CheckoutOutcome? checkout, Map<String, dynamic>? verify})> _pay({
@@ -233,22 +292,14 @@ class PaymentService {
     String? contact,
     String? email,
     String description = 'Gora Cabs',
+    String? method,
   }) async {
     final order = await ApiService.createRazorpayOrder(amount: amount, purpose: purpose, rideId: rideId);
     if (order['orderId'] == null) {
       return (orderError: order['error']?.toString() ?? 'Could not start payment', checkout: null, verify: null);
     }
-    final out = await openCheckout({
-      'key': order['keyId'],
-      'amount': order['amount'], // paise (from server)
-      'order_id': order['orderId'],
-      'currency': order['currency'] ?? 'INR',
-      'name': 'Gora Cabs',
-      'description': description,
-      if (contact != null && contact.isNotEmpty)
-        'prefill': {'contact': contact, if (email != null && email.isNotEmpty) 'email': email},
-      'theme': {'color': '#0A3CC8'},
-    });
+    final out = await openCheckout(checkoutOptions(order,
+        contact: contact, email: email, description: description, method: method));
     if (!out.success) return (orderError: null, checkout: out, verify: null);
     // Razorpay has the money now. Kept before verify is even sent, so a
     // verify lost on the way is sent again at the next start / resume.
@@ -271,8 +322,10 @@ class PaymentService {
       'it will be confirmed automatically; please do not pay again.';
 
   /// Top up the wallet via Razorpay. Server credits the balance on success.
-  static Future<PaymentResult> topUpWallet({required num amount, String? contact, String? email}) async {
-    final r = await _pay(amount: amount, purpose: 'wallet', contact: contact, email: email, description: 'Wallet top-up');
+  /// [method]: the way the rider chose to pay ([checkoutOptions]).
+  static Future<PaymentResult> topUpWallet({required num amount, String? contact, String? email, String? method}) async {
+    final r = await _pay(amount: amount, purpose: 'wallet', contact: contact, email: email, description: 'Wallet top-up',
+        method: method);
     if (r.orderError != null) return PaymentResult(false, error: r.orderError);
     final out = r.checkout!;
     if (!out.success) return PaymentResult(false, error: out.error ?? 'Payment cancelled');

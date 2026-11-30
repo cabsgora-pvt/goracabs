@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../l10n/l10n.dart';
 import '../utils/duration_format.dart';
 import '../services/api_service.dart';
 import '../utils/map_markers.dart';
 import '../utils/vehicle_marker.dart';
 import 'measure_size.dart';
 import 'ride_ui/ride_ui.dart';
+import '../utils/map_styles.dart';
 
 // "Looking for a driver" full-screen view: the pickup with a searching radar
 // over it, real nearby vehicles of the type being booked, the trip summary and
@@ -52,7 +54,6 @@ class FindingDriverView extends StatefulWidget {
 
 class _FindingDriverViewState extends State<FindingDriverView>
     with SingleTickerProviderStateMixin {
-  static const Color _navy = Color(0xFF0A3CC8);
   static const double _radar = 220;
 
   GoogleMapController? _ctrl;
@@ -132,7 +133,7 @@ class _FindingDriverViewState extends State<FindingDriverView>
           onPointerDown: (_) => _mapPointers++,
           onPointerUp: (_) => _mapPointers = _mapPointers > 0 ? _mapPointers - 1 : 0,
           onPointerCancel: (_) => _mapPointers = _mapPointers > 0 ? _mapPointers - 1 : 0,
-          child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(
+          child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(style: mapStyleFor(context), 
             initialCameraPosition: CameraPosition(target: _pickup, zoom: 16),
             onMapCreated: (c) { _ctrl = c; _centerOnPickup(); },
             onCameraMoveStarted: () {
@@ -179,9 +180,9 @@ class _FindingDriverViewState extends State<FindingDriverView>
             decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(20),
               boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 6)]),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(widget.serviceIcon, size: 16, color: _navy),
+              Icon(widget.serviceIcon, size: 16, color: RideUi.accent(context)),
               const SizedBox(width: 8),
-              Flexible(child: Text(widget.serviceLabel,
+              Flexible(child: Text(widget.serviceLabel.tr,
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800))),
             ]),
@@ -198,8 +199,8 @@ class _FindingDriverViewState extends State<FindingDriverView>
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: _recenter,
-                child: const SizedBox(width: 48, height: 48,
-                  child: Tooltip(message: 'Back to pickup', child: Icon(Icons.my_location, color: _navy))),
+                child: SizedBox(width: 48, height: 48,
+                  child: Tooltip(message: 'Back to pickup'.tr, child: Icon(Icons.my_location, color: RideUi.accent(context)))),
               ),
             ),
           ),
@@ -214,7 +215,7 @@ class _FindingDriverViewState extends State<FindingDriverView>
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const SheetHandle(bottom: 14),
                 Row(children: [
-                  Expanded(child: Text('Looking for nearby drivers', style: RideUi.title(context, size: 20))),
+                  Expanded(child: Text('Looking for nearby drivers'.tr, style: RideUi.title(context, size: 20))),
                   if (widget.etaMin != null) Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(20)),
@@ -222,13 +223,13 @@ class _FindingDriverViewState extends State<FindingDriverView>
                 ]),
                 const SizedBox(height: 12),
                 ClipRRect(borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(minHeight: 4, backgroundColor: RideUi.tile(context), valueColor: const AlwaysStoppedAnimation(_navy))),
+                  child: LinearProgressIndicator(minHeight: 4, backgroundColor: RideUi.tile(context), valueColor: AlwaysStoppedAnimation(RideUi.accent(context)))),
                 const SizedBox(height: 10),
-                Text('Connecting you with nearby drivers', style: RideUi.caption(context, size: 12.5)),
+                Text('Connecting you with nearby drivers'.tr, style: RideUi.caption(context, size: 12.5)),
                 const RideDivider(vertical: 14),
                 // Route: pickup → drop
                 TripRouteSummary(
-                  pickup: widget.pickupAddress.isEmpty ? 'Pickup' : widget.pickupAddress,
+                  pickup: widget.pickupAddress.isEmpty ? 'Pickup'.tr : widget.pickupAddress,
                   drop: widget.dropAddress,
                   fontSize: 13.5,
                 ),
@@ -239,20 +240,20 @@ class _FindingDriverViewState extends State<FindingDriverView>
                   child: Row(children: [
                     Icon(widget.serviceIcon, size: 22, color: RideUi.ink(context)),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(widget.vehicleType.isNotEmpty ? widget.vehicleType : widget.serviceLabel,
+                    Expanded(child: Text(widget.vehicleType.isNotEmpty ? widget.vehicleType : widget.serviceLabel.tr,
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: RideUi.body(context, size: 14.5, weight: FontWeight.w800))),
                     if (widget.fareText != null) ...[
                       const SizedBox(width: 8),
                       Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-                        Text('Estimated fare', style: RideUi.caption(context, size: 11)),
+                        Text('Estimated fare'.tr, style: RideUi.caption(context, size: 11)),
                         Text(widget.fareText!, style: RideUi.body(context, size: 17, weight: FontWeight.w900)),
                       ]),
                     ],
                   ]),
                 ),
                 const SizedBox(height: 6),
-                RideTextAction(label: 'Cancel Ride', onPressed: widget.onCancel),
+                RideTextAction(label: 'Cancel Ride'.tr, onPressed: widget.onCancel),
               ]),
             )),
           ),

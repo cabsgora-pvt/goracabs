@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../l10n/l10n.dart';
 import '../providers/user_provider.dart';
 import '../services/api_service.dart';
 import '../widgets/ride_ui/ride_ui.dart';
@@ -81,9 +82,11 @@ class _InquiryScreenState extends State<InquiryScreen> {
       lastDate: DateTime.now().add(const Duration(days: 365)),
       builder: (context, child) {
         return Theme(
+          // Follows the app theme (a light-only scheme here glared in dark mode).
           data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: Color(0xFF0A3CC8),
+            colorScheme: Theme.of(context).colorScheme.copyWith(
+              primary: RideUi.accent(context),
+              onPrimary: Colors.white,
             ),
           ),
           child: child!,
@@ -101,9 +104,11 @@ class _InquiryScreenState extends State<InquiryScreen> {
       initialTime: _selectedTime ?? TimeOfDay.now(),
       builder: (context, child) {
         return Theme(
+          // Follows the app theme (a light-only scheme here glared in dark mode).
           data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: Color(0xFF0A3CC8),
+            colorScheme: Theme.of(context).colorScheme.copyWith(
+              primary: RideUi.accent(context),
+              onPrimary: Colors.white,
             ),
           ),
           child: child!,
@@ -129,34 +134,34 @@ class _InquiryScreenState extends State<InquiryScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const ServiceTitle(title: 'Any inquiry', subtitle: 'Tours, events, airport transfers and more'),
-                  _buildTextField('Full Name', 'Enter your full name', _nameController, icon: Icons.person_outline),
+                  ServiceTitle(title: 'Any inquiry'.tr, subtitle: 'Tours, events, airport transfers and more'.tr),
+                  _buildTextField('Full Name'.tr, 'Enter your full name'.tr, _nameController, icon: Icons.person_outline),
                   const SizedBox(height: 16),
-                  _buildTextField('Email', 'Enter your email', _emailController, keyboardType: TextInputType.emailAddress, icon: Icons.mail_outline),
+                  _buildTextField('Email'.tr, 'Enter your email'.tr, _emailController, keyboardType: TextInputType.emailAddress, icon: Icons.mail_outline),
                   const SizedBox(height: 16),
-                  _buildTextField('Mobile Number', 'Enter your mobile number', _mobileController, keyboardType: TextInputType.phone, icon: Icons.phone_outlined),
+                  _buildTextField('Mobile Number'.tr, 'Enter your mobile number'.tr, _mobileController, keyboardType: TextInputType.phone, icon: Icons.phone_outlined),
                   const SizedBox(height: 16),
-                  _buildDropdown('Purpose', _purposes, _selectedPurpose, (val) => setState(() => _selectedPurpose = val)),
+                  _buildDropdown('Purpose'.tr, _purposes, _selectedPurpose, (val) => setState(() => _selectedPurpose = val)),
                   const SizedBox(height: 16),
-                  _buildDropdown('Event Type', _eventTypes, _selectedEventType, (val) => setState(() => _selectedEventType = val)),
+                  _buildDropdown('Event Type'.tr, _eventTypes, _selectedEventType, (val) => setState(() => _selectedEventType = val)),
                   const SizedBox(height: 16),
-                  _buildTextField('Short Description', 'What do you need?', _descriptionController, maxLines: 3),
+                  _buildTextField('Short Description'.tr, 'What do you need?'.tr, _descriptionController, maxLines: 3),
                   const SizedBox(height: 16),
-                  _buildTextField('Time Duration', 'How long do you need it for?', _durationController, icon: Icons.timelapse),
+                  _buildTextField('Time Duration'.tr, 'How long do you need it for?'.tr, _durationController, icon: Icons.timelapse),
                   const SizedBox(height: 16),
-                  const FieldLabel('Date & time'),
+                  FieldLabel('Date & time'.tr),
                   PickerPill(
                     icon: Icons.calendar_today_outlined,
-                    label: 'Date',
-                    value: _selectedDate == null ? 'Select date' : DateFormat('dd/MM/yyyy').format(_selectedDate!),
+                    label: 'Date'.tr,
+                    value: _selectedDate == null ? 'Select date'.tr : DateFormat('dd/MM/yyyy').format(_selectedDate!),
                     placeholder: _selectedDate == null,
                     onTap: _pickDate,
                   ),
                   const SizedBox(height: 10),
                   PickerPill(
                     icon: Icons.access_time,
-                    label: 'Time',
-                    value: _selectedTime == null ? 'Select time' : _selectedTime!.format(context),
+                    label: 'Time'.tr,
+                    value: _selectedTime == null ? 'Select time'.tr : _selectedTime!.format(context),
                     placeholder: _selectedTime == null,
                     onTap: _pickTime,
                   ),
@@ -166,7 +171,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
           ),
         ),
         PrimaryCtaBar(
-          label: _sending ? 'Sending…' : 'Request Inquiry',
+          label: _sending ? 'Sending…'.tr : 'Request Inquiry'.tr,
           onPressed: _sending ? null : _submit,
         ),
       ]),
@@ -183,7 +188,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
       maxLines: maxLines,
       validator: (value) {
         if (value == null || value.isEmpty) {
-          return 'Please enter $label';
+          return 'Please enter {label}'.trf({'label': label});
         }
         return null;
       },
@@ -207,17 +212,18 @@ class _InquiryScreenState extends State<InquiryScreen> {
             items: items.map((String value) {
               return DropdownMenuItem<String>(
                 value: value,
-                child: Text(value, overflow: TextOverflow.ellipsis),
+                // The value stays English (it goes to the admin); shown translated.
+                child: Text(value.tr, overflow: TextOverflow.ellipsis),
               );
             }).toList(),
             onChanged: onChanged,
-            decoration: RideUi.bareInput(context, 'Select ${label.toLowerCase()}', vertical: 14),
+            decoration: RideUi.bareInput(context, 'Select {label}'.trf({'label': label.toLowerCase()}), vertical: 14),
             style: RideUi.body(context, size: 14.5, weight: FontWeight.w600),
             borderRadius: BorderRadius.circular(12),
             icon: Icon(Icons.keyboard_arrow_down, color: RideUi.muted(context)),
             validator: (value) {
               if (value == null || value.isEmpty) {
-                return 'Please select $label';
+                return 'Please select {label}'.trf({'label': label});
               }
               return null;
             },
@@ -257,7 +263,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
       _showSuccessDialog();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((res['error'] ?? 'Could not send. Please try again.').toString())));
+          SnackBar(content: Text((res['error'] ?? 'Could not send. Please try again.'.tr).toString())));
     }
   }
 
@@ -265,8 +271,8 @@ class _InquiryScreenState extends State<InquiryScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Inquiry Submitted'),
-        content: const Text('Your inquiry has been sent. Our team will contact you, and you can follow it in Support → My Tickets.'),
+        title: Text('Inquiry Submitted'.tr),
+        content: Text('Your inquiry has been sent. Our team will contact you, and you can follow it in Support → My Tickets.'.tr),
         actions: [
           TextButton(
             onPressed: () {
@@ -277,7 +283,7 @@ class _InquiryScreenState extends State<InquiryScreen> {
                 (route) => false,
               );
             },
-            child: const Text('OK'),
+            child: Text('OK'.tr),
           ),
         ],
       ),

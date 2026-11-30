@@ -2,8 +2,9 @@
 // "Driver is 1.2 km · 4 min away" on the live ride screen.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import 'book_again.dart' show haversineMeters;
+import 'geo.dart' show haversineMeters;
 import 'duration_format.dart';
+import '../l10n/l10n.dart';
 
 /// "450 m" / "1.2 km" / "12 km".
 String formatDistanceM(double meters) {
@@ -58,5 +59,5 @@ String? driverAwayLine({required double meters, int? mins, required bool toPicku
   final d = formatDistanceM(meters);
   if (d.isEmpty) return null;
   final parts = [d, if (mins != null) formatMinutes(mins)].join(' · ');
-  return toPickup ? 'Driver is $parts away' : '$parts to drop';
+  return toPickup ? 'Driver is {parts} away'.trf({'parts': parts}) : '{parts} to drop'.trf({'parts': parts});
 }

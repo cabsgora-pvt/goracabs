@@ -25,7 +25,9 @@ Widget _host(LatLng? at, void Function(PopularPlace) onTap) =>
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('shows the server\'s places with category, distance and rating; tap gives the place', (tester) async {
+  // A grid now (three to a row, photo on top, name under it): the category and
+  // distance are read out to screen readers, not printed on the tile.
+  testWidgets('shows the server places by name, with category + distance for screen readers; tap gives the place', (tester) async {
     PopularPlace? tapped;
     await http.runWithClient(() async {
       await tester.pumpWidget(_host(const LatLng(26.24, 73.02), (p) => tapped = p));
@@ -36,8 +38,7 @@ void main() {
         ]})));
     expect(find.text('Popular places near you'), findsOneWidget);
     expect(find.text('Mehrangarh Fort'), findsOneWidget);
-    expect(find.text('Tourist place'), findsOneWidget);
-    expect(find.text('6.6 km'), findsWidgets);
+    expect(find.bySemanticsLabel('Book a ride to Mehrangarh Fort, Tourist place, 6.6 km away'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('popular-a')));
     expect(tapped?.name, 'Mehrangarh Fort');
     expect(tapped?.lat, 26.29);

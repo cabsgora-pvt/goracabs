@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'home_screen.dart';
@@ -52,8 +53,8 @@ class _RatingScreenState extends State<RatingScreen> {
         // A ride can be rated once, and only once it is complete. Neither is
         // worth stopping the rider for; say so and carry on home.
         final code = (res['code'] ?? '').toString();
-        if (code == 'ALREADY_RATED') notice = 'You have already rated this trip.';
-        if (code == 'NOT_COMPLETED') notice = 'This trip can be rated once it is complete.';
+        if (code == 'ALREADY_RATED') notice = 'You have already rated this trip.'.tr;
+        if (code == 'NOT_COMPLETED') notice = 'This trip can be rated once it is complete.'.tr;
       } catch (_) {}
     }
     if (!mounted) return;
@@ -80,10 +81,10 @@ class _RatingScreenState extends State<RatingScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20)),
-                      child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
-                        SizedBox(width: 6),
-                        Text('Trip completed', style: TextStyle(color: Colors.green, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
+                        const SizedBox(width: 6),
+                        Text('Trip completed'.tr, style: const TextStyle(color: Colors.green, fontWeight: FontWeight.w800, fontSize: 12.5)),
                       ]),
                     ),
                     if ((widget.paymentNote ?? '').isNotEmpty) ...[
@@ -105,7 +106,7 @@ class _RatingScreenState extends State<RatingScreen> {
                     DriverAvatar(name: widget.driverName, photoUrl: widget.driverPhotoUrl, radius: 46),
                     const SizedBox(height: 18),
                     Text(
-                      'How was your ride with ${widget.driverName}?',
+                      'How was your ride with {name}?'.trf({'name': widget.driverName}),
                       textAlign: TextAlign.center,
                       style: RideUi.title(context, size: 22),
                     ),
@@ -139,14 +140,14 @@ class _RatingScreenState extends State<RatingScreen> {
                     const SizedBox(height: 6),
                     SizedBox(
                       height: 20,
-                      child: Text(_labels[selectedRating], style: RideUi.body(context, size: 14, weight: FontWeight.w700)),
+                      child: Text(_labels[selectedRating].tr, style: RideUi.body(context, size: 14, weight: FontWeight.w700)),
                     ),
                     const SizedBox(height: 22),
                     TextField(
                       controller: _feedbackController,
                       maxLines: 4,
                       decoration: InputDecoration(
-                        hintText: 'Write your feedback about the driver and ride...',
+                        hintText: 'Write your feedback about the driver and ride...'.tr,
                         hintStyle: RideUi.caption(context, size: 14),
                         filled: true,
                         fillColor: RideUi.tile(context),
@@ -160,7 +161,7 @@ class _RatingScreenState extends State<RatingScreen> {
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: Color(0xFF0A3CC8), width: 1.5),
+                          borderSide: BorderSide(color: RideUi.accent(context), width: 1.5),
                         ),
                       ),
                     ),
@@ -171,7 +172,7 @@ class _RatingScreenState extends State<RatingScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               child: PrimaryRideButton(
-                label: 'Submit Rating',
+                label: 'Submit Rating'.tr,
                 onPressed: selectedRating == 0 ? null : _submit,
               ),
             ),

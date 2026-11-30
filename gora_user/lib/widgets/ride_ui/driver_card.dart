@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'ride_tokens.dart';
+import '../../l10n/l10n.dart';
 
 /// Number-plate styled box: bold, bordered, slightly letter-spaced.
 class PlateBox extends StatelessWidget {
@@ -42,7 +43,7 @@ class PinChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(label,
+          Text(label.tr,
               style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
           const SizedBox(width: 8),
           Text(otp,
@@ -143,6 +144,8 @@ class DriverInfoCard extends StatelessWidget {
   final Widget? trailing;
   final bool compact;
   final bool showStars;
+  /// Opens the full driver details; the card then shows a small "Details ›".
+  final VoidCallback? onTap;
   const DriverInfoCard({
     super.key,
     required this.name,
@@ -157,6 +160,7 @@ class DriverInfoCard extends StatelessWidget {
     this.trailing,
     this.compact = false,
     this.showStars = true,
+    this.onTap,
   });
 
   static String _thousands(int n) =>
@@ -169,9 +173,13 @@ class DriverInfoCard extends StatelessWidget {
         .where((s) => s.trim().isNotEmpty)
         // "Cab · Cab" when the model is just the type.
         .fold<List<String>>([], (l, s) => l.any((x) => x.toLowerCase() == s.toLowerCase()) ? l : (l..add(s)))
+        // The type ("Cab", "Bike") in the rider's language; the model is a name.
+        .map((s) => s == vehicleType ? s.tr : s)
         .join(' · ');
-    final tripsText = trips != null && trips! > 0 ? '${_thousands(trips!)} ${trips == 1 ? 'trip' : 'trips'}' : '';
-    return Container(
+    final tripsText = trips == null || trips! <= 0
+        ? ''
+        : trips == 1 ? '1 trip'.tr : '{n} trips'.trf({'n': _thousands(trips!)});
+    final card = Container(
         padding: EdgeInsets.all(compact ? 8 : 14),
         decoration: BoxDecoration(
           color: RideUi.surface(context),
@@ -193,13 +201,15 @@ class DriverInfoCard extends StatelessWidget {
                 const SizedBox(height: 3),
                 Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, runSpacing: 2, children: [
                   if (r > 0) ...[
-                    RatingStars(r, size: compact ? 13 : 15),
+                    // Five stars need ~75 px; on a 320 px phone beside the
+                    // plate there is less, so they shrink to fit.
+                    FittedBox(fit: BoxFit.scaleDown, child: RatingStars(r, size: compact ? 13 : 15)),
                     Text(r.toStringAsFixed(1), style: RideUi.body(context, size: compact ? 12 : 13, weight: FontWeight.w800)),
                   ] else
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                       decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(6)),
-                      child: Text('New driver', style: RideUi.caption(context, size: 11.5)),
+                      child: Text('New driver'.tr, style: RideUi.caption(context, size: 11.5)),
                     ),
                   if (tripsText.isNotEmpty)
                     Text('· $tripsText', style: RideUi.caption(context, size: compact ? 11.5 : 12.5)),
@@ -218,6 +228,17 @@ class DriverInfoCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(stats!, maxLines: 2, overflow: TextOverflow.ellipsis, style: RideUi.caption(context, size: 11.5)),
               ],
+              if (onTap != null) ...[
+                const SizedBox(height: 4),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(
+                    child: Text('Driver details'.tr, key: const ValueKey('driver_details_link'),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: RideUi.body(context, size: 12, weight: FontWeight.w800).copyWith(color: RideUi.accent(context))),
+                  ),
+                  Icon(Icons.chevron_right_rounded, size: 16, color: RideUi.accent(context)),
+                ]),
+              ],
             ]),
           ),
           if (vehicleImage != null || plate.isNotEmpty) ...[
@@ -234,5 +255,15 @@ class DriverInfoCard extends StatelessWidget {
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ]),
       );
+    if (onTap == null) return card;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const ValueKey('driver_card_tap'),
+        borderRadius: BorderRadius.circular(RideUi.radius),
+        onTap: onTap,
+        child: card,
+      ),
+    );
   }
 }

@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
+import '../screens/wallet_screen.dart' show showAddMoneySheet;
 import '../services/api_service.dart';
 import '../utils/pending_coupon.dart';
+import 'ride_ui/ride_tokens.dart';
 
 /// How long the trip (fare, tip, pickup) must stay unchanged before an
 /// applied code is checked again.
@@ -32,9 +35,13 @@ class CouponCheck {
 
   /// The rider's line for it.
   String message() {
-    if (valid == null) return 'Could not check the coupon right now — it is checked at booking.';
-    if (valid == true) return 'Coupon applied: −₹$discount${payable != null ? ' · you pay ₹$payable' : ''}';
-    return reason.isNotEmpty ? 'Coupon not applied: $reason' : 'Coupon not valid for this trip';
+    if (valid == null) return 'Could not check the coupon right now — it is checked at booking.'.tr;
+    if (valid == true) {
+      return payable != null
+          ? 'Coupon applied: −₹{discount} · you pay ₹{payable}'.trf({'discount': discount, 'payable': payable})
+          : 'Coupon applied: −₹{discount}'.trf({'discount': discount});
+    }
+    return reason.isNotEmpty ? 'Coupon not applied: {reason}'.trf({'reason': reason}) : 'Coupon not valid for this trip'.tr;
   }
 }
 
@@ -207,36 +214,78 @@ class _PaymentCouponBarState extends State<PaymentCouponBar> {
   Future<void> _loadWalletBalance() async {
     try {
       final res = await ApiService.getWallet();
-      if (mounted) setState(() => _walletBalance = (res['balance'] as num?) ?? 0);
+      // Only a real balance: an error answer is not "₹0".
+      if (mounted && res['balance'] is num) setState(() => _walletBalance = res['balance'] as num);
     } catch (_) {}
   }
+
+  /// How much the wallet is short of the fare (whole rupees, rounded up), or 0.
+  int get _walletShort {
+    final b = _walletBalance;
+    if (b == null || widget.baseFare <= 0 || b >= widget.baseFare) return 0;
+    return (widget.baseFare - b).ceil();
+  }
+
+  /// Opens the wallet top-up for what is short, then reads the new balance.
+  /// Money is added only by a verified payment (the wallet's own sheet).
+  Future<bool> _addMoney(BuildContext from) async {
+    final added = await showAddMoneySheet(from, initialAmount: _walletShort > 0 ? _walletShort : null);
+    if (added) await _loadWalletBalance();
+    return added;
+  }
+
+  Color _warn(BuildContext c) => Theme.of(c).brightness == Brightness.dark ? Colors.orange[300]! : Colors.orange[800]!;
 
   void _notify() => widget.onChanged(_paymentMode, _couponCode, _couponDiscount);
 
   Future<void> _pickPayment() async {
-    final balance = _walletBalance;
-    final short = balance != null && balance < widget.baseFare;
-    Widget tile(String mode, IconData ic, String label, String sub, {Color? subColor}) => ListTile(
-      leading: Icon(ic, color: widget.accent),
+    // The default navy is too dark on the dark sheet: use the lighter brand blue there.
+    final accent = widget.accent == RideUi.navy ? RideUi.accent(context) : widget.accent;
+    Widget tile(BuildContext ctx, String mode, IconData ic, String label, String sub, {Color? subColor, Widget? action}) => ListTile(
+      leading: Icon(ic, color: accent),
       title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(sub, style: TextStyle(fontSize: 11, color: subColor, fontWeight: subColor != null ? FontWeight.w700 : null)),
-      trailing: _paymentMode == mode ? Icon(Icons.check_circle, color: widget.accent) : null,
-      onTap: () => Navigator.pop(context, mode),
+      trailing: action == null && _paymentMode != mode
+          ? null
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              ?action,
+              if (_paymentMode == mode) Icon(Icons.check_circle, color: accent),
+            ]),
+      onTap: () => Navigator.pop(ctx, mode),
     );
-    final walletSub = balance == null
-        ? 'Pay from your wallet balance'
-        : short
-            ? 'Only ₹${balance.toStringAsFixed(0)} available — ₹${(widget.baseFare - balance).toStringAsFixed(0)} short of the fare'
-            : '₹${balance.toStringAsFixed(0)} available';
     final m = await showModalBottomSheet<String>(
       context: context, backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Padding(padding: EdgeInsets.all(8), child: Text('Payment method', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-        tile('cash', Icons.payments_outlined, 'Cash', 'Pay the driver directly'),
-        if (_walletEnabled) tile('wallet', Icons.account_balance_wallet_outlined, 'Gora Wallet', walletSub, subColor: short ? Colors.orange[800] : null),
-        if (_onlineEnabled) tile('online', Icons.credit_card, 'Online', 'UPI / card / net banking'),
-      ])),
+      // Rebuilt after a top-up from here, so the new balance shows at once.
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
+        final balance = _walletBalance;
+        final short = _walletShort > 0;
+        final walletSub = balance == null
+            ? 'Pay from your wallet balance'.tr
+            : short
+                ? 'Only ₹{balance} available — ₹{short} short of the fare'.trf({
+                    'balance': balance.toStringAsFixed(0),
+                    'short': (widget.baseFare - balance).toStringAsFixed(0),
+                  })
+                : '₹{balance} available'.trf({'balance': balance.toStringAsFixed(0)});
+        return Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(padding: const EdgeInsets.all(8), child: Text('Payment method'.tr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+          tile(ctx, 'cash', Icons.payments_outlined, 'Cash'.tr, 'Pay the driver directly'.tr),
+          if (_walletEnabled)
+            tile(ctx, 'wallet', Icons.account_balance_wallet_outlined, 'Gora Wallet'.tr, walletSub,
+                subColor: short ? _warn(ctx) : null,
+                action: short
+                    ? TextButton(
+                        key: const ValueKey('picker-wallet-add-money'),
+                        onPressed: () async {
+                          if (await _addMoney(ctx) && ctx.mounted) setSheet(() {});
+                        },
+                        child: Text('Add money'.tr),
+                      )
+                    : null),
+          if (_onlineEnabled) tile(ctx, 'online', Icons.credit_card, 'Online'.tr, 'UPI / card / net banking'.tr),
+        ]));
+      }),
     );
     if (m != null) { setState(() => _paymentMode = m); _notify(); }
   }
@@ -245,9 +294,9 @@ class _PaymentCouponBarState extends State<PaymentCouponBar> {
     final ctrl = TextEditingController(text: _couponCode);
     await showDialog(context: context, builder: (dctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Apply coupon'),
+      title: Text('Apply coupon'.tr),
       content: TextField(controller: ctrl, textCapitalization: TextCapitalization.characters,
-        decoration: InputDecoration(hintText: 'e.g. FLAT100, GORA10', prefixIcon: const Icon(Icons.local_offer_outlined),
+        decoration: InputDecoration(hintText: 'e.g. FLAT100, GORA10'.tr, prefixIcon: const Icon(Icons.local_offer_outlined),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
       actions: [
         TextButton(onPressed: () {
@@ -257,7 +306,7 @@ class _PaymentCouponBarState extends State<PaymentCouponBar> {
           setState(() { _couponCode = ''; _couponDiscount = 0; _check = CouponCheck.unchecked; });
           _notify();
           Navigator.pop(dctx);
-        }, child: const Text('Remove')),
+        }, child: Text('Remove'.tr)),
         ElevatedButton(
           key: const ValueKey('coupon-apply'),
           style: ElevatedButton.styleFrom(backgroundColor: widget.accent),
@@ -273,7 +322,7 @@ class _PaymentCouponBarState extends State<PaymentCouponBar> {
             _applyCheck(code, c);
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(c.message())));
           },
-          child: const Text('Apply', style: TextStyle(color: Colors.white)),
+          child: Text('Apply'.tr, style: const TextStyle(color: Colors.white)),
         ),
       ],
     ));
@@ -281,7 +330,7 @@ class _PaymentCouponBarState extends State<PaymentCouponBar> {
 
   @override
   Widget build(BuildContext context) {
-    final payLabel = _paymentMode == 'online' ? 'Online' : (_paymentMode == 'wallet' ? 'Wallet' : 'Cash');
+    final payLabel = _paymentMode == 'online' ? 'Online'.tr : (_paymentMode == 'wallet' ? 'Wallet'.tr : 'Cash'.tr);
     final payIcon = _paymentMode == 'online' ? Icons.credit_card : (_paymentMode == 'wallet' ? Icons.account_balance_wallet_outlined : Icons.payments_outlined);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tile = dark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFF3F4F6);
@@ -305,16 +354,41 @@ class _PaymentCouponBarState extends State<PaymentCouponBar> {
         ),
       ),
     ));
-    return Row(children: [
+    final row = Row(children: [
       item(payIcon, payLabel, _pickPayment),
       const SizedBox(width: 8),
       // The server's discount; a code it could not check yet says so.
       item(Icons.local_offer_outlined,
           _couponDiscount > 0
               ? '−₹$_couponDiscount'
-              : (_couponCode.isNotEmpty && _check.valid == null ? '$_couponCode · checked at booking' : 'Coupon'),
+              : (_couponCode.isNotEmpty && _check.valid == null ? '{code} · checked at booking'.trf({'code': _couponCode}) : 'Coupon'.tr),
           _pickCoupon,
-          c: _couponDiscount > 0 ? Colors.green[700] : null),
+          c: _couponDiscount > 0 ? (dark ? Colors.green[400] : Colors.green[700]) : null),
+    ]);
+    // Paying by wallet with less in it than the fare: say so, with a way to
+    // top up right here. (The server still checks the balance when it charges.)
+    final short = _paymentMode == 'wallet' ? _walletShort : 0;
+    if (short <= 0) return row;
+    final warn = _warn(context);
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      row,
+      Padding(
+        padding: const EdgeInsets.only(top: 6, left: 4),
+        child: Row(key: const ValueKey('wallet-short-notice'), children: [
+          Icon(Icons.info_outline_rounded, size: 16, color: warn),
+          const SizedBox(width: 6),
+          Expanded(child: Text(
+              'Wallet ₹{balance} · ₹{short} short of the fare'.trf({'balance': _walletBalance!.toStringAsFixed(0), 'short': short}),
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: warn))),
+          TextButton(
+            key: const ValueKey('wallet-short-add-money'),
+            onPressed: () => _addMoney(context),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+            child: Text('Add money'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ]),
+      ),
     ]);
   }
 }

@@ -3,6 +3,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_version.dart';
+import '../l10n/l10n.dart';
 
 /// Gora Cabs on the Play Store.
 const kRiderPlayStoreId = 'com.gora.gora_cabs';
@@ -16,20 +17,22 @@ Future<void> openRiderStorePage(BuildContext context) async {
     } catch (_) {}
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open the Play Store')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the Play Store'.tr)));
   }
 }
 
-/// The text "Share App" sends.
-String shareAppText() => 'Book bikes, autos and cabs with Gora Cabs — safe, fast and reliable. Download: $kRiderPlayStoreUrl';
+/// The text "Share App" sends, in the app's language.
+String shareAppText() =>
+    'Book bikes, autos and cabs with Gora Cabs — safe, fast and reliable. Download: {url}'.trf({'url': kRiderPlayStoreUrl});
 
 Future<void> shareRiderApp() => Share.share(shareAppText(), subject: 'Gora Cabs');
 
 void showAboutGora(BuildContext context) => showAboutDialog(
       context: context,
       applicationName: 'Gora Cabs',
-      applicationVersion: 'Version $kAppVersion',
-      applicationLegalese: 'Bike, auto, cab, rental, outstation, parcel and hire-a-driver rides.\nSupport: support@goracabs.com',
+      applicationVersion: 'Version {v}'.trf({'v': kAppVersion}),
+      applicationLegalese: 'Bike, auto, cab, rental, outstation, parcel and hire-a-driver rides.\nSupport: {email}'
+          .trf({'email': 'support@goracabs.com'}),
     );
 
 class RiderPrivacyScreen extends StatelessWidget {
@@ -88,7 +91,8 @@ class _LegalScaffold extends StatelessWidget {
   const _LegalScaffold({required this.title, required this.sections});
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title), elevation: 0),
+        // The title is translated; the legal text itself stays in English.
+        appBar: AppBar(title: Text(title.tr), elevation: 0),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [

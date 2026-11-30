@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../l10n/l10n.dart';
 import 'home_screen.dart';
 
 class ParcelBookingDetailsScreen extends StatelessWidget {
@@ -47,25 +48,25 @@ class ParcelBookingDetailsScreen extends StatelessWidget {
           (route) => false,
         );
     return ServiceSummaryPage(
-      title: 'Booking Confirmed',
-      subtitle: 'Inquiry ID: $inquiryId',
-      status: 'Your parcel is ready for pickup!',
-      homeLabel: 'Done',
+      title: 'Booking Confirmed'.tr,
+      subtitle: 'Inquiry ID: {id}'.trf({'id': inquiryId}),
+      status: 'Your parcel is ready for pickup!'.tr,
+      homeLabel: 'Done'.tr,
       onHome: home,
       children: [
         SummaryVehicleTile(
           leading: const VehicleThumb(fallbackIcon: Icons.local_shipping_outlined, size: 48),
           name: vehicle,
-          caption: '$itemType · $weight kg',
+          caption: '{type} · {kg} kg'.trf({'type': itemType.tr, 'kg': weight}),
         ),
 
         // Delivery Route
-        const ServiceSection('Delivery Route', top: 20),
+        ServiceSection('Delivery Route'.tr, top: 20),
         SummaryRouteTile(pickup: pickupLocation, drop: dropLocation),
 
         // Driver and vehicle (once assigned)
         if (driverName != null) ...[
-          const ServiceSection('Driver Details', top: 20),
+          ServiceSection('Driver Details'.tr, top: 20),
           AssignedDriverCard(
             name: driverName!,
             rating: driverRating,
@@ -77,16 +78,16 @@ class ParcelBookingDetailsScreen extends StatelessWidget {
         ],
 
         // Parcel Details
-        const ServiceSection('Parcel Details', top: 20),
-        SummaryRow('Type', itemType, icon: Icons.inventory_2_outlined),
-        SummaryRow('Weight', '$weight kg', icon: Icons.fitness_center_outlined),
-        SummaryRow('Vehicle', vehicle, icon: Icons.local_shipping_outlined),
-        SummaryRow('Receiver', receiverName, icon: Icons.person_outline),
-        if (receiverPhone.isNotEmpty) SummaryRow('Receiver phone', receiverPhone, icon: Icons.phone_outlined),
+        ServiceSection('Parcel Details'.tr, top: 20),
+        SummaryRow('Type'.tr, itemType.tr, icon: Icons.inventory_2_outlined),
+        SummaryRow('Weight'.tr, '{kg} kg'.trf({'kg': weight}), icon: Icons.fitness_center_outlined),
+        SummaryRow('Vehicle'.tr, vehicle, icon: Icons.local_shipping_outlined),
+        SummaryRow('Receiver'.tr, receiverName, icon: Icons.person_outline),
+        if (receiverPhone.isNotEmpty) SummaryRow('Receiver phone'.tr, receiverPhone, icon: Icons.phone_outlined),
 
         // Parcel Images
         if (imagePaths.isNotEmpty) ...[
-          const ServiceSection('Parcel Images', top: 20),
+          ServiceSection('Parcel Images'.tr, top: 20),
           SizedBox(
             height: 100,
             child: ListView.builder(
@@ -111,14 +112,14 @@ class ParcelBookingDetailsScreen extends StatelessWidget {
 
         // Conditions
         const SizedBox(height: 16),
-        const CollapsibleInfo(
-          title: 'Delivery conditions',
+        CollapsibleInfo(
+          title: 'Delivery conditions'.tr,
           icon: Icons.info_outline,
           initiallyExpanded: true,
           children: [
-            InfoLine(Icons.security_outlined, 'Parcel contents must be legal and safe'),
-            InfoLine(Icons.timer_outlined, 'Standard delivery time: 1-2 hours'),
-            InfoLine(Icons.payment_outlined, 'Tolls/Parking extra (if applicable)'),
+            InfoLine(Icons.security_outlined, 'Parcel contents must be legal and safe'.tr),
+            InfoLine(Icons.timer_outlined, 'Standard delivery time: 1-2 hours'.tr),
+            InfoLine(Icons.payment_outlined, 'Tolls/Parking extra (if applicable)'.tr),
           ],
         ),
       ],

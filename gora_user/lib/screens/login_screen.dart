@@ -4,6 +4,8 @@ import '../utils/phone_input_formatter.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:animated_text_kit/animated_text_kit.dart';
 import '../services/api_service.dart';
+import '../l10n/l10n.dart';
+import '../widgets/ride_ui/ride_tokens.dart';
 import 'otp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -28,7 +30,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final phone = indianMobile(_phoneController.text);
     if (phone == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid 10-digit Indian mobile number (starting with 6, 7, 8 or 9)')),
+        SnackBar(content: Text('Enter a valid 10-digit Indian mobile number (starting with 6, 7, 8 or 9)'.tr)),
       );
       return;
     }
@@ -43,13 +45,13 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         // The server's own words, including its daily limit (429).
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((res['error'] ?? res['message'] ?? 'Failed to send OTP').toString())),
+          SnackBar(content: Text((res['error'] ?? res['message'] ?? 'Failed to send OTP'.tr).toString())),
         );
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Cannot connect to server. Is the admin running?')),
+        SnackBar(content: Text('Cannot connect to server. Is the admin running?'.tr)),
       );
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -89,7 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           animatedTexts: _welcomeWords.map((word) => TypewriterAnimatedText(
                             word,
                             textStyle: GoogleFonts.dancingScript(
-                              fontSize: 48, fontWeight: FontWeight.w700, color: Colors.black,
+                              fontSize: 48, fontWeight: FontWeight.w700, color: RideUi.ink(context),
                             ),
                             speed: const Duration(milliseconds: 120),
                             cursor: '|',
@@ -107,7 +109,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         padding: const EdgeInsets.fromLTRB(24, 28, 24, 40),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const Text('Phone Number', style: TextStyle(fontWeight: FontWeight.bold)),
+                          Text('Phone Number'.tr, style: const TextStyle(fontWeight: FontWeight.bold)),
                           const SizedBox(height: 8),
                           TextField(
                             controller: _phoneController,
@@ -118,7 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             autofillHints: const [AutofillHints.telephoneNumberNational],
                             maxLength: 10,
                             decoration: InputDecoration(
-                              hintText: 'Enter your phone number',
+                              hintText: 'Enter your phone number'.tr,
                               counterText: '',
                               prefixIcon: Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -128,7 +130,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text("We'll send a 6-digit OTP to verify your number", style: TextStyle(fontSize: 12, color: Colors.grey)),
+                          Text("We'll send a 6-digit OTP to verify your number".tr, style: TextStyle(fontSize: 12, color: RideUi.muted(context))),
                           const SizedBox(height: 20),
                           SizedBox(
                             width: double.infinity,
@@ -137,7 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
                               child: _loading
                                   ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                  : const Text('Send OTP'),
+                                  : Text('Send OTP'.tr),
                             ),
                           ),
                           // Google / Apple buttons removed: they did nothing (no

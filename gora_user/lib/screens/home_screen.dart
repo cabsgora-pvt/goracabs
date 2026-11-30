@@ -7,12 +7,14 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
+import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import '../providers/user_provider.dart';
 import '../services/api_service.dart';
 import '../services/route_observer.dart';
 import '../utils/active_ride.dart';
-import '../utils/book_again.dart';
+import '../utils/geo.dart';
+import '../utils/home_services.dart';
 import '../utils/vehicle_marker.dart';
 import '../widgets/popular_places.dart';
 import '../widgets/premium.dart';
@@ -34,13 +36,29 @@ import 'profile_screen.dart';
 import 'offers_screen.dart';
 import 'notifications_screen.dart';
 import '../widgets/account_hold.dart';
-import 'service_selection_screen.dart';
+import '../utils/map_styles.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
+}
+
+/// The labels a place can be saved as. 'Others' (saved by older builds) is
+/// still shown and opened, just no longer offered.
+///
+/// These are the keys stored in prefs ('fav_locations') and stay English;
+/// [savedPlaceLabel] is what the rider reads.
+const kSavedPlaceLabels = ['Home', 'Work', 'Office', 'Other'];
+
+/// A saved place's label in the app's language: "Home" → "घर" in Hindi.
+/// ('Home' alone is the bottom-bar tab; the saved place has its own key,
+/// "Saved place: Home".) A label the app does not know is shown as stored.
+String savedPlaceLabel(String label) {
+  final key = 'Saved place: $label';
+  final t = key.tr;
+  return t == key ? label.tr : t;
 }
 
 /// Why the home screen has no GPS fix, for the banner that says so.
@@ -116,26 +134,27 @@ class _HomeScreenState extends State<HomeScreen>
   int _currentIndex = 0;
   late PageController _promoController;
   Timer? _promoTimer;
-  int _currentPromoPage = 0;
   // Active ride guard — user can't book a new ride while one is in progress
   // (GET /rides/active). The banner shows [_activeRide]; [_blocksBooking] is
   // the server's say on whether a new booking must wait (a ride under review
   // for half an hour no longer blocks one).
   Map<String, dynamic>? _activeRide;
   bool _blocksBooking = false;
-  // Most recent completed taxi ride — for "Book Again", from the first page of
-  // the ride history (/rides/user?limit=20), read at start and when a ride
-  // ends — not on every 8 s active-ride poll any more.
-  Map<String, dynamic>? _lastRide;
-  // The rider's own recent drop-offs (newest first, de-duplicated), from that
-  // same ride-history page. Replaces a hardcoded Pune/Delhi list; the section
-  // is hidden when the rider has none.
+  // The rider's own recent drop-offs (newest first, de-duplicated), from the
+  // first page of the ride history (/rides/user?limit=20), read at start and
+  // when a ride ends. Replaces a hardcoded Pune/Delhi list; the section is
+  // hidden when the rider has none.
   List<Map<String, dynamic>> _recentDrops = const [];
   static bool _autoResumed = false; // auto-open the active ride once per app launch
   Timer? _activeTimer;
   // Current location for the home mini-map + chip
   LatLng? _currentLatLng;
   String _currentAddress = 'Locating…';
+  // Where [_currentAddress] was looked up — the pin may have moved on since.
+  LatLng? _addressAt;
+  // The rider touched the map (dragged / zoomed it) since the last GPS fix:
+  // the centre pin, not the phone's GPS, is then the pickup (see _pinnedPickup).
+  bool _pinTouched = false;
   GoogleMapController? _homeMapCtrl;
   // Live nearby-vehicle markers on the home map (Rapido/Ola style)
   // Ambient "vehicles nearby" layer. One shared ticker diffs the set by driver
@@ -143,7 +162,9 @@ class _HomeScreenState extends State<HomeScreen>
   // 4s poll — rather than 40 separate animation controllers.
   late final AmbientVehicleFleet _fleet;
   Timer? _vehiclesTimer;
-  Map<String, FavouritePlace> _favourites = {}; // label ('Home'/'Work'/'Others') → place
+  // label → place: 'Home' / 'Work' / 'Office' / 'Other' (and 'Others', saved by
+  // builds before Office/Other existed).
+  Map<String, FavouritePlace> _favourites = {};
   // No GPS fix and why (banner with "Open settings").
   HomeLocationIssue _locIssue = HomeLocationIssue.none;
   // Another page covers home (RouteAware) / the app is in the background.
@@ -156,25 +177,15 @@ class _HomeScreenState extends State<HomeScreen>
   UserProvider? _userProv;
   bool _signingOut = false;
 
-  // 'tile' is the transparent 3D artwork shown on the home grid (Uber-style
-  // grey tile); 'icon' stays as the legacy artwork used elsewhere.
-  final List<Map<String, dynamic>> _services = [
-    {'icon': 'assets/images/bike-bluebg.png', 'tile': 'assets/images/services/bike.png', 'short': 'Bike', 'label': 'Bike ride', 'color': Color(0xFF0A3CC8), 'bgColor': Color(0xFFE3F2FD)},
-    {'icon': 'assets/images/auto-bluebg.png', 'tile': 'assets/images/services/auto.png', 'short': 'Auto', 'label': 'Auto ride', 'color': Color(0xFF4CAF50), 'bgColor': Color(0xFFE8F5E9)},
-    {'icon': 'assets/images/texi2-bluebg.png', 'tile': 'assets/images/services/cab.png', 'short': 'Cab', 'label': 'Cab ride', 'color': Color(0xFFFF9800), 'bgColor': Color(0xFFFFF3E0)},
-    {'icon': 'assets/images/rental-bluebg.png', 'tile': 'assets/images/services/rental.png', 'short': 'Rental', 'label': 'Rentals', 'color': Color(0xFF9C27B0), 'bgColor': Color(0xFFF3E5F5)},
-    {'icon': 'assets/images/out-station-bluebg.png', 'tile': 'assets/images/services/outstation.png', 'short': 'Outstation', 'label': 'Outstation', 'color': Color(0xFF0A3CC8), 'bgColor': Color(0xFFE3F2FD)},
-    {'icon': 'assets/images/parcel-bluebg.png', 'tile': 'assets/images/services/parcel.png', 'short': 'Parcel', 'label': 'Parcel', 'color': Color(0xFFFF9800), 'bgColor': Color(0xFFFFF3E0)},
-    {'icon': 'assets/images/hiredriver-bluebg.png', 'tile': 'assets/images/services/hire_driver.png', 'short': 'Hire driver', 'label': 'Hire driver', 'color': Color(0xFF9C27B0), 'bgColor': Color(0xFFF3E5F5)},
-    {'icon': 'assets/images/query-bluebg.png', 'tileIcon': Icons.support_agent_rounded, 'short': 'Inquiry', 'label': 'Any inquiry', 'color': Color(0xFF4CAF50), 'bgColor': Color(0xFFE8F5E9)},
-  ];
+  // The service tiles: the admin's (app config `services` — label, image,
+  // hidden) over the built-in set; see utils/home_services.dart.
+  List<Map<String, dynamic>> get _services => homeServicesFrom(_cfg?['services']);
 
-  final List<Map<String, String>> _promos = [
-    {'title': 'Travel Safe with Gora', 'sub': 'Our drivers are vaccinated!', 'color': '0xFF0A3CC8', 'icon': 'security'},
-    {'title': 'Gora Prime Sedan', 'sub': 'Extra comfort at affordable prices', 'color': '0xFFEA5E00', 'icon': 'directions_car'},
-    {'title': 'Express Delivery', 'sub': 'Get your parcels delivered instantly', 'color': '0xFF020820', 'icon': 'local_shipping'},
-    {'title': 'Weekend Gateway?', 'sub': 'Book Gora Outstation now!', 'color': '0xFF0A3CC8', 'icon': 'map'},
-  ];
+  // Ads from the "Banners" admin page (GET /banners/active), shown after the
+  // app-config banners in "Offers for you".
+  List<Map<String, dynamic>> _pageBanners = const [];
+  // The page the "Offers for you" carousel shows (drives its dots).
+  final ValueNotifier<int> _adPage = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -205,6 +216,9 @@ class _HomeScreenState extends State<HomeScreen>
     ApiService.getAppConfig().then((c) {
       if (mounted) setState(() => _cfg = c);
     });
+    ApiService.getHomeBanners().then((b) {
+      if (mounted && b.isNotEmpty) setState(() => _pageBanners = b);
+    });
   }
 
   // Parse '#RRGGBB' (or '0xFF...') hex strings into a Color, defensively.
@@ -216,23 +230,6 @@ class _HomeScreenState extends State<HomeScreen>
     if (h.length == 6) h = 'FF$h';
     final v = int.tryParse(h, radix: 16);
     return v == null ? fallback : Color(v);
-  }
-
-  IconData _iconForKey(String? key) {
-    switch (key) {
-      case 'shield':
-        return Icons.verified_user;
-      case 'clock':
-        return Icons.access_time;
-      case 'star':
-        return Icons.star;
-      case 'money':
-        return Icons.savings;
-      case 'support':
-        return Icons.support_agent;
-      default:
-        return Icons.check_circle;
-    }
   }
 
   void _setLocIssue(HomeLocationIssue i) {
@@ -248,16 +245,25 @@ class _HomeScreenState extends State<HomeScreen>
       if (!await Geolocator.isLocationServiceEnabled()) return _setLocIssue(HomeLocationIssue.gpsOff);
       final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 10));
       if (!mounted) return;
+      final fix = LatLng(pos.latitude, pos.longitude);
       setState(() {
-        _currentLatLng = LatLng(pos.latitude, pos.longitude);
+        _currentLatLng = fix;
         _locIssue = HomeLocationIssue.none;
+        // Back on the phone's position: booking reads GPS again.
+        _pinTouched = false;
       });
-      _homeMapCtrl?.animateCamera(CameraUpdate.newLatLng(_currentLatLng!));
+      _homeMapCtrl?.animateCamera(CameraUpdate.newLatLng(fix));
       _loadNearbyVehicles(); // refresh live vehicles for the new location
 
-      // Reverse-geocode for the chip label
+      // Reverse-geocode for the chip label — unless the rider has dragged the
+      // pin elsewhere meanwhile (its own lookup names that spot).
       final addr = await ApiService.reverseGeocode(pos.latitude, pos.longitude);
-      if (mounted && addr.isNotEmpty) setState(() => _currentAddress = addr);
+      if (mounted && addr.isNotEmpty && !_pinTouched) {
+        setState(() {
+          _currentAddress = addr;
+          _addressAt = fix;
+        });
+      }
     } on LocationServiceDisabledException {
       _setLocIssue(HomeLocationIssue.gpsOff);
     } catch (_) {}
@@ -301,29 +307,33 @@ class _HomeScreenState extends State<HomeScreen>
           const Icon(Icons.location_off_rounded, color: AppTheme.ctaOrange, size: 22),
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(gpsOff ? 'Location (GPS) is off' : 'Location permission is off',
+            Text(gpsOff ? 'Location (GPS) is off'.tr : 'Location permission is off'.tr,
                 style: RideUi.body(context, size: 14, weight: FontWeight.w800)),
             const SizedBox(height: 2),
             Text(
               gpsOff
-                  ? 'Turn on location to find vehicles near you — or just type your pickup address.'
-                  : 'Allow location to set your pickup automatically — or just type your pickup address.',
+                  ? 'Turn on location to find vehicles near you — or just type your pickup address.'.tr
+                  : 'Allow location to set your pickup automatically — or just type your pickup address.'.tr,
               style: RideUi.caption(context, size: 12.5),
             ),
           ])),
         ]),
-        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-          TextButton(
-            key: const ValueKey('home-location-type'),
-            onPressed: _openSearch,
-            child: const Text('Type pickup'),
-          ),
-          TextButton(
-            key: const ValueKey('home-location-settings'),
-            onPressed: _openLocationFix,
-            child: const Text('Open settings', style: TextStyle(fontWeight: FontWeight.w800)),
-          ),
-        ]),
+        // Wraps (instead of overflowing) when the two labels are long.
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(alignment: WrapAlignment.end, children: [
+            TextButton(
+              key: const ValueKey('home-location-type'),
+              onPressed: _openSearch,
+              child: Text('Type pickup'.tr),
+            ),
+            TextButton(
+              key: const ValueKey('home-location-settings'),
+              onPressed: _openLocationFix,
+              child: Text('Open settings'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ]),
+        ),
       ]),
     );
   }
@@ -461,7 +471,7 @@ class _HomeScreenState extends State<HomeScreen>
         _activeRide = st.ride;
         _blocksBooking = st.blocksBooking;
       });
-      // The ride just ended: "Book again" and the recent drops move on.
+      // The ride just ended: the recent drops move on.
       if (hadRide && st.ride == null) _loadRecentHistory();
       // Auto-resume a ride that was already active when the app was opened —
       // only on this first check. Later checks used to fire too, pushing a
@@ -478,28 +488,16 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (_) {}
   }
 
-  /// "Book again" and the recent drop-offs, from the first page of the ride
-  /// history. The server sorts it newest-first: the first completed taxi ride
-  /// with a real drop pin is what "Book Again" repeats. Rental / outstation /
-  /// parcel / hire aren't offered here: re-running those means re-picking a
-  /// package or a delivery, not a one-tap repeat.
+  /// The recent drop-offs, from the first page of the ride history (newest
+  /// first). Taxi only: re-running rental / outstation / parcel / hire means
+  /// re-picking a package or a delivery, not a one-tap repeat.
   Future<void> _loadRecentHistory() async {
     try {
       final res = await ApiService.getMyRides(limit: 20);
       final list = res['rides'];
       if (list is! List || !mounted) return;
-      final lastTaxi = list.firstWhere(
-        (r) => r is Map && (r['status'] ?? '').toString() == 'completed'
-            && ((r['service'] ?? 'taxi').toString() == 'taxi')
-            && r['dropLat'] != null && r['dropLng'] != null
-            && (r['dropAddress'] ?? '').toString().isNotEmpty,
-        orElse: () => null,
-      );
       final recent = _recentDropsFrom(list);
-      setState(() {
-        _lastRide = lastTaxi == null ? null : Map<String, dynamic>.from(lastTaxi as Map);
-        _recentDrops = recent;
-      });
+      setState(() => _recentDrops = recent);
     } catch (_) {}
   }
 
@@ -508,29 +506,25 @@ class _HomeScreenState extends State<HomeScreen>
     if (_activeRide == null || !_blocksBooking) return true;
     showDialog(context: context, builder: (dctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Ride in progress', style: TextStyle(fontWeight: FontWeight.bold)),
-      content: const Text('You already have an active ride. Please complete or cancel it before booking a new one.'),
-      actions: [TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('OK'))],
+      title: Text('Ride in progress'.tr, style: const TextStyle(fontWeight: FontWeight.bold)),
+      content: Text('You already have an active ride. Please complete or cancel it before booking a new one.'.tr),
+      actions: [TextButton(onPressed: () => Navigator.pop(dctx), child: Text('OK'.tr))],
     ));
     return false;
   }
 
   void _startPromoTimer() {
     _promoTimer?.cancel();
-    _promoTimer = Timer.periodic(const Duration(seconds: 3), (Timer timer) {
-      if (_currentPromoPage < _banners().length - 1) {
-        _currentPromoPage++;
-      } else {
-        _currentPromoPage = 0;
-      }
-
-      if (_promoController.hasClients) {
-        _promoController.animateToPage(
-          _currentPromoPage,
-          duration: const Duration(milliseconds: 800),
-          curve: Curves.easeInOutQuart,
-        );
-      }
+    // Turns the "Offers for you" carousel on from wherever the rider left it.
+    _promoTimer = Timer.periodic(const Duration(seconds: 4), (Timer timer) {
+      final n = _adBanners().length;
+      if (n < 2 || !_promoController.hasClients) return;
+      final next = ((_promoController.page ?? 0).round() + 1) % n;
+      _promoController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 800),
+        curve: Curves.easeInOutQuart,
+      );
     });
   }
 
@@ -546,9 +540,9 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       u.clear();
       nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const WelcomeScreen()), (route) => false);
-      messenger?.showSnackBar(const SnackBar(
-        content: Text('Your account has been deleted. You have been signed out.'),
-        duration: Duration(seconds: 6),
+      messenger?.showSnackBar(SnackBar(
+        content: Text('Your account has been deleted. You have been signed out.'.tr),
+        duration: const Duration(seconds: 6),
       ));
     });
   }
@@ -563,6 +557,8 @@ class _HomeScreenState extends State<HomeScreen>
     _vehiclesTimer?.cancel();
     _fleet.dispose();
     _promoController.dispose();
+    _adPage.dispose();
+    _homeGeoDebounce?.cancel();
     _homeMapCtrl?.dispose();
     super.dispose();
   }
@@ -604,10 +600,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   // Custom bottom nav: 3 tabs with a sliding coloured capsule behind the active one.
   Widget _buildBottomNavBar() {
-    const items = [
-      (Icons.home_rounded, 'Home'),
-      (Icons.receipt_long_rounded, 'Trips'),
-      (Icons.person_rounded, 'Profile'),
+    final items = [
+      (Icons.home_rounded, 'Home'.tr),
+      (Icons.receipt_long_rounded, 'Trips'.tr),
+      (Icons.person_rounded, 'Profile'.tr),
     ];
     final dark = Theme.of(context).brightness == Brightness.dark;
     final capsule = dark ? const Color(0xFF5A6CB8) : const Color(0xFF0A3CC8);
@@ -646,14 +642,16 @@ class _HomeScreenState extends State<HomeScreen>
                     onTap: () => setState(() => _currentIndex = i),
                     child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Icon(items[i].$1, size: 21, color: sel ? Colors.white : inactive),
-                      AnimatedSize(
+                      // Flexible: a long label (Hindi) ellipsizes inside the capsule.
+                      Flexible(child: AnimatedSize(
                         duration: const Duration(milliseconds: 220),
                         curve: Curves.easeOut,
                         child: sel
                           ? Padding(padding: const EdgeInsets.only(left: 7),
-                              child: Text(items[i].$2, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12.5)))
+                              child: Text(items[i].$2, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12.5)))
                           : const SizedBox.shrink(),
-                      ),
+                      )),
                     ]),
                   ));
                 })),
@@ -685,9 +683,14 @@ class _HomeScreenState extends State<HomeScreen>
           Positioned(
             top: 0, left: 0, right: 0, height: mapH,
             // Only the map rebuilds while the nearby vehicles glide.
-            child: ValueListenableBuilder<Set<Marker>>(
+            // A finger on the map (drag, pinch) makes the centre pin the
+            // pickup; programmatic moves (GPS fix, "My location") do not.
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _pinTouched = true,
+              child: ValueListenableBuilder<Set<Marker>>(
               valueListenable: _fleet.listenable,
-              builder: (context, vehicleMarkers, _) => GoogleMap(
+              builder: (context, vehicleMarkers, _) => GoogleMap(style: mapStyleFor(context), 
               // A STABLE key. It used to be keyed on _currentLatLng, which
               // onCameraMove rewrites: every rebuild after the camera moved (the
               // vehicle layer rebuilds every few seconds) threw the map away and
@@ -715,7 +718,7 @@ class _HomeScreenState extends State<HomeScreen>
               markers: vehicleMarkers,
               onCameraMove: (pos) => _currentLatLng = pos.target,
               onCameraIdle: _onHomeMapIdle,
-            )),
+            ))),
           ),
           // Live centre pin. Its TIP sits on the camera target: the map's
           // bottom padding puts the target at the centre of the uncovered band
@@ -730,7 +733,7 @@ class _HomeScreenState extends State<HomeScreen>
           // Recenter on the rider's GPS position
           Positioned(
             right: 14, top: mapH - overlap - 14 - 46,
-            child: MapCircleButton(icon: Icons.my_location, tooltip: 'My location', onTap: _fetchCurrentLocation,
+            child: MapCircleButton(icon: Icons.my_location, tooltip: 'My location'.tr, onTap: _fetchCurrentLocation,
                 foreground: AppTheme.primaryBlue),
           ),
           // ── Bottom sheet ──
@@ -750,51 +753,44 @@ class _HomeScreenState extends State<HomeScreen>
                     AccountHoldBanner(
                       message: (hold['message'] ?? '').toString().isNotEmpty
                           ? hold['message'].toString()
-                          : 'Your account is on hold. Please contact support.',
+                          : 'Your account is on hold. Please contact support.'.tr,
                       onContactSupport: () => Navigator.push(
                           context, MaterialPageRoute(builder: (_) => const SupportScreen())),
                     ),
                     const SizedBox(height: 14),
                   ],
-                  // Live ride / Book Again lead the sheet when present.
+                  // A live ride leads the sheet when there is one.
                   if (_activeRide != null) ...[_buildActiveRideBanner(), const SizedBox(height: 14)],
-                  if (_lastRide != null && _activeRide == null) ...[_buildBookAgainCard(), const SizedBox(height: 14)],
                   if (_locIssue != HomeLocationIssue.none) ...[_buildLocationBanner(), const SizedBox(height: 14)],
                   _homeSearchBar(),
-                  if (_favourites.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Wrap(spacing: 8, runSpacing: 8, children: _favourites.entries.map((e) => _favChip(e.key, e.value)).toList()),
-                  ],
+                  // Saved places: Home and Work always ("Add Home" / "Add Work"
+                  // until saved), then Office / Other when saved.
+                  const SizedBox(height: 12),
+                  _buildFavouritesRow(),
                   // Recent drops — the rider's real recent destinations; hidden when none.
                   if (_recentDrops.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    for (var i = 0; i < _recentDrops.length; i++) ...[
-                      if (i > 0) const RideDivider(indent: 54),
-                      _buildRecentTile(_recentDrops[i]),
-                    ],
+                    const SizedBox(height: 10),
+                    _buildRecentList(),
                   ],
                   const SizedBox(height: 22),
-                  const RideSectionTitle('Services'),
+                  RideSectionTitle('Services'.tr),
                   const SizedBox(height: 12),
                   _buildServicesGrid(),
-                  // Popular places near the rider (stations, airport, malls,
-                  // tourist spots) — tap to book a ride there.
+                  // Popular places near the rider (stations, airport, tourist
+                  // spots, temples …) — tap to book a ride there.
                   PopularPlacesSection(
                     at: _currentLatLng,
-                    onTap: (p) => Navigator.push(context, MaterialPageRoute(builder: (_) => TaxiBookingScreen(
-                          fromLocation: 'Current Location',
-                          toLocation: p.dropLabel,
-                          initialDropLat: p.lat,
-                          initialDropLng: p.lng,
-                          hideLocationInputs: false,
-                        ))),
+                    onTap: (p) => Navigator.push(context, MaterialPageRoute(builder: (_) => _taxiBooking(
+                          to: p.dropLabel, toLat: p.lat, toLng: p.lng))),
                   ),
-                  _buildBannerRow(),
+                  // The admin's ads, then the sign-off — the end of the sheet.
+                  _buildAdsSection(),
+                  _buildFooter(),
                 ],
               ),
             ),
           ),
-          // ── Floating top controls: menu · current address · save favourite ──
+          // ── Floating top controls: current address · save favourite ──
           Positioned(
             top: 0, left: 0, right: 0,
             child: SafeArea(
@@ -802,8 +798,6 @@ class _HomeScreenState extends State<HomeScreen>
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                 child: Row(children: [
-                  MapCircleButton(icon: Icons.menu_rounded, tooltip: 'Menu', onTap: _openMenu),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -816,14 +810,14 @@ class _HomeScreenState extends State<HomeScreen>
                         const Icon(Icons.circle, size: 9, color: Color(0xFF16A34A)),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(_currentAddress, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          child: Text(_shownAddress(_currentAddress), maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: RideUi.body(context, size: 13.5, weight: FontWeight.w700)),
                         ),
                       ]),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  MapCircleButton(icon: Icons.favorite_border_rounded, tooltip: 'Save as favourite', onTap: _openSaveFavourite),
+                  MapCircleButton(icon: Icons.favorite_border_rounded, tooltip: 'Save as favourite'.tr, onTap: () => _openSaveFavourite()),
                 ]),
               ),
             ),
@@ -833,8 +827,7 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  void _openSearch() => Navigator.push(context, MaterialPageRoute(
-      builder: (_) => TaxiBookingScreen(fromLocation: 'Current Location', hideLocationInputs: false)));
+  void _openSearch() => Navigator.push(context, MaterialPageRoute(builder: (_) => _taxiBooking()));
 
   // Big grey "Where to?" pill with a "Now" chip on the right. Taxi rides are
   // booked for now (there is no scheduling in the taxi flow), so the chip
@@ -855,12 +848,12 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text('Where to?', maxLines: 1, overflow: TextOverflow.ellipsis,
+                child: Text('Where to?'.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: RideUi.title(context, size: 19)),
               ),
               RidePillChip(
                 icon: Icons.schedule_rounded,
-                label: 'Now',
+                label: 'Now'.tr,
                 background: Theme.of(context).brightness == Brightness.dark
                     ? RideUi.surface(context) : AppTheme.orangeSoft,
                 onTap: _openSearch,
@@ -870,21 +863,67 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       );
 
+  static const kFavouriteLabels = kSavedPlaceLabels;
+  static String placeLabel(String label) => savedPlaceLabel(label);
+
+  /// [_currentAddress] as shown: its placeholder in the app's language. The
+  /// field itself keeps the English placeholder, which other code checks for.
+  static String _shownAddress(String a) => a == 'Locating…' ? 'Locating…'.tr : a;
+
+  static IconData _favIcon(String label, {bool outlined = false}) => switch (label) {
+        'Home' => outlined ? Icons.home_outlined : Icons.home_rounded,
+        'Work' => outlined ? Icons.work_outline_rounded : Icons.work_rounded,
+        'Office' => outlined ? Icons.business_outlined : Icons.business_rounded,
+        'Other' => outlined ? Icons.place_outlined : Icons.place_rounded,
+        _ => outlined ? Icons.favorite_border : Icons.favorite_rounded,
+      };
+
   Widget _favChip(String label, FavouritePlace place) {
-    final icon = label == 'Home' ? Icons.home_rounded : label == 'Work' ? Icons.work_rounded : Icons.favorite_rounded;
     return RidePillChip(
       key: ValueKey('fav-$label'),
-      icon: icon,
-      label: label,
+      icon: _favIcon(label),
+      label: placeLabel(label),
       showChevron: false,
       onTap: () => _openFavourite(label, place),
+    );
+  }
+
+  // "Add Home" / "Add Work": saves the place under the pin as that label.
+  Widget _addFavChip(String label) => RidePillChip(
+        key: ValueKey('fav-add-$label'),
+        icon: _favIcon(label, outlined: true),
+        label: 'Add {place}'.trf({'place': placeLabel(label)}),
+        showChevron: false,
+        labelColor: RideUi.accent(context),
+        onTap: () => _openSaveFavourite(initialLabel: label),
+      );
+
+  // Home and Work first (saved, or "Add …"), then the other saved places:
+  // Office, Other, a legacy "Others", anything else.
+  Widget _buildFavouritesRow() {
+    const order = ['Office', 'Other', 'Others'];
+    int rank(String k) {
+      final i = order.indexOf(k);
+      return i < 0 ? order.length : i;
+    }
+    final rest = _favourites.keys.where((k) => k != 'Home' && k != 'Work').toList()
+      ..sort((a, b) => rank(a).compareTo(rank(b)));
+    return Wrap(
+      key: const ValueKey('home-favourites'),
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final l in const ['Home', 'Work'])
+          if (_favourites[l] case final p?) _favChip(l, p) else _addFavChip(l),
+        for (final k in rest) _favChip(k, _favourites[k]!),
+      ],
     );
   }
 
   bool _favLookup = false;
 
   /// A favourite opens booking with its drop filled in (address + pin), the
-  /// way "Book again" does. One saved by an older build has only the address:
+  /// way a recent drop does. One saved by an older build has only the address:
   /// it is looked up once (Places), and the coordinates are saved with it;
   /// when the lookup fails the rider is asked to save it again.
   Future<void> _openFavourite(String label, FavouritePlace place) async {
@@ -901,8 +940,9 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
       if (found == null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text("Couldn't find the saved $label address. Move the map to it and save it again."),
-          action: SnackBarAction(label: 'Save again', onPressed: _openSaveFavourite),
+          content: Text("Couldn't find the saved {place} address. Move the map to it and save it again."
+              .trf({'place': placeLabel(label)})),
+          action: SnackBarAction(label: 'Save again'.tr, onPressed: () => _openSaveFavourite(initialLabel: label)),
         ));
         return;
       }
@@ -910,23 +950,54 @@ class _HomeScreenState extends State<HomeScreen>
       _favourites[label] = found;
       unawaited(_persistFavourites());
     }
-    Navigator.push(context, MaterialPageRoute(builder: (_) => TaxiBookingScreen(
-          fromLocation: 'Current Location',
-          toLocation: p.address,
-          initialDropLat: p.lat,
-          initialDropLng: p.lng,
-          hideLocationInputs: false,
-        )));
+    Navigator.push(context, MaterialPageRoute(
+        builder: (_) => _taxiBooking(to: p.address, toLat: p.lat, toLng: p.lng)));
   }
 
   // Reverse-geocode the map centre (debounced) → update the pickup address.
   void _onHomeMapIdle() {
     _homeGeoDebounce?.cancel();
     _homeGeoDebounce = Timer(const Duration(milliseconds: 400), () async {
-      if (_currentLatLng == null) return;
-      final addr = await ApiService.reverseGeocode(_currentLatLng!.latitude, _currentLatLng!.longitude);
-      if (mounted && addr.isNotEmpty) setState(() => _currentAddress = addr);
+      final at = _currentLatLng;
+      if (at == null) return;
+      final addr = await ApiService.reverseGeocode(at.latitude, at.longitude);
+      if (mounted && addr.isNotEmpty) {
+        setState(() {
+          _currentAddress = addr;
+          _addressAt = at;
+        });
+      }
     });
+  }
+
+  /// The pickup booking starts from: the centre pin once the rider has moved
+  /// the map (its address when that is known for this spot, else empty for
+  /// booking to look up). Null while the pin is still on the GPS fix — booking
+  /// then reads GPS itself, as it always has.
+  ({String address, double lat, double lng})? _pinnedPickup() {
+    final at = _currentLatLng;
+    if (!_pinTouched || at == null) return null;
+    final a = _addressAt;
+    final named = a != null && _currentAddress.trim().isNotEmpty && _currentAddress != 'Locating…' &&
+        haversineMeters(a.latitude, a.longitude, at.latitude, at.longitude) <= 25;
+    return (address: named ? _currentAddress.trim() : '', lat: at.latitude, lng: at.longitude);
+  }
+
+  /// The taxi booking screen, picking up at the home pin when it was moved.
+  Widget _taxiBooking({String? to, double? toLat, double? toLng, String? vehicle}) {
+    final pin = _pinnedPickup();
+    return TaxiBookingScreen(
+      fromLocation: pin == null
+          ? 'Current Location'
+          : (pin.address.isNotEmpty ? pin.address : TaxiBookingScreen.kPinnedPickupLabel),
+      initialPickupLat: pin?.lat,
+      initialPickupLng: pin?.lng,
+      toLocation: to,
+      initialDropLat: toLat,
+      initialDropLng: toLng,
+      preselectedVehicle: vehicle,
+      hideLocationInputs: false,
+    );
   }
 
   Future<void> _loadFavourites() async {
@@ -944,73 +1015,92 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (_) {}
   }
 
-  // Saves the map centre — where the pin is — with the address shown for it.
-  Future<void> _saveFavourite(String label) async {
-    final at = _currentLatLng;
-    final addr = _currentAddress.trim();
+  /// Saves a place as [label]: the one under the pin, or [address] at [at]
+  /// (a recent drop's bookmark).
+  Future<void> _saveFavourite(String label, {String? address, LatLng? at}) async {
+    final String addr;
+    final LatLng? point;
+    if (address != null) {
+      addr = address.trim();
+      point = at;
+    } else {
+      // The pin's own address: not one looked up for where it was before.
+      final pin = _currentLatLng, a = _addressAt;
+      final fresh = pin != null && a != null &&
+          haversineMeters(a.latitude, a.longitude, pin.latitude, pin.longitude) <= 25;
+      addr = fresh ? _currentAddress.trim() : '';
+      point = pin;
+    }
     if (addr.isEmpty || addr == 'Locating…') {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Wait for the address to load, then save it.')));
+          SnackBar(content: Text('Wait for the address to load, then save it.'.tr)));
       return;
     }
-    setState(() => _favourites[label] = FavouritePlace(addr, lat: at?.latitude, lng: at?.longitude));
+    setState(() => _favourites[label] = FavouritePlace(addr, lat: point?.latitude, lng: point?.longitude));
     await _persistFavourites();
   }
 
-  // Heart icon → "Save as favourite" sheet (Home / Work / Others).
-  void _openSaveFavourite() {
-    String selected = 'Home';
+  /// "Save as favourite" sheet — Home / Work / Office / Other — for the place
+  /// under the pin (heart, "Add Home") or [address] at [at] (a recent drop).
+  void _openSaveFavourite({String? address, LatLng? at, String initialLabel = 'Home'}) {
+    final shown = (address ?? _currentAddress).trim();
+    String selected = kFavouriteLabels.contains(initialLabel) ? initialLabel : 'Home';
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: RideUi.surface(context),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
-        Widget chip(String label, IconData icon) {
+        final accent = RideUi.accent(ctx);
+        Widget chip(String label) {
           final sel = selected == label;
           return GestureDetector(
+            key: ValueKey('save-fav-$label'),
             onTap: () => setSheet(() => selected = label),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
-                color: sel ? AppTheme.primaryBlue.withOpacity(0.1) : Colors.white,
+                color: sel ? accent.withValues(alpha: 0.12) : RideUi.tile(ctx),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: sel ? AppTheme.primaryBlue : Colors.grey.shade300),
+                border: Border.all(color: sel ? accent : RideUi.divider(ctx)),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 18, color: sel ? AppTheme.primaryBlue : Colors.black87),
+                Icon(_favIcon(label, outlined: !sel), size: 18, color: sel ? accent : RideUi.ink(ctx)),
                 const SizedBox(width: 8),
-                Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: sel ? AppTheme.primaryBlue : Colors.black87)),
+                Text(placeLabel(label), style: RideUi.body(ctx, size: 14, weight: FontWeight.w700).copyWith(color: sel ? accent : null)),
               ]),
             ),
           );
         }
+        final replaces = _favourites[selected];
         return Padding(
           padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Save as favourite', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+            Text('Save as favourite'.tr, style: RideUi.title(ctx, size: 22)),
             const SizedBox(height: 8),
-            Text(_currentAddress, style: TextStyle(fontSize: 14, color: Colors.grey[600])),
+            Text(_shownAddress(shown), maxLines: 3, overflow: TextOverflow.ellipsis, style: RideUi.caption(ctx, size: 14)),
             const SizedBox(height: 20),
-            const Text('Save location as', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            Text('Save location as'.tr, style: RideUi.body(ctx, size: 15, weight: FontWeight.w700)),
             const SizedBox(height: 14),
-            Wrap(spacing: 10, runSpacing: 10, children: [
-              chip('Home', Icons.home_outlined),
-              chip('Work', Icons.work_outline),
-              chip('Others', Icons.favorite_border),
-            ]),
+            Wrap(spacing: 10, runSpacing: 10, children: [for (final l in kFavouriteLabels) chip(l)]),
+            if (replaces != null && replaces.address != shown) ...[
+              const SizedBox(height: 10),
+              Text('Replaces your saved {place}: {address}'.trf({'place': placeLabel(selected), 'address': replaces.address}),
+                  maxLines: 2, overflow: TextOverflow.ellipsis, style: RideUi.caption(ctx, size: 12)),
+            ],
             const SizedBox(height: 24),
             Row(children: [
               Expanded(child: OutlinedButton(
                 onPressed: () => Navigator.pop(ctx),
                 style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                child: const Text('Cancel', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.w700)),
+                child: Text('Cancel'.tr, style: RideUi.body(ctx, size: 14, weight: FontWeight.w700)),
               )),
               const SizedBox(width: 12),
               Expanded(child: ElevatedButton(
-                onPressed: () { _saveFavourite(selected); Navigator.pop(ctx); },
+                key: const ValueKey('save-fav-save'),
+                onPressed: () { _saveFavourite(selected, address: address, at: at); Navigator.pop(ctx); },
                 style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                child: const Text('Save', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                child: Text('Save'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
               )),
             ]),
           ]),
@@ -1019,132 +1109,24 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // Hamburger → quick menu (bottom nav is untouched, per request).
-  void _openMenu() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) {
-        Widget item(IconData icon, String label, Widget screen) => ListTile(
-              leading: Icon(icon, color: AppTheme.primaryBlue),
-              title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-              onTap: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => screen)); },
-            );
-        // Scrolls: eight rows no longer fit the sheet's height on short phones.
-        return SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const SizedBox(height: 10),
-              Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2))),
-              const SizedBox(height: 6),
-              item(Icons.person_outline, 'Profile', const ProfileScreen()),
-              item(Icons.history, 'My Rides', const RideHistoryScreen()),
-              item(Icons.call_split, 'Split Requests', const SplitRequestsScreen()),
-              item(Icons.account_balance_wallet_outlined, 'Wallet', const WalletScreen()),
-              item(Icons.local_offer_outlined, 'Offers', const OffersScreen()),
-              item(Icons.notifications_none_rounded, 'Notifications', const NotificationsScreen()),
-              item(Icons.support_agent, 'Support', const SupportScreen()),
-              item(Icons.settings_outlined, 'Settings', const SettingsScreen()),
-              const SizedBox(height: 10),
-            ]),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPopularCard(Map<String, String> location) {
-    return Container(
-      width: 200,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          )
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Stack(
-          children: [
-            Image.network(
-              location['image']!,
-              width: 200,
-              height: 140,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  width: 200,
-                  height: 140,
-                  color: Colors.grey[300],
-                  child: const Icon(Icons.image, size: 50, color: Colors.grey),
-                );
-              },
-            ),
-            Container(
-              width: 200,
-              height: 140,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withOpacity(0.7),
-                  ],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 12,
-              left: 12,
-              right: 12,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    location['name']!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    location['address']!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildActiveRideBanner() {
     final r = _activeRide!;
     final status = (r['status'] ?? '').toString();
     final svc = (r['service'] ?? 'taxi').toString();
-    final label = {
-      'pending': 'Finding your driver…',
-      'accepted': 'Driver on the way',
-      'arrived': 'Driver has arrived',
-      'ongoing': 'Trip in progress',
-    }[status] ?? 'Active ride';
-    final svcName = {'rental': 'Rental', 'outstation': 'Outstation', 'hire_driver': 'Hire Driver', 'delivery': 'Parcel'}[svc] ?? 'Ride';
+    final label = switch (status) {
+      'pending' => 'Finding your driver…'.tr,
+      'accepted' => 'Driver on the way'.tr,
+      'arrived' => 'Driver has arrived'.tr,
+      'ongoing' => 'Trip in progress'.tr,
+      _ => 'Active ride'.tr,
+    };
+    final svcName = switch (svc) {
+      'rental' => 'Rental'.tr,
+      'outstation' => 'Outstation'.tr,
+      'hire_driver' => 'Hire Driver'.tr,
+      'delivery' => 'Parcel'.tr,
+      _ => 'Ride'.tr,
+    };
     // Service image asset + fallback icon
     final vt = (r['vehicleType'] ?? '').toString().toLowerCase();
     String svcAsset; IconData svcIcon;
@@ -1186,10 +1168,10 @@ class _HomeScreenState extends State<HomeScreen>
             const SizedBox(width: 8),
             Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-              child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.circle, size: 7, color: Color(0xFF16A34A)),
-                SizedBox(width: 5),
-                Text('Live', style: TextStyle(color: RideUi.navy, fontWeight: FontWeight.w800, fontSize: 12)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.circle, size: 7, color: Color(0xFF16A34A)),
+                const SizedBox(width: 5),
+                Text('Live'.tr, style: const TextStyle(color: RideUi.navy, fontWeight: FontWeight.w800, fontSize: 12)),
               ])),
           ]),
         ),
@@ -1197,131 +1179,10 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // "Book Again" — repeats the last completed taxi ride's drop with one tap.
-  // Pickup is left on the normal current-location flow (the rider has likely
-  // moved since that ride), only the destination and vehicle are pre-filled;
-  // fare, driver matching and payment all run through the same booking screen
-  // as a fresh booking, so nothing here bypasses the real fare estimate.
-  //
-  // Standing within ~1.5 km of that ride's drop, the card offers the way back
-  // instead (last ride Gondal → Rajkot, rider now in Rajkot: "Return to
-  // Gondal", drop = the old pickup). See utils/book_again.dart.
-  Widget _buildBookAgainCard() {
-    final r = _lastRide!;
-    final here = _currentLatLng;
-    final plan = bookAgainPlan(r, hereLat: here?.latitude, hereLng: here?.longitude);
-    if (plan == null) return const SizedBox.shrink();
-    final vt = (r['vehicleType'] ?? '').toString();
-    final vtLower = vt.toLowerCase();
-    final vehIcon = vtLower.contains('bike')
-        ? Icons.two_wheeler_rounded
-        : vtLower.contains('auto')
-            ? Icons.electric_rickshaw_rounded
-            : Icons.directions_car_rounded;
-    // A trip back to another city (Rajkot → Gondal, ~38 km) is an outstation
-    // ride: open Outstation with the destination filled in, instead of the
-    // taxi screen's "Out of City" stop.
-    final farAway = here != null && haversineKm(here.latitude, here.longitude, plan.dropLat, plan.dropLng) > kOutstationReturnKm;
-    void go() => Navigator.push(context, MaterialPageRoute(builder: (_) => farAway
-        ? OutstationScreen(initialTo: plan.dropAddress, initialToLat: plan.dropLat, initialToLng: plan.dropLng)
-        : TaxiBookingScreen(
-            fromLocation: 'Current Location',
-            toLocation: plan.dropAddress,
-            initialDropLat: plan.dropLat,
-            initialDropLng: plan.dropLng,
-            preselectedVehicle: vt.isNotEmpty ? vt : null,
-            hideLocationInputs: false,
-          )));
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-      decoration: BoxDecoration(
-        color: RideUi.surface(context),
-        borderRadius: BorderRadius.circular(RideUi.radius),
-        border: Border.all(color: RideUi.divider(context)),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))],
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(plan.isReturn ? Icons.u_turn_left_rounded : Icons.replay_rounded, color: RideUi.ink(context), size: 20),
-          const SizedBox(width: 8),
-          Expanded(child: Text(plan.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: RideUi.title(context, size: 16))),
-          if (vt.isNotEmpty)
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(20)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(vehIcon, color: RideUi.ink(context), size: 14),
-                  const SizedBox(width: 4),
-                  Flexible(child: Text(vt, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: RideUi.body(context, size: 11.5, weight: FontWeight.w700))),
-                ]),
-              ),
-            ),
-        ]),
-        const SizedBox(height: 12),
-        TripRouteSummary(pickup: plan.fromLabel, drop: plan.dropAddress, fontSize: 13),
-        const SizedBox(height: 14),
-        PrimaryRideButton(label: plan.cta, onPressed: go, height: 46),
-      ]),
-    );
-  }
-
-  // Mini map showing the user's current location (tap → start a ride)
-  Widget _buildHomeMap() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Stack(children: [
-        SizedBox(
-          height: 170,
-          child: GoogleMap(
-            // Stable key — see the main home map; recentred via the controller.
-            key: const ValueKey('home-lite-map'),
-            initialCameraPosition: CameraPosition(
-              target: _currentLatLng ?? const LatLng(26.2389, 73.0243), // Jodhpur fallback
-              zoom: 15,
-            ),
-            onMapCreated: (c) => _homeMapCtrl = c,
-            myLocationEnabled: true,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            liteModeEnabled: true, // lightweight non-interactive map for the home card
-            markers: _currentLatLng == null ? {} : {
-              Marker(markerId: const MarkerId('me'), position: _currentLatLng!),
-            },
-          ),
-        ),
-        // Current-location chip (Ola-style)
-        Positioned(
-          left: 10, top: 10, right: 10,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(color: Theme.of(context).cardColor, borderRadius: BorderRadius.circular(20),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 6)]),
-            child: Row(children: [
-              const Icon(Icons.my_location, size: 16, color: AppTheme.primaryBlue),
-              const SizedBox(width: 8),
-              Expanded(child: Text(_currentAddress, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
-            ]),
-          ),
-        ),
-        // Tap layer → open ride booking
-        Positioned.fill(child: Material(color: Colors.transparent, child: InkWell(
-          onTap: () {
-            if (!_canBook()) return;
-            Navigator.push(context, MaterialPageRoute(builder: (_) => TaxiBookingScreen(fromLocation: 'Current Location', hideLocationInputs: false)));
-          },
-        ))),
-      ]),
-    );
-  }
-
   // Recent drop-offs from the rider's ride history (GET /rides/user, newest
   // first): completed taxi rides with a real drop pin, one entry per address,
-  // at most three. Taxi only, like "Book Again" — the tile books a taxi to it,
-  // and a rental/hire "drop" is just the pickup again.
+  // at most three. Taxi only — the tile books a taxi to it, and a rental/hire
+  // "drop" is just the pickup again.
   static List<Map<String, dynamic>> _recentDropsFrom(List rides) {
     final seen = <String>{};
     final out = <Map<String, dynamic>>[];
@@ -1349,23 +1210,36 @@ class _HomeScreenState extends State<HomeScreen>
     return out;
   }
 
-  // Recent location row (Uber shortcut style: clock · title/subtitle · chevron)
-  // → opens a normal ride with that drop already filled in (address + pin), the
-  // same way "Book Again" does.
-  Widget _buildRecentTile(Map<String, dynamic> l) {
+  // The recent drops, one row each, hairlines between and around them so the
+  // rows read as separate places.
+  Widget _buildRecentList() => Column(
+        key: const ValueKey('home-recents'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < _recentDrops.length; i++) ...[
+            const RideDivider(),
+            _buildRecentTile(_recentDrops[i], i),
+          ],
+          const RideDivider(),
+        ],
+      );
+
+  // Recent location row (Uber shortcut style: clock · title/subtitle ·
+  // bookmark) → opens a normal ride with that drop already filled in (address
+  // + pin). The bookmark saves it as Home / Work / Office / Other.
+  Widget _buildRecentTile(Map<String, dynamic> l, int index) {
+    final full = (l['fullAddress'] ?? '').toString();
+    final lat = l['lat'] as double?, lng = l['lng'] as double?;
+    final saved = _favourites.entries.where((e) => e.value.address == full).map((e) => e.key).firstOrNull;
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      key: ValueKey('recent-$index'),
       onTap: () {
         if (!_canBook()) return;
-        Navigator.push(context, MaterialPageRoute(builder: (_) => TaxiBookingScreen(
-          fromLocation: 'Current Location',
-          toLocation: (l['fullAddress'] ?? '').toString(),
-          initialDropLat: l['lat'] as double?,
-          initialDropLng: l['lng'] as double?,
-          hideLocationInputs: false)));
+        Navigator.push(context, MaterialPageRoute(
+            builder: (_) => _taxiBooking(to: full, toLat: lat, toLng: lng)));
       },
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
         child: Row(children: [
           Container(
             width: 40, height: 40,
@@ -1377,78 +1251,67 @@ class _HomeScreenState extends State<HomeScreen>
             Text((l['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: RideUi.body(context, size: 15, weight: FontWeight.w700)),
             if ((l['address'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               Text((l['address'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: RideUi.caption(context, size: 12.5)),
             ],
           ])),
-          Icon(Icons.chevron_right_rounded, color: RideUi.muted(context)),
+          const SizedBox(width: 4),
+          IconButton(
+            key: ValueKey('recent-save-$index'),
+            tooltip: saved != null ? 'Saved as {place}'.trf({'place': placeLabel(saved)}) : 'Save place'.tr,
+            onPressed: () => _openSaveFavourite(
+              address: full,
+              at: lat != null && lng != null ? LatLng(lat, lng) : null,
+              initialLabel: saved ?? 'Home',
+            ),
+            icon: Icon(saved != null ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                color: saved != null ? RideUi.accent(context) : RideUi.muted(context)),
+          ),
         ]),
       ),
     );
   }
 
-  // Routes a service tile to its booking flow. Same targets and the same
-  // active-ride guard as before; only the tile's look changed.
+  // Routes a service tile to its booking flow by its key (the caption is the
+  // admin's to change). Same targets and the same active-ride guard as
+  // before. The pickup is the home pin when the rider moved it, for every
+  // flow that takes one (taxi, rental, outstation, parcel, hire driver).
   void _openService(Map<String, dynamic> s) {
     if (!_canBook()) return; // block new booking while a ride is active
-    if (s['label'] == 'Bike ride') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => TaxiBookingScreen(
-            fromLocation: 'Current Location',
-            hideLocationInputs: false,
-            preselectedVehicle: 'Bike',
-          ),
-        ),
-      );
-    } else if (s['label'] == 'Auto ride') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => TaxiBookingScreen(
-            fromLocation: 'Current Location',
-            hideLocationInputs: false,
-            preselectedVehicle: 'Auto',
-          ),
-        ),
-      );
-    } else if (s['label'] == 'Cab ride') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => TaxiBookingScreen(
-            fromLocation: 'Current Location',
-            hideLocationInputs: false,
-            preselectedVehicle: 'Cab Economy',
-          ),
-        ),
-      );
-    } else if (s['label'] == 'Outstation') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const OutstationScreen()));
-    } else if (s['label'] == 'Rentals') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const RentalScreen()));
-    } else if (s['label'] == 'Hire driver') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const HireDriverScreen()));
-    } else if (s['label'] == 'Parcel') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const ParcelBookingScreen()));
-    } else if (s['label'] == 'Any inquiry') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const InquiryScreen()));
-    } else {
-      // For new services, show a coming soon message or navigate to a placeholder
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${s['label']} service coming soon!'),
-          backgroundColor: AppTheme.primaryBlue,
-        ),
-      );
+    final pin = _pinnedPickup();
+    final Widget? screen = switch (s['key']) {
+      'bike' => _taxiBooking(vehicle: 'Bike'),
+      'auto' => _taxiBooking(vehicle: 'Auto'),
+      'cab' => _taxiBooking(vehicle: 'Cab Economy'),
+      'outstation' => OutstationScreen(
+          initialPickupAddress: pin?.address, initialPickupLat: pin?.lat, initialPickupLng: pin?.lng),
+      'rental' => RentalScreen(
+          initialPickupAddress: pin?.address, initialPickupLat: pin?.lat, initialPickupLng: pin?.lng),
+      'hire_driver' => HireDriverScreen(
+          initialPickupAddress: pin?.address, initialPickupLat: pin?.lat, initialPickupLng: pin?.lng),
+      'parcel' => ParcelBookingScreen(
+          initialPickupAddress: pin?.address, initialPickupLat: pin?.lat, initialPickupLng: pin?.lng),
+      'inquiry' => const InquiryScreen(),
+      _ => null,
+    };
+    if (screen != null) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+      return;
     }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('{service} service coming soon!'.trf({'service': (s['short'] ?? s['label']).toString().tr})),
+        backgroundColor: AppTheme.primaryBlue,
+      ),
+    );
   }
 
   // Uber "Suggestions" tile: light-grey rounded square with the service image,
   // short label underneath. The white-background artwork is multiplied onto the
   // grey so it sits IN the tile instead of as a white square on top of it.
+  // An admin image (app config) replaces the bundled art, which stays as the
+  // placeholder while it loads and the fallback when it fails.
   Widget _buildServiceItem(Map<String, dynamic> s, double width, int index) {
     // Tiles alternate the logo's two colours, softened, so the grid reads as
     // Gora's own rather than a generic grey.
@@ -1458,9 +1321,18 @@ class _HomeScreenState extends State<HomeScreen>
         : (index.isEven ? AppTheme.blueSoft : AppTheme.orangeSoft);
     final art = s['tile'] as String?;
     final tileIcon = s['tileIcon'] as IconData?;
+    final net = (s['imageUrl'] as String?) ?? '';
+    final Widget bundled = tileIcon != null
+        ? Icon(tileIcon, size: width * 0.42, color: RideUi.accent(context))
+        : Image.asset(
+            art ?? s['icon'] as String,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => Icon(Icons.local_taxi, color: RideUi.accent(context)),
+          );
     return SizedBox(
       width: width,
       child: InkWell(
+        key: ValueKey('service-${s['key']}'),
         borderRadius: BorderRadius.circular(RideUi.radius),
         onTap: () => _openService(s),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1472,16 +1344,20 @@ class _HomeScreenState extends State<HomeScreen>
               color: tileColor,
               borderRadius: BorderRadius.circular(RideUi.radius),
             ),
-            child: tileIcon != null
-                ? Icon(tileIcon, size: width * 0.42, color: RideUi.accent(context))
-                : Image.asset(
-                    art ?? s['icon'] as String,
+            child: net.isEmpty
+                ? bundled
+                : Image.network(
+                    net,
                     fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => Icon(Icons.local_taxi, color: RideUi.accent(context)),
+                    // The bundled art until the first frame arrives.
+                    frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : bundled,
+                    errorBuilder: (_, _, _) => bundled,
                   ),
           ),
           const SizedBox(height: 6),
-          Text((s['short'] ?? s['label']) as String,
+          // The built-in captions in the app's language; an admin's own label
+          // (one the app has no translation for) is shown as the admin wrote it.
+          Text(((s['short'] ?? s['label']) as String).tr,
               textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
               style: RideUi.body(context, size: 12.5, weight: FontWeight.w700)),
         ]),
@@ -1501,231 +1377,178 @@ class _HomeScreenState extends State<HomeScreen>
         );
       });
 
-  // Admin-managed banners (app config, active only) as a horizontally
-  // scrolling card row. Hidden when the admin has none configured.
-  Widget _buildBannerRow() {
-    final raw = _cfg?['banners'];
-    final banners = raw is List
-        ? raw.whereType<Map>().where((b) => b['isActive'] != false).toList()
-        : const <Map>[];
-    if (banners.isEmpty) return const SizedBox.shrink();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const SizedBox(height: 26),
-      const RideSectionTitle('Offers & updates'),
-      const SizedBox(height: 12),
-      SizedBox(
-        height: 116,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: banners.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 12),
-          itemBuilder: (_, i) {
-            final b = banners[i];
-            return _buildPromoBanner({
-              'title': (b['title'] ?? '').toString(),
-              'sub': (b['subtitle'] ?? '').toString(),
-              'color': (b['color'] ?? '').toString(),
-              'imageUrl': (b['imageUrl'] ?? '').toString(),
-              'icon': '',
-            });
-          },
-        ),
-      ),
-    ]);
+  // An admin image path made absolute: "/uploads/…" (or "uploads/…") on the
+  // server, an https link as it is.
+  static String _absImage(String raw) {
+    final v = raw.trim();
+    if (v.isEmpty) return '';
+    return AppConfig.imageUrl(v.startsWith('http') || v.startsWith('/') ? v : '/$v');
   }
 
-  // Featured Ads source: admin config `banners` (active only) when available, else hardcoded `_promos`.
-  // Returns a normalized list with keys: title, sub, color (hex/0x string), icon, imageUrl.
-  List<Map<String, String>> _banners() {
-    final banners = _cfg?['banners'];
-    if (banners is List) {
-      final active = banners
-          .whereType<Map>()
-          .where((b) => b['isActive'] != false)
-          .map((b) => {
-                'title': (b['title'] ?? '').toString(),
-                'sub': (b['subtitle'] ?? '').toString(),
-                'color': (b['color'] ?? '').toString(),
-                'imageUrl': (b['imageUrl'] ?? '').toString(),
-                'icon': '',
-              })
-          .toList();
-      if (active.isNotEmpty) return active;
+  /// The admin's ads: the active app-config banners (Settings → User app),
+  /// then the "Banners" page's (GET /banners/active). Each comes out as
+  /// {title, sub, color, imageUrl (absolute)}; the same title + image twice is
+  /// shown once, and an entry with neither is skipped.
+  List<Map<String, String>> _adBanners() {
+    final out = <Map<String, String>>[];
+    final seen = <String>{};
+    void add(Map b) {
+      if (b['isActive'] == false) return;
+      final title = (b['title'] ?? '').toString().trim();
+      final img = _absImage((b['imageUrl'] ?? '').toString());
+      if (title.isEmpty && img.isEmpty) return;
+      if (!seen.add('${title.toLowerCase()}|$img')) return;
+      out.add({
+        'title': title,
+        'sub': (b['subtitle'] ?? '').toString().trim(),
+        'color': (b['color'] ?? '').toString(),
+        'imageUrl': img,
+      });
     }
-    return _promos;
+    final raw = _cfg?['banners'];
+    if (raw is List) {
+      for (final b in raw.whereType<Map>()) {
+        add(b);
+      }
+    }
+    for (final b in _pageBanners) {
+      add(b);
+    }
+    return out;
   }
 
-  // One promo card in the home "Offers & updates" row: the admin's image as a
-  // full-bleed card when there is one, otherwise a tinted card in the banner's
-  // colour with its title and subtitle.
-  Widget _buildPromoBanner(Map<String, String> promo) {
-    final color = _parseHexColor(promo['color'], AppTheme.primaryBlue);
-    final imageUrl = promo['imageUrl'] ?? '';
-    final title = promo['title'] ?? '';
-    final sub = promo['sub'] ?? '';
-    IconData adIcon = Icons.local_offer;
-    if (promo['icon'] == 'security') adIcon = Icons.security;
-    if (promo['icon'] == 'directions_car') adIcon = Icons.directions_car;
-    if (promo['icon'] == 'local_shipping') adIcon = Icons.local_shipping;
-    if (promo['icon'] == 'map') adIcon = Icons.map;
+  // "Offers for you" — the admin's ads as a swipeable carousel (it also turns
+  // every few seconds), at the end of the sheet. Hidden when there are none.
+  Widget _buildAdsSection() {
+    final ads = _adBanners();
+    if (ads.isEmpty) return const SizedBox.shrink();
+    return Column(
+      key: const ValueKey('home-ads'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 26),
+        RideSectionTitle('Offers for you'.tr),
+        const SizedBox(height: 12),
+        LayoutBuilder(builder: (context, box) {
+          // Cards about 2:1 on any phone width.
+          final h = (box.maxWidth * 0.9 / 2.1).clamp(120.0, 210.0).toDouble();
+          return SizedBox(
+            height: h,
+            child: PageView.builder(
+              controller: _promoController,
+              padEnds: false,
+              itemCount: ads.length,
+              onPageChanged: (i) => _adPage.value = i,
+              itemBuilder: (_, i) => Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: _adCard(ads[i], i),
+              ),
+            ),
+          );
+        }),
+        if (ads.length > 1) ...[
+          const SizedBox(height: 10),
+          ValueListenableBuilder<int>(
+            valueListenable: _adPage,
+            builder: (context, page, _) => Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < ads.length; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    width: i == page ? 18 : 6,
+                    height: 6,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    decoration: BoxDecoration(
+                      color: i == page ? RideUi.accent(context) : RideUi.divider(context),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 
+  // One ad: the admin's image full-bleed (title over a fade when it has one),
+  // or a card in the ad's colour with its title and subtitle.
+  Widget _adCard(Map<String, String> ad, int index) {
+    final color = _parseHexColor(ad['color'], AppTheme.primaryBlue);
+    final imageUrl = ad['imageUrl'] ?? '';
+    final title = ad['title'] ?? '';
+    final sub = ad['sub'] ?? '';
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.end,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (title.isNotEmpty)
-          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15.5)),
+          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16.5, height: 1.2)),
         if (sub.isNotEmpty) ...[
-          const SizedBox(height: 3),
+          const SizedBox(height: 4),
           Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.88), fontSize: 12.5)),
         ],
       ],
     );
-
     return ClipRRect(
+      key: ValueKey('home-ad-$index'),
       borderRadius: BorderRadius.circular(RideUi.radius),
-      child: SizedBox(
-        width: 264,
-        child: imageUrl.isNotEmpty
-            ? Stack(fit: StackFit.expand, children: [
-                Image.network(imageUrl, fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Container(color: color)),
+      child: imageUrl.isNotEmpty
+          ? Stack(fit: StackFit.expand, children: [
+              Image.network(imageUrl, fit: BoxFit.cover, errorBuilder: (_, _, _) => Container(color: color)),
+              if (title.isNotEmpty || sub.isNotEmpty) ...[
                 DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
                   begin: Alignment.topCenter, end: Alignment.bottomCenter,
                   colors: [Colors.transparent, Colors.black.withValues(alpha: 0.65)],
                 ))),
-                Padding(padding: const EdgeInsets.all(14), child: text),
-              ])
-            : Container(
-                color: color,
-                padding: const EdgeInsets.all(14),
-                child: Row(children: [
-                  Expanded(child: text),
-                  const SizedBox(width: 8),
-                  Icon(adIcon, color: Colors.white.withValues(alpha: 0.9), size: 34),
-                ]),
-              ),
-      ),
+                Padding(padding: const EdgeInsets.all(16), child: text),
+              ],
+            ])
+          : Container(
+              color: color,
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                Expanded(child: text),
+                const SizedBox(width: 8),
+                Icon(Icons.local_offer_rounded, color: Colors.white.withValues(alpha: 0.9), size: 36),
+              ]),
+            ),
     );
   }
 
-  // "Why Choose Us" cards: admin config `whyChooseUs` when non-empty, else hardcoded fallback.
-  List<Widget> _whyChooseUs() {
-    final items = _cfg?['whyChooseUs'];
-    if (items is List && items.isNotEmpty) {
-      const palette = [Colors.green, Colors.blue, Colors.orange, Colors.purple];
-      final maps = items.whereType<Map>().toList();
-      final cards = <Widget>[];
-      for (var i = 0; i < maps.length; i++) {
-        final m = maps[i];
-        if (cards.isNotEmpty) cards.add(const SizedBox(height: 12));
-        cards.add(_buildFeatureCard(
-          icon: _iconForKey((m['icon'] ?? '').toString()),
-          title: (m['title'] ?? '').toString(),
-          description: (m['desc'] ?? '').toString(),
-          color: palette[i % palette.length],
-        ));
-      }
-      if (cards.isNotEmpty) return cards;
-    }
-    // Fallback: original hardcoded cards
-    return [
-      _buildFeatureCard(
-        icon: Icons.verified_user,
-        title: 'Safe & Secure',
-        description: 'All drivers are verified and background checked',
-        color: Colors.green,
-      ),
-      const SizedBox(height: 12),
-      _buildFeatureCard(
-        icon: Icons.access_time,
-        title: '24/7 Available',
-        description: 'Book rides anytime, anywhere across India',
-        color: Colors.blue,
-      ),
-      const SizedBox(height: 12),
-      _buildFeatureCard(
-        icon: Icons.payments,
-        title: 'Best Prices',
-        description: 'Affordable rates with no hidden charges',
-        color: Colors.orange,
-      ),
-      const SizedBox(height: 12),
-      _buildFeatureCard(
-        icon: Icons.support_agent,
-        title: 'Customer Support',
-        description: 'Dedicated support team to help you 24/7',
-        color: Colors.purple,
-      ),
-    ];
-  }
-
-  Widget _buildFeatureCard({
-    required IconData icon,
-    required String title,
-    required String description,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[200]!),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 24),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey[600],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+  // The sign-off under everything (Rapido style): a big faded hashtag and
+  // where the app is made. Text only — nothing to tap.
+  Widget _buildFooter() {
+    final faded = RideUi.muted(context).withValues(alpha: 0.32);
+    final line = RideUi.caption(context, size: 13).copyWith(fontWeight: FontWeight.w600);
+    return Padding(
+      key: const ValueKey('home-footer'),
+      padding: const EdgeInsets.fromLTRB(4, 44, 4, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text('#GoGora',
+              style: TextStyle(fontSize: 48, fontWeight: FontWeight.w900, height: 1.0, letterSpacing: -1.5, color: faded)),
+        ),
+        const SizedBox(height: 12),
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, runSpacing: 4, children: [
+          Text('Made for India'.tr, style: line),
+          const Icon(Icons.favorite_rounded, size: 14, color: Color(0xFFE5484D)),
+          Text('Crafted in Rajasthan'.tr, style: line),
+        ]),
+      ]),
     );
   }
 
   Widget _buildProfilePage() {
     final u = context.watch<UserProvider>();
     final picUrl = u.profilePicUrl;
-    final displayName = u.name.isNotEmpty ? u.name : (u.phone.isNotEmpty ? '+91 ${u.phone}' : 'Guest');
+    final displayName = u.name.isNotEmpty ? u.name : (u.phone.isNotEmpty ? '+91 ${u.phone}' : 'Guest'.tr);
 
     return Scaffold(
       body: SafeArea(
@@ -1753,7 +1576,7 @@ class _HomeScreenState extends State<HomeScreen>
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('MY ACCOUNT', style: Premium.overline(context, color: Colors.white70)),
+                        Text('MY ACCOUNT'.tr, style: Premium.overline(context, color: Colors.white70)),
                         const SizedBox(height: 4),
                         Text(displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
                             style: Premium.title(context, size: 24, color: Colors.white)),
@@ -1771,7 +1594,7 @@ class _HomeScreenState extends State<HomeScreen>
                         Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()));
                       },
                       icon: const Icon(Icons.edit_rounded, size: 18),
-                      label: const Text('Edit Profile'),
+                      label: Text('Edit Profile'.tr),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
                         foregroundColor: AppTheme.primaryBlue,
@@ -1785,25 +1608,29 @@ class _HomeScreenState extends State<HomeScreen>
                 ]),
               ),
               const SizedBox(height: 16),
-              _buildProfileMenuItem(Icons.account_balance_wallet_outlined, 'Wallet', () {
+              _buildProfileMenuItem(Icons.account_balance_wallet_outlined, 'Wallet'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
               }),
-              _buildProfileMenuItem(Icons.history, 'Trip Details', () {
+              _buildProfileMenuItem(Icons.history, 'Trip Details'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const RideHistoryScreen()));
               }),
-              _buildProfileMenuItem(Icons.card_giftcard_outlined, 'Offers & Promos', () {
+              // Was only in the home menu (removed); everything else it had is here.
+              _buildProfileMenuItem(Icons.call_split, 'Split Requests'.tr, () {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const SplitRequestsScreen()));
+              }),
+              _buildProfileMenuItem(Icons.card_giftcard_outlined, 'Offers & Promos'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const OffersScreen()));
               }),
-              _buildProfileMenuItem(Icons.notifications_none_rounded, 'Notifications', () {
+              _buildProfileMenuItem(Icons.notifications_none_rounded, 'Notifications'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
               }),
-              _buildProfileMenuItem(Icons.help_outline, 'Help & Support', () {
+              _buildProfileMenuItem(Icons.help_outline, 'Help & Support'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportScreen()));
               }),
-              _buildProfileMenuItem(Icons.settings_outlined, 'Settings', () {
+              _buildProfileMenuItem(Icons.settings_outlined, 'Settings'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
               }),
-              _buildProfileMenuItem(Icons.logout, 'Logout', () => _confirmLogout(), color: Colors.red),
+              _buildProfileMenuItem(Icons.logout, 'Logout'.tr, () => _confirmLogout(), color: Colors.red),
               const SizedBox(height: 20),
             ],
           ),
@@ -1817,10 +1644,10 @@ class _HomeScreenState extends State<HomeScreen>
       context: context,
       builder: (dctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Logout?', style: TextStyle(fontWeight: FontWeight.bold)),
-        content: const Text('Are you sure you want to logout?'),
+        title: Text('Logout?'.tr, style: const TextStyle(fontWeight: FontWeight.bold)),
+        content: Text('Are you sure you want to logout?'.tr),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dctx), child: Text('Cancel'.tr)),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
@@ -1831,7 +1658,7 @@ class _HomeScreenState extends State<HomeScreen>
               Navigator.of(context).pushAndRemoveUntil(
                 MaterialPageRoute(builder: (_) => const WelcomeScreen()), (route) => false);
             },
-            child: const Text('Logout', style: TextStyle(color: Colors.white)),
+            child: Text('Logout'.tr, style: const TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -1842,9 +1669,9 @@ class _HomeScreenState extends State<HomeScreen>
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: Premium.card(context),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey[200]!),
+        border: Border.all(color: Premium.hairline(context)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withAlpha(10),
@@ -1863,7 +1690,7 @@ class _HomeScreenState extends State<HomeScreen>
           child: Icon(icon, color: color ?? AppTheme.primaryBlue, size: 22),
         ),
         title: Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: color ?? Theme.of(context).colorScheme.onSurface)),
-        trailing: Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey[400]),
+        trailing: Icon(Icons.arrow_forward_ios, size: 16, color: Premium.muted(context)),
         onTap: onTap,
       ),
     );

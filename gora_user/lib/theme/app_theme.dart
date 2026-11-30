@@ -49,15 +49,32 @@ class AppTheme {
     end: Alignment.bottomRight,
   );
 
-  /// Headings (display / headline / title styles) in Poppins, body text in
-  /// the platform font. Off by default — tests and previews must not fetch
-  /// fonts over the network — and switched on in main(). google_fonts caches
-  /// the font after the first download; until then (or offline) headings
-  /// simply render in the platform font.
+  /// The app's two fonts (v1.7): headings in **Baloo 2** — rounded, a little
+  /// playful, and it has Devanagari, so Hindi headings match — and everything
+  /// else in **Poppins** (also Devanagari). Off by default — tests and previews
+  /// must not fetch fonts over the network — and switched on in main().
+  /// google_fonts caches a font after its first download; until then (or
+  /// offline) text simply renders in the platform font.
   static bool useDisplayFont = false;
 
-  /// [base] in the display font when it is on.
+  /// [base] in the heading font (Baloo 2) when fonts are on.
   static TextStyle display(TextStyle base) {
+    if (!useDisplayFont) return base;
+    try {
+      // Baloo 2 sits a little smaller than Poppins at the same size, and its
+      // tall line height would push headings apart: nudge both.
+      return GoogleFonts.baloo2(textStyle: base.copyWith(
+        fontSize: base.fontSize == null ? null : base.fontSize! * 1.06,
+        height: base.height ?? 1.15,
+        letterSpacing: 0,
+      ));
+    } catch (_) {
+      return base;
+    }
+  }
+
+  /// [base] in the text font (Poppins) when fonts are on.
+  static TextStyle text(TextStyle base) {
     if (!useDisplayFont) return base;
     try {
       return GoogleFonts.poppins(textStyle: base);
@@ -68,8 +85,16 @@ class AppTheme {
 
   static ThemeData _finish(ThemeData t) {
     if (!useDisplayFont) return t;
-    final tt = t.textTheme;
+    TextTheme tt;
+    try {
+      tt = GoogleFonts.poppinsTextTheme(t.textTheme);
+    } catch (_) {
+      tt = t.textTheme;
+    }
     TextStyle? d(TextStyle? s) => s == null ? null : display(s);
+    TextStyle? b(TextStyle? s) => s == null ? null : text(s);
+    WidgetStateProperty<TextStyle?>? btn(WidgetStateProperty<TextStyle?>? p) =>
+        p == null ? null : WidgetStateProperty.resolveWith((states) => b(p.resolve(states)));
     return t.copyWith(
       textTheme: tt.copyWith(
         displayLarge: d(tt.displayLarge), displayMedium: d(tt.displayMedium), displaySmall: d(tt.displaySmall),
@@ -77,6 +102,15 @@ class AppTheme {
         titleLarge: d(tt.titleLarge),
       ),
       appBarTheme: t.appBarTheme.copyWith(titleTextStyle: d(t.appBarTheme.titleTextStyle)),
+      // Component themes that set their own text style would otherwise drop
+      // back to the platform font.
+      elevatedButtonTheme: ElevatedButtonThemeData(
+          style: t.elevatedButtonTheme.style?.copyWith(textStyle: btn(t.elevatedButtonTheme.style?.textStyle))),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+          style: t.outlinedButtonTheme.style?.copyWith(textStyle: btn(t.outlinedButtonTheme.style?.textStyle))),
+      textButtonTheme: TextButtonThemeData(
+          style: t.textButtonTheme.style?.copyWith(textStyle: btn(t.textButtonTheme.style?.textStyle))),
+      inputDecorationTheme: t.inputDecorationTheme.copyWith(hintStyle: b(t.inputDecorationTheme.hintStyle)),
     );
   }
 

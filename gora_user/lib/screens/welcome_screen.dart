@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../l10n/l10n.dart';
 import 'login_screen.dart';
 
 class WelcomeScreen extends StatefulWidget {
@@ -58,13 +59,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProvider
                 'assets/images/1779181224732.png',
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
-                  return const Center(
+                  return Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.error_outline, size: 50, color: Colors.red),
-                        SizedBox(height: 10),
-                        Text('Image not found. Please check asset path.'),
+                        const Icon(Icons.error_outline, size: 50, color: Colors.red),
+                        const SizedBox(height: 10),
+                        Text('Image not found. Please check asset path.'.tr),
                       ],
                     ),
                   );
@@ -90,15 +91,17 @@ class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProvider
                     children: [
                       // Title Text
                       Text(
-                        'Explore new ways to travel with Gora Cabs',
+                        'Explore new ways to travel with Gora Cabs'.tr,
                         style: TextStyle(
                           fontSize: 16, // Increased from 16 to 18
                           fontWeight: FontWeight.bold,
                           color: Theme.of(context).colorScheme.onSurface,
-                          shadows: const [
+                          shadows: [
                             Shadow(
-                              color: Colors.white70,
-                              offset: Offset(0, 1),
+                              // A soft halo behind the text: light on the light
+                              // theme, dark on the dark one.
+                              color: Theme.of(context).brightness == Brightness.dark ? Colors.black54 : Colors.white70,
+                              offset: const Offset(0, 1),
                               blurRadius: 2,
                             ),
                           ],
@@ -130,9 +133,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProvider
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          child: const Text(
-                            'Continue with Phone Number',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                          child: Text(
+                            'Continue with Phone Number'.tr,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                           ),
                         ),
                       ),
@@ -143,7 +146,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> with SingleTickerProvider
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Text(
-                          'By continuing, you agree that you have read and accept our T&Cs and Privacy Policy',
+                          'By continuing, you agree that you have read and accept our T&Cs and Privacy Policy'.tr,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12,

@@ -62,14 +62,18 @@ class RideUi {
   /// Brand accent that keeps contrast on dark surfaces.
   static Color accent(BuildContext c) => _dark(c) ? AppTheme.darkPrimary : navy;
 
+  /// Headings: the display font (Baloo 2), heavy.
   static TextStyle title(BuildContext c, {double size = 20}) =>
-      TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: ink(c), letterSpacing: -0.2);
+      AppTheme.display(TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: ink(c), letterSpacing: -0.2));
 
+  /// Body text: Poppins; the weight carries the hierarchy (800 values, 600
+  /// labels, 500 secondary).
   static TextStyle body(BuildContext c, {double size = 14, FontWeight weight = FontWeight.w600}) =>
-      TextStyle(fontSize: size, fontWeight: weight, color: ink(c));
+      AppTheme.text(TextStyle(fontSize: size, fontWeight: weight, color: ink(c)));
 
+  /// Secondary text: smaller, lighter, muted.
   static TextStyle caption(BuildContext c, {double size = 12.5}) =>
-      TextStyle(fontSize: size, fontWeight: FontWeight.w500, color: muted(c));
+      AppTheme.text(TextStyle(fontSize: size, fontWeight: FontWeight.w500, color: muted(c)));
 
   /// "9:42 AM" style clock string.
   static String clock(DateTime t) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import 'home_screen.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 
@@ -74,7 +75,7 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
     }
   }
 
-  String get _tripLabel => tripType == 'round_trip' ? 'Round Trip' : tripType == 'one_way' ? 'One Way' : tripType;
+  String get _tripLabel => tripType == 'round_trip' ? 'Round Trip'.tr : tripType == 'one_way' ? 'One Way'.tr : tripType;
 
   @override
   Widget build(BuildContext context) {
@@ -84,8 +85,8 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
           (route) => false,
         );
     return ServiceSummaryPage(
-      title: 'Hire Driver Details',
-      subtitle: 'Inquiry ID: $inquiryId',
+      title: 'Hire Driver Details'.tr,
+      subtitle: 'Inquiry ID: {id}'.trf({'id': inquiryId}),
       onHome: home,
       children: [
         SummaryVehicleTile(
@@ -93,14 +94,14 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
           name: carType,
           caption: '$hireDuration · $_tripLabel',
           price: price,
-          priceCaption: 'Approximate Price',
+          priceCaption: 'Approximate Price'.tr,
         ),
         const SizedBox(height: 12),
         SummaryRouteTile(pickup: pickupLocation, drop: dropLocation),
 
         // Driver (once assigned)
         if (driverName != null) ...[
-          const ServiceSection('Driver Details', top: 20),
+          ServiceSection('Driver Details'.tr, top: 20),
           AssignedDriverCard(
             name: driverName!,
             rating: driverRating,
@@ -110,7 +111,7 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
         ],
         // The rider's own car
         if (vehicleNumber != null) ...[
-          const ServiceSection('Your Vehicle Details', top: 20),
+          ServiceSection('Your Vehicle Details'.tr, top: 20),
           SummaryVehicleTile(
             leading: const VehicleThumb(fallbackIcon: Icons.directions_car, size: 40),
             name: (vehicleModel == null || vehicleModel!.isEmpty) ? carType : vehicleModel!,
@@ -118,44 +119,44 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
           ),
         ],
 
-        const ServiceSection('Booking Summary', top: 20),
-        SummaryRow('Booking Date', _orDash(bookingDate ?? tripStartDate)),
-        SummaryRow('Booking Time', _orDash(bookingTime ?? tripTime)),
-        SummaryRow('Trip start date', _orDash(tripStartDate)),
-        SummaryRow('Trip end date', _orDash(_endDate())),
-        SummaryRow('No. of days', '${_dayCount()}'),
-        SummaryRow('Trip', _orDash(_tripLabel)),
-        SummaryRow('Car Type', _orDash(carType)),
-        SummaryRow('Gear Type', (gearType == null || gearType!.isEmpty) ? 'Manual' : gearType!),
-        SummaryRow('Visiting Location',
+        ServiceSection('Booking Summary'.tr, top: 20),
+        SummaryRow('Booking Date'.tr, _orDash(bookingDate ?? tripStartDate)),
+        SummaryRow('Booking Time'.tr, _orDash(bookingTime ?? tripTime)),
+        SummaryRow('Trip start date'.tr, _orDash(tripStartDate)),
+        SummaryRow('Trip end date'.tr, _orDash(_endDate())),
+        SummaryRow('No. of days'.tr, '${_dayCount()}'),
+        SummaryRow('Trip'.tr, _orDash(_tripLabel)),
+        SummaryRow('Car Type'.tr, _orDash(carType)),
+        SummaryRow('Gear Type'.tr, (gearType == null || gearType!.isEmpty) ? 'Manual'.tr : gearType!.tr),
+        SummaryRow('Visiting Location'.tr,
             _orDash((visitingLocation == null || visitingLocation!.isEmpty) ? dropLocation : visitingLocation!)),
         const RideDivider(vertical: 8),
-        SummaryRow('No of Days', package),
-        SummaryRow('Approximate Price', price, bold: true),
+        SummaryRow('No of Days'.tr, package),
+        SummaryRow('Approximate Price'.tr, price, bold: true),
 
         const SizedBox(height: 16),
-        const CollapsibleInfo(
-          title: 'Service Conditions',
+        CollapsibleInfo(
+          title: 'Service Conditions'.tr,
           icon: Icons.info_outline,
           children: [
-            InfoLine(Icons.person_outline, 'Professional verified driver will be assigned'),
-            InfoLine(Icons.directions_car_outlined, 'Driver will drive your personal vehicle'),
-            InfoLine(Icons.toll, 'Tolls and parking extra (pay directly)'),
-            InfoLine(Icons.schedule, 'Overtime charges apply beyond package duration'),
-            SizedBox(height: 6),
-            NoticeRow('Please ensure car documents and fuel are ready', tone: NoticeTone.warning),
+            InfoLine(Icons.person_outline, 'Professional verified driver will be assigned'.tr),
+            InfoLine(Icons.directions_car_outlined, 'Driver will drive your personal vehicle'.tr),
+            InfoLine(Icons.toll, 'Tolls and parking extra (pay directly)'.tr),
+            InfoLine(Icons.schedule, 'Overtime charges apply beyond package duration'.tr),
+            const SizedBox(height: 6),
+            NoticeRow('Please ensure car documents and fuel are ready'.tr, tone: NoticeTone.warning),
           ],
         ),
         const SizedBox(height: 10),
-        const CollapsibleInfo(
-          title: 'Extra charges',
+        CollapsibleInfo(
+          title: 'Extra charges'.tr,
           icon: Icons.receipt_long_outlined,
           children: [
-            InfoLine(Icons.nightlight_outlined, 'At 11pm ₹200 for night allowance'),
-            InfoLine(Icons.wb_twilight, 'Till 6am ₹200 for early morning charge'),
-            InfoLine(Icons.more_time, 'Per hour overtime ₹100'),
-            InfoLine(Icons.event_busy_outlined, 'If you release the driver at 4 am then next day charges ₹1500 is applicable'),
-            InfoLine(Icons.restaurant_outlined, 'Food charges ₹200 per day'),
+            InfoLine(Icons.nightlight_outlined, 'At 11pm ₹200 for night allowance'.tr),
+            InfoLine(Icons.wb_twilight, 'Till 6am ₹200 for early morning charge'.tr),
+            InfoLine(Icons.more_time, 'Per hour overtime ₹100'.tr),
+            InfoLine(Icons.event_busy_outlined, 'If you release the driver at 4 am then next day charges ₹1500 is applicable'.tr),
+            InfoLine(Icons.restaurant_outlined, 'Food charges ₹200 per day'.tr),
           ],
         ),
       ],

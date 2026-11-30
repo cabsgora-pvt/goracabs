@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../screens/emergency_actions_screen.dart';
 
 // Full-width red "SOS / Emergency" button used on every ongoing-ride view.
@@ -13,10 +14,14 @@ Widget sosButton(BuildContext context, String? rideId) => GestureDetector(
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.red),
         ),
-        child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(Icons.sos, color: Colors.red),
-          SizedBox(width: 8),
-          Text('SOS / Emergency', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w800)),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Icon(Icons.sos, color: Colors.red),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text('SOS / Emergency'.tr,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w800)),
+          ),
         ]),
       ),
     );

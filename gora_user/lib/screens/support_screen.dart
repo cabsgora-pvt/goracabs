@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../services/location_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../utils/call_util.dart';
+import '../l10n/l10n.dart';
 
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key});
@@ -53,7 +54,7 @@ class _SupportScreenState extends State<SupportScreen> {
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
-        title: Text('Help & Support', style: Premium.title(context, size: 20)),
+        title: Text('Help & Support'.tr, style: Premium.title(context, size: 20)),
         elevation: 0,
         centerTitle: false,
         backgroundColor: Premium.page(context),
@@ -65,15 +66,15 @@ class _SupportScreenState extends State<SupportScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('WE ARE HERE TO HELP', style: Premium.overline(context)),
+              Text('WE ARE HERE TO HELP'.tr, style: Premium.overline(context)),
               const SizedBox(height: 4),
-              Text('How can we help you today?', style: Premium.title(context, size: 22)),
+              Text('How can we help you today?'.tr, style: Premium.title(context, size: 22)),
             ]),
           ),
           _buildQuickActionCard(
             context,
-            'Create Support Ticket',
-            'Report an issue or complaint',
+            'Create Support Ticket'.tr,
+            'Report an issue or complaint'.tr,
             Icons.support_agent,
             Colors.blue,
             () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateTicketScreen())),
@@ -81,8 +82,8 @@ class _SupportScreenState extends State<SupportScreen> {
           const SizedBox(height: 12),
           _buildQuickActionCard(
             context,
-            'My Tickets',
-            'View your support requests',
+            'My Tickets'.tr,
+            'View your support requests'.tr,
             Icons.confirmation_number,
             Colors.orange,
             () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTicketsScreen())),
@@ -90,14 +91,14 @@ class _SupportScreenState extends State<SupportScreen> {
           const SizedBox(height: 12),
           _buildQuickActionCard(
             context,
-            'Any Enquiry',
-            'Custom requests and queries',
+            'Any Enquiry'.tr,
+            'Custom requests and queries'.tr,
             Icons.question_answer,
             Colors.green,
             () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EnquiryScreen())),
           ),
           const SizedBox(height: 24),
-          const PremiumSection('Frequently Asked Questions', padding: EdgeInsets.fromLTRB(4, 0, 4, 10)),
+          PremiumSection('Frequently Asked Questions'.tr, padding: const EdgeInsets.fromLTRB(4, 0, 4, 10)),
           PremiumCard(
             margin: EdgeInsets.zero,
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -108,15 +109,20 @@ class _SupportScreenState extends State<SupportScreen> {
             ),
           ),
           const SizedBox(height: 24),
-          const PremiumSection('Contact Us', padding: EdgeInsets.fromLTRB(4, 0, 4, 10)),
+          PremiumSection('Contact Us'.tr, padding: const EdgeInsets.fromLTRB(4, 0, 4, 10)),
           // Every row used to be plain text: tapping Call / Email / WhatsApp
           // did nothing, and "Live Chat · Available 24/7" did not exist.
           if (phone != null) ...[
-            _buildContactCard(context, Icons.phone, _zoneName != null ? 'Call $_zoneName helpline' : 'Call Us', phone,
+            _buildContactCard(
+                context,
+                Icons.phone,
+                _zoneName != null ? 'Call {zone} helpline'.trf({'zone': _zoneName}) : 'Call Us'.tr,
+                phone,
+                id: _zoneName != null ? 'Call $_zoneName helpline' : 'Call Us',
                 onTap: () => dialPhone(phone, context: context)),
           ],
           const SizedBox(height: 10),
-          _buildContactCard(context, Icons.email, 'Email Us', email,
+          _buildContactCard(context, Icons.email, 'Email Us'.tr, email, id: 'Email Us',
               onTap: () => _open(Uri(scheme: 'mailto', path: email, queryParameters: {'subject': 'Gora Cabs support'}))),
           if (whatsapp != null) ...[
             const SizedBox(height: 10),
@@ -125,11 +131,12 @@ class _SupportScreenState extends State<SupportScreen> {
           ],
           if (address != null) ...[
             const SizedBox(height: 10),
-            _buildContactCard(context, Icons.location_on, 'Visit Us', address,
+            _buildContactCard(context, Icons.location_on, 'Visit Us'.tr, address, id: 'Visit Us',
                 onTap: () => _open(Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(address)}'))),
           ],
           const SizedBox(height: 10),
-          _buildContactCard(context, Icons.chat_bubble, 'Chat with support', 'Replies in My Tickets',
+          _buildContactCard(context, Icons.chat_bubble, 'Chat with support'.tr, 'Replies in My Tickets'.tr,
+              id: 'Chat with support',
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTicketsScreen()))),
         ],
       ),
@@ -196,12 +203,14 @@ class _SupportScreenState extends State<SupportScreen> {
 
     return faqs.map((faq) {
       return ExpansionTile(
-        title: Text(faq['q']!, style: Premium.body(context, size: 14.5, weight: FontWeight.w700)),
-        iconColor: AppTheme.primaryBlue,
+        // The built-in FAQs have Hindi; the admin's own show as written.
+        title: Text(faq['q']!.tr, style: Premium.body(context, size: 14.5, weight: FontWeight.w700)),
+        iconColor: Premium.accent(context),
+        collapsedIconColor: Premium.muted(context),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: Text(faq['a']!, style: Premium.label(context, size: 13.5)),
+            child: Text(faq['a']!.tr, style: Premium.label(context, size: 13.5)),
           ),
         ],
       );
@@ -212,17 +221,19 @@ class _SupportScreenState extends State<SupportScreen> {
     var ok = false;
     try { ok = await launchUrl(uri, mode: LaunchMode.externalApplication); } catch (_) {}
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No app found to open this')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No app found to open this'.tr)));
     }
   }
 
-  Widget _buildContactCard(BuildContext context, IconData icon, String title, String value, {VoidCallback? onTap}) {
+  /// [id] keeps the row's key in English whatever the language.
+  Widget _buildContactCard(BuildContext context, IconData icon, String title, String value,
+      {VoidCallback? onTap, String? id}) {
     return Container(
       decoration: Premium.cardBox(context, r: 16),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          key: ValueKey('contact-$title'),
+          key: ValueKey('contact-${id ?? title}'),
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
@@ -289,7 +300,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
     final subject = _subjectController.text.trim();
     final message = _descriptionController.text.trim();
     if (subject.isEmpty || message.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please add a subject and describe the problem')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Please add a subject and describe the problem'.tr)));
       return;
     }
     setState(() => _sending = true);
@@ -304,10 +315,10 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
     if (res['success'] == true) {
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context, true);
-      messenger.showSnackBar(const SnackBar(content: Text('Ticket sent. Our team will reply in My Tickets.')));
+      messenger.showSnackBar(SnackBar(content: Text('Ticket sent. Our team will reply in My Tickets.'.tr)));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text((res['error'] ?? 'Could not send the ticket. Please try again.').toString()),
+        content: Text((res['error'] ?? 'Could not send the ticket. Please try again.'.tr).toString()),
       ));
     }
   }
@@ -322,40 +333,46 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         );
     return Scaffold(
-      appBar: AppBar(title: const Text('Create Support Ticket'), elevation: 0, centerTitle: false),
+      appBar: AppBar(title: Text('Create Support Ticket'.tr), elevation: 0, centerTitle: false),
       body: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Category', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              Text('Category'.tr, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 decoration: box(null),
                 initialValue: _selectedCategory,
-                hint: const Text('Select category'),
-                items: kTicketCategories.keys.map((cat) => DropdownMenuItem(value: cat, child: Text(cat))).toList(),
+                // Full width, so a long (Hindi) category ellipsises instead
+                // of pushing the arrow out on a narrow phone.
+                isExpanded: true,
+                hint: Text('Select category'.tr, maxLines: 1, overflow: TextOverflow.ellipsis),
+                items: kTicketCategories.keys
+                    .map((cat) => DropdownMenuItem(
+                        value: cat, child: Text(cat.tr, maxLines: 1, overflow: TextOverflow.ellipsis)))
+                    .toList(),
                 onChanged: (val) => setState(() => _selectedCategory = val),
               ),
               const SizedBox(height: 20),
-              const Text('Subject', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              Text('Subject'.tr, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               TextField(
                 key: const ValueKey('ticket-subject'),
                 controller: _subjectController,
                 maxLength: 140,
-                decoration: box('Brief description of the issue'),
+                decoration: box('Brief description of the issue'.tr),
               ),
               const SizedBox(height: 12),
-              const Text('Description', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              Text('Description'.tr, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               TextField(
                 key: const ValueKey('ticket-message'),
                 controller: _descriptionController,
                 maxLines: 5,
                 maxLength: 2000,
-                decoration: box('Provide detailed information'),
+                decoration: box('Provide detailed information'.tr),
               ),
               const SizedBox(height: 24),
               ElevatedButton(
@@ -368,7 +385,7 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
                 ),
                 child: _sending
                     ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-                    : const Text('Submit Ticket', style: TextStyle(fontSize: 16, color: Colors.white)),
+                    : Text('Submit Ticket'.tr, style: const TextStyle(fontSize: 16, color: Colors.white)),
               ),
             ],
           ),
@@ -379,10 +396,10 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
 }
 
 String ticketStatusLabel(String s) => switch (s) {
-      'in_progress' => 'In Progress',
-      'resolved' => 'Resolved',
-      'closed' => 'Closed',
-      _ => 'Open',
+      'in_progress' => 'In Progress'.tr,
+      'resolved' => 'Resolved'.tr,
+      'closed' => 'Closed'.tr,
+      _ => 'Open'.tr,
     };
 
 Color _ticketStatusColor(String s) => switch (s) {
@@ -429,7 +446,7 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
       if (list is List) {
         _tickets = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       } else {
-        _error = (res['error'] ?? 'Could not load your tickets').toString();
+        _error = (res['error'] ?? 'Could not load your tickets'.tr).toString();
       }
     });
   }
@@ -467,7 +484,13 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-              child: Text(ticketStatusLabel(status), style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.2)),
+              child: Text(ticketStatusLabel(status),
+                  style: TextStyle(
+                      // The logo blue is too dark to read on the dark theme.
+                      color: color == AppTheme.primaryBlue ? Premium.accent(context) : color,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2)),
             ),
           ]),
           const SizedBox(height: 8),
@@ -477,10 +500,10 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
           ),
           if (adminReplied) ...[
             const SizedBox(height: 6),
-            const Padding(
-              padding: EdgeInsets.only(left: 52),
-              child: Text('Support replied — tap to read',
-                  style: TextStyle(fontSize: 12.5, color: AppTheme.primaryBlue, fontWeight: FontWeight.w700)),
+            Padding(
+              padding: const EdgeInsets.only(left: 52),
+              child: Text('Support replied — tap to read'.tr,
+                  style: TextStyle(fontSize: 12.5, color: Premium.accent(context), fontWeight: FontWeight.w700)),
             ),
           ],
         ]),
@@ -498,7 +521,7 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(_error!, textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: _load, child: const Text('Retry')),
+          OutlinedButton(onPressed: _load, child: Text('Retry'.tr)),
         ]),
       );
     } else if (_tickets.isEmpty) {
@@ -508,12 +531,12 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const PremiumIcon(Icons.support_agent_rounded, size: 64),
             const SizedBox(height: 14),
-            Text('No tickets yet', style: Premium.title(context, size: 18)),
+            Text('No tickets yet'.tr, style: Premium.title(context, size: 18)),
             const SizedBox(height: 6),
-            Text('Raise a ticket and our team will reply here.',
-                style: TextStyle(color: Colors.grey[600]), textAlign: TextAlign.center),
+            Text('Raise a ticket and our team will reply here.'.tr,
+                style: TextStyle(color: Premium.muted(context)), textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            ElevatedButton(onPressed: _newTicket, child: const Text('Create ticket')),
+            ElevatedButton(onPressed: _newTicket, child: Text('Create ticket'.tr)),
           ]),
         ),
       );
@@ -526,11 +549,11 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
-        title: Text('My Tickets', style: Premium.title(context, size: 20)),
+        title: Text('My Tickets'.tr, style: Premium.title(context, size: 20)),
         elevation: 0,
         backgroundColor: Premium.page(context),
         surfaceTintColor: Colors.transparent,
-        actions: [IconButton(icon: const Icon(Icons.add), tooltip: 'New ticket', onPressed: _newTicket)],
+        actions: [IconButton(icon: const Icon(Icons.add), tooltip: 'New ticket'.tr, onPressed: _newTicket)],
       ),
       body: body,
     );
@@ -572,7 +595,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         _ticket = Map<String, dynamic>.from(res['ticket'] as Map);
         _error = null;
       } else {
-        _error = (res['error'] ?? 'Could not load this ticket').toString();
+        _error = (res['error'] ?? 'Could not load this ticket'.tr).toString();
       }
     });
   }
@@ -588,7 +611,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
       _reply.clear();
       setState(() => _ticket = Map<String, dynamic>.from(res['ticket'] as Map));
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['error'] ?? 'Could not send').toString())));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['error'] ?? 'Could not send'.tr).toString())));
     }
   }
 
@@ -601,15 +624,15 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: mine ? AppTheme.primaryBlue.withValues(alpha: 0.10) : Colors.grey.withValues(alpha: 0.14),
+          color: mine ? Premium.tint(context, Premium.accent(context)) : Colors.grey.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(mine ? 'You' : 'Gora Support', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          Text(mine ? 'You'.tr : 'Gora Support'.tr, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text((m['message'] ?? '').toString(), style: const TextStyle(fontSize: 14.5)),
           const SizedBox(height: 4),
-          Text(_ticketDate(m['sentAt']), style: TextStyle(fontSize: 11.5, color: Colors.grey[600])),
+          Text(_ticketDate(m['sentAt']), style: TextStyle(fontSize: 11.5, color: Premium.muted(context))),
         ]),
       ),
     );
@@ -620,27 +643,27 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     final t = _ticket;
     if (t == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Ticket'), elevation: 0),
+        appBar: AppBar(title: Text('Ticket'.tr), elevation: 0),
         body: Center(
           child: _error == null
               ? const CircularProgressIndicator()
               : Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(_error!),
                   const SizedBox(height: 12),
-                  OutlinedButton(onPressed: _load, child: const Text('Retry')),
+                  OutlinedButton(onPressed: _load, child: Text('Retry'.tr)),
                 ]),
         ),
       );
     }
     final status = (t['status'] ?? '').toString();
     return Scaffold(
-      appBar: AppBar(title: Text((t['subject'] ?? 'Ticket').toString()), elevation: 0),
+      appBar: AppBar(title: Text((t['subject'] ?? 'Ticket'.tr).toString()), elevation: 0),
       body: Column(children: [
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           color: _ticketStatusColor(status).withValues(alpha: 0.08),
-          child: Text('Status: ${ticketStatusLabel(status)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+          child: Text('Status: {status}'.trf({'status': ticketStatusLabel(status)}), style: const TextStyle(fontWeight: FontWeight.w700)),
         ),
         Expanded(
           child: RefreshIndicator(
@@ -662,7 +685,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                   controller: _reply,
                   minLines: 1,
                   maxLines: 4,
-                  decoration: const InputDecoration(hintText: 'Write a reply', border: OutlineInputBorder()),
+                  decoration: InputDecoration(hintText: 'Write a reply'.tr, border: const OutlineInputBorder()),
                 ),
               ),
               const SizedBox(width: 6),
@@ -670,7 +693,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                 icon: _sending
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.send),
-                tooltip: 'Send',
+                tooltip: 'Send'.tr,
                 onPressed: _sending ? null : _send,
               ),
             ]),
@@ -709,7 +732,7 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
   Future<void> _sendEnquiry() async {
     final msg = _messageController.text.trim();
     if (msg.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please write your message')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Please write your message'.tr)));
       return;
     }
     final contact = [
@@ -728,10 +751,10 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
     if (res['success'] == true) {
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
-      messenger.showSnackBar(const SnackBar(content: Text('Enquiry sent. We will reply in My Tickets.')));
+      messenger.showSnackBar(SnackBar(content: Text('Enquiry sent. We will reply in My Tickets.'.tr)));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((res['error'] ?? 'Could not send. Please try again.').toString())));
+          SnackBar(content: Text((res['error'] ?? 'Could not send. Please try again.'.tr).toString())));
     }
   }
 
@@ -739,7 +762,7 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Any Enquiry'),
+        title: Text('Any Enquiry'.tr),
         elevation: 0,
         centerTitle: false,
       ),
@@ -752,17 +775,17 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.blue[50],
+                  color: Premium.tint(context, Premium.accent(context)),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.info_outline, color: AppTheme.primaryBlue),
-                    SizedBox(width: 12),
+                    Icon(Icons.info_outline, color: Premium.accent(context)),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Have a custom request? Fill out the form below and our team will get back to you.',
-                        style: TextStyle(fontSize: 13),
+                        'Have a custom request? Fill out the form below and our team will get back to you.'.tr,
+                        style: const TextStyle(fontSize: 13),
                       ),
                     ),
                   ],
@@ -772,7 +795,7 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
               TextField(
                 controller: _nameController,
                 decoration: InputDecoration(
-                  labelText: 'Full Name',
+                  labelText: 'Full Name'.tr,
                   fillColor: Theme.of(context).cardColor,
                   filled: true,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -784,7 +807,7 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
                 decoration: InputDecoration(
-                  labelText: 'Email Address',
+                  labelText: 'Email Address'.tr,
                   fillColor: Theme.of(context).cardColor,
                   filled: true,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -796,7 +819,7 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
                 decoration: InputDecoration(
-                  labelText: 'Phone Number',
+                  labelText: 'Phone Number'.tr,
                   fillColor: Theme.of(context).cardColor,
                   filled: true,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -808,7 +831,7 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
                 controller: _messageController,
                 maxLines: 5,
                 decoration: InputDecoration(
-                  labelText: 'Your Message',
+                  labelText: 'Your Message'.tr,
                   fillColor: Theme.of(context).cardColor,
                   filled: true,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -823,7 +846,7 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
                   minimumSize: const Size(double.infinity, 50),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                child: const Text('Submit Enquiry', style: TextStyle(fontSize: 16, color: Colors.white)),
+                child: Text('Submit Enquiry'.tr, style: const TextStyle(fontSize: 16, color: Colors.white)),
               ),
             ],
           ),

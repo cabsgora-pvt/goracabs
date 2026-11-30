@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../l10n/l10n.dart';
+
 /// Why a load failed, in words a rider can act on.
 enum LoadFailure { offline, server }
 
@@ -29,8 +31,10 @@ LoadFailure classifyResponse(Map<String, dynamic> res) {
   return LoadFailure.server;
 }
 
-/// The message to show for [f] when loading [what] ("fares", "packages").
+/// The message to show for [f] when loading [what] ("fares", "packages"),
+/// in the app's language ([what] too, when it has a translation).
 String loadFailureMessage(LoadFailure f, {String what = 'this'}) => switch (f) {
-      LoadFailure.offline => "You're offline. Check your internet connection and try again.",
-      LoadFailure.server => "Couldn't load $what - our server didn't respond properly. Please try again.",
+      LoadFailure.offline => "You're offline. Check your internet connection and try again.".tr,
+      LoadFailure.server =>
+        "Couldn't load {what} - our server didn't respond properly. Please try again.".trf({'what': what.tr}),
     };

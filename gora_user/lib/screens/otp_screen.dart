@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../l10n/l10n.dart';
+import '../widgets/ride_ui/ride_tokens.dart';
 import '../providers/user_provider.dart';
 import 'signup_screen.dart';
 import 'home_screen.dart';
@@ -72,7 +74,7 @@ class _OtpScreenState extends State<OtpScreen> {
     if (_loading) return; // a tap while the auto-verify is in flight
     if (_otp.length < 6) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter the 6-digit OTP')),
+        SnackBar(content: Text('Enter the 6-digit OTP'.tr)),
       );
       return;
     }
@@ -97,13 +99,13 @@ class _OtpScreenState extends State<OtpScreen> {
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((res['error'] ?? res['message'] ?? 'Invalid OTP').toString())),
+          SnackBar(content: Text((res['error'] ?? res['message'] ?? 'Invalid OTP'.tr).toString())),
         );
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Cannot connect to server')),
+        SnackBar(content: Text('Cannot connect to server'.tr)),
       );
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -117,7 +119,7 @@ class _OtpScreenState extends State<OtpScreen> {
     try {
       res = await ApiService.sendOtp(widget.phone);
     } catch (_) {
-      res = const {'error': 'Could not reach Gora. Check your connection.'};
+      res = {'error': 'Could not reach Gora. Check your connection.'.tr};
     }
     if (!mounted) return;
     // A refusal — the daily limit (429) among them — is shown in the
@@ -132,7 +134,7 @@ class _OtpScreenState extends State<OtpScreen> {
       }
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(ok ? 'OTP resent' : (res['error'] ?? res['message'] ?? 'Could not resend the OTP').toString())),
+      SnackBar(content: Text(ok ? 'OTP resent'.tr : (res['error'] ?? res['message'] ?? 'Could not resend the OTP'.tr).toString())),
     );
   }
 
@@ -172,11 +174,11 @@ class _OtpScreenState extends State<OtpScreen> {
                         ),
                         padding: const EdgeInsets.fromLTRB(24, 28, 24, 40),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const Text('Enter OTP', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                          Text('Enter OTP'.tr, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 8),
                           Text(
-                            'Sent to +91 ${widget.phone}',
-                            style: TextStyle(fontSize: 14, color: AppTheme.textGrey),
+                            'Sent to +91 {phone}'.trf({'phone': widget.phone}),
+                            style: TextStyle(fontSize: 14, color: RideUi.muted(context)),
                           ),
                           const SizedBox(height: 32),
                           _buildOtpField(),
@@ -187,10 +189,10 @@ class _OtpScreenState extends State<OtpScreen> {
                               onPressed: (_resendIn > 0 || _resending) ? null : _resendOtp,
                               child: Text(
                                   _resendIn > 0
-                                      ? 'Resend code in 0:${_resendIn.toString().padLeft(2, '0')}'
-                                      : "Didn't receive code? Resend",
+                                      ? 'Resend code in 0:{s}'.trf({'s': _resendIn.toString().padLeft(2, '0')})
+                                      : "Didn't receive code? Resend".tr,
                                   style: TextStyle(
-                                      color: _resendIn > 0 ? AppTheme.textGrey : AppTheme.primaryBlue,
+                                      color: _resendIn > 0 ? RideUi.muted(context) : RideUi.accent(context),
                                       fontWeight: FontWeight.bold)),
                             ),
                           ),
@@ -201,7 +203,7 @@ class _OtpScreenState extends State<OtpScreen> {
                               onPressed: _loading ? null : _verifyOtp,
                               child: _loading
                                   ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                  : const Text('Verify & Continue'),
+                                  : Text('Verify & Continue'.tr),
                             ),
                           ),
                         ]),

@@ -11,9 +11,37 @@ import '../widgets/booking_for.dart';
 import '../widgets/payment_coupon_bar.dart';
 import '../widgets/ride_preferences.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../l10n/l10n.dart';
+import '../utils/map_styles.dart';
+
+/// A scheduled rental must start at least this far ahead. The server treats a
+/// booking under 10 minutes ahead as "now" (it then blocks / is blocked by a
+/// live ride); the extra minutes cover the time spent on the confirm sheet.
+/// Sooner than this, the rider books "Now".
+const kRentalScheduleLead = Duration(minutes: 15);
+
+/// Why a scheduled start cannot be booked, or null when it can.
+/// [date] / [time] are what the rider picked; [now] is the phone's clock.
+String? rentalScheduleProblem(DateTime? date, TimeOfDay? time, DateTime now) {
+  if (date == null && time == null) return 'Choose a date and a time for your rental, or pick Now to start right away.'.tr;
+  if (date == null) return 'Choose a date for your rental.'.tr;
+  if (time == null) return 'Choose a time for your rental.'.tr;
+  final at = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  if (!at.isAfter(now)) return 'That time has already passed. Pick a later time, or choose Now to start right away.'.tr;
+  if (at.isBefore(now.add(kRentalScheduleLead))) {
+    return 'Schedule at least {n} minutes ahead, or choose Now to start right away.'.trf({'n': kRentalScheduleLead.inMinutes});
+  }
+  return null;
+}
 
 class RentalScreen extends StatefulWidget {
-  const RentalScreen({super.key});
+  /// The pickup the rider pinned on the home map (address may be empty: it is
+  /// then looked up). Given, it is the pickup — GPS does not replace it, and
+  /// the packages and the booking are for that point. Without it the pickup is
+  /// the phone's GPS position, as before.
+  final String? initialPickupAddress;
+  final double? initialPickupLat, initialPickupLng;
+  const RentalScreen({super.key, this.initialPickupAddress, this.initialPickupLat, this.initialPickupLng});
 
   @override
   State<RentalScreen> createState() => _RentalScreenState();
@@ -31,8 +59,13 @@ class _RentalScreenState extends State<RentalScreen>
   String? _selectedVehicle;
   final _pickupController = TextEditingController();
   final _dropController = TextEditingController();
+  // "Now" (the default) books for the current time and sends no departureAt;
+  // "Schedule" needs both a date and a time, far enough ahead.
+  bool _scheduled = false;
   DateTime? _selectedDate;
   TimeOfDay? _selectedTime;
+  // Shown under the pickers once the rider tried to book with a bad schedule.
+  String? _scheduleError;
 
   // ── Backend-wired state ──
   double? _pickupLat, _pickupLng;
@@ -75,9 +108,27 @@ class _RentalScreenState extends State<RentalScreen>
   // The booked rental is tracked on ActiveRideScreen (see _confirmRental), so
   // this screen holds no live ride state.
 
+  /// Pickup label shown when a pinned point has no address yet (and the
+  /// lookup failed). Sent to the server in English (see [_pickupForServer]).
+  static const _kPinnedLabel = 'Pinned location';
+
+  bool get _pinned => widget.initialPickupLat != null && widget.initialPickupLng != null &&
+      !(widget.initialPickupLat == 0 && widget.initialPickupLng == 0);
+
+  /// The pickup text as sent to the server: an address, or the English
+  /// placeholder (never its translation).
+  String get _pickupForServer =>
+      _pickupController.text == _kPinnedLabel.tr ? _kPinnedLabel : _pickupController.text;
+
   @override
   void initState() {
     super.initState();
+    if (_pinned) {
+      // The home pin is the pickup from the first frame.
+      _pickupLat = widget.initialPickupLat;
+      _pickupLng = widget.initialPickupLng;
+      _pickupController.text = (widget.initialPickupAddress ?? '').trim();
+    }
     _initLocationAndPackages();
     startServiceFleet();
     loadRidePreferences('rental').then((p) {
@@ -95,6 +146,22 @@ class _RentalScreenState extends State<RentalScreen>
   }
 
   Future<void> _initLocationAndPackages() async {
+    if (_pinned) {
+      // No GPS read: the packages are for the pinned point. Only its name may
+      // still be needed (the pin moved faster than home's lookup).
+      await Future<void>.value(); // off initState: the loads below set state
+      if (!mounted) return;
+      final lat = widget.initialPickupLat!, lng = widget.initialPickupLng!;
+      final packages = _loadPackages();
+      if (_pickupController.text.isEmpty) {
+        final addr = await ApiService.reverseGeocode(lat, lng);
+        if (mounted && _pickupLat == lat && _pickupLng == lng && _pickupController.text.isEmpty) {
+          setState(() => _pickupController.text = addr.isNotEmpty ? addr : _kPinnedLabel.tr);
+        }
+      }
+      await packages;
+      return;
+    }
     final pos = await LocationService.getCurrentLocation();
     if (pos != null) {
       _pickupLat = pos.latitude; _pickupLng = pos.longitude;
@@ -108,7 +175,7 @@ class _RentalScreenState extends State<RentalScreen>
     if (!mounted) return;
     final seq = ++_packagesSeq;
     if (_pickupLat == null || _pickupLng == null) {
-      setState(() { _loadingPackages = false; _packagesOffline = false; _packagesError = 'Location needed to load packages'; });
+      setState(() { _loadingPackages = false; _packagesOffline = false; _packagesError = 'Location needed to load packages'.tr; });
       return;
     }
     // A reload (Retry, or a new pickup) shows the spinner again.
@@ -127,7 +194,8 @@ class _RentalScreenState extends State<RentalScreen>
         return;
       }
       if (res['available'] != true) {
-        setState(() { _loadingPackages = false; _packagesError = (res['message'] ?? 'No packages available').toString(); });
+        // The server's own message (translated when the app knows it).
+        setState(() { _loadingPackages = false; _packagesError = (res['message'] ?? 'No packages available').toString().tr; });
         return;
       }
       final pkgs = (res['packages'] as List?) ?? [];
@@ -140,7 +208,7 @@ class _RentalScreenState extends State<RentalScreen>
       setState(() {
         _packagesByVehicle = grouped;
         _loadingPackages = false;
-        _packagesError = grouped.isEmpty ? 'No rental packages configured' : null;
+        _packagesError = grouped.isEmpty ? 'No rental packages configured'.tr : null;
       });
     } catch (e) {
       if (!mounted || seq != _packagesSeq) return;
@@ -187,10 +255,10 @@ class _RentalScreenState extends State<RentalScreen>
     final list = _searchingPickup ? _pickupSuggestions : _dropSuggestions;
     if (list.isNotEmpty) return const SizedBox.shrink();
     if (_searching) return const SearchStatusLine(searching: true);
-    if (_searchProblem != null) return SearchStatusLine(message: _searchProblem);
+    if (_searchProblem != null) return SearchStatusLine(message: _searchProblem!.tr);
     final text = (_searchingPickup ? _pickupController : _dropController).text.trim();
     if (_searchedQuery.isNotEmpty && text.length >= 2) {
-      return SearchStatusLine(message: 'No places found for "$_searchedQuery"');
+      return SearchStatusLine(message: 'No places found for "{q}"'.trf({'q': _searchedQuery}));
     }
     return const SizedBox.shrink();
   }
@@ -226,20 +294,24 @@ class _RentalScreenState extends State<RentalScreen>
   /// failure and opens the live ride screen on success.
   Future<Map<String, dynamic>> _bookRental(String clientRequestId, bool freshQuote) async {
     if (_pickupLat == null || _selectedPackage == null || _selectedVehicle == null) {
-      return {'error': 'Choose a pickup point and a package first'};
+      return {'error': 'Choose a pickup point and a package first'.tr};
     }
     final p = _selectedPackage!;
+    // Now: no departureAt at all — the server prices and dispatches it for the
+    // current time. Schedule: the picked local time, checked again here.
     DateTime? startAt;
-    if (_selectedDate != null) {
-      final t = _selectedTime ?? const TimeOfDay(hour: 9, minute: 0);
-      startAt = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, t.hour, t.minute);
+    if (_scheduled) {
+      final problem = rentalScheduleProblem(_selectedDate, _selectedTime, DateTime.now());
+      if (problem != null) return {'error': problem};
+      startAt = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day,
+          _selectedTime!.hour, _selectedTime!.minute);
     }
     final fare = _scaledPrice(p);         // hours × per-hour rate
     // A rental is priced by the server from the zone's packages (no quote), so
     // a fresh attempt needs nothing re-quoted.
     return ApiService.bookRide({
         'clientRequestId': clientRequestId,
-        'pickupAddress': _pickupController.text,
+        'pickupAddress': _pickupForServer,
         // A rental has no destination: no drop address, and the pickup point
         // as the drop coordinates (the server then skips the route lookup).
         'dropAddress': '',
@@ -252,7 +324,7 @@ class _RentalScreenState extends State<RentalScreen>
         'packageKm': _scaledKm(p),          // scaled included km
         'extraHourRate': p['extraHourRate'] ?? _hourlyRate(p),
         'extraKmRate': p['extraKmRate'] ?? 0,
-        'departureAt': startAt?.toUtc().toIso8601String(),
+        'departureAt': ?startAt?.toUtc().toIso8601String(),
         'paymentMode': _paymentMode,
         if (_couponCode.isNotEmpty) 'couponCode': _couponCode,
         ..._bookingFor.toBody(),
@@ -305,18 +377,19 @@ class _RentalScreenState extends State<RentalScreen>
 
   Map<String, dynamic> _getPackageData() {
     final p = _selectedPackage;
+    // Display only: the booking sends the numbers, not these labels.
     if (p != null) {
       return {
-        'duration': '$_selectedHours Hours',
-        'distance': '${_scaledKm(p)} km',
+        'duration': '{n} Hours'.trf({'n': _selectedHours}),
+        'distance': '{km} km'.trf({'km': _scaledKm(p)}),
         'price': '₹${_scaledPrice(p)}',
         'icon': Icons.schedule,
         'color': const Color(0xFF0A3CC8),
       };
     }
     return {
-      'duration': '$_selectedHours Hours',
-      'distance': '${_selectedHours * 10} km',
+      'duration': '{n} Hours'.trf({'n': _selectedHours}),
+      'distance': '{km} km'.trf({'km': _selectedHours * 10}),
       'price': '₹—',
       'icon': Icons.schedule,
       'color': const Color(0xFF0A3CC8),
@@ -336,7 +409,7 @@ class _RentalScreenState extends State<RentalScreen>
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               children: [
-                const ServiceTitle(title: 'Rent by the hour', subtitle: 'One car and driver for as long as you need'),
+                ServiceTitle(title: 'Rent by the hour'.tr, subtitle: 'One car and driver for as long as you need'.tr),
                 RouteInputBlock(rows: [
                   RouteFieldRow(
                     marker: RouteMarkerKind.pickup,
@@ -347,7 +420,7 @@ class _RentalScreenState extends State<RentalScreen>
                       controller: _pickupController,
                       onChanged: (q) => _searchPlaces(q, isPickup: true),
                       textAlignVertical: TextAlignVertical.center,
-                      decoration: RideUi.bareInput(context, 'Enter pickup location'),
+                      decoration: RideUi.bareInput(context, 'Enter pickup location'.tr),
                       style: RideUi.body(context, size: 14.5, weight: FontWeight.w600),
                     ),
                   ),
@@ -362,65 +435,89 @@ class _RentalScreenState extends State<RentalScreen>
                   child: Row(children: [
                     Icon(Icons.alt_route_rounded, size: 16, color: RideUi.muted(context)),
                     const SizedBox(width: 6),
-                    Expanded(child: Text('No destination needed — go anywhere within your package',
+                    Expanded(child: Text('No destination needed — go anywhere within your package'.tr,
                         style: RideUi.caption(context, size: 12.5))),
                   ]),
                 ),
 
-                const ServiceSection('Pickup date & time'),
-                LayoutBuilder(builder: (context, box) {
-                  final date = PickerPill(
-                    icon: Icons.calendar_today_outlined,
-                    label: 'Date',
-                    value: _selectedDate == null ? 'Select Date' : serviceDate(_selectedDate!),
-                    placeholder: _selectedDate == null,
-                    chevron: false,
-                    onTap: () async {
-                      final date = await showDatePicker(
-                        context: context,
-                        initialDate: DateTime.now(),
-                        firstDate: DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 365)),
-                      );
-                      if (date != null) {
-                        setState(() => _selectedDate = date);
-                      }
-                    },
-                  );
-                  final time = PickerPill(
-                    icon: Icons.access_time,
-                    label: 'Time',
-                    value: _selectedTime == null ? 'Select Time' : _selectedTime!.format(context),
-                    placeholder: _selectedTime == null,
-                    chevron: false,
-                    onTap: () async {
-                      final time = await showTimePicker(
-                        context: context,
-                        initialTime: TimeOfDay.now(),
-                      );
-                      if (time != null) {
-                        setState(() => _selectedTime = time);
-                      }
-                    },
-                  );
-                  // Side by side where there is room; stacked on the narrowest
-                  // phones so neither value is cut to an ellipsis.
-                  if (box.maxWidth < 330) {
-                    return Column(children: [date, const SizedBox(height: 10), time]);
-                  }
-                  return Row(children: [
-                    Expanded(child: date),
-                    const SizedBox(width: 10),
-                    Expanded(child: time),
-                  ]);
-                }),
+                ServiceSection('Pickup time'.tr),
+                ChoiceSegment<bool>(
+                  options: [
+                    ChoiceOption(false, 'Now'.tr, subtitle: 'Driver comes right away'.tr, icon: Icons.flash_on_rounded),
+                    ChoiceOption(true, 'Schedule'.tr, subtitle: 'Pick a date & time'.tr, icon: Icons.event_outlined),
+                  ],
+                  selected: _scheduled,
+                  onChanged: (v) => setState(() { _scheduled = v; _scheduleError = null; }),
+                ),
+                if (_scheduled) ...[
+                  const SizedBox(height: 10),
+                  LayoutBuilder(builder: (context, box) {
+                    final date = PickerPill(
+                      key: const ValueKey('rental-date'),
+                      icon: Icons.calendar_today_outlined,
+                      label: 'Date'.tr,
+                      value: _selectedDate == null ? 'Select Date'.tr : serviceDate(_selectedDate!),
+                      placeholder: _selectedDate == null,
+                      chevron: false,
+                      onTap: () async {
+                        final now = DateTime.now();
+                        final date = await showDatePicker(
+                          context: context,
+                          initialDate: _selectedDate ?? now,
+                          firstDate: DateTime(now.year, now.month, now.day),
+                          lastDate: now.add(const Duration(days: 365)),
+                        );
+                        if (date != null) {
+                          setState(() { _selectedDate = date; _scheduleError = null; });
+                        }
+                      },
+                    );
+                    final time = PickerPill(
+                      key: const ValueKey('rental-time'),
+                      icon: Icons.access_time,
+                      label: 'Time'.tr,
+                      value: _selectedTime == null ? 'Select Time'.tr : _selectedTime!.format(context),
+                      placeholder: _selectedTime == null,
+                      chevron: false,
+                      onTap: () async {
+                        final time = await showTimePicker(
+                          context: context,
+                          initialTime: _selectedTime ??
+                              TimeOfDay.fromDateTime(DateTime.now().add(kRentalScheduleLead + const Duration(minutes: 15))),
+                        );
+                        if (time != null) {
+                          setState(() { _selectedTime = time; _scheduleError = null; });
+                        }
+                      },
+                    );
+                    // Side by side where there is room; stacked on the narrowest
+                    // phones so neither value is cut to an ellipsis.
+                    if (box.maxWidth < 330) {
+                      return Column(children: [date, const SizedBox(height: 10), time]);
+                    }
+                    return Row(children: [
+                      Expanded(child: date),
+                      const SizedBox(width: 10),
+                      Expanded(child: time),
+                    ]);
+                  }),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 4),
+                    child: _scheduleError != null
+                        ? Text(_scheduleError!, key: const ValueKey('rental-schedule-error'),
+                            style: RideUi.caption(context, size: 12.5).copyWith(
+                                color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w700))
+                        : Text('At least {n} minutes from now'.trf({'n': kRentalScheduleLead.inMinutes}),
+                            style: RideUi.caption(context, size: 12)),
+                  ),
+                ],
 
-                const ServiceSection('Select Package'),
+                ServiceSection('Select Package'.tr),
                 StepperPill(
-                  label: 'Select Hours',
+                  label: 'Select Hours'.tr,
                   caption: _selectedPackage != null
-                      ? '${_scaledKm(_selectedPackage!)} km included'
-                      : 'Package duration',
+                      ? '{km} km included'.trf({'km': _scaledKm(_selectedPackage!)})
+                      : 'Package duration'.tr,
                   value: '$_selectedHours',
                   onMinus: _selectedHours > 1
                       ? () {
@@ -436,7 +533,7 @@ class _RentalScreenState extends State<RentalScreen>
                       : null,
                 ),
 
-                const ServiceSection('Select Vehicle'),
+                ServiceSection('Select Vehicle'.tr),
                 if (_loadingPackages)
                   const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
                 else if (_packagesError != null)
@@ -448,7 +545,7 @@ class _RentalScreenState extends State<RentalScreen>
                   // Rows straight from the backend package vehicle names (no hardcoded list)
                   ..._packagesByVehicle.keys.map(_buildVehicleCard),
                 if (_ridePrefs.isNotEmpty) ...[
-                  const ServiceSection('Ride preferences', subtitle: 'Tell your driver what you need'),
+                  ServiceSection('Ride preferences'.tr, subtitle: 'Tell your driver what you need'.tr),
                   RidePreferenceChips(
                     preferences: _ridePrefs,
                     selected: _selectedPrefs,
@@ -457,14 +554,14 @@ class _RentalScreenState extends State<RentalScreen>
                   ),
                 ],
                 const SizedBox(height: 12),
-                const CollapsibleInfo(
-                  title: 'Package Benefits',
+                CollapsibleInfo(
+                  title: 'Package Benefits'.tr,
                   icon: Icons.verified_outlined,
                   children: [
-                    InfoLine(Icons.alt_route, 'Unlimited stops within package'),
-                    InfoLine(Icons.lock_clock_outlined, 'Fixed pricing, no surge'),
-                    InfoLine(Icons.add_road, 'Extra km charges apply beyond limit'),
-                    InfoLine(Icons.more_time, 'Extra hour charges apply beyond limit'),
+                    InfoLine(Icons.alt_route, 'Unlimited stops within package'.tr),
+                    InfoLine(Icons.lock_clock_outlined, 'Fixed pricing, no surge'.tr),
+                    InfoLine(Icons.add_road, 'Extra km charges apply beyond limit'.tr),
+                    InfoLine(Icons.more_time, 'Extra hour charges apply beyond limit'.tr),
                   ],
                 ),
               ],
@@ -487,9 +584,10 @@ class _RentalScreenState extends State<RentalScreen>
             ),
             ]),
             label: _selectedVehicle == null
-                ? 'Select Vehicle'
-                : (selPrice != null ? 'Book Package · ₹$selPrice' : 'Book Package'),
+                ? 'Select Vehicle'.tr
+                : (selPrice != null ? 'Book Package · ₹{n}'.trf({'n': selPrice}) : 'Book Package'.tr),
             onPressed: _selectedVehicle == null ? null : () {
+              if (!_scheduleOk()) return;
               _showBookingConfirmationDialog();
             },
           ),
@@ -509,7 +607,7 @@ class _RentalScreenState extends State<RentalScreen>
   // Full-screen draggable-pin map picker for pickup/drop
   Widget _buildMapPicker() {
     return ServiceMapPicker(
-      title: _pickingPickup ? 'Pick pickup location' : 'Pick drop location',
+      title: _pickingPickup ? 'Pick pickup location'.tr : 'Pick drop location'.tr,
       forPickup: _pickingPickup,
       address: _pickerAddress,
       onBack: () => setState(() => _showMapPicker = false),
@@ -521,7 +619,7 @@ class _RentalScreenState extends State<RentalScreen>
       map: ValueListenableBuilder<Set<Marker>>(
         // Only the map rebuilds as the vehicles glide.
         valueListenable: serviceFleetListenable,
-        builder: (_, fleet, _) => GoogleMap(
+        builder: (_, fleet, _) => GoogleMap(style: mapStyleFor(context), 
         initialCameraPosition: CameraPosition(target: _pickerCenter, zoom: 14),
         onMapCreated: (c) => _pickerMapController = c,
         onCameraMove: (pos) => _pickerCenter = pos.target,
@@ -569,22 +667,33 @@ class _RentalScreenState extends State<RentalScreen>
       selected: isSelected,
       onTap: () => setState(() { _selectedVehicle = vehicleName; _pickPackageForVehicle(vehicleName); }),
       leading: VehicleThumb(networkUrl: imgUrl, fallbackIcon: Icons.directions_car),
-      name: vehicleName,
+      name: vehicleName.tr,
       seats: '$cap',
-      subtitle: '$pkgHours hr / $totalDistance km',
-      tagline: '${pkgList.length} package${pkgList.length != 1 ? 's' : ''}',
+      subtitle: '{h} hr / {km} km'.trf({'h': pkgHours, 'km': totalDistance}),
+      tagline: pkgList.length == 1 ? '1 package'.tr : '{n} packages'.trf({'n': pkgList.length}),
       price: '₹$totalPrice',
     );
   }
 
-  /// When the rental starts, exactly as [_bookRental] sends it: no date picked
-  /// means it starts now (a time alone is not sent); a date with no time
-  /// starts at 9:00 AM.
+  /// When the rental starts, exactly as [_bookRental] sends it: Now, or the
+  /// scheduled date and time.
   String _startLabel(BuildContext context) {
-    final d = _selectedDate;
-    if (d == null) return 'Starting now';
-    final t = _selectedTime ?? const TimeOfDay(hour: 9, minute: 0);
+    final d = _selectedDate, t = _selectedTime;
+    if (!_scheduled || d == null || t == null) return 'Starting now'.tr;
     return '${serviceDate(d)} · ${t.format(context)}';
+  }
+
+  /// With Schedule on: both picked and far enough ahead. Otherwise the reason
+  /// is shown under the pickers and in a snackbar, and false is returned.
+  bool _scheduleOk() {
+    if (!_scheduled) return true;
+    final problem = rentalScheduleProblem(_selectedDate, _selectedTime, DateTime.now());
+    setState(() => _scheduleError = problem);
+    if (problem == null) return true;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(problem)));
+    return false;
   }
 
   void _showBookingConfirmationDialog() {
@@ -610,9 +719,9 @@ class _RentalScreenState extends State<RentalScreen>
                   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     const SheetHandle(),
                     Row(children: [
-                      Expanded(child: Text('Confirm your rental', style: RideUi.title(context, size: 22))),
+                      Expanded(child: Text('Confirm your rental'.tr, style: RideUi.title(context, size: 22))),
                       IconButton(
-                        tooltip: 'Close',
+                        tooltip: 'Close'.tr,
                         onPressed: () => Navigator.pop(context),
                         icon: const Icon(Icons.close, size: 22),
                       ),
@@ -627,53 +736,58 @@ class _RentalScreenState extends State<RentalScreen>
                       children: [
                         SummaryVehicleTile(
                           leading: VehicleThumb(networkUrl: raw.isEmpty ? '' : AppConfig.imageUrl(raw), fallbackIcon: Icons.directions_car, size: 48),
-                          name: _selectedVehicle ?? '',
-                          caption: [if (cap != null) '$cap seats', '${packageData['duration']} · ${packageData['distance']}'].join(' · '),
+                          name: (_selectedVehicle ?? '').tr,
+                          caption: [
+                            if (cap != null) '{n} seats'.trf({'n': cap}),
+                            '${packageData['duration']} · ${packageData['distance']}',
+                          ].join(' · '),
                           price: packageData['price'] as String,
                         ),
                         const SizedBox(height: 16),
                         TripRouteSummary(
-                          pickup: _pickupController.text.isEmpty ? 'Current Location' : _pickupController.text,
-                          drop: 'No fixed destination · tell your driver as you go',
+                          pickup: _pickupController.text.isEmpty ? 'Current Location'.tr : _pickupController.text,
+                          drop: 'No fixed destination · tell your driver as you go'.tr,
                           maxLines: 2,
                           fontSize: 14,
                         ),
                         const SizedBox(height: 14),
                         PickerPill(
                           icon: Icons.event_outlined,
-                          label: 'Pickup Date & Time',
+                          label: 'Pickup Date & Time'.tr,
                           value: _startLabel(context),
                         ),
 
-                        const ServiceSection('Package Details', top: 20),
-                        SummaryRow('Duration', packageData['duration'] as String),
-                        SummaryRow('Distance Included', packageData['distance'] as String),
-                        SummaryRow('Extra hour rate', '₹${_selectedPackage?['extraHourRate'] ?? 0}/hr'),
-                        SummaryRow('Extra km rate', '₹${_selectedPackage?['extraKmRate'] ?? 0}/km'),
+                        ServiceSection('Package Details'.tr, top: 20),
+                        SummaryRow('Duration'.tr, packageData['duration'] as String),
+                        SummaryRow('Distance Included'.tr, packageData['distance'] as String),
+                        SummaryRow('Extra hour rate'.tr, '₹{n}/hr'.trf({'n': _selectedPackage?['extraHourRate'] ?? 0})),
+                        SummaryRow('Extra km rate'.tr, '₹{n}/km'.trf({'n': _selectedPackage?['extraKmRate'] ?? 0})),
                         const RideDivider(vertical: 8),
-                        SummaryRow('Total Package Price', packageData['price'] as String, bold: true),
+                        SummaryRow('Total Package Price'.tr, packageData['price'] as String, bold: true),
 
                         const SizedBox(height: 16),
-                        const CollapsibleInfo(
-                          title: 'What\'s Included',
+                        CollapsibleInfo(
+                          title: "What's Included".tr,
                           icon: Icons.check_circle_outline,
                           children: [
-                            InfoLine(Icons.alt_route, 'Unlimited stops within package', subtitle: 'Make as many stops as you need'),
-                            InfoLine(Icons.lock_clock_outlined, 'Fixed pricing, no surge', subtitle: 'Price locked at booking time'),
-                            InfoLine(Icons.verified_user_outlined, 'Professional driver', subtitle: 'Verified and experienced pilot'),
-                            InfoLine(Icons.ac_unit, 'AC vehicle', subtitle: 'Comfortable air-conditioned ride'),
+                            InfoLine(Icons.alt_route, 'Unlimited stops within package'.tr, subtitle: 'Make as many stops as you need'.tr),
+                            InfoLine(Icons.lock_clock_outlined, 'Fixed pricing, no surge'.tr, subtitle: 'Price locked at booking time'.tr),
+                            InfoLine(Icons.verified_user_outlined, 'Professional driver'.tr, subtitle: 'Verified and experienced pilot'.tr),
+                            InfoLine(Icons.ac_unit, 'AC vehicle'.tr, subtitle: 'Comfortable air-conditioned ride'.tr),
                           ],
                         ),
                         const SizedBox(height: 10),
                         // The package's own rates — the same figures listed above.
                         CollapsibleInfo(
-                          title: 'Additional Charges',
+                          title: 'Additional Charges'.tr,
                           icon: Icons.receipt_long_outlined,
                           children: [
-                            InfoLine(Icons.add_road, 'Extra km charges',
-                                subtitle: 'Beyond ${packageData['distance']}: ₹${_selectedPackage?['extraKmRate'] ?? 0}/km'),
-                            InfoLine(Icons.schedule, 'Extra time charges',
-                                subtitle: 'Beyond ${packageData['duration']}: ₹${_selectedPackage?['extraHourRate'] ?? 0}/hr'),
+                            InfoLine(Icons.add_road, 'Extra km charges'.tr,
+                                subtitle: 'Beyond {limit}: ₹{rate}/km'.trf({
+                                  'limit': packageData['distance'], 'rate': _selectedPackage?['extraKmRate'] ?? 0})),
+                            InfoLine(Icons.schedule, 'Extra time charges'.tr,
+                                subtitle: 'Beyond {limit}: ₹{rate}/hr'.trf({
+                                  'limit': packageData['duration'], 'rate': _selectedPackage?['extraHourRate'] ?? 0})),
                           ],
                         ),
                       ],
@@ -681,9 +795,12 @@ class _RentalScreenState extends State<RentalScreen>
                   ),
                 ),
                 PrimaryCtaBar(
-                  label: 'Confirm Booking',
+                  label: 'Confirm Booking'.tr,
                   onPressed: () {
                     Navigator.pop(context);
+                    // The scheduled time may have come too close while the
+                    // sheet was open.
+                    if (!_scheduleOk()) return;
                     _confirmRental();
                   },
                 ),

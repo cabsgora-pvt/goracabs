@@ -8,6 +8,7 @@ import 'package:record/record.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../l10n/l10n.dart';
 import '../providers/user_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
@@ -222,13 +223,13 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
-            padding: EdgeInsets.all(14),
-            child: Text('Share live trip', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text('Share live trip'.tr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           ),
           ListTile(
-            leading: const Icon(Icons.sms_outlined, color: AppTheme.primaryBlue),
-            title: Text(phones.isEmpty ? 'Text message' : 'Text my emergency contacts (${phones.length})'),
+            leading: Icon(Icons.sms_outlined, color: Theme.of(ctx).colorScheme.primary),
+            title: Text(phones.isEmpty ? 'Text message'.tr : 'Text my emergency contacts ({n})'.trf({'n': phones.length})),
             onTap: () => Navigator.pop(ctx, 'sms'),
           ),
           ListTile(
@@ -237,8 +238,8 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
             onTap: () => Navigator.pop(ctx, 'wa'),
           ),
           ListTile(
-            leading: const Icon(Icons.share_outlined, color: AppTheme.primaryBlue),
-            title: const Text('More options'),
+            leading: Icon(Icons.share_outlined, color: Theme.of(ctx).colorScheme.primary),
+            title: Text('More options'.tr),
             onTap: () => Navigator.pop(ctx, 'share'),
           ),
         ]),
@@ -257,7 +258,7 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
       opened = false;
     }
     if (how == 'share' || !opened) {
-      await Share.share(text, subject: 'My live Gora trip');
+      await Share.share(text, subject: 'My live Gora trip'.tr);
     }
   }
 
@@ -272,8 +273,8 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
         setState(() => _recording = false);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(path != null
-              ? 'Recording saved (${_fmtDuration(_recordElapsed)}) on your phone.'
-              : 'Recording could not be saved.'),
+              ? 'Recording saved ({t}) on your phone.'.trf({'t': _fmtDuration(_recordElapsed)})
+              : 'Recording could not be saved.'.tr),
           duration: const Duration(seconds: 4),
         ));
       }
@@ -282,7 +283,7 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
     if (!await _recorder.hasPermission()) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Microphone permission is needed to record audio.')),
+          SnackBar(content: Text('Microphone permission is needed to record audio.'.tr)),
         );
       }
       return;
@@ -329,10 +330,10 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
       appBar: AppBar(
         backgroundColor: card, elevation: 0.5,
         foregroundColor: theme.colorScheme.onSurface,
-        title: const Text('Emergency Actions', style: TextStyle(fontWeight: FontWeight.w700)),
+        title: Text('Emergency Actions'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text('Emergency', style: TextStyle(color: muted, fontSize: 14)),
+        Text('Emergency'.tr, style: TextStyle(color: muted, fontSize: 14)),
         const SizedBox(height: 12),
         _alertBanner(),
         if (_shareRideId != null) ...[
@@ -344,8 +345,8 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
               key: const ValueKey('sos-share-trip'),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               leading: Icon(Icons.share_location_rounded, color: theme.colorScheme.primary),
-              title: const Text('Share live trip with contacts', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('SMS or WhatsApp a link that tracks this ride live'),
+              title: Text('Share live trip with contacts'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('SMS or WhatsApp a link that tracks this ride live'.tr),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: _shareTrip,
             ),
@@ -357,8 +358,8 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(12)),
           child: Row(children: [
-            const Expanded(child: Text('Auto-call my first contact', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
-            Switch(value: _autoCall, onChanged: _toggleAutoCall, activeColor: AppTheme.primaryBlue),
+            Expanded(child: Text('Auto-call my first contact'.tr, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+            Switch(value: _autoCall, onChanged: _toggleAutoCall, activeColor: theme.colorScheme.primary),
           ]),
         ),
         const SizedBox(height: 8),
@@ -371,12 +372,12 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
                   Expanded(child: Text(
                       (c['relation'] ?? '').isNotEmpty ? '${c['name']} (${c['relation']})' : '${c['name']}',
                       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14))),
-                  IconButton(tooltip: 'Call ${c['name']}', icon: const Icon(Icons.call, color: Colors.green),
+                  IconButton(tooltip: 'Call {name}'.trf({'name': c['name']}), icon: const Icon(Icons.call, color: Colors.green),
                       onPressed: () => dialPhone(c['phone'] ?? '')),
                 ]),
               ),
             )),
-        _linkButton(_contacts.isEmpty ? 'Add an emergency contact' : 'Manage emergency contacts', _manageContacts,
+        _linkButton(_contacts.isEmpty ? 'Add an emergency contact'.tr : 'Manage emergency contacts'.tr, _manageContacts,
             key: const ValueKey('sos-manage-contacts'), icon: Icons.person_add_alt_1_outlined),
         const SizedBox(height: 8),
         // Action grid
@@ -384,26 +385,26 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
           crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.5,
           children: [
-            _actionCard(Icons.notifications_active, 'Call Police', _callPolice),
-            _actionCard(Icons.volume_up, 'Siren', _siren),
-            _actionCard(Icons.headset_mic, 'Call Safety Team', _callSafety),
-            _actionCard(_recording ? Icons.stop_circle : Icons.mic, _recording ? 'Stop (${_fmtDuration(_recordElapsed)})' : 'Record Audio', _toggleRecording, active: _recording),
+            _actionCard(Icons.notifications_active, 'Call Police'.tr, _callPolice),
+            _actionCard(Icons.volume_up, 'Siren'.tr, _siren),
+            _actionCard(Icons.headset_mic, 'Call Safety Team'.tr, _callSafety),
+            _actionCard(_recording ? Icons.stop_circle : Icons.mic, _recording ? 'Stop ({t})'.trf({'t': _fmtDuration(_recordElapsed)}) : 'Record Audio'.tr, _toggleRecording, active: _recording),
           ],
         ),
         const SizedBox(height: 20),
-        const Text('More Emergency Actions', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        Text('More Emergency Actions'.tr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
         const SizedBox(height: 12),
-        _moreCard(Icons.notifications_active, 'Call Police', _callPolice),
+        _moreCard(Icons.notifications_active, 'Call Police'.tr, _callPolice),
         const SizedBox(height: 12),
-        _moreCard(Icons.volume_up, 'Siren', _siren),
+        _moreCard(Icons.volume_up, 'Siren'.tr, _siren),
         const SizedBox(height: 12),
-        _moreCard(Icons.headset_mic, 'Call Safety Team', _callSafety),
+        _moreCard(Icons.headset_mic, 'Call Safety Team'.tr, _callSafety),
         const SizedBox(height: 12),
-        _moreCard(Icons.mic, 'Record Audio', _toggleRecording),
+        _moreCard(Icons.mic, 'Record Audio'.tr, _toggleRecording),
         if (_lastRecordingPath != null) ...[
           const SizedBox(height: 4),
-          _linkButton('Share last recording',
-              () => Share.shareXFiles([XFile(_lastRecordingPath!)], text: 'SOS audio recording'),
+          _linkButton('Share last recording'.tr,
+              () => Share.shareXFiles([XFile(_lastRecordingPath!)], text: 'SOS audio recording'.tr),
               icon: Icons.ios_share_rounded),
         ],
         const SizedBox(height: 20),
@@ -412,7 +413,7 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
           child: ElevatedButton(
             onPressed: () => Navigator.pop(context),
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue, padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-            child: const Text('Done', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+            child: Text('Done'.tr, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
           ),
         ),
       ]),
@@ -434,24 +435,24 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
           border: Border.all(color: Colors.red.withValues(alpha: 0.45)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Alerting our safety team in $left s…',
+          Text('Alerting our safety team in {s} s…'.trf({'s': left}),
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.red)),
           const SizedBox(height: 4),
-          const Text('Opened SOS by mistake? Cancel now.', style: TextStyle(fontSize: 13)),
+          Text('Opened SOS by mistake? Cancel now.'.tr, style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 10),
           Row(children: [
             Expanded(child: OutlinedButton(
               key: const ValueKey('sos-cancel'),
               onPressed: _cancelCountdown,
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-              child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w800)),
+              child: Text('Cancel'.tr, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
             )),
             const SizedBox(width: 10),
             Expanded(child: ElevatedButton(
               key: const ValueKey('sos-send-now'),
               onPressed: _sendNow,
               style: ElevatedButton.styleFrom(backgroundColor: Colors.red, minimumSize: const Size(0, 48)),
-              child: const Text('Send now', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+              child: Text('Send now'.tr, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
             )),
           ]),
         ]),
@@ -470,13 +471,13 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
         child: Row(children: [
           Icon(Icons.cancel_outlined, color: grey, size: 20),
           const SizedBox(width: 10),
-          Expanded(child: Text('SOS alert cancelled — nothing was sent.',
+          Expanded(child: Text('SOS alert cancelled — nothing was sent.'.tr,
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: grey))),
           TextButton(
             key: const ValueKey('sos-send-anyway'),
             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: _sendNow,
-            child: const Text('Send alert'),
+            child: Text('Send alert'.tr),
           ),
         ]),
       );
@@ -484,7 +485,8 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
     final a = _alert;
     final sent = a?.sent;
     final color = sent == false ? Colors.red : (sent == true ? Colors.green[700]! : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7));
-    final text = a == null ? 'Alerting our safety team…' : a.message;
+    // The status keeps its English message; it is translated for display.
+    final text = a == null ? 'Alerting our safety team…'.tr : a.message.tr;
     return Container(
       key: const ValueKey('sos-alert-status'),
       padding: const EdgeInsets.all(12),
@@ -502,7 +504,7 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
           TextButton(
             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: () { setState(() => _alert = null); _raiseAlert(); },
-            child: const Text('Retry'),
+            child: Text('Retry'.tr),
           ),
       ]),
     );
@@ -541,9 +543,9 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [Icon(icon, size: 20, color: theme.colorScheme.onSurface), const SizedBox(width: 10),
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))]),
+              Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)))]),
             const SizedBox(height: 8),
-            Text('Call Police, Record Audio, Siren, Call Safety Team',
+            Text('Call Police, Record Audio, Siren, Call Safety Team'.tr,
                 style: TextStyle(fontSize: 13, color: theme.colorScheme.onSurface.withValues(alpha: 0.6))),
           ]),
         ),
@@ -554,7 +556,7 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
 
 /// The text sent to contacts with the live-tracking link.
 String sosShareMessage(String link) =>
-    'I need help. Follow my Gora ride live here: $link';
+    'I need help. Follow my Gora ride live here: {link}'.trf({'link': link});
 
 /// An `sms:` link to [phones] (comma-separated; none opens the composer
 /// without a recipient) with [body]. The body is percent-encoded by hand:
@@ -599,12 +601,12 @@ class _SirenScreenState extends State<_SirenScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.volume_up, size: 96, color: _on ? Colors.white : Colors.red),
           const SizedBox(height: 16),
-          Text('SIREN ON', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: _on ? Colors.white : Colors.red)),
+          Text('SIREN ON'.tr, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: _on ? Colors.white : Colors.red)),
           const SizedBox(height: 40),
           ElevatedButton(
             onPressed: () => Navigator.pop(context),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 16)),
-            child: const Text('STOP', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+            child: Text('STOP'.tr, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
           ),
         ]),
       ),

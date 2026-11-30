@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service.dart';
 import 'ride_ui/ride_ui.dart';
 
@@ -95,9 +96,9 @@ class RidePreferenceChips extends StatelessWidget {
     final picked = preferences.where((p) => selected.contains(p.key) && p.description.isNotEmpty).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (showTitle) ...[
-        Text('Ride preferences', style: RideUi.body(context, size: 15, weight: FontWeight.w800)),
+        Text('Ride preferences'.tr, style: RideUi.body(context, size: 15, weight: FontWeight.w800)),
         const SizedBox(height: 2),
-        Text('Tell your driver what you need', style: RideUi.caption(context, size: 12.5)),
+        Text('Tell your driver what you need'.tr, style: RideUi.caption(context, size: 12.5)),
         const SizedBox(height: 10),
       ],
       Wrap(

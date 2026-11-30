@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../l10n/l10n.dart';
+import '../widgets/ride_ui/ride_tokens.dart';
 import '../providers/user_provider.dart';
 import '../config/app_config.dart';
 import 'home_screen.dart';
@@ -94,7 +96,7 @@ class _SignupScreenState extends State<SignupScreen> {
   Future<void> _register() async {
     if (_nameController.text.trim().isEmpty || _cityController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Name and city are required')),
+        SnackBar(content: Text('Name and city are required'.tr)),
       );
       return;
     }
@@ -125,13 +127,13 @@ class _SignupScreenState extends State<SignupScreen> {
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res['error'] ?? 'Registration failed')),
+          SnackBar(content: Text(res['error'] ?? 'Registration failed'.tr)),
         );
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Cannot connect to server')),
+        SnackBar(content: Text('Cannot connect to server'.tr)),
       );
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -161,10 +163,10 @@ class _SignupScreenState extends State<SignupScreen> {
                     children: [
                       Container(
                         width: 40, height: 4,
-                        decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
+                        decoration: BoxDecoration(color: RideUi.divider(context), borderRadius: BorderRadius.circular(2)),
                       ),
                       const SizedBox(height: 16),
-                      const Text('Privacy Policy', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                      Text('Privacy Policy'.tr, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 16),
                       Expanded(
                         child: SingleChildScrollView(
@@ -197,9 +199,9 @@ class _SignupScreenState extends State<SignupScreen> {
                             activeColor: AppTheme.primaryBlue,
                             onChanged: (val) => setModalState(() => tempAgreed = val ?? false),
                           ),
-                          const Expanded(
-                            child: Text('I have read and agree to the Privacy Policy',
-                                style: TextStyle(fontWeight: FontWeight.w500)),
+                          Expanded(
+                            child: Text('I have read and agree to the Privacy Policy'.tr,
+                                style: const TextStyle(fontWeight: FontWeight.w500)),
                           ),
                         ],
                       ),
@@ -214,7 +216,7 @@ class _SignupScreenState extends State<SignupScreen> {
                                 }
                               : null,
                           style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-                          child: const Text('Agree & Continue'),
+                          child: Text('Agree & Continue'.tr),
                         ),
                       ),
                     ],
@@ -288,10 +290,10 @@ class _SignupScreenState extends State<SignupScreen> {
                             children: [
                               CircleAvatar(
                                 radius: 48,
-                                backgroundColor: Colors.grey[200],
+                                backgroundColor: RideUi.tile(context),
                                 backgroundImage: _profilePhotoBytes != null ? MemoryImage(_profilePhotoBytes!) : null,
                                 child: _profilePhotoBytes == null
-                                    ? const Icon(Icons.person, size: 40, color: Colors.grey)
+                                    ? Icon(Icons.person, size: 40, color: RideUi.muted(context))
                                     : null,
                               ),
                               Positioned(
@@ -309,8 +311,8 @@ class _SignupScreenState extends State<SignupScreen> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        const Text('Tap to take photo',
-                            style: TextStyle(fontSize: 12, color: Colors.black54)),
+                        Text('Tap to take photo'.tr,
+                            style: TextStyle(fontSize: 12, color: RideUi.muted(context))),
 
                         const SizedBox(height: 20),
 
@@ -325,16 +327,16 @@ class _SignupScreenState extends State<SignupScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Create Account',
-                                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                              Text('Create Account'.tr,
+                                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                               const SizedBox(height: 20),
 
-                              _buildLabel('Full Name'),
-                              _buildField(controller: _nameController, hint: 'Enter your full name', icon: Icons.person_outline),
+                              _buildLabel('Full Name'.tr),
+                              _buildField(controller: _nameController, hint: 'Enter your full name'.tr, icon: Icons.person_outline),
                               const SizedBox(height: 16),
 
                               // City with autocomplete
-                              _buildLabel('City'),
+                              _buildLabel('City'.tr),
                               Column(
                                 children: [
                                   TextField(
@@ -342,7 +344,7 @@ class _SignupScreenState extends State<SignupScreen> {
                                     focusNode: _cityFocusNode,
                                     onChanged: _onCityChanged,
                                     decoration: InputDecoration(
-                                      hintText: 'Type to search city',
+                                      hintText: 'Type to search city'.tr,
                                       prefixIcon: const Icon(Icons.location_city_outlined),
                                       suffixIcon: _cityController.text.isNotEmpty
                                           ? IconButton(
@@ -389,19 +391,19 @@ class _SignupScreenState extends State<SignupScreen> {
                               ),
                               const SizedBox(height: 16),
 
-                              _buildLabel('Phone Number'),
-                              _buildField(controller: _phoneController, hint: 'Phone number', icon: Icons.phone_outlined, keyboardType: TextInputType.phone, showPrefix: true, readOnly: true),
+                              _buildLabel('Phone Number'.tr),
+                              _buildField(controller: _phoneController, hint: 'Phone number'.tr, icon: Icons.phone_outlined, keyboardType: TextInputType.phone, showPrefix: true, readOnly: true),
                               const SizedBox(height: 16),
 
-                              _buildLabel('Mail ID'),
-                              _buildField(controller: _emailController, hint: 'Enter your email', icon: Icons.email_outlined, keyboardType: TextInputType.emailAddress),
+                              _buildLabel('Mail ID'.tr),
+                              _buildField(controller: _emailController, hint: 'Enter your email'.tr, icon: Icons.email_outlined, keyboardType: TextInputType.emailAddress),
                               const SizedBox(height: 16),
 
-                              _buildLabel('ID Number'),
-                              _buildField(controller: _idNumberController, hint: 'Enter your ID number', icon: Icons.badge_outlined),
+                              _buildLabel('ID Number'.tr),
+                              _buildField(controller: _idNumberController, hint: 'Enter your ID number'.tr, icon: Icons.badge_outlined),
                               const SizedBox(height: 16),
 
-                              _buildLabel('ID Proof (Real-time capture)'),
+                              _buildLabel('ID Proof (Real-time capture)'.tr),
                               const SizedBox(height: 8),
                               GestureDetector(
                                 onTap: _captureIdPhoto,
@@ -409,7 +411,7 @@ class _SignupScreenState extends State<SignupScreen> {
                                   width: double.infinity,
                                   height: 120,
                                   decoration: BoxDecoration(
-                                    border: Border.all(color: Colors.grey[300]!),
+                                    border: Border.all(color: RideUi.divider(context)),
                                     borderRadius: BorderRadius.circular(12),
                                     color: Theme.of(context).cardColor,
                                   ),
@@ -419,7 +421,7 @@ class _SignupScreenState extends State<SignupScreen> {
                                           children: [
                                             Icon(Icons.image_outlined, size: 32, color: AppTheme.primaryBlue),
                                             const SizedBox(height: 8),
-                                            Text('Tap to pick ID photo', style: TextStyle(color: Colors.grey[500], fontSize: 13)),
+                                            Text('Tap to pick ID photo'.tr, style: TextStyle(color: RideUi.muted(context), fontSize: 13)),
                                           ],
                                         )
                                       : ClipRRect(
@@ -446,15 +448,17 @@ class _SignupScreenState extends State<SignupScreen> {
                                         text: TextSpan(
                                           style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 13),
                                           children: [
-                                            const TextSpan(text: 'I agree to the '),
+                                            TextSpan(text: _agreeParts.first),
                                             TextSpan(
-                                              text: 'Privacy Policy',
+                                              text: 'Privacy Policy'.tr,
                                               style: TextStyle(
                                                 color: AppTheme.primaryBlue,
                                                 fontWeight: FontWeight.bold,
                                                 decoration: TextDecoration.underline,
                                               ),
                                             ),
+                                            if (_agreeParts.length > 1 && _agreeParts[1].isNotEmpty)
+                                              TextSpan(text: _agreeParts[1]),
                                           ],
                                         ),
                                       ),
@@ -472,7 +476,7 @@ class _SignupScreenState extends State<SignupScreen> {
                                     style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
                                     child: _loading
                                         ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                        : const Text('Create Account'),
+                                        : Text('Create Account'.tr),
                                   ),
                                 ),
                             ],
@@ -489,6 +493,10 @@ class _SignupScreenState extends State<SignupScreen> {
       ),
     );
   }
+
+  /// "I agree to the {policy}" around the Privacy Policy link — Hindi puts
+  /// the link in the middle ("मैं {policy} से सहमत हूँ").
+  List<String> get _agreeParts => 'I agree to the {policy}'.tr.split('{policy}');
 
   Widget _buildLabel(String text) {
     return Padding(
@@ -509,7 +517,7 @@ class _SignupScreenState extends State<SignupScreen> {
       controller: controller,
       keyboardType: keyboardType,
       readOnly: readOnly,
-      style: TextStyle(color: readOnly ? Colors.grey[700] : Theme.of(context).colorScheme.onSurface),
+      style: TextStyle(color: readOnly ? RideUi.muted(context) : Theme.of(context).colorScheme.onSurface),
       decoration: InputDecoration(
         hintText: hint,
         filled: readOnly,
@@ -517,7 +525,7 @@ class _SignupScreenState extends State<SignupScreen> {
         prefixIcon: showPrefix
             ? Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text('+91', style: TextStyle(color: readOnly ? Colors.grey[600] : Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.bold, fontSize: 16)),
+                child: Text('+91', style: TextStyle(color: readOnly ? RideUi.muted(context) : Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.bold, fontSize: 16)),
               )
             : Icon(icon),
         prefixIconConstraints: showPrefix ? const BoxConstraints(minWidth: 0, minHeight: 0) : null,

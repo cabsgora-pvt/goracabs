@@ -12,16 +12,21 @@ import '../utils/vehicle_marker.dart';
 import '../utils/map_markers.dart';
 import '../utils/service_fleet.dart';
 import '../services/location_service.dart';
-import '../theme/app_theme.dart';
 import '../utils/ride_booking.dart';
 import '../widgets/payment_coupon_bar.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../l10n/l10n.dart';
 import 'active_ride_screen.dart';
+import '../utils/map_styles.dart';
 
 // Parcel / Delivery — sender books a driver to carry a package to a receiver.
 // Two OTPs: pickup OTP (sender → driver to collect) + drop OTP (receiver → driver to hand over).
 class ParcelBookingScreen extends StatefulWidget {
-  const ParcelBookingScreen({super.key});
+  /// The pickup the rider pinned on the home map (address may be empty: it is
+  /// then looked up). Given, it is the pickup — GPS does not replace it.
+  final String? initialPickupAddress;
+  final double? initialPickupLat, initialPickupLng;
+  const ParcelBookingScreen({super.key, this.initialPickupAddress, this.initialPickupLat, this.initialPickupLng});
   @override
   State<ParcelBookingScreen> createState() => _ParcelBookingScreenState();
 }
@@ -117,6 +122,24 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     super.dispose(); }
 
   Future<void> _initLocation() async {
+    final pinLat = widget.initialPickupLat, pinLng = widget.initialPickupLng;
+    if (pinLat != null && pinLng != null) {
+      _pLat = pinLat; _pLng = pinLng;
+      _center = LatLng(pinLat, pinLng);
+      _pickupCtrl.text = (widget.initialPickupAddress ?? '').trim();
+      // Off initState: the fare load below sets state.
+      await Future<void>.value();
+      if (!mounted) return;
+      if (_pickupCtrl.text.isEmpty) {
+        final addr = await ApiService.reverseGeocode(pinLat, pinLng);
+        if (!mounted) return;
+        if (_pLat == pinLat && _pLng == pinLng && _pickupCtrl.text.isEmpty) {
+          setState(() => _pickupCtrl.text = addr.isNotEmpty ? addr : 'Pinned location');
+        }
+      }
+      _loadFares();
+      return;
+    }
     final pos = await LocationService.getCurrentLocation();
     if (pos == null || !mounted) return;
     _pLat = pos.latitude; _pLng = pos.longitude;
@@ -154,7 +177,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     if (_searching) return const SearchStatusLine(searching: true);
     if (_searchProblem != null) return SearchStatusLine(message: _searchProblem);
     final text = (_searchingPickup ? _pickupCtrl : _dropCtrl).text.trim();
-    if (_searched.isNotEmpty && text.length >= 2) return SearchStatusLine(message: 'No places found for "$_searched"');
+    if (_searched.isNotEmpty && text.length >= 2) return SearchStatusLine(message: 'No places found for "{q}"'.trf({'q': _searched}));
     return const SizedBox.shrink();
   }
 
@@ -190,14 +213,14 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         setState(() {
           _loading = false;
           _errorOffline = failed && f == LoadFailure.offline;
-          _error = failed ? loadFailureMessage(f, what: 'delivery prices') : (res['message'] ?? 'Delivery not available here').toString();
+          _error = failed ? loadFailureMessage(f, what: 'delivery prices') : (res['message'] ?? 'Delivery not available here'.tr).toString();
         });
         return;
       }
       setState(() {
         _vehicles = (res['vehicles'] as List).map((v) => Map<String, dynamic>.from(v as Map)).toList();
         _loading = false;
-        _error = _vehicles.isEmpty ? 'No delivery pricing configured for this zone' : null;
+        _error = _vehicles.isEmpty ? 'No delivery pricing configured for this zone'.tr : null;
       });
     } catch (e) {
       if (!mounted || seq != _faresSeq) return;
@@ -290,6 +313,15 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     return d.isEmpty ? _itemType : '$_itemType: $d';
   }
 
+  /// [_itemLabel] as shown: the category in the app's language, the rider's
+  /// own words after it unchanged. The booking still sends the English one.
+  static String _itemShown(String? label) {
+    if (label == null || label.isEmpty) return '';
+    final i = label.indexOf(': ');
+    if (i < 0) return label.tr;
+    return '${label.substring(0, i).tr}: ${label.substring(i + 2)}';
+  }
+
   bool get _formValid => _pLat != null && _dLat != null && _selectedVehicle != null && _itemType != null
       && _senderName.text.isNotEmpty && _senderPhone.text.isNotEmpty
       && _receiverName.text.isNotEmpty && indianMobile(_receiverPhone.text) != null;
@@ -311,13 +343,13 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     final send = _tab == 'Send';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       ServiceTitle(
-        title: send ? 'Send a parcel' : 'Receive a parcel',
-        subtitle: send ? 'Door-to-door delivery within the city' : 'Parcels you sent and parcels coming to you',
+        title: send ? 'Send a parcel'.tr : 'Receive a parcel'.tr,
+        subtitle: send ? 'Door-to-door delivery within the city'.tr : 'Parcels you sent and parcels coming to you'.tr,
       ),
       ChoiceSegment<String>(
-        options: const [
-          ChoiceOption('Send', 'Send Parcel', subtitle: 'Send within city limit', icon: Icons.north_east),
-          ChoiceOption('Receive', 'Receive Parcel', subtitle: 'Get parcel within city limit', icon: Icons.south_west),
+        options: [
+          ChoiceOption('Send', 'Send Parcel'.tr, subtitle: 'Send within city limit'.tr, icon: Icons.north_east),
+          ChoiceOption('Receive', 'Receive Parcel'.tr, subtitle: 'Get parcel within city limit'.tr, icon: Icons.south_west),
         ],
         selected: _tab,
         onChanged: (tab) { setState(() => _tab = tab); if (tab == 'Receive') _loadMyParcels(); },
@@ -350,18 +382,18 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       Container(width: 72, height: 72, decoration: BoxDecoration(color: RideUi.tile(context), shape: BoxShape.circle),
         child: Icon(Icons.local_shipping_outlined, size: 34, color: RideUi.muted(context))),
       const SizedBox(height: 14),
-      Text('No parcels yet', style: RideUi.title(context, size: 17)),
-      const SizedBox(height: 4), Text('Sent & incoming parcels appear here', style: RideUi.caption(context, size: 13)),
+      Text('No parcels yet'.tr, style: RideUi.title(context, size: 17)),
+      const SizedBox(height: 4), Text('Sent & incoming parcels appear here'.tr, style: RideUi.caption(context, size: 13)),
     ])]);
     return ListView(padding: pad, children: [
       _top(),
       if (_incoming.isNotEmpty) ...[
-        const ServiceSection('Incoming to you', top: 8),
+        ServiceSection('Incoming to you'.tr, top: 8),
         ..._incoming.map((p) => _parcelTile(p, incoming: true)),
         const SizedBox(height: 16),
       ],
       if (_myParcels.isNotEmpty)
-        const ServiceSection('Sent by you', top: 8),
+        ServiceSection('Sent by you'.tr, top: 8),
       ..._myParcels.map((p) => _parcelTile(p, incoming: false)),
     ]);
   }
@@ -377,6 +409,10 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       final done = delivered || returned;
       final active = !done && (status == 'accepted' || status == 'arrived' || status == 'ongoing');
       final failReason = (p['failReason'] ?? '').toString();
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final badge = returned ? Colors.orange : (delivered ? Colors.green : RideUi.accent(context));
+      final warn = dark ? Colors.orange[200]! : Colors.orange[900]!;
+      final item = _itemShown((p['itemType'] ?? '').toString());
       return GestureDetector(
         // The receiver is not the ride's rider: they get the view-only tracker,
         // without cancel or payment. The sender gets the full ride screen.
@@ -387,60 +423,62 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
           Row(children: [
             Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: returned ? Colors.orange[50] : (delivered ? Colors.green[50] : Colors.blue[50]),
+                color: badge.withValues(alpha: dark ? 0.2 : 0.1),
                 borderRadius: BorderRadius.circular(6)),
               child: Text(
-                returned ? 'RETURNED' : (delivered ? 'DELIVERED' : (phase.isNotEmpty ? phase.toUpperCase() : status.toUpperCase())),
+                returned ? 'RETURNED'.tr : (delivered ? 'DELIVERED'.tr : (phase.isNotEmpty ? phase.toUpperCase() : status.toUpperCase()).tr),
                 style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800,
-                  color: returned ? Colors.orange[800] : (delivered ? Colors.green : AppTheme.primaryBlue)))),
+                  color: returned ? (dark ? Colors.orange[300] : Colors.orange[800]) : (delivered ? (dark ? Colors.green[300] : Colors.green) : RideUi.accent(context))))),
             const Spacer(),
             // A receiver is not sent the fare (the sender's business), only any
             // cash to hand over on delivery.
             if (!incoming)
-              Text('₹${p['totalFare'] ?? p['fare'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryBlue))
+              Text('₹${p['totalFare'] ?? p['fare'] ?? 0}', style: TextStyle(fontWeight: FontWeight.bold, color: RideUi.accent(context)))
             else if (p['codAmount'] is num && (p['codAmount'] as num) > 0)
-              Text('Pay ₹${p['codAmount']} on delivery', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryBlue)),
+              Flexible(child: Text('Pay ₹{n} on delivery'.trf({'n': p['codAmount']}), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, color: RideUi.accent(context)))),
           ]),
           const SizedBox(height: 8),
-          Text(incoming ? 'From ${p['senderName'] ?? 'Sender'} · ${p['itemType'] ?? 'Parcel'}' : '${p['itemType'] ?? 'Parcel'} → ${p['receiverName'] ?? ''}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-          Text('${p['pickupAddress'] ?? ''} → ${p['dropAddress'] ?? ''}', style: TextStyle(fontSize: 11, color: Colors.grey[600]), maxLines: 2, overflow: TextOverflow.ellipsis),
-          if (p['driverName'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Driver: ${p['driverName']}', style: const TextStyle(fontSize: 11, color: Colors.grey))),
+          Text(incoming
+              ? 'From {name} · {item}'.trf({'name': p['senderName'] ?? 'Sender'.tr, 'item': item.isEmpty ? 'Parcel'.tr : item})
+              : '${item.isEmpty ? 'Parcel'.tr : item} → ${p['receiverName'] ?? ''}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: RideUi.ink(context))),
+          Text('${p['pickupAddress'] ?? ''} → ${p['dropAddress'] ?? ''}', style: TextStyle(fontSize: 11, color: RideUi.muted(context)), maxLines: 2, overflow: TextOverflow.ellipsis),
+          if (p['driverName'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Driver: {name}'.trf({'name': p['driverName']}), style: TextStyle(fontSize: 11, color: RideUi.muted(context)))),
           if (incoming && !done && p['dropOtpLocked'] == true)
             Padding(padding: const EdgeInsets.only(top: 8),
-              child: Text('Too many wrong codes — contact support', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.red[700]))),
+              child: Text('Too many wrong codes — contact support'.tr, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: dark ? Colors.red[300] : Colors.red[700]))),
           // Receiver's delivery OTP — show it so they can hand it to the driver
           if (incoming && !done && p['dropOtpLocked'] != true && (p['dropOtp'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
             child: Container(padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: const Color(0xFF0A3CC8).withOpacity(0.06), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFF0A3CC8).withOpacity(0.3))),
-              child: Row(children: [const Icon(Icons.lock_outline, size: 18, color: Color(0xFF0A3CC8)), const SizedBox(width: 8),
-                const Expanded(child: Text('Show this OTP to the driver to receive', style: TextStyle(fontSize: 11, color: Colors.black54))),
+              decoration: BoxDecoration(color: RideUi.accent(context).withValues(alpha: dark ? 0.14 : 0.06), borderRadius: BorderRadius.circular(10), border: Border.all(color: RideUi.accent(context).withValues(alpha: 0.3))),
+              child: Row(children: [Icon(Icons.lock_outline, size: 18, color: RideUi.accent(context)), const SizedBox(width: 8),
+                Expanded(child: Text('Show this OTP to the driver to receive'.tr, style: TextStyle(fontSize: 11, color: RideUi.muted(context)))),
                 Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF0A3CC8))),
-                  child: Text((p['dropOtp'] ?? '----').toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 3, color: Color(0xFF0A3CC8))))]))),
-          if (active) const Padding(padding: EdgeInsets.only(top: 6), child: Row(children: [Icon(Icons.my_location, size: 13, color: AppTheme.primaryBlue), SizedBox(width: 4),
-            Text('Tap to track live', style: TextStyle(fontSize: 11, color: AppTheme.primaryBlue, fontWeight: FontWeight.w600))])),
+                  decoration: BoxDecoration(color: RideUi.surface(context), borderRadius: BorderRadius.circular(8), border: Border.all(color: RideUi.accent(context))),
+                  child: Text((p['dropOtp'] ?? '----').toString(), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 3, color: RideUi.accent(context))))]))),
+          if (active) Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [Icon(Icons.my_location, size: 13, color: RideUi.accent(context)), const SizedBox(width: 4),
+            Flexible(child: Text('Tap to track live'.tr, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: RideUi.accent(context), fontWeight: FontWeight.w600)))])),
           // A RETURNED badge on its own tells the sender their parcel came back
           // but not why, so say it plainly, and note that no COD was taken.
           if (returned) Padding(padding: const EdgeInsets.only(top: 8),
             child: Container(padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Colors.orange[50], borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.orange[200]!)),
+              decoration: BoxDecoration(color: Colors.orange.withValues(alpha: dark ? 0.16 : 0.08), borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.orange.withValues(alpha: 0.4))),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(Icons.assignment_return, size: 18, color: Colors.orange[800]),
+                Icon(Icons.assignment_return, size: 18, color: dark ? Colors.orange[300] : Colors.orange[800]),
                 const SizedBox(width: 8),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(incoming ? 'Returned to sender' : 'Returned to you',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.orange[900])),
+                  Text(incoming ? 'Returned to sender'.tr : 'Returned to you'.tr,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: warn)),
                   if (failReason.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2),
-                    child: Text(failReason, style: const TextStyle(fontSize: 11, color: Colors.black54))),
+                    child: Text(failReason, style: TextStyle(fontSize: 11, color: RideUi.muted(context)))),
                   if (((p['codAmount'] as num?) ?? 0) > 0) Padding(padding: const EdgeInsets.only(top: 2),
-                    child: Text('No COD was collected — the receiver did not accept the parcel.',
-                      style: TextStyle(fontSize: 11, color: Colors.orange[900]))),
+                    child: Text('No COD was collected — the receiver did not accept the parcel.'.tr,
+                      style: TextStyle(fontSize: 11, color: warn))),
                 ])),
               ]))),
           if (done && !incoming) Align(alignment: Alignment.centerRight, child: TextButton.icon(
             onPressed: () => _reportIssue(p), icon: const Icon(Icons.report_problem, size: 14, color: Colors.orange),
-            label: const Text('Report Issue', style: TextStyle(fontSize: 12, color: Colors.orange)))),
+            label: Text('Report Issue'.tr, style: const TextStyle(fontSize: 12, color: Colors.orange)))),
         ])));
   }
 
@@ -484,9 +522,9 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         }
         return Padding(padding: EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 16 + MediaQuery.of(ctx).viewPadding.bottom),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [const Text('Live Tracking', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const Spacer(),
-              IconButton(onPressed: () { lt?.cancel(); Navigator.pop(ctx); }, icon: const Icon(Icons.close))]),
-            ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(height: 220, child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(
+            Row(children: [Expanded(child: Text('Live Tracking'.tr, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: RideUi.ink(ctx)))),
+              IconButton(tooltip: 'Close'.tr, onPressed: () { lt?.cancel(); Navigator.pop(ctx); }, icon: const Icon(Icons.close))]),
+            ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(height: 220, child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(style: mapStyleFor(context), 
               initialCameraPosition: CameraPosition(target: drv ?? LatLng(pLat, pLng), zoom: 13),
               markers: {
                 Marker(markerId: const MarkerId('p'), position: LatLng(pLat, pLng), anchor: glyphs.pickupAnchor, icon: glyphs.pickup),
@@ -495,10 +533,10 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
               },
               zoomControlsEnabled: false, myLocationButtonEnabled: false)))),
             const SizedBox(height: 10),
-            if (eta != null) Text('Arriving in $eta min', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.primaryBlue))
-            else const Text('Locating driver...', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            if (eta != null) Text('Arriving in {n} min'.trf({'n': eta}), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: RideUi.accent(ctx)))
+            else Text('Locating driver...'.tr, style: TextStyle(fontSize: 13, color: RideUi.muted(ctx))),
             const SizedBox(height: 8),
-            if (p['driverName'] != null) Text('Driver: ${p['driverName']} ${p['driverPhone'] != null ? '· ${p['driverPhone']}' : ''}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            if (p['driverName'] != null) Text('Driver: {name}'.trf({'name': '${p['driverName']} ${p['driverPhone'] != null ? '· ${p['driverPhone']}' : ''}'}), style: TextStyle(fontSize: 12, color: RideUi.muted(ctx))),
           ]));
       })).whenComplete(() => lt?.cancel());
   }
@@ -507,12 +545,12 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   void _reportIssue(Map<String, dynamic> p) {
     showDialog(context: context, builder: (dctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Report a Delivery Issue', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-      content: Text('Parcel "${p['itemType'] ?? 'Parcel'}" worth ₹${p['itemValue'] ?? 0}.\n\nOur support team will contact you for damage/loss claims and insurance.'),
+      title: Text('Report a Delivery Issue'.tr, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      content: Text('${'Parcel "{item}" worth ₹{value}.'.trf({'item': _itemShown((p['itemType'] ?? 'Parcel').toString()), 'value': p['itemValue'] ?? 0})}\n\n${'Our support team will contact you for damage/loss claims and insurance.'.tr}'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Cancel')),
-        ElevatedButton(onPressed: () { Navigator.pop(dctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Claim raised — support will contact you'), backgroundColor: Colors.green)); },
-          child: const Text('Raise Claim')),
+        TextButton(onPressed: () => Navigator.pop(dctx), child: Text('Cancel'.tr)),
+        ElevatedButton(onPressed: () { Navigator.pop(dctx); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Claim raised — support will contact you'.tr), backgroundColor: Colors.green)); },
+          child: Text('Raise Claim'.tr)),
       ]));
   }
 
@@ -525,21 +563,21 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     // _formValid's; this only names the first one that fails.
     final String cta;
     if (_pLat == null) {
-      cta = 'Add pickup location';
+      cta = 'Add pickup location'.tr;
     } else if (_dLat == null) {
-      cta = 'Add drop location';
+      cta = 'Add drop location'.tr;
     } else if (_senderName.text.isEmpty || _senderPhone.text.isEmpty) {
-      cta = 'Add sender details';
+      cta = 'Add sender details'.tr;
     } else if (_receiverName.text.isEmpty || _receiverPhone.text.isEmpty) {
-      cta = 'Add receiver details';
+      cta = 'Add receiver details'.tr;
     } else if (indianMobile(_receiverPhone.text) == null) {
-      cta = 'Enter a valid receiver mobile number';
+      cta = 'Enter a valid receiver mobile number'.tr;
     } else if (_itemType == null) {
-      cta = "Select what you're sending";
+      cta = "Select what you're sending".tr;
     } else if (_selectedVehicle == null || selFare == null) {
-      cta = 'Choose a vehicle';
+      cta = 'Choose a vehicle'.tr;
     } else {
-      cta = 'Book $_selectedVehicle · ₹$selFare';
+      cta = 'Book {vehicle} · ₹{fare}'.trf({'vehicle': _selectedVehicle, 'fare': selFare});
     }
     return Column(children: [
         Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
@@ -547,13 +585,13 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
           RouteInputBlock(rows: [
             RouteFieldRow(
               marker: RouteMarkerKind.pickup,
-              trailing: MapPickAction(tooltip: 'Pick pickup on map', onTap: () => _openMap(pickup: true)),
-              child: _locField('Collect from', _pickupCtrl, 'Add sender address', pickup: true),
+              trailing: MapPickAction(tooltip: 'Pick pickup on map'.tr, onTap: () => _openMap(pickup: true)),
+              child: _locField('Collect from'.tr, _pickupCtrl, 'Add sender address'.tr, pickup: true),
             ),
             RouteFieldRow(
               marker: RouteMarkerKind.drop,
-              trailing: MapPickAction(tooltip: 'Pick drop on map', onTap: () => _openMap(pickup: false)),
-              child: _locField('Deliver to', _dropCtrl, 'Add recipient address', pickup: false),
+              trailing: MapPickAction(tooltip: 'Pick drop on map'.tr, onTap: () => _openMap(pickup: false)),
+              child: _locField('Deliver to'.tr, _dropCtrl, 'Add recipient address'.tr, pickup: false),
             ),
           ]),
           ..._pickSug.map((s) => _sugTile(s, pickup: true)),
@@ -563,7 +601,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
           if (_pLat != null) ...[const SizedBox(height: 10), _contactRow(sender: true)],
           if (_dLat != null) ...[const SizedBox(height: 8), _contactRow(sender: false)],
 
-          const ServiceSection('What are you sending?'),
+          ServiceSection('What are you sending?'.tr),
           Wrap(spacing: 8, runSpacing: 8, children: _itemTypes.map(_chip).toList()),
           const SizedBox(height: 12),
           Container(
@@ -578,7 +616,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
                   maxLength: 60,
                   textCapitalization: TextCapitalization.sentences,
                   onChanged: (_) => setState(() {}),
-                  decoration: RideUi.bareInput(context, 'What is inside? e.g. laptop charger, keys')
+                  decoration: RideUi.bareInput(context, 'What is inside? e.g. laptop charger, keys'.tr)
                       .copyWith(counterText: ''),
                 ),
               ),
@@ -586,7 +624,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
           ),
 
           const SizedBox(height: 10),
-          Text('Max 20 kg · must fit in a backpack · no illegal, alcohol or restricted items',
+          Text('Max 20 kg · must fit in a backpack · no illegal, alcohol or restricted items'.tr,
             style: RideUi.caption(context, size: 12)),
           const SizedBox(height: 16),
 
@@ -596,23 +634,23 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
             icon: Icons.tune,
             children: [
               const SizedBox(height: 4),
-              const FieldLabel('Package size'),
+              FieldLabel('Package size'.tr),
               ChoiceSegment<String>(
                 options: const [ChoiceOption('S', 'S'), ChoiceOption('M', 'M'), ChoiceOption('L', 'L')],
                 selected: _packageSize,
                 onChanged: (s) => setState(() => _packageSize = s),
               ),
               const SizedBox(height: 12),
-              _toggleTile('Fragile', 'Handle with extra care', Icons.warning_amber, _isFragile, (v) => setState(() => _isFragile = v)),
+              _toggleTile('Fragile'.tr, 'Handle with extra care'.tr, Icons.warning_amber, _isFragile, (v) => setState(() => _isFragile = v)),
               const SizedBox(height: 8),
-              _toggleTile('COD', 'Receiver pays the amount below on delivery', Icons.payments_outlined, _cod, (v) => setState(() => _cod = v)),
-              if (_cod) ...[const SizedBox(height: 12), _field('COD amount ₹ (receiver pays)', 'COD amount in ₹', _codAmount, Icons.account_balance_wallet_outlined, num: true)],
+              _toggleTile('COD'.tr, 'Receiver pays the amount below on delivery'.tr, Icons.payments_outlined, _cod, (v) => setState(() => _cod = v)),
+              if (_cod) ...[const SizedBox(height: 12), _field('COD amount ₹ (receiver pays)'.tr, 'COD amount in ₹'.tr, _codAmount, Icons.account_balance_wallet_outlined, num: true)],
               const SizedBox(height: 12),
-              _field('Item value ₹ (for insurance)', 'Item value in ₹', _itemValue, Icons.shield_outlined, num: true),
+              _field('Item value ₹ (for insurance)'.tr, 'Item value in ₹'.tr, _itemValue, Icons.shield_outlined, num: true),
               const SizedBox(height: 4),
-              Text('Avoid sending high value & fragile items', style: RideUi.caption(context, size: 12)),
+              Text('Avoid sending high value & fragile items'.tr, style: RideUi.caption(context, size: 12)),
 
-              const ServiceSection('Parcel photos (proof)', subtitle: 'Photograph the parcel before handing it over'),
+              ServiceSection('Parcel photos (proof)'.tr, subtitle: 'Photograph the parcel before handing it over'.tr),
               SizedBox(height: 84, child: ListView(scrollDirection: Axis.horizontal, children: [
                 ..._photoUrls.map((u) => Container(width: 84, height: 84, margin: const EdgeInsets.only(right: 8),
                   decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), image: DecorationImage(image: NetworkImage(AppConfig.imageUrl(u)), fit: BoxFit.cover)))),
@@ -624,18 +662,18 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
                     : Column(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.add_a_photo_outlined, color: RideUi.ink(context), size: 24),
                         const SizedBox(height: 4),
-                        Text('Add photo', style: RideUi.caption(context, size: 11)),
+                        Text('Add photo'.tr, style: RideUi.caption(context, size: 11)),
                       ])),
                 )),
               ])),
 
-              const ServiceSection('Pickup time'),
+              ServiceSection('Pickup time'.tr),
               PickerPill(
                 icon: Icons.schedule,
-                label: _scheduledAt == null ? 'Deliver now' : 'Scheduled',
-                value: _scheduledAt == null ? 'Tap to schedule for later' : serviceDateTime(_scheduledAt!),
+                label: _scheduledAt == null ? 'Deliver now'.tr : 'Scheduled'.tr,
+                value: _scheduledAt == null ? 'Tap to schedule for later'.tr : serviceDateTime(_scheduledAt!),
                 placeholder: _scheduledAt == null,
-                trailingText: _scheduledAt == null ? 'Schedule' : null,
+                trailingText: _scheduledAt == null ? 'Schedule'.tr : null,
                 onClear: _scheduledAt != null ? () => setState(() => _scheduledAt = null) : null,
                 onTap: () async {
                   final d = await showDatePicker(context: context, initialDate: _scheduledAt ?? DateTime.now(), firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 30)));
@@ -651,13 +689,13 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
           // Vehicles and their real prices, once there is a route to price.
           if (_dLat == null)
             Padding(padding: const EdgeInsets.only(top: 20),
-              child: Text('Add a drop location to see vehicles and prices', style: RideUi.caption(context, size: 13)))
+              child: Text('Add a drop location to see vehicles and prices'.tr, style: RideUi.caption(context, size: 13)))
           else ...[
-            const ServiceSection('Choose vehicle'),
+            ServiceSection('Choose vehicle'.tr),
             if (_loading) const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
             else if (_error != null) NoticeRow(_error!, tone: NoticeTone.warning,
                 icon: _errorOffline ? Icons.wifi_off_rounded : Icons.info_outline, onRetry: _loadFares)
-            else if (_vehicles.isEmpty) _info('No delivery vehicles available here')
+            else if (_vehicles.isEmpty) _info('No delivery vehicles available here'.tr)
             else ..._vehicles.map(_vehicleCard),
           ],
         ])),
@@ -680,12 +718,12 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   /// schedule set there is never hidden behind a closed row.
   String _moreTitle() {
     final on = <String>[
-      if (_cod) 'COD',
-      if (_isFragile) 'Fragile',
-      if (_scheduledAt != null) 'Scheduled',
-      if (_photoUrls.isNotEmpty) '${_photoUrls.length} photo${_photoUrls.length == 1 ? '' : 's'}',
+      if (_cod) 'COD'.tr,
+      if (_isFragile) 'Fragile'.tr,
+      if (_scheduledAt != null) 'Scheduled'.tr,
+      if (_photoUrls.isNotEmpty) _photoUrls.length == 1 ? '1 photo'.tr : '{n} photos'.trf({'n': _photoUrls.length}),
     ];
-    return on.isEmpty ? 'More options' : 'More options · ${on.join(', ')}';
+    return on.isEmpty ? 'More options'.tr : 'More options · {list}'.trf({'list': on.join(', ')});
   }
 
   static String _kg(double kg) => kg == kg.roundToDouble() ? kg.toInt().toString() : kg.toString();
@@ -704,16 +742,16 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         Icon(sender ? Icons.person_outline : Icons.person_pin_circle_outlined, size: 20, color: RideUi.ink(context)),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(sender ? 'Sender' : (badPhone ? 'Receiver · check the mobile number' : complete ? 'Receiver' : 'Receiver · required'),
+          Text(sender ? 'Sender'.tr : (badPhone ? 'Receiver · check the mobile number'.tr : complete ? 'Receiver'.tr : 'Receiver · required'.tr),
             maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.caption(context, size: 12)),
-          Text(shown.isNotEmpty ? shown : (sender ? 'Add sender contact' : 'Add receiver contact'),
+          Text(shown.isNotEmpty ? shown : (sender ? 'Add sender contact'.tr : 'Add receiver contact'.tr),
             maxLines: 1, overflow: TextOverflow.ellipsis,
             style: shown.isNotEmpty
               ? RideUi.body(context, size: 14, weight: FontWeight.w700)
               : RideUi.body(context, size: 14, weight: FontWeight.w600).copyWith(color: RideUi.muted(context))),
         ])),
         const SizedBox(width: 8),
-        Text(complete ? 'Edit' : 'Add', style: RideUi.body(context, size: 12.5, weight: FontWeight.w800).copyWith(color: RideUi.accent(context))),
+        Text(complete ? 'Edit'.tr : 'Add'.tr, style: RideUi.body(context, size: 12.5, weight: FontWeight.w800).copyWith(color: RideUi.accent(context))),
       ]),
     );
   }
@@ -744,7 +782,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   void _showConfirm() {
     final v = _vehicles.firstWhere((x) => x['name'] == _selectedVehicle, orElse: () => {});
     final raw = (v['imageUrl'] as String?) ?? '';
-    final pay = _cod ? 'Cash' : (_paymentMode == 'online' ? 'Online' : (_paymentMode == 'wallet' ? 'Wallet' : 'Cash'));
+    final pay = _cod ? 'Cash'.tr : (_paymentMode == 'online' ? 'Online'.tr : (_paymentMode == 'wallet' ? 'Wallet'.tr : 'Cash'.tr));
     final codAmt = double.tryParse(_codAmount.text) ?? 0;
     showModalBottomSheet(context: context, isScrollControlled: true, backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -752,28 +790,28 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         padding: EdgeInsets.only(left: 16, right: 16, top: 10, bottom: 16 + MediaQuery.of(ctx).viewPadding.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SheetHandle(bottom: 14),
-          Text('Confirm parcel', style: RideUi.title(ctx, size: 22)),
+          Text('Confirm parcel'.tr, style: RideUi.title(ctx, size: 22)),
           const SizedBox(height: 14),
           SummaryVehicleTile(
             leading: VehicleThumb(networkUrl: raw.isEmpty ? '' : AppConfig.imageUrl(raw), fallbackIcon: Icons.local_shipping, size: 48),
             name: _selectedVehicle ?? '',
-            caption: _itemLabel ?? '',
+            caption: _itemShown(_itemLabel),
             price: '₹${v['fare'] ?? 0}',
           ),
           const SizedBox(height: 14),
           TripRouteSummary(pickup: _pickupCtrl.text, drop: _dropCtrl.text, fontSize: 13.5),
           const RideDivider(vertical: 12),
-          SummaryRow('From', '${_senderName.text} · ${_senderPhone.text}'),
-          SummaryRow('To', '${_receiverName.text} · ${_receiverPhone.text}'),
-          SummaryRow('Item', _itemLabel ?? ''),
-          if (_cod) SummaryRow('COD (receiver pays)', '₹${_kg(codAmt)}'),
-          if (_scheduledAt != null) SummaryRow('Pickup', serviceDateTime(_scheduledAt!)),
-          SummaryRow('Payment', pay),
+          SummaryRow('From'.tr, '${_senderName.text} · ${_senderPhone.text}'),
+          SummaryRow('To'.tr, '${_receiverName.text} · ${_receiverPhone.text}'),
+          SummaryRow('Item'.tr, _itemShown(_itemLabel)),
+          if (_cod) SummaryRow('COD (receiver pays)'.tr, '₹${_kg(codAmt)}'),
+          if (_scheduledAt != null) SummaryRow('Pickup'.tr, serviceDateTime(_scheduledAt!)),
+          SummaryRow('Payment'.tr, pay),
           const RideDivider(vertical: 6),
-          SummaryRow('Total', '₹${v['fare'] ?? 0}', bold: true),
+          SummaryRow('Total'.tr, '₹${v['fare'] ?? 0}', bold: true),
           const SizedBox(height: 16),
           PrimaryRideButton(
-            label: 'Confirm & Find Driver',
+            label: 'Confirm & Find Driver'.tr,
             onPressed: () { Navigator.pop(ctx); _confirmParcel(); },
           ),
         ])));
@@ -781,7 +819,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
 
   Widget _buildMapPicker() {
     return ServiceMapPicker(
-      title: _pickingPickup ? 'Pick pickup' : 'Pick drop',
+      title: _pickingPickup ? 'Pick pickup'.tr : 'Pick drop'.tr,
       forPickup: _pickingPickup,
       address: _mapAddr,
       onBack: () => setState(() => _showMap = false),
@@ -793,7 +831,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       map: ValueListenableBuilder<Set<Marker>>(
         // Only the map rebuilds as the vehicles glide.
         valueListenable: serviceFleetListenable,
-        builder: (_, fleet, _) => GoogleMap(initialCameraPosition: CameraPosition(target: _center, zoom: 14),
+        builder: (_, fleet, _) => GoogleMap(style: mapStyleFor(context), initialCameraPosition: CameraPosition(target: _center, zoom: 14),
         markers: fleet,
         onMapCreated: (c) => _mapCtrl = c, onCameraMove: (p) => _center = p.target,
         onCameraIdle: () async {
@@ -835,7 +873,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     subtitle: s['secondaryText']?.toString(),
     onTap: () => _pick(s, pickup: pickup));
 
-  Widget _chip(String t) => ServiceChip(label: t, icon: _itemIcons[t], selected: _itemType == t, onTap: () => setState(() => _itemType = t));
+  Widget _chip(String t) => ServiceChip(label: t.tr, icon: _itemIcons[t], selected: _itemType == t, onTap: () => setState(() => _itemType = t));
 
   Widget _field(String label, String hint, TextEditingController ctrl, IconData icon, {bool num = false, bool phone = false, VoidCallback? onChange}) => LabeledField(
     label: label, hint: hint, controller: ctrl, icon: icon,
@@ -851,7 +889,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       onTap: () => setState(() => _selectedVehicle = v['name'] as String?),
       leading: VehicleThumb(networkUrl: img, fallbackIcon: Icons.local_shipping),
       name: v['name']?.toString() ?? '',
-      subtitle: v['etaMin'] != null ? 'Pickup in ~${v['etaMin']} min' : null,
+      subtitle: v['etaMin'] != null ? 'Pickup in ~{n} min'.trf({'n': v['etaMin']}) : null,
       price: '₹${v['fare'] ?? 0}',
     );
   }
@@ -911,18 +949,18 @@ class _ParcelContactSheetState extends State<ParcelContactSheet> {
         padding: EdgeInsets.only(left: 16, right: 16, top: 10, bottom: 16 + mq.viewPadding.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SheetHandle(bottom: 14),
-          Text(sender ? 'Sender contact' : 'Receiver contact', style: RideUi.title(context, size: 20)),
+          Text(sender ? 'Sender contact'.tr : 'Receiver contact'.tr, style: RideUi.title(context, size: 20)),
           const SizedBox(height: 4),
-          Text(sender ? 'The driver collects the parcel from this person' : 'The driver hands the parcel to this person',
+          Text(sender ? 'The driver collects the parcel from this person'.tr : 'The driver hands the parcel to this person'.tr,
             style: RideUi.caption(context, size: 13)),
           const SizedBox(height: 16),
-          LabeledField(label: 'Name', hint: sender ? 'Sender name' : 'Receiver name', controller: widget.name,
+          LabeledField(label: 'Name'.tr, hint: sender ? 'Sender name'.tr : 'Receiver name'.tr, controller: widget.name,
             icon: Icons.person_outline, focusNode: _nameFocus, autofocus: widget.name.text.isEmpty,
             textInputAction: TextInputAction.next,
             onSubmitted: (_) => _phoneFocus.requestFocus(),
             onChanged: (_) => widget.onChanged()),
           const SizedBox(height: 12),
-          LabeledField(label: 'Phone', hint: sender ? 'Sender phone' : 'Receiver phone', controller: widget.phone,
+          LabeledField(label: 'Phone'.tr, hint: sender ? 'Sender phone'.tr : 'Receiver phone'.tr, controller: widget.phone,
             icon: Icons.phone_outlined, keyboardType: TextInputType.phone, focusNode: _phoneFocus,
             autofocus: widget.name.text.isNotEmpty && widget.phone.text.isEmpty,
             textInputAction: TextInputAction.done,
@@ -933,12 +971,12 @@ class _ParcelContactSheetState extends State<ParcelContactSheet> {
           if (!sender && widget.phone.text.trim().isNotEmpty && indianMobile(widget.phone.text) == null)
             Padding(
               padding: const EdgeInsets.only(top: 6, left: 4),
-              child: Text('Enter a valid 10-digit mobile number',
+              child: Text('Enter a valid 10-digit mobile number'.tr,
                   key: const ValueKey('receiver-phone-error'),
                   style: RideUi.caption(context, size: 12.5).copyWith(color: Theme.of(context).colorScheme.error)),
             ),
           const SizedBox(height: 16),
-          PrimaryRideButton(label: 'Done', onPressed: () => Navigator.pop(context)),
+          PrimaryRideButton(label: 'Done'.tr, onPressed: () => Navigator.pop(context)),
         ]),
       ),
     );
