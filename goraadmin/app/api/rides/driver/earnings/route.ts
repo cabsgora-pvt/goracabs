@@ -6,6 +6,7 @@ import Driver from '@/models/Driver'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import mongoose from 'mongoose'
+import { DRIVER_RIDE_FIELDS } from '@/lib/driver-ride-fields'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -82,6 +83,64 @@ async function istBreakdown(driverId: string, now: Date) {
   return { timezone: 'Asia/Kolkata', today, week: rounded(week), month: months[months.length - 1], days, months }
 }
 
+// ── Additive (driver app 1.5.3): any IST day range with its rides ──
+// ?from=YYYY-MM-DD&to=YYYY-MM-DD (inclusive, at most RANGE_MAX_DAYS) →
+// range: { from, to, totals, days[], rides[], ridesTruncated }. Completed
+// rides count on the IST day of completedAt (the same rule as `breakdown`);
+// `rides` is newest first, at most RANGE_MAX_RIDES, with the ride-detail
+// fields (lib/driver-ride-fields).
+const RANGE_MAX_DAYS = 366
+const RANGE_MAX_RIDES = 300
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+function rangeOf(fromS: string | null, toS: string | null, now: Date): { from: string; to: string } | { error: string } | null {
+  if (!fromS && !toS) return null
+  const to = toS || istDay(now)
+  const from = fromS || to
+  if (!DAY_RE.test(from) || !DAY_RE.test(to) || !Number.isFinite(Date.parse(from)) || !Number.isFinite(Date.parse(to))) {
+    return { error: 'Dates must look like 2026-11-27' }
+  }
+  if (from > to) return { error: 'The start date is after the end date' }
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1
+  if (days > RANGE_MAX_DAYS) return { error: `Pick at most ${RANGE_MAX_DAYS} days` }
+  return { from, to }
+}
+
+async function istRange(driverId: string, from: string, to: string) {
+  const start = new Date(Date.parse(from + 'T00:00:00Z') - IST_MS)
+  const end = new Date(Date.parse(to + 'T00:00:00Z') + 86400000 - IST_MS)
+  const match = { driverId: new mongoose.Types.ObjectId(driverId), status: 'completed', completedAt: { $gte: start, $lt: end } }
+  const rows: any[] = await Ride.aggregate([
+    { $match: match },
+    { $group: {
+      _id: { $dateToString: { format: '%Y-%m-%d', date: '$completedAt', timezone: '+05:30' } },
+      earning: { $sum: { $ifNull: ['$driverEarning', 0] } },
+      rides: { $sum: 1 },
+      cash: { $sum: { $cond: [{ $eq: ['$paymentMode', 'cash'] }, { $ifNull: ['$driverEarning', 0] }, 0] } },
+      online: { $sum: { $cond: [{ $ne: ['$paymentMode', 'cash'] }, { $ifNull: ['$driverEarning', 0] }, 0] } },
+      commission: { $sum: { $ifNull: ['$commissionAmount', 0] } },
+      tips: { $sum: { $ifNull: ['$tip', 0] } },
+      distanceKm: { $sum: { $ifNull: ['$distance', 0] } },
+      durationMin: { $sum: { $ifNull: ['$duration', 0] } },
+    } },
+  ])
+  const byDay = new Map<string, Bucket>()
+  for (const r of rows) { const { _id, ...b } = r; byDay.set(String(_id), { ...emptyBucket(), ...b }) }
+  const totals = emptyBucket()
+  const days: any[] = []
+  for (let t = Date.parse(from + 'T00:00:00Z'); t <= Date.parse(to + 'T00:00:00Z'); t += 86400000) {
+    const d = new Date(t).toISOString().slice(0, 10)
+    const b = byDay.get(d) || emptyBucket()
+    addInto(totals, b)
+    days.push({ date: d, ...rounded(b) })
+  }
+  const list: any[] = await Ride.find(match).sort({ completedAt: -1 }).limit(RANGE_MAX_RIDES + 1)
+    .select(DRIVER_RIDE_FIELDS).lean()
+  const ridesTruncated = list.length > RANGE_MAX_RIDES
+  const rides = list.slice(0, RANGE_MAX_RIDES).map(({ riderId, ...r }) => r)
+  return { from, to, timezone: 'Asia/Kolkata', totals: rounded(totals), days, rides, ridesTruncated }
+}
+
 // GET /api/rides/driver/earnings?date=YYYY-MM-DD
 // Returns the 7-day daily breakdown ending at `date` (default today) + overall summary.
 export async function GET(req: NextRequest) {
@@ -91,6 +150,8 @@ export async function GET(req: NextRequest) {
     await connectDB()
 
     const now = new Date()
+    const range = rangeOf(req.nextUrl.searchParams.get('from'), req.nextUrl.searchParams.get('to'), now)
+    if (range && 'error' in range) return withCors({ error: range.error, code: 'BAD_RANGE' }, 400)
     const dateParam = req.nextUrl.searchParams.get('date')
     const end = dateParam ? new Date(dateParam) : now
     const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate())
@@ -142,8 +203,12 @@ export async function GET(req: NextRequest) {
     let breakdown: any = null
     try { breakdown = await istBreakdown(String(payload.id), now) } catch (e) { console.error('[earnings] breakdown failed', e) }
 
+    let rangeOut: any = null
+    if (range) rangeOut = await istRange(String(payload.id), range.from, range.to)
+
     return withCors({
       ...(breakdown ? { breakdown } : {}),
+      ...(rangeOut ? { range: rangeOut } : {}),
       daily,
       summary: {
         today: `₹ ${Math.round(today)}`,

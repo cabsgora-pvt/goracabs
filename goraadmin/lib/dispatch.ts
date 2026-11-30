@@ -225,8 +225,29 @@ const OPT_IN: Record<string, { accepts: string; allow: string }> = {
  *  non-taxi service, the driver's own accepts* opt-in. Also used by the
  *  rider map (nearby-drivers) so it shows only drivers who could take it. */
 export function serviceOptInFilter(service: any): Record<string, any> {
-  const o = OPT_IN[String(service || 'taxi')]
-  return o ? { [o.accepts]: true, [o.allow]: { $ne: false } } : { allowTaxi: { $ne: false } }
+  const key = serviceKeyOf(service)
+  const o = OPT_IN[key]
+  // Single-choice drivers (activeService set) take only that service; unset
+  // (apps before 1.5.3) keeps the older rule. $in with null also matches a
+  // missing field.
+  const one = { activeService: { $in: [null, key] } }
+  return o ? { [o.accepts]: true, [o.allow]: { $ne: false }, ...one } : { allowTaxi: { $ne: false }, ...one }
+}
+
+/** The services a driver can pick as their one active service. */
+export const ACTIVE_SERVICES = ['taxi', 'rental', 'outstation', 'hire_driver', 'delivery'] as const
+
+/** A ride's service as one of ACTIVE_SERVICES (anything else is a taxi ride). */
+export function serviceKeyOf(service: any): string {
+  const s = String(service || 'taxi')
+  return OPT_IN[s] ? s : 'taxi'
+}
+
+/** Whether a single-choice driver's one service lets them take this ride
+ *  (always true for a driver without one — the older multi-service rule). */
+export function activeServiceAllows(driver: any, service: any): boolean {
+  const a = driver?.activeService
+  return !a || a === serviceKeyOf(service)
 }
 
 export function driverFilterFor(ride: any): Record<string, any> {
@@ -350,6 +371,9 @@ export async function driverEligibleFor(
     if (driver[o.accepts] !== true) return { status: 403, code: 'SERVICE_NOT_ENABLED', error: 'Turn this service on in Preferences to take it' }
   } else if (driver.allowTaxi === false) {
     return { status: 403, code: 'SERVICE_NOT_ALLOWED', error: 'You are not allowed to take this service' }
+  }
+  if (!activeServiceAllows(driver, ride.service)) {
+    return { status: 403, code: 'SERVICE_NOT_ENABLED', error: 'Switch to this service in Ride preferences to take it' }
   }
   const hasFix = driver.currentLat != null && driver.currentLng != null && ride.pickupLat != null && ride.pickupLng != null
   const pickupKm = hasFix ? crowKm({ lat: driver.currentLat, lng: driver.currentLng }, { lat: ride.pickupLat, lng: ride.pickupLng }) : null

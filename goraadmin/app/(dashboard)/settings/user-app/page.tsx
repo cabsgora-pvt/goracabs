@@ -1,8 +1,9 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_SERVICE_TILES, SERVICE_TILE_LABEL_MAX, isTileImageUrl } from '@/lib/service-tiles'
 
 type Cfg = any
-const TABS = ['Banners', 'Offers', 'Coupons', 'Places', 'FAQs', 'Why Choose Us', 'Support', 'Referral', 'App Version'] as const
+const TABS = ['Banners', 'Offers', 'Coupons', 'Places', 'FAQs', 'Why Choose Us', 'Home Service Tiles', 'Support', 'Referral', 'App Version'] as const
 
 export default function UserAppSettings() {
   const [cfg, setCfg] = useState<Cfg | null>(null)
@@ -44,7 +45,7 @@ export default function UserAppSettings() {
           <p className="text-sm text-gray-500">Manage everything the user app shows — banners, offers, coupons, FAQs and more.</p>
         </div>
         <div className="flex items-center gap-3">
-          {msg && <span className="text-sm font-semibold text-green-600">{msg}</span>}
+          {msg && <span className={`text-sm font-semibold ${msg.startsWith('Saved') ? 'text-green-600' : 'text-red-600'}`}>{msg}</span>}
           <button type="button" onClick={save} disabled={saving} className="bg-[#405189] text-white px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">{saving ? 'Saving…' : 'Save All'}</button>
         </div>
       </div>
@@ -160,6 +161,11 @@ export default function UserAppSettings() {
         </Section>
       )}
 
+      {/* HOME SERVICE TILES */}
+      {tab === 'Home Service Tiles' && (
+        <HomeServiceTiles value={arr('services')} onChange={v => setCfg({ ...cfg, services: v })} />
+      )}
+
       {/* SUPPORT */}
       {tab === 'Support' && (
         <div className="bg-white border rounded-xl p-4 space-y-3 max-w-md">
@@ -214,4 +220,93 @@ function Card({ children, onDel }: { children: React.ReactNode; onDel: () => voi
 }
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <div><label className="block text-xs font-medium text-gray-600 mb-1">{label}</label>{children}</div>
+}
+
+// ── Home service tiles ──────────────────────────────────────────────────────
+// The 8 tiles on the rider app's home grid. A tile left at its default (no
+// label, no image, shown) keeps the app's bundled label / artwork; when every
+// tile is at its default the list is saved empty and the app uses its own.
+type Tile = { key: string; label: string; imageUrl: string; active: boolean }
+const blankTile = (key: string): Tile => ({ key, label: '', imageUrl: '', active: true })
+const isDefaultTile = (t: Tile) => !t.label && !t.imageUrl && t.active !== false
+
+function HomeServiceTiles({ value, onChange }: { value: any[]; onChange: (v: Tile[]) => void }) {
+  const [uploading, setUploading] = useState<string | null>(null)
+  const [err, setErr] = useState('')
+  const fileRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const stored = new Map<string, Tile>((value || []).filter(t => t && t.key).map((t: any) => [t.key, {
+    key: t.key, label: t.label || '', imageUrl: t.imageUrl || '', active: t.active !== false,
+  }]))
+  const tiles: Tile[] = DEFAULT_SERVICE_TILES.map(d => stored.get(d.key) || blankTile(d.key))
+  const commit = (next: Tile[]) => onChange(next.every(isDefaultTile) ? [] : next)
+  const update = (key: string, patch: Partial<Tile>) => commit(tiles.map(t => t.key === key ? { ...t, ...patch } : t))
+
+  async function upload(key: string, file: File) {
+    setErr('')
+    if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) { setErr('Use a PNG, JPG or WebP image'); return }
+    setUploading(key)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const r = await fetch('/api/upload', { method: 'POST', body: fd }).then(r => r.json()).catch(() => ({}))
+      if (r?.url && isTileImageUrl(String(r.url))) update(key, { imageUrl: String(r.url) })
+      else setErr(r?.error || 'Upload failed')
+    } finally {
+      setUploading(null)
+      const el = fileRefs.current[key]; if (el) el.value = ''
+    }
+  }
+
+  const inp = 'w-full border border-gray-300 rounded px-2 py-1.5 text-sm'
+  return (
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs text-gray-500">The service tiles on the rider app&apos;s home screen. Change a tile&apos;s picture or name, or hide it. Leave a tile at its default to keep the app&apos;s own artwork and name. Click <b>Save All</b> to publish.</p>
+        <button type="button" onClick={() => onChange([])} disabled={!value?.length}
+          className="flex-shrink-0 text-xs font-semibold text-[#405189] border border-[#405189] rounded-lg px-3 py-1.5 disabled:opacity-40">Reset all tiles</button>
+      </div>
+      {err && <p className="text-sm font-semibold text-red-600">{err}</p>}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {tiles.map(t => {
+          const d = DEFAULT_SERVICE_TILES.find(x => x.key === t.key)!
+          const img = t.imageUrl || d.defaultImage
+          const hidden = t.active === false
+          return (
+            <div key={t.key} data-tile={t.key} className={`bg-white border rounded-xl p-3 space-y-2 ${hidden ? 'opacity-60' : ''}`}>
+              <div className="flex items-center gap-3">
+                <div className="w-20 h-16 rounded-lg bg-gray-100 flex items-center justify-center overflow-hidden flex-shrink-0">
+                  {img
+                    ? <img src={img} alt={`${d.label} tile`} className="max-w-full max-h-full object-contain" />
+                    : <span className="text-[10px] text-gray-400 text-center px-1">App icon</span>}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold truncate">{t.label || d.label}</div>
+                  <div className="text-[11px] text-gray-500">{t.key}{t.imageUrl ? ' · custom image' : ' · default image'}{hidden ? ' · hidden' : ''}</div>
+                </div>
+              </div>
+              <Field label={`Label (max ${SERVICE_TILE_LABEL_MAX})`}>
+                <input className={inp} title={`${d.label} label`} placeholder={d.label} maxLength={SERVICE_TILE_LABEL_MAX}
+                  value={t.label} onChange={e => update(t.key, { label: e.target.value })} />
+              </Field>
+              <div className="flex flex-wrap items-center gap-2">
+                <input ref={el => { fileRefs.current[t.key] = el }} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden"
+                  title={`Upload ${d.label} image`} aria-label={`Upload ${d.label} image`}
+                  onChange={e => { const f = e.target.files?.[0]; if (f) upload(t.key, f) }} />
+                <button type="button" onClick={() => fileRefs.current[t.key]?.click()} disabled={uploading === t.key}
+                  className="text-xs font-semibold border border-gray-300 rounded-lg px-3 py-1.5 hover:bg-gray-50 disabled:opacity-60">
+                  {uploading === t.key ? 'Uploading…' : 'Upload image'}
+                </button>
+                <label className="text-xs flex items-center gap-1">
+                  <input type="checkbox" checked={!hidden} onChange={e => update(t.key, { active: e.target.checked })} /> Show
+                </label>
+                <button type="button" onClick={() => update(t.key, blankTile(t.key))} disabled={isDefaultTile(t)}
+                  className="ml-auto text-xs font-semibold text-red-500 disabled:opacity-30">Reset to default</button>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <p className="text-[11px] text-gray-400">PNG / WebP with a transparent background looks best (about 368×300 px).</p>
+    </div>
+  )
 }

@@ -5,7 +5,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
 import { rateLimitAsync } from '@/lib/rate-limit'
 import PopularPlacesCache from '@/models/PopularPlacesCache'
-import { POPULAR, cellOf, distanceKm, fetchPopular } from '@/lib/popular-places'
+import { POPULAR, cellOf, distanceKm, fetchPopular, isMallLike } from '@/lib/popular-places'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -15,8 +15,9 @@ const inflight = new Map<string, Promise<any>>()
 
 // GET /api/places/popular?lat&lng → { places: [{ id, name, category, type,
 //   address, lat, lng, rating, ratings, photoUrl, distanceKm }], cached }
-// Rider home "Popular places near you": stations, airport, bus stand, malls and
-// tourist spots around the rider, nearest of the popular ones first.
+// Rider home "Popular places near you": stations, airport, bus stand and
+// tourist spots around the rider, nearest of the popular ones first. Never
+// malls — also not from a cell cached before they were dropped.
 // Public (shown before sign-in too), rate-limited, served from a per-cell
 // cache — Google is called only when a cell is new or older than a week.
 export async function GET(req: NextRequest) {
@@ -65,6 +66,7 @@ export async function GET(req: NextRequest) {
     }
 
     const out = places
+      .filter((p: any) => !isMallLike(p))
       .map((p: any) => ({ ...p, distanceKm: Math.round(distanceKm(lat, lng, p.lat, p.lng) * 10) / 10 }))
       // The cell is ~11 km wide, so allow its reach plus that.
       .filter((p: any) => p.distanceKm <= reachKm + 15)

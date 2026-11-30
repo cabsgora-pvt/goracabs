@@ -10,6 +10,23 @@ const DocumentSchema = new Schema({
   expiryDate: String,    // insurance expiry (yyyy-MM-dd)
   uploadedAt: Date,
 })
+// One of the driver's vehicles (My vehicles in the driver app, lib/driver-vehicles).
+// Dispatch never reads this list: the ACTIVE vehicle is copied into the flat
+// fields below (selectedVehicleTypeId/Name, vehicleType, vehicleNumber,
+// vehicleRegistrationNumber, vehicleModel, vehicleYear) whenever it changes.
+// No admin approval: a vehicle that passes the tier rules and the duplicate
+// check can be made active straight away.
+const DriverVehicleSchema = new Schema({
+  vehicleTypeId: String,
+  vehicleTypeName: String,
+  model: String,
+  year: { type: Number, default: null },
+  // Normalised (lib/driver-vehicles normalisePlate): upper-case A-Z / 0-9 only.
+  registrationNumber: String,
+  addedAt: { type: Date, default: Date.now },
+  // 'registration' = the vehicle from sign-up (moved here lazily), 'app' = added later.
+  source: { type: String, enum: ['registration', 'app'], default: 'app' },
+})
 const DriverSchema = new Schema({
   name: String,
   phone: { type: String, unique: true },
@@ -84,6 +101,13 @@ const DriverSchema = new Schema({
   acceptsHireDriver: { type: Boolean, default: false },
   // Driver opts in to receive parcel/delivery requests
   acceptsDelivery: { type: Boolean, default: false },
+  // The ONE service the driver takes right now (driver app 1.5.3+, Trip
+  // preferences is single-choice): only rides of this service are offered
+  // and accepted (lib/dispatch serviceOptInFilter / driverEligibleFor, the
+  // pending feed). Unset = the older rule: taxi (when allowed) plus every
+  // accepts* service — what apps before 1.5.3 still get; a save from such an
+  // app (accepts* without activeService) unsets it again.
+  activeService: { type: String, enum: ['taxi', 'rental', 'outstation', 'hire_driver', 'delivery'], default: undefined },
   // Admin gates which services a driver is ALLOWED to enable. If false, the
   // option is hidden in the driver's Preferences and forced off.
   allowTaxi: { type: Boolean, default: true },
@@ -132,6 +156,9 @@ const DriverSchema = new Schema({
   subscriptionWalletBoughtAt: Date,
   subscriptionWalletPlanId: String,
   subscriptionCommissionPercent: { type: Number, default: 0 }, // commission while subscribed (usually 0)
+  // The services the pass applies to, copied from the plan at purchase
+  // (lib/commission passCoversService). Empty / missing = every service.
+  subscriptionServices: { type: [String], default: undefined },
   documents: [DocumentSchema],
   fcmToken: String,
   currentLat: Number,
@@ -148,6 +175,15 @@ const DriverSchema = new Schema({
   selectedVehicleTypeId: String,
   selectedVehicleTypeName: String,
   vehicleRegistrationNumber: String,
+  // ── My vehicles (lib/driver-vehicles) ──
+  // Unset on drivers from before this list existed: their single vehicle is
+  // moved into vehicles[0] the first time the list is read.
+  vehicles: { type: [DriverVehicleSchema], default: undefined },
+  activeVehicleId: { type: String, default: null },
+  // Another account tried to add one of this driver's plates (last 10), and
+  // when the driver last dismissed those alerts in the app.
+  vehicleClaimAttempts: { type: [{ registrationNumber: String, at: Date, _id: false }], default: undefined },
+  vehicleAlertsSeenAt: Date,
   bankDetails: {
     accountHolderName: String,
     bankName: String,
@@ -179,5 +215,7 @@ DriverSchema.index({ zoneId: 1 })
 DriverSchema.index({ status: 1, createdAt: -1 })
 // Nearby-driver map (rides/nearby-drivers): online + approved + fresh fix.
 DriverSchema.index({ isOnline: 1, status: 1, locationUpdatedAt: -1 })
+// "Is this plate on another account?" (lib/driver-vehicles findPlateOwner).
+DriverSchema.index({ 'vehicles.registrationNumber': 1 })
 if (process.env.NODE_ENV !== 'production' && mongoose.models.Driver) mongoose.deleteModel('Driver')
 export default mongoose.models.Driver || mongoose.model('Driver', DriverSchema)

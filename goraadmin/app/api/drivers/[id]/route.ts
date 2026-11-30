@@ -15,6 +15,7 @@ import Zone from '@/models/Zone'
 import mongoose from 'mongoose'
 import { loadVehicleTypeLookup, vehicleCheckOf } from '@/lib/vehicle-check'
 import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
+import { ensureVehicles, vehiclesView, syncActiveFromFlat } from '@/lib/driver-vehicles'
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -27,7 +28,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const withdrawals = await Withdrawal.find({ driverId: params.id }).sort({ createdAt: -1 }).limit(10).lean()
     // Does the vehicle meet its type's rules (model year, models, rating)? Advisory.
     const vehicleCheck = vehicleCheckOf(await loadVehicleTypeLookup(), driver)
-    return NextResponse.json({ driver, recentRides, subscriptions, withdrawals, vehicleCheck })
+    // The driver's vehicles (My vehicles); an older single vehicle is moved into the list here.
+    const { vehicles } = await vehiclesView(await ensureVehicles(driver))
+    return NextResponse.json({ driver, recentRides, subscriptions, withdrawals, vehicleCheck, vehicles })
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
@@ -115,6 +118,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     }
     const driver = await Driver.findOneAndUpdate({ _id: params.id, status: { $ne: 'deleted' } }, update, { new: true, runValidators: true }).select('-faceSignature').lean()
     if (!driver) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
+    // Vehicle fields edited here: the active vehicle in the driver's list follows.
+    if (['selectedVehicleTypeName', 'vehicleModel', 'vehicleYear', 'vehicleNumber', 'selectedVehicleTypeId'].some(k => k in body)) {
+      await syncActiveFromFlat(driver)
+    }
     // Blocking ends the driver's open sessions (tokenVersion).
     if (body.status === 'blocked' && prev.status !== 'blocked') await bumpTokenVersion('driver', params.id)
     // Lower-tier rides switched on/off changes which rides the driver is offered.

@@ -37,16 +37,39 @@ export function hasActiveSubscription(driver: any, now = Date.now()): boolean {
     && new Date(driver.subscriptionExpiresAt).getTime() > now)
 }
 
+/** Every service a Captain Pass can be limited to (admin → Driver app → plans). */
+export const PASS_SERVICES = ['taxi', 'rental', 'outstation', 'delivery', 'hire_driver']
+
+/** The services a plan applies to, cleaned; [] = all services. */
+export function passServicesOf(plan: any): string[] {
+  const list: string[] = Array.isArray(plan?.services) ? plan.services.map((s: any) => String(s)) : []
+  return Array.from(new Set(list.filter(s => PASS_SERVICES.includes(s))))
+}
+
 /**
- * Whether the driver's subscription covers this ride. It must be active now AND
- * have started no later than the moment the driver accepted the ride — so a
- * 1-day pass bought half-way through a big trip does not wipe its commission.
- * Renewals keep subscriptionStartedAt (subscription/buy only resets it on a
- * fresh purchase), so a continuously subscribed driver is unaffected. Rides
- * with no acceptedAt (legacy) or drivers with no start date keep the old rule.
+ * Whether the driver's pass applies to this ride's service. The plan's
+ * services are copied onto the driver at purchase (subscriptionServices); none
+ * listed — or a pass bought before services were enforced — covers every
+ * service, as the admin's "Applies to services (none = all)" says.
+ */
+export function passCoversService(driver: any, ride: any): boolean {
+  const list = Array.isArray(driver?.subscriptionServices) ? driver.subscriptionServices.map((s: any) => String(s)) : []
+  if (!list.length) return true
+  return list.includes(String(ride?.service || 'taxi'))
+}
+
+/**
+ * Whether the driver's subscription covers this ride. It must be active now,
+ * apply to the ride's service, AND have started no later than the moment the
+ * driver accepted the ride — so a 1-day pass bought half-way through a big
+ * trip does not wipe its commission. Renewals keep subscriptionStartedAt
+ * (subscription/buy only resets it on a fresh purchase), so a continuously
+ * subscribed driver is unaffected. Rides with no acceptedAt (legacy) or
+ * drivers with no start date keep the old rule.
  */
 export function subscriptionCoversRide(driver: any, ride: any, now = Date.now()): boolean {
   if (!hasActiveSubscription(driver, now)) return false
+  if (!passCoversService(driver, ride)) return false
   const accepted = ride?.acceptedAt ? new Date(ride.acceptedAt).getTime() : NaN
   const started = driver?.subscriptionStartedAt ? new Date(driver.subscriptionStartedAt).getTime() : NaN
   if (Number.isFinite(accepted) && Number.isFinite(started) && started > accepted) return false

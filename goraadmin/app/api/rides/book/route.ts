@@ -18,7 +18,7 @@ import { quoteRental, type RentalQuote } from '@/lib/rental-pricing'
 import { evaluatePromo, redeemPromo, releasePromo, type PromoResult } from '@/lib/promo'
 import { verifyQuote, quoteCell, ENFORCE_QUOTES, stopsKey, weightKey, hireHours } from '@/lib/quote'
 import { requireRider, requireActiveRider } from '@/lib/auth'
-import { newRideOtp } from '@/lib/ride-otp'
+import { newRideOtp, ensureRidePin } from '@/lib/ride-otp'
 import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
 import { notStaleReviewFilter } from '@/lib/ride-view'
@@ -155,9 +155,14 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       }
     }
 
-    // Generate ride OTP (collection OTP for delivery)
-    const otp = newRideOtp()
-    // Delivery gets a second OTP for receiver handover
+    // The start OTP (a parcel's collection OTP) is the rider's permanent ride
+    // PIN, the same for every ride and service they book (Rapido-style). It
+    // used to be a fresh code per ride, so riders never knew which to read out.
+    // Made now if this rider has none yet. The attempt limits (lib/ride-otp)
+    // are per ride, as before.
+    const otp = (await ensureRidePin(riderId)) || newRideOtp()
+    // A parcel's receiver handover OTP stays a fresh code per ride: it is
+    // shared with whoever receives it.
     const dropOtp = newRideOtp()
 
     const service = b.service || 'taxi'

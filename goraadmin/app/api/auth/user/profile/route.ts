@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
 import { requireRider, refreshAfterOf } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { ensureRidePin } from '@/lib/ride-otp'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -23,6 +24,10 @@ export async function GET(req: NextRequest) {
     if ((payload.tv ?? 0) !== tv) return withCors({ error: 'Your session has ended. Please sign in again.', code: 'SESSION_REVOKED' }, 401)
     delete (user as any).walletRechargeRefs
     delete (user as any).tokenVersion
+    // The rider's permanent ride PIN — the start OTP of every ride they book —
+    // so the app can show "Your ride PIN" before a ride exists. Made now if
+    // this account has none yet.
+    ;(user as any).ridePin = (await ensureRidePin((user as any)._id).catch(() => null)) || undefined
     const hold = holdOf(user)
     ;(user as any).hold = hold.held ? { kind: hold.kind, reason: hold.reason, message: holdMessage(hold) } : null
 

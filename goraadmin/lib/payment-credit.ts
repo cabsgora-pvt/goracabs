@@ -23,7 +23,7 @@ import Transaction from '@/models/Transaction'
 import SubscriptionPlan from '@/models/SubscriptionPlan'
 import DriverSubscription from '@/models/DriverSubscription'
 import { settleOnlinePayment, refundRidePayment } from './settlement'
-import { franchiseShareFor } from './commission'
+import { franchiseShareFor, passServicesOf } from './commission'
 
 export type Applied = { status: number; body: any }
 
@@ -181,6 +181,8 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
       subscriptionPlanName: plan.name,
       subscriptionExpiresAt: expiresAt,
       subscriptionCommissionPercent: Number(plan.commissionPercentWhileActive) || 0,
+      // Which services the pass's commission applies to ([] = all).
+      subscriptionServices: passServicesOf(plan),
     }
     if (!extending) set.subscriptionStartedAt = now
     const update: any = { $set: set, $push: { walletRechargeRefs: claimKey } }
@@ -226,13 +228,15 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
   const sub = await DriverSubscription.create({
     driverId, planId: plan._id, planName: plan.name, price,
     durationDays: plan.durationDays, commissionPercentWhileActive: updated.subscriptionCommissionPercent,
+    services: passServicesOf(plan),
     startedAt: now, expiresAt, status: 'active',
     zoneId: updated.zoneId || null, paidVia: paidViaGateway ? 'razorpay' : 'wallet', franchiseShare,
   })
   if (!paidViaGateway) {
     await Transaction.create({
       driverId, type: 'subscription', amount: -price,
-      description: `Subscription: ${plan.name} (${plan.durationDays} days)`,
+      // Shown in the driver app wallet: the pass is called "Captain Pass" there.
+      description: `Captain Pass: ${plan.name} (${plan.durationDays} days)`,
       balanceAfter: updated.walletBalance,
     })
   }

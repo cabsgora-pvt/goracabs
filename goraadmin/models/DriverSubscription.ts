@@ -8,6 +8,8 @@ const DriverSubscriptionSchema = new Schema({
   price: Number,
   durationDays: Number,
   commissionPercentWhileActive: { type: Number, default: 0 },
+  // The services this pass applied to ([] = all), as the plan had them.
+  services: { type: [String], default: [] },
   startedAt: Date,
   expiresAt: Date,
   status: { type: String, enum: ['active', 'expired', 'cancelled'], default: 'active' },

@@ -31,6 +31,12 @@ const FaqSchema = new Schema({ q: String, a: String }, { _id: false })
 
 const WhyUsSchema = new Schema({ icon: String, title: String, desc: String }, { _id: false })
 
+// One rider home service tile (lib/service-tiles: keys, validation). Empty
+// list = the app keeps its bundled tiles; imageUrl '' = the bundled image.
+const ServiceTileSchema = new Schema({
+  key: String, label: String, imageUrl: String, active: { type: Boolean, default: true },
+}, { _id: false })
+
 const AppConfigSchema = new Schema({
   app: { type: String, enum: ['user', 'driver'], default: 'user', unique: true },
   banners: { type: [BannerSchema], default: [] },
@@ -39,6 +45,7 @@ const AppConfigSchema = new Schema({
   places: { type: [PlaceSchema], default: [] },
   faqs: { type: [FaqSchema], default: [] },
   whyChooseUs: { type: [WhyUsSchema], default: [] },
+  services: { type: [ServiceTileSchema], default: [] },
   support: {
     phone: { type: String, default: '' },
     email: { type: String, default: '' },
@@ -59,4 +66,7 @@ const AppConfigSchema = new Schema({
   },
 }, { timestamps: true })
 
+// Dev hot reload re-runs this file with a changed schema while mongoose keeps
+// the old model (which would silently drop new fields such as `services`).
+if (process.env.NODE_ENV !== 'production' && mongoose.models.AppConfig) mongoose.deleteModel('AppConfig')
 export default mongoose.models.AppConfig || mongoose.model('AppConfig', AppConfigSchema)

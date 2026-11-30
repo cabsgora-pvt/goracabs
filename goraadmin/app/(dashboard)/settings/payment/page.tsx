@@ -206,7 +206,7 @@ export default function PaymentSettingsPage() {
                   </div>
                 ))}
                 <div className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-900">
-                  Commission is set per zone, vehicle and service in <Link href="/zones" className="underline font-semibold">Zones → Pricing</Link>. A driver on a subscription pays the plan&apos;s rate (Settings → Driver App).
+                  Commission is set per zone, vehicle and service in <Link href="/zones" className="underline font-semibold">Zones → Pricing</Link>. A driver on a Captain Pass pays the plan&apos;s rate (Settings → Driver App).
                 </div>
               </>
             )}

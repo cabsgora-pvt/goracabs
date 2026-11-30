@@ -9,12 +9,30 @@ import { pushToUserAsync } from '@/lib/push'
 import Driver from '@/models/Driver'
 import { distanceKm } from '@/lib/geo'
 
-const ARRIVE_MAX_KM = 1
+/** The driver may mark "arrived" only this close to the pickup (metres). */
+const ARRIVE_MAX_M = 100
+/** A driver location ping younger than this counts as where they are now. */
 const ARRIVE_FIX_FRESH_MS = 2 * 60 * 1000
+
+/** A usable lat/lng pair, or null (missing, not numbers, 0,0, out of range). */
+function fixOf(lat: unknown, lng: unknown): { lat: number; lng: number } | null {
+  const a = typeof lat === 'string' ? Number(lat) : lat
+  const b = typeof lng === 'string' ? Number(lng) : lng
+  if (typeof a !== 'number' || typeof b !== 'number' || !Number.isFinite(a) || !Number.isFinite(b)) return null
+  if (Math.abs(a) > 90 || Math.abs(b) > 180 || (a === 0 && b === 0)) return null
+  return { lat: a, lng: b }
+}
 
 export async function OPTIONS() { return corsOptions() }
 
-// POST → driver arrived at pickup.
+// POST { lat?, lng? } → driver arrived at pickup.
+//
+// Only within ARRIVE_MAX_M (100 m) of the pickup. Where the driver is comes
+// from the fix the app sends with the request and/or their last location ping
+// if it is under 2 minutes old; the nearer of the two counts (GPS jitter).
+// With neither there is no telling where they are, and the arrival is refused
+// (LOCATION_REQUIRED) — it used to be allowed and only flagged. Farther than
+// 100 m: 409 TOO_FAR_FROM_PICKUP with the distance (it was 1 km).
 //
 // Also closes the ETA feedback loop: compares the ETA promised at accept with
 // the real acceptedAt → arrivedAt gap, and derives minutes-per-crow-km, which
@@ -27,6 +45,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    const body: any = await req.json().catch(() => ({}))
 
     await connectDB()
     const existing: any = await Ride.findById(params.id)
@@ -63,21 +82,30 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const arrivedAt = new Date()
     const update: any = { status: 'arrived', arrivedAt }
 
-    // Must actually be at the pickup. With a fresh fix (< 2 min old) the driver
-    // must be within ARRIVE_MAX_KM of it, else 409 TOO_FAR_FROM_PICKUP. With no
-    // fresh fix (GPS off / stale) it is allowed but flagged on the ride:
-    // arrivedUnverified, plus arrivedFarKm when the last known fix was > 1 km off.
+    // Must actually be at the pickup: within ARRIVE_MAX_M, judged from a fresh
+    // location — the app's own fix in this request, or a ping < 2 min old.
     if (existing.pickupLat != null && existing.pickupLng != null) {
+      const pickup = { lat: existing.pickupLat, lng: existing.pickupLng }
+      const fixes: { lat: number; lng: number }[] = []
+      const sent = fixOf(body?.lat, body?.lng)
+      if (sent) fixes.push(sent)
       const drv: any = await Driver.findById(payload.id).select('currentLat currentLng locationUpdatedAt').lean()
-      const hasFix = drv?.currentLat != null && drv?.currentLng != null && !(drv.currentLat === 0 && drv.currentLng === 0)
-      const km = hasFix ? distanceKm({ lat: drv.currentLat, lng: drv.currentLng }, { lat: existing.pickupLat, lng: existing.pickupLng }) : null
-      const fresh = hasFix && drv.locationUpdatedAt && Date.now() - new Date(drv.locationUpdatedAt).getTime() < ARRIVE_FIX_FRESH_MS
-      if (fresh && km != null && km > ARRIVE_MAX_KM) {
-        return withCors({ error: `You are ${km.toFixed(1)} km from the pickup point`, code: 'TOO_FAR_FROM_PICKUP', distanceKm: +km.toFixed(2) }, 409)
+      const pinged = fixOf(drv?.currentLat, drv?.currentLng)
+      const pingFresh = !!pinged && !!drv?.locationUpdatedAt &&
+        Date.now() - new Date(drv.locationUpdatedAt).getTime() < ARRIVE_FIX_FRESH_MS
+      if (pinged && pingFresh) fixes.push(pinged)
+      if (!fixes.length) {
+        return withCors({
+          error: 'Could not get your location. Turn on location (GPS) and try again at the pickup.',
+          code: 'LOCATION_REQUIRED', maxM: ARRIVE_MAX_M,
+        }, 409)
       }
-      if (!fresh) {
-        update.arrivedUnverified = true
-        if (km != null && km > ARRIVE_MAX_KM) update.arrivedFarKm = +km.toFixed(2)
+      const m = Math.round(Math.min(...fixes.map(f => distanceKm(f, pickup))) * 1000)
+      if (m > ARRIVE_MAX_M) {
+        return withCors({
+          error: `You are ${m} m from the pickup point. Reach within ${ARRIVE_MAX_M} m to mark arrived.`,
+          code: 'TOO_FAR_FROM_PICKUP', distanceM: m, distanceKm: +(m / 1000).toFixed(2), maxM: ARRIVE_MAX_M,
+        }, 409)
       }
     }
 

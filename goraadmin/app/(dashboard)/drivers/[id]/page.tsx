@@ -17,7 +17,7 @@ import {
 const LEDGER_LIMIT = 25
 const LEDGER_LABEL: Record<string, string> = {
   ride_earning: 'Ride earning', commission: 'Commission', recharge: 'Recharge / bonus', withdrawal: 'Withdrawal',
-  subscription: 'Subscription', cod_remittance: 'COD remittance', withdrawal_hold: 'Withdrawal hold',
+  subscription: 'Captain Pass', cod_remittance: 'COD remittance', withdrawal_hold: 'Withdrawal hold',
   withdrawal_released: 'Withdrawal released', admin_credit: 'Admin credit', admin_debit: 'Admin debit', split_reversal: 'Split reversal',
 }
 const fmtIst = (d?: string) => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '—'
@@ -173,6 +173,77 @@ function VehicleCheckCard({ driver, check, types, onSaved, onToast }: {
   )
 }
 
+/**
+ * The driver's vehicles (driver app → My vehicles; lib/driver-vehicles). No
+ * approval step: a vehicle the driver adds can be made active at once. The
+ * active one is what dispatch uses. Support can delete one (audited) — never
+ * the last, and the active one not during a ride (another becomes active).
+ */
+function VehiclesCard({ driverId, vehicles, onChanged, onToast }: {
+  driverId: string
+  vehicles: any[]
+  onChanged: (r: { vehicles: any[]; driver?: any }) => void
+  onToast: (t: { msg: string; type: 'success' | 'error' }) => void
+}) {
+  const [confirm, setConfirm] = useState<any | null>(null)
+  const remove = async (v: any) => {
+    try {
+      const res = await fetch(`/api/drivers/${driverId}/vehicles/${v.id}`, { method: 'DELETE' })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { onToast({ msg: d.error || 'Could not delete the vehicle', type: 'error' }); return }
+      onChanged({ vehicles: d.vehicles || [], driver: d.driver })
+      onToast({ msg: `Vehicle ${v.registrationNumber} deleted`, type: 'success' })
+      setConfirm(null)
+    } catch { onToast({ msg: 'Could not delete the vehicle', type: 'error' }) }
+  }
+  const fmtDate = (d?: string) => d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }) : '—'
+  return (
+    <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
+      <p className="text-sm font-semibold text-gray-800 flex items-center gap-2 mb-3">
+        <Car className="w-4 h-4" /> Vehicles <span className="text-xs font-normal text-gray-400">({vehicles.length})</span>
+      </p>
+      {vehicles.length === 0 ? (
+        <p className="text-sm text-gray-400">No vehicle added yet.</p>
+      ) : (
+        <div className="divide-y divide-gray-100">
+          {vehicles.map(v => (
+            <div key={v.id} className="flex items-center justify-between gap-3 py-2.5" data-testid={`vehicle-${v.id}`}>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900 flex items-center gap-2 flex-wrap">
+                  <span className="font-mono tracking-wide">{v.registrationNumber || '—'}</span>
+                  {v.active && <span className="text-[11px] font-semibold bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Active</span>}
+                  {v.source === 'registration' && <span className="text-[11px] text-gray-400">from registration</span>}
+                </p>
+                <p className="text-xs text-gray-500 truncate">
+                  {v.vehicleTypeName || '—'} · {v.model || 'model —'} · {v.year ? `${v.year} model` : 'year —'} · added {fmtDate(v.addedAt)}
+                </p>
+              </div>
+              <button type="button" onClick={() => setConfirm(v)} disabled={vehicles.length <= 1}
+                title={vehicles.length <= 1 ? 'The last vehicle cannot be deleted' : 'Delete vehicle'}
+                aria-label={`Delete vehicle ${v.registrationNumber}`}
+                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:hover:bg-transparent">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {confirm && (
+        <ConfirmDialog
+          title="Delete vehicle"
+          confirmLabel="Delete"
+          message={<>
+            Delete <strong>{confirm.registrationNumber}</strong> ({confirm.vehicleTypeName}{confirm.model ? `, ${confirm.model}` : ''}) from this driver&apos;s vehicles?
+            {confirm.active && <span className="block mt-1 text-gray-500">It is the active vehicle: the driver&apos;s next vehicle becomes active. Not allowed during a ride.</span>}
+          </>}
+          onConfirm={() => remove(confirm)}
+          onClose={() => setConfirm(null)}
+        />
+      )}
+    </div>
+  )
+}
+
 export default function DriverDetailPage() {
   const { id } = useParams()
   const [driver, setDriver] = useState<any>(null)
@@ -188,6 +259,7 @@ export default function DriverDetailPage() {
   const [prefNames, setPrefNames] = useState<Record<string, string>>({})
   const [vehicleTypes, setVehicleTypes] = useState<any[]>([])
   const [vehicleCheck, setVehicleCheck] = useState<{ type: string | null; problems: string[]; rules: string } | null>(null)
+  const [vehicles, setVehicles] = useState<any[]>([])
   useEffect(() => {
     fetch('/api/vehicles/types').then(r => r.json()).then(d => {
       setVehicleTypes(d.types || [])
@@ -221,7 +293,7 @@ export default function DriverDetailPage() {
   const fetchDriver = () => {
     fetch(`/api/drivers/${id}`)
       .then(r => r.json())
-      .then(d => { setDriver(d.driver); setRecentRides(d.recentRides || []); setSubs(d.subscriptions || []); setWithdrawals(d.withdrawals || []); setVehicleCheck(d.vehicleCheck || null); setLoading(false) })
+      .then(d => { setDriver(d.driver); setRecentRides(d.recentRides || []); setSubs(d.subscriptions || []); setWithdrawals(d.withdrawals || []); setVehicleCheck(d.vehicleCheck || null); setVehicles(d.vehicles || []); setLoading(false) })
       .catch(() => setLoading(false))
     fetch(`/api/drivers/${id}/face-verifications`)
       .then(r => r.json())
@@ -602,6 +674,8 @@ export default function DriverDetailPage() {
             </div>
             <VehicleCheckCard driver={driver} check={vehicleCheck} types={vehicleTypes} onToast={setToast}
               onSaved={(d: any) => setDriver((old: any) => ({ ...old, ...d }))} />
+            <VehiclesCard driverId={String(id)} vehicles={vehicles} onToast={setToast}
+              onChanged={(r) => { setVehicles(r.vehicles); fetchDriver() /* the active vehicle may have changed */ }} />
             {(driver.ridePreferences || []).length > 0 && (
               <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
                 <p className="text-sm font-semibold text-gray-800 mb-2">Ride preferences offered</p>
@@ -778,10 +852,10 @@ export default function DriverDetailPage() {
               </div>
             )}
 
-            {/* Subscription */}
+            {/* Captain Pass (driver subscription) */}
             <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">
               <h3 className="font-semibold text-gray-800 mb-4 flex items-center gap-2">
-                <CalendarClock className="w-4 h-4" /> Subscription
+                <CalendarClock className="w-4 h-4" /> Captain Pass
               </h3>
 
               {/* Current status */}
@@ -794,10 +868,15 @@ export default function DriverDetailPage() {
                   <p className="text-xs text-green-700 mt-1">
                     Commission while active: {driver.subscriptionCommissionPercent ?? 0}%
                   </p>
+                  <p className="text-xs text-green-700 mt-1">
+                    Applies to: {(driver.subscriptionServices || []).length
+                      ? (driver.subscriptionServices as string[]).map(s => s.replace('_', ' ')).join(', ')
+                      : 'all services'}
+                  </p>
                 </div>
               ) : (
                 <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 mb-4">
-                  <p className="text-sm text-gray-600">No active subscription — pays normal commission</p>
+                  <p className="text-sm text-gray-600">No active Captain Pass — pays normal commission</p>
                 </div>
               )}
 
@@ -831,7 +910,7 @@ export default function DriverDetailPage() {
                       </tr>
                     ))}
                     {subs.length === 0 && (
-                      <tr><td colSpan={6} className="text-center text-gray-400 py-8">No subscription history</td></tr>
+                      <tr><td colSpan={6} className="text-center text-gray-400 py-8">No Captain Pass history</td></tr>
                     )}
                   </tbody>
                 </table>

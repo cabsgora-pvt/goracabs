@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose'
+import { randomInt } from 'crypto'
 const UserSchema = new Schema({
   name: String,
   phone: { type: String, unique: true },
@@ -33,5 +34,11 @@ const UserSchema = new Schema({
   referralCode: { type: String, unique: true, sparse: true },
   referredCount: { type: Number, default: 0 },
   referralEarnings: { type: Number, default: 0 },
+  // The rider's permanent 4-digit ride PIN (Rapido-style): the start OTP of
+  // every ride they book, whatever the service. Made once, from a CSPRNG —
+  // here for a new account, by ensureRidePin (lib/ride-otp) for an older one.
+  // Not unique. Not selected by default, so no user listing carries it; the
+  // rider's own profile and the book route ask for it.
+  ridePin: { type: String, select: false, default: () => String(randomInt(1000, 10000)) },
 }, { timestamps: true })
 export default mongoose.models.User || mongoose.model('User', UserSchema)

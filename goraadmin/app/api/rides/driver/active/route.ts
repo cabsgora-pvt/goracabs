@@ -2,6 +2,8 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
+import User from '@/models/User'
+import RidePreference from '@/models/RidePreference'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { waitingSecondsFor, secondsSince } from '@/lib/ride-phase'
@@ -25,6 +27,15 @@ export async function GET(req: NextRequest) {
       .select('-otp -dropOtp -otpAttempts -dropOtpAttempts -messages')
       .lean()
     if (!r) return withCors({ ride: null })
+    // For the trip screen's rider block: the rider's rating and photo (as the
+    // request card had them) and what they asked for, by name.
+    const [u, prefRows]: [any, any[]] = await Promise.all([
+      r.riderId ? User.findById(r.riderId).select('profilePicUrl rating').lean().catch(() => null) : null,
+      Array.isArray(r.preferences) && r.preferences.length
+        ? RidePreference.find({ key: { $in: r.preferences } }).select('key name icon').lean().catch(() => [])
+        : [],
+    ])
+    const prefByKey = new Map<string, any>(prefRows.map((p: any) => [String(p.key), p]))
     // Format like /pending so the app's RideRequestModel.fromJson works.
     const ride = {
       id: r._id,
@@ -80,6 +91,14 @@ export async function GET(req: NextRequest) {
         place: t.place || '', reported: !!t.reportedAt,
       })),
       tollCharge: r.tollCharge || 0,
+      // Additive (driver app v1.8): the rider block on the trip screen.
+      riderRating: u?.rating ?? null,
+      riderProfilePicUrl: u?.profilePicUrl || '',
+      preferences: (Array.isArray(r.preferences) ? r.preferences : []).map((k: any) => {
+        const p = prefByKey.get(String(k))
+        return { key: String(k), name: p?.name || String(k), icon: p?.icon || '' }
+      }),
+      preferFemaleDriver: !!r.preferFemaleDriver,
     }
     return withCors({ ride })
   } catch (error: any) {

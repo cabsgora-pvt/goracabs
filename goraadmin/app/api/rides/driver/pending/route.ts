@@ -6,7 +6,7 @@ import Driver from '@/models/Driver'
 import User from '@/models/User'
 import { requireDriverAuth } from '@/lib/auth'
 import { getEtaFactor, crowKm, predictEtaMin, displayRoadKm } from '@/lib/eta'
-import { driverIsBusy, driverEligibleFor, cachedGlobalSettings, kickDispatchSweeps, rideDueAt, rideIsOpenForDispatch, isAdvanceService, NO_DRIVER } from '@/lib/dispatch'
+import { driverIsBusy, driverEligibleFor, cachedGlobalSettings, kickDispatchSweeps, rideDueAt, rideIsOpenForDispatch, isAdvanceService, NO_DRIVER, activeServiceAllows } from '@/lib/dispatch'
 import { holdOf } from '@/lib/account-hold'
 import { warmVehicleTiers, rideTypesFor } from '@/lib/vehicle-tiers'
 import { withCors, corsOptions } from '@/lib/cors'
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
     const driver: any = await Driver.findById(payload.id)
-      .select('status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent')
+      .select('status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices')
       .lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
 
@@ -84,11 +84,14 @@ export async function GET(req: NextRequest) {
     const baseFilter: any = { vehicleType: types.length > 1 ? { $in: types } : driver.selectedVehicleTypeName }
     const zoneOr = driver.zoneId ? { zoneId: { $in: [driver.zoneId, null] } } : {}
     const branches: any[] = []
-    if (driver.allowTaxi !== false) branches.push({ ...baseFilter, ...zoneOr, service: { $nin: ['outstation', 'rental', 'hire_driver', 'delivery'] } })
-    if (driver.acceptsOutstation && driver.allowOutstation !== false) branches.push({ ...baseFilter, ...zoneOr, service: 'outstation' })
-    if (driver.acceptsRental && driver.allowRental !== false) branches.push({ ...baseFilter, ...zoneOr, service: 'rental' })
-    if (driver.acceptsHireDriver && driver.allowHireDriver !== false) branches.push({ ...baseFilter, ...zoneOr, service: 'hire_driver' })
-    if (driver.acceptsDelivery && driver.allowDelivery !== false) branches.push({ ...baseFilter, ...zoneOr, service: 'delivery' })
+    // A single-choice driver (activeService, app 1.5.3+) is shown only that
+    // service; without it, taxi plus every opted-in service (older apps).
+    const one = (k: string) => activeServiceAllows(driver, k)
+    if (driver.allowTaxi !== false && one('taxi')) branches.push({ ...baseFilter, ...zoneOr, service: { $nin: ['outstation', 'rental', 'hire_driver', 'delivery'] } })
+    if (driver.acceptsOutstation && driver.allowOutstation !== false && one('outstation')) branches.push({ ...baseFilter, ...zoneOr, service: 'outstation' })
+    if (driver.acceptsRental && driver.allowRental !== false && one('rental')) branches.push({ ...baseFilter, ...zoneOr, service: 'rental' })
+    if (driver.acceptsHireDriver && driver.allowHireDriver !== false && one('hire_driver')) branches.push({ ...baseFilter, ...zoneOr, service: 'hire_driver' })
+    if (driver.acceptsDelivery && driver.allowDelivery !== false && one('delivery')) branches.push({ ...baseFilter, ...zoneOr, service: 'delivery' })
     if (branches.length === 0) return withCors({ rides: [] })
 
     // Fresh instant rides (created in the last 15 min), or scheduled ones whose

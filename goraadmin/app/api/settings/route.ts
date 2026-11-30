@@ -5,6 +5,7 @@ import { getSettings, invalidateSettingsCache } from '@/lib/settings'
 import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { maskSettings, unmaskSettings } from '@/lib/settings-secrets'
+import { cleanRideGstPercent } from '@/lib/ride-invoice'
 
 // Secrets are masked (bullets + last 4) on the way out; a masked value posted
 // back is replaced with the stored one (lib/settings-secrets).
@@ -38,6 +39,15 @@ export async function POST(req: NextRequest) {
     // Franchise mode has its own confirmed switch (settings/franchise); a page
     // saving every setting it loaded must not put back an old value of it.
     const { franchise: _franchise, _id: _i, createdAt: _c, updatedAt: _u, __v: _v, key: _k, ...rest } = body
+    // GST % printed on ride invoices (breakdown only, never a fare): 0–28, or
+    // blank for the default (lib/ride-invoice).
+    if (rest.general && typeof rest.general === 'object' && 'rideGstPercent' in rest.general) {
+      const r = cleanRideGstPercent(rest.general.rideGstPercent)
+      if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+      rest.general = { ...rest.general }
+      if (r.value === undefined) delete rest.general.rideGstPercent
+      else rest.general.rideGstPercent = r.value
+    }
     const current: any = await Settings.findOne({ key: 'global' }).lean()
     unmaskSettings(rest, current || {})
     const settings = await Settings.findOneAndUpdate(

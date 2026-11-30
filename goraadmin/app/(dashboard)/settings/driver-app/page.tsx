@@ -3,14 +3,14 @@ import { useEffect, useState } from 'react'
 import { DocumentTypesManager } from '@/components/document-types-manager'
 import { AppVersionEditor } from '@/components/app-version-editor'
 
-const TABS = ['Subscription Plans', 'Registration Documents', 'Ringtones', 'Referral', 'Wallet Rules', 'Dispatch', 'App Version'] as const
+const TABS = ['Captain Pass Plans', 'Registration Documents', 'Ringtones', 'Referral', 'Wallet Rules', 'Dispatch', 'App Version'] as const
 const SERVICES = ['taxi', 'rental', 'outstation', 'delivery', 'hire_driver']
 const SERVICE_LABEL: Record<string, string> = {
   taxi: 'Taxi', rental: 'Rental', outstation: 'Outstation', delivery: 'Parcel', hire_driver: 'Hire Driver',
 }
 
 export default function DriverAppSettings() {
-  const [tab, setTab] = useState<string>('Subscription Plans')
+  const [tab, setTab] = useState<string>('Captain Pass Plans')
   const [plans, setPlans] = useState<any[]>([])
   const [editIdx, setEditIdx] = useState<number>(-1)
   const [settings, setSettings] = useState<any>(null)
@@ -114,7 +114,7 @@ export default function DriverAppSettings() {
       <div className="flex items-center justify-between mb-5">
         <div>
           <h1 className="text-2xl font-bold">Driver App</h1>
-          <p className="text-sm text-gray-500">Manage driver subscription plans, registration documents and wallet rules.</p>
+          <p className="text-sm text-gray-500">Manage Captain Pass plans, registration documents and wallet rules.</p>
         </div>
         {msg && <span className="text-sm font-semibold text-green-600">{msg}</span>}
       </div>
@@ -130,7 +130,7 @@ export default function DriverAppSettings() {
 
         {/* Content */}
         <div className={`flex-1 ${tab === 'Registration Documents' ? 'min-w-0' : 'max-w-3xl'}`}>
-          {tab === 'Subscription Plans' && (
+          {tab === 'Captain Pass Plans' && (
             <div className="space-y-3">
               {plans.map((p, i) => editIdx === i ? (
                 /* ── Edit form ── */

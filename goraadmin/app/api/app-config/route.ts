@@ -4,11 +4,16 @@ import { withCors, corsOptions } from '@/lib/cors'
 import AppConfig from '@/models/AppConfig'
 import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdminPassword } from '@/lib/admin-password'
+import { requireAdmin } from '@/lib/auth'
+import { auditAdmin } from '@/lib/admin-audit'
+import { getSettingsAsync } from '@/lib/settings'
+import { cleanServiceTiles } from '@/lib/service-tiles'
+import { rideInvoiceCompany } from '@/lib/ride-invoice'
 
 // Only these top-level sections of the AppConfig document may be written. The
 // dashboard posts the whole doc back (with _id / timestamps / __v) — anything
 // outside this list is dropped rather than $set.
-const WRITABLE_KEYS = ['banners', 'offers', 'coupons', 'places', 'faqs', 'whyChooseUs', 'support', 'referral', 'version'] as const
+const WRITABLE_KEYS = ['banners', 'offers', 'coupons', 'places', 'faqs', 'whyChooseUs', 'support', 'referral', 'version', 'services'] as const
 const APPS = ['user', 'driver']
 
 export async function OPTIONS() { return corsOptions() }
@@ -28,16 +33,22 @@ function cleanVersion(v: any): { version: any } | { error: string } {
 }
 
 // GET /api/app-config?app=user  → returns the config (creates a default doc if none)
+//   config.services: the admin's home service tiles ([] = the app keeps its own).
+//   config.company:  legal name / GSTIN / address / SAC / GST % for the ride
+//                    invoice (settings.general; read-only here, also top-level).
 export async function GET(req: NextRequest) {
   try {
     await connectDB()
     const app = req.nextUrl.searchParams.get('app') || 'user'
     if (!APPS.includes(app)) return withCors({ error: 'Unknown app' }, 400)
-    let cfg = await AppConfig.findOne({ app }).lean()
+    let cfg: any = await AppConfig.findOne({ app }).lean()
     if (!cfg) {
       cfg = (await AppConfig.create({ app })).toObject()
     }
-    return withCors({ config: cfg })
+    let general: any = {}
+    try { general = (await getSettingsAsync())?.general || {} } catch { /* company falls back in the app */ }
+    const company = rideInvoiceCompany(general)
+    return withCors({ config: { ...cfg, services: Array.isArray(cfg.services) ? cfg.services : [], company }, company })
   } catch (e: any) {
     return withCors({ error: e.message }, 500)
   }
@@ -62,11 +73,21 @@ export async function POST(req: NextRequest) {
       if ('error' in v) return withCors({ error: v.error }, 400)
       set.version = v.version
     }
+    if ('services' in set) {
+      const t = cleanServiceTiles(set.services)
+      if ('error' in t) return withCors({ error: t.error }, 400)
+      set.services = t.services
+    }
     const cfg = await AppConfig.findOneAndUpdate(
       { app },
       { $set: set },
       { new: true, upsert: true, setDefaultsOnInsert: true },
     ).lean()
+    await auditAdmin(req, requireAdmin(req), 'app_config.save', {
+      target: app,
+      summary: `Saved ${Object.keys(set).join(', ')}`,
+      ...('services' in set ? { details: { services: set.services } } : {}),
+    })
     return withCors({ config: cfg })
   } catch (e: any) {
     return withCors({ error: e?.name === 'ValidationError' || e?.name === 'CastError' ? 'Invalid config' : 'Could not save config' }, 400)

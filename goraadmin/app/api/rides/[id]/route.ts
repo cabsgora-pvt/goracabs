@@ -72,14 +72,16 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
     if (ride.driverId) {
       const d: any = await Driver.findById(ride.driverId)
-        .select('name phone profilePicUrl vehicleModel vehicleNumber vehicleRegistrationNumber rating totalRides createdAt currentLat currentLng currentHeading locationUpdatedAt selectedVehicleTypeName')
+        .select('name phone profilePicUrl vehicleModel vehicleNumber vehicleRegistrationNumber rating totalRides createdAt currentLat currentLng currentHeading locationUpdatedAt selectedVehicleTypeName vehicleYear')
         .lean()
       if (d) {
-        // Driver "experience" = years on platform (rounded down)
+        // Driver "experience" = whole years on the platform. It used to be at
+        // least 1, so a driver who joined yesterday read "1 year on Gora";
+        // 0 now (the apps then show nothing, or "On Gora since <joinedAt>").
         let yearsActive = 0
         if (d.createdAt) {
           const ms = Date.now() - new Date(d.createdAt).getTime()
-          yearsActive = Math.max(1, Math.floor(ms / (1000 * 60 * 60 * 24 * 365)))
+          yearsActive = Math.max(0, Math.floor(ms / (1000 * 60 * 60 * 24 * 365)))
         }
         ride.driver = {
           id: d._id,
@@ -91,11 +93,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
           rating: d.rating,
           totalRides: d.totalRides,
           yearsActive,
+          joinedAt: d.createdAt,
           currentLat: live ? d.currentLat : undefined,
           currentLng: live ? d.currentLng : undefined,
           currentHeading: live ? d.currentHeading : undefined,
           locationUpdatedAt: live ? d.locationUpdatedAt : undefined,
           vehicleTypeName: d.selectedVehicleTypeName,
+          vehicleYear: d.vehicleYear ?? undefined,
         }
       }
     }

@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     const driverIds = Array.from(new Set(rides.map(r => r.driverId).filter(Boolean).map(String)))
     const drivers = driverIds.length
       ? await Driver.find({ _id: { $in: driverIds } })
-          .select('name phone profilePicUrl vehicleModel vehicleNumber vehicleRegistrationNumber rating')
+          .select('name phone profilePicUrl vehicleModel vehicleNumber vehicleRegistrationNumber rating totalRides selectedVehicleTypeName createdAt vehicleYear')
           .lean() as any[]
       : []
     const dMap = new Map<string, any>(drivers.map(d => [String(d._id), d]))
@@ -57,6 +57,11 @@ export async function GET(req: NextRequest) {
           vehicleModel: d.vehicleModel,
           vehicleNumber: d.vehicleNumber || d.vehicleRegistrationNumber,
           rating: d.rating,
+          // Trip details show the driver in full (trips, type, on Gora since).
+          totalRides: d.totalRides,
+          vehicleTypeName: d.selectedVehicleTypeName,
+          joinedAt: d.createdAt,
+          vehicleYear: d.vehicleYear ?? undefined,
         } : null,
       }
     })

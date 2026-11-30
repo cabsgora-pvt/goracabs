@@ -22,10 +22,12 @@ export default function GeneralSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
+      const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || 'Failed to save settings')
       setToast({ msg: 'General settings saved!', type: 'success' })
-    } catch {
-      setToast({ msg: 'Failed to save settings', type: 'error' })
+    } catch (err: any) {
+      setToast({ msg: err?.message || 'Failed to save settings', type: 'error' })
     } finally {
       setSaving(false)
     }
@@ -118,6 +120,15 @@ export default function GeneralSettingsPage() {
                 <input value={settings?.general?.companyGstin ?? ''} placeholder="24ABCDE1234F1Z5"
                   onChange={e => setSettings({ ...settings, general: { ...settings.general, companyGstin: e.target.value } })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              {/* Rider ride invoices: fares are GST-inclusive; this only splits the total into taxable value + CGST/SGST. */}
+              <div>
+                <label htmlFor="rideGstPercent" className="block text-sm font-medium text-gray-700 mb-1">GST % included in ride fares</label>
+                <input id="rideGstPercent" type="number" min={0} max={28} step="0.01" inputMode="decimal"
+                  value={settings?.general?.rideGstPercent ?? ''} placeholder="5"
+                  onChange={e => setSettings({ ...settings, general: { ...settings.general, rideGstPercent: e.target.value } })}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <p className="text-xs text-gray-500 mt-1">Invoice breakdown only — does not change fares. 0 prints &quot;Fare inclusive of all applicable taxes&quot;; blank uses 5%.</p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Company address (invoices)</label>

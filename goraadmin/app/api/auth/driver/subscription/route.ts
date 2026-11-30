@@ -38,6 +38,8 @@ export async function GET(req: NextRequest) {
       startedAt: driver.subscriptionStartedAt,
       expiresAt: driver.subscriptionExpiresAt,
       commissionPercent: driver.subscriptionCommissionPercent,
+      // The services the pass applies to ([] = all).
+      services: driver.subscriptionServices || [],
     } : { active: false }
 
     const history = await DriverSubscription.find({ driverId: driver._id }).sort({ createdAt: -1 }).limit(20).lean()

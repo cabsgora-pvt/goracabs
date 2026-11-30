@@ -60,10 +60,10 @@ export function RevenueShareCard({ a, call, busy }: { a: any; call: Call; busy: 
   return (
     <div className={card}>
       <h5 className="font-semibold text-[15px] mb-1 flex items-center gap-2"><HandCoins className="w-4 h-4" /> Revenue share ({a.revenueSharePercent || 0}%)</h5>
-      <p className="text-[12.5px] text-gray-500 mb-3">Their share of the commission on rides completed in their zones, and of driver subscriptions bought there (subscribed drivers pay no ride commission). Fixed when earned, in franchise mode only.</p>
+      <p className="text-[12.5px] text-gray-500 mb-3">Their share of the commission on rides completed in their zones, and of Captain Passes (driver subscriptions) bought there (drivers on a pass pay no ride commission). Fixed when earned, in franchise mode only.</p>
       <div className="overflow-x-auto">
         <table className="w-full text-[12.5px]">
-          <thead><tr>{['Month', 'Rides', 'Commission', 'Ride share', 'Subscriptions', 'Sub. share', 'Total share', 'Paid', 'Due'].map(h => <th key={h} className="text-left px-2 py-2">{h}</th>)}</tr></thead>
+          <thead><tr>{['Month', 'Rides', 'Commission', 'Ride share', 'Captain Passes', 'Pass share', 'Total share', 'Paid', 'Due'].map(h => <th key={h} className="text-left px-2 py-2">{h}</th>)}</tr></thead>
           <tbody className="divide-y">
             {!rows ? <tr><td colSpan={9} className="py-4 text-center text-gray-400">Loading…</td></tr> : rows.map(r => (
               <tr key={r.month}>

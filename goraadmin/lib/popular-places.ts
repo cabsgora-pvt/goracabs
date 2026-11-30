@@ -1,5 +1,6 @@
-// Popular places near a rider (stations, airport, malls, tourist spots) for the
-// rider app's home screen — like the "places near you" row in ride apps.
+// Popular places near a rider (stations, airport, bus stand, tourist spots —
+// forts, temples, parks …) for the rider app's home screen — like the "places
+// near you" row in ride apps. Shopping malls are never listed (client ask).
 //
 // Cost control: the world is cut into 0.1° cells (~11 km); each cell is fetched
 // from Google Places (Nearby Search, one call per category) at most once per
@@ -25,9 +26,32 @@ export const CATEGORIES: { type: string; label: string; keep: number }[] = [
   { type: 'train_station', label: 'Station', keep: 2 },
   { type: 'airport', label: 'Airport', keep: 1 },
   { type: 'bus_station', label: 'Bus stand', keep: 1 },
-  { type: 'shopping_mall', label: 'Mall', keep: 3 },
-  { type: 'tourist_attraction', label: 'Tourist place', keep: 6 },
+  { type: 'tourist_attraction', label: 'Tourist place', keep: 8 },
 ]
+
+// ── No malls ──
+// Google tags many malls as tourist attractions ("Phoenix Marketcity",
+// "Mall of India"), so a mall can arrive in any category. A place is a mall
+// when Google types it as one, when its main type is a shop, or when its name
+// says so ("Mall Road" — a hill-town promenade — and "Mallikarjuna" are not).
+const MALL_TYPES = ['shopping_mall', 'department_store']
+const SHOP_PRIMARY = new Set([
+  'shopping_mall', 'department_store', 'supermarket', 'hypermarket', 'store', 'discount_store',
+  'clothing_store', 'electronics_store', 'furniture_store', 'home_goods_store', 'warehouse_store', 'wholesaler',
+])
+const MALL_NAME = /\bmall\b(?!\s*road)|\bshopping\s*(?:centre|center|complex|plaza|arcade)\b|\bmarket\s*city\b|\bhypermarket\b/i
+
+/** True for a shopping mall / centre — from Google's place (types, primaryType)
+ *  or from a stored PopularPlace (type, category, name), so cached lists made
+ *  before malls were dropped are filtered too. */
+export function isMallLike(p: { name?: any; type?: any; category?: any; types?: any; primaryType?: any }): boolean {
+  const types: string[] = Array.isArray(p?.types) ? p.types.map(String) : []
+  if (types.some(t => MALL_TYPES.includes(t))) return true
+  if (SHOP_PRIMARY.has(String(p?.primaryType || ''))) return true
+  if (MALL_TYPES.includes(String(p?.type || ''))) return true
+  if (String(p?.category || '').trim().toLowerCase() === 'mall') return true
+  return MALL_NAME.test(String(p?.name || ''))
+}
 
 export type PopularPlace = {
   id: string
@@ -94,7 +118,6 @@ const PRIMARY_OK: Record<string, string[]> = {
   train_station: ['train_station', 'transit_station', 'subway_station', 'light_rail_station'],
   airport: ['airport', 'international_airport'],
   bus_station: ['bus_station', 'transit_station', 'transit_depot'],
-  shopping_mall: ['shopping_mall'],
 }
 
 export function categoryMatches(type: string, primaryType: any): boolean {
@@ -145,6 +168,7 @@ async function fetchPopularNew(cellLat: number, cellLng: number, key: string, fe
     const picked = (data.places || [])
       .filter(usableNew)
       .filter((g: any) => categoryMatches(c.type, g.primaryType))
+      .filter((g: any) => !isMallLike({ name: g.displayName?.text, types: g.types, primaryType: g.primaryType }))
       .filter((g: any) => !seen.has(g.id))
       .map((g: any) => ({ g, s: score({ rating: g.rating, ratings: g.userRatingCount }) }))
       .sort((a: any, b: any) => b.s - a.s)
@@ -217,6 +241,7 @@ async function fetchPopularLegacy(cellLat: number, cellLng: number, key: string,
     if (data.status && data.status !== 'OK' && data.status !== 'ZERO_RESULTS') { status = data.status; continue }
     const picked = (data.results || [])
       .filter(usable)
+      .filter((g: any) => !isMallLike({ name: g.name, types: g.types }))
       .filter((g: any) => !seen.has(g.place_id))
       .map((g: any) => ({ g, s: score({ rating: g.rating, ratings: g.user_ratings_total }) }))
       .sort((a: any, b: any) => b.s - a.s)

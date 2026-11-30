@@ -32,8 +32,25 @@ export async function GET(req: NextRequest) {
     const serial = String(driver.serialNo).padStart(4, '0')
     const goraId = `GC-${prefix}-${zoneCode}-${serial}`
 
+    // The card holds while the driver's papers do: valid till the earliest
+    // expiry date among their documents (licence, insurance, permit …).
+    // null = no document carries an expiry date.
+    let validTill: string | null = null, validTillDoc = ''
+    for (const d of (driver.documents || []) as any[]) {
+      const e = String(d?.expiryDate || '').trim()
+      if (!/^\d{4}-\d{2}-\d{2}/.test(e) || !Number.isFinite(Date.parse(e))) continue
+      if (!validTill || e < validTill) { validTill = e.slice(0, 10); validTillDoc = String(d.name || d.type || '') }
+    }
+
     return withCors({
       goraId,
+      // Driver app 1.5.3: vehicle, zone and validity on the card.
+      vehicleType: String(driver.selectedVehicleTypeName || driver.vehicleType || ''),
+      vehicleModel: String(driver.vehicleModel || ''),
+      zone: String(driver.zoneName || ''),
+      validTill,
+      validTillDoc,
+      approved: driver.status === 'approved',
       name: driver.name || 'Driver',
       profilePicUrl: driver.profilePicUrl || '',
       joiningDate: driver.createdAt,

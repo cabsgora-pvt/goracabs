@@ -13,6 +13,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { randomInt } from 'crypto'
 import Ride from '@/models/Ride'
+import User from '@/models/User'
+import mongoose from 'mongoose'
 
 export const RIDE_OTP = {
   MAX_ATTEMPTS: 5,
@@ -20,9 +22,36 @@ export const RIDE_OTP = {
   PER_DRIVER_WINDOW_MS: 10 * 60 * 1000,
 }
 
-/** A fresh 4-digit ride OTP from a CSPRNG (book uses this for otp and dropOtp). */
+/** A fresh 4-digit OTP from a CSPRNG: a parcel's per-ride drop OTP, a ride
+ *  PIN when one is first made, and the fresh code an admin unlock issues. */
 export function newRideOtp(): string {
   return String(randomInt(1000, 10000))
+}
+
+const PIN_RE = /^\d{4}$/
+
+/**
+ * The rider's permanent ride PIN (User.ridePin), made once if they have none
+ * yet. It is the start OTP of every ride they book (all services), Rapido-
+ * style, so the code they read out never changes. Race-safe: of two first
+ * calls only one sets it, and both return the stored value. Null when the
+ * user does not exist.
+ */
+export async function ensureRidePin(userId: any): Promise<string | null> {
+  if (!mongoose.isValidObjectId(userId)) return null
+  // On the raw collection: a dev server holding the User model compiled
+  // before ridePin existed would otherwise drop the field from the update
+  // (strict schema) and hand out a different code each time.
+  const _id = new mongoose.Types.ObjectId(String(userId))
+  const users = User.collection
+  const cur: any = await users.findOne({ _id }, { projection: { ridePin: 1 } })
+  if (!cur) return null
+  if (typeof cur.ridePin === 'string' && PIN_RE.test(cur.ridePin)) return cur.ridePin
+  // Only if still unset: of two first calls racing, one sets it.
+  await users.updateOne({ _id, $or: [{ ridePin: { $exists: false } }, { ridePin: { $not: PIN_RE } }] },
+    { $set: { ridePin: newRideOtp() } })
+  const after: any = await users.findOne({ _id }, { projection: { ridePin: 1 } })
+  return after && typeof after.ridePin === 'string' && PIN_RE.test(after.ridePin) ? after.ridePin : null
 }
 
 const wrongByDriver = new Map<string, number[]>()

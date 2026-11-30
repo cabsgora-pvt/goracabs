@@ -5,25 +5,23 @@ import Ride from '@/models/Ride'
 import User from '@/models/User'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { DRIVER_RIDE_FIELDS as HISTORY_FIELDS } from '@/lib/driver-ride-fields'
 
 export async function OPTIONS() { return corsOptions() }
 
-// Only what the trip list / earnings screens show. Never the OTPs, the chat,
-// the rider's phone or any internal bookkeeping.
-const HISTORY_FIELDS = [
-  'status', 'service', 'vehicleType', 'tripType', 'cityFrom', 'cityTo', 'numPassengers',
-  'riderName', 'riderId', 'pickupAddress', 'dropAddress', 'distance', 'duration',
-  'fare', 'tip', 'totalFare', 'finalFare', 'hireFinalFare', 'deliveryFinalFare',
-  'driverEarning', 'commissionAmount', 'paymentMode', 'paymentStatus',
-  'riderRating', 'driverRating', 'driverReview', 'tollCharge', 'waitingChargeTotal',
-  'cancelledBy', 'cancellationReason', 'cancellationFee',
-  'createdAt', 'acceptedAt', 'startedAt', 'completedAt', 'scheduledAt', 'departureAt',
-].join(' ')
-
 const HISTORY_MAX_LIMIT = 50
 
-// GET ?page=1&limit=50 → completed/cancelled rides of the authenticated driver,
-// newest first, paginated (limit ≤ 50, default 50).
+/** 'YYYY-MM-DD' (an IST day) → the UTC instant it starts; null if malformed. */
+function istDayStart(s: string | null): Date | null {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  const t = Date.parse(`${s}T00:00:00+05:30`)
+  return Number.isFinite(t) ? new Date(t) : null
+}
+
+// GET ?page=1&limit=50[&status=completed|cancelled][&from=YYYY-MM-DD&to=YYYY-MM-DD]
+// → completed/cancelled rides of the authenticated driver, newest first,
+// paginated (limit ≤ 50, default 50). status narrows to one of the two;
+// from/to (IST days, inclusive) narrow by when the ride was booked.
 // → { rides, page, limit, hasMore }
 export async function GET(req: NextRequest) {
   try {
@@ -33,12 +31,19 @@ export async function GET(req: NextRequest) {
     const sp = new URL(req.url).searchParams
     const page = Math.max(1, Math.min(1000, parseInt(sp.get('page') || '1', 10) || 1))
     const limit = Math.max(1, Math.min(HISTORY_MAX_LIMIT, parseInt(sp.get('limit') || String(HISTORY_MAX_LIMIT), 10) || HISTORY_MAX_LIMIT))
+    const status = sp.get('status')
+    const statuses = status === 'completed' || status === 'cancelled' ? [status] : ['completed', 'cancelled']
+
+    const q: any = { driverId: payload.id, status: { $in: statuses } }
+    const from = istDayStart(sp.get('from')), toStart = istDayStart(sp.get('to'))
+    if (from || toStart) {
+      q.createdAt = {}
+      if (from) q.createdAt.$gte = from
+      if (toStart) q.createdAt.$lt = new Date(toStart.getTime() + 24 * 60 * 60 * 1000)
+    }
 
     await connectDB()
-    const rows = await Ride.find({
-      driverId: payload.id,
-      status: { $in: ['completed', 'cancelled'] },
-    }).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit + 1).select(HISTORY_FIELDS).lean() as any[]
+    const rows = await Ride.find(q).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit + 1).select(HISTORY_FIELDS).lean() as any[]
     const hasMore = rows.length > limit
     const rides = rows.slice(0, limit)
 

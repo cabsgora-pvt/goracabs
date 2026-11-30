@@ -8,6 +8,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import mongoose from 'mongoose'
 import { registrationLocked, LOCKED_CODE } from '@/lib/driver-registration'
 import { eligibilityProblems } from '@/lib/vehicle-tiers'
+import { findPlateOwner, normalisePlate, notifyClaimAttempt, syncActiveFromFlat } from '@/lib/driver-vehicles'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -59,6 +60,18 @@ export async function POST(req: NextRequest) {
       return withCors({ error: problems[0], code: 'VEHICLE_NOT_ELIGIBLE', problems }, 400)
     }
 
+    // One registration number, one account (lib/driver-vehicles): a plate on
+    // another live account is refused, and that account's driver is told.
+    const plateKey = normalisePlate(plate)
+    const owner: any = await findPlateOwner(plateKey, current._id)
+    if (owner) {
+      await notifyClaimAttempt(owner._id, plateKey)
+      return withCors({
+        error: 'This vehicle is already registered on another account. We have told that account. Once it is removed there, you can add it here.',
+        code: 'VEHICLE_ON_OTHER_ACCOUNT',
+      }, 409)
+    }
+
     // A delivery-only vehicle (Mini Truck) never gets taxi rides, and parcel
     // requests are opt-in — without this it would receive nothing at all.
     const services: string[] = vt?.services || []
@@ -81,6 +94,8 @@ export async function POST(req: NextRequest) {
     ).select('-faceSignature -walletRechargeRefs').lean()
 
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
+    // Re-done after a rejection: the active vehicle of the list follows.
+    await syncActiveFromFlat(driver)
     return withCors({ success: true, driver })
   } catch (error: any) {
     return withCors({ error: error.message || 'Server error' }, 500)
