@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import FleetOwner from '@/models/FleetOwner'
 import Driver from '@/models/Driver'
+import { requireAdminPassword } from '@/lib/admin-password'
 import { guardAdmin } from '@/lib/admin-guard'
 
 export async function GET(req: NextRequest) {
@@ -25,6 +26,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
+    const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     await connectDB()
     const b = await req.json().catch(() => ({}))
     const name = String(b?.name || '').trim().slice(0, 80)

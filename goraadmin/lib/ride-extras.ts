@@ -33,11 +33,60 @@ export function rentalExtras(ride: any): RentalExtras {
 
 export type HireExtras = {
   extraHours: number
+  /** Overtime: extra hours × (the zone's overtime rate, else the per-hour rate). */
   extraCharge: number
+  /** Once, when any part of the hire is between 10 PM and 6 AM (India time). */
+  nightCharge: number
+  /** Per started day, for a hire of 8 hours or more. */
+  foodCharge: number
+  /** Per night the hire runs past midnight (India time). */
+  overnightCharge: number
+  /** Everything above added together. */
+  total: number
 }
 
-/** Overtime hours beyond a driver-hire booking, and what they cost. */
-export function hireExtras(ride: any): HireExtras {
+const IST_MS = 330 * 60_000
+const DAY_MS = 24 * 3600_000
+const NIGHT_FROM = 22 * 60, NIGHT_TO = 6 * 60   // 22:00–06:00
+
+/** Whether [start, end] touches 22:00–06:00 India time. */
+export function touchesNight(start: Date, end: Date): boolean {
+  if (!(end > start)) return false
+  if (end.getTime() - start.getTime() >= 16 * 3600_000) return true   // longer than the 06–22 day
+  const istStart = start.getTime() + IST_MS
+  const tod = Math.floor((istStart % DAY_MS) / 60_000)                 // minute of the India day
+  if (tod >= NIGHT_FROM || tod < NIGHT_TO) return true
+  const nextNight = istStart - tod * 60_000 + NIGHT_FROM * 60_000     // 22:00 the same India day
+  return end.getTime() + IST_MS > nextNight
+}
+
+/** How many India midnights lie between start and end. */
+export function midnightsBetween(start: Date, end: Date): number {
+  if (!(end > start)) return 0
+  return Math.floor((end.getTime() + IST_MS) / DAY_MS) - Math.floor((start.getTime() + IST_MS) / DAY_MS)
+}
+
+/**
+ * A driver-hire's extras: overtime beyond the booked hours, and — when the
+ * ride carries the zone's rates from booking (`hireRates`) — the night,
+ * food and overnight charges for the time actually worked (hireStartedAt →
+ * hireEndAt once billed, else `now`). Rides booked before those rates existed
+ * keep the original arithmetic exactly: overtime at hirePerHour, nothing else.
+ */
+export function hireExtras(ride: any, now = new Date()): HireExtras {
   const extraHours = Math.max(0, Math.ceil((ride?.hireActualHours || 0) - (ride?.hireTotalHours || 0)))
-  return { extraHours, extraCharge: extraHours * (ride?.hirePerHour || 0) }
+  const r = ride?.hireRates || {}
+  const overtimeRate = Number(r.overtimePerHour) > 0 ? Number(r.overtimePerHour) : (ride?.hirePerHour || 0)
+  const extraCharge = extraHours * overtimeRate
+  let nightCharge = 0, foodCharge = 0, overnightCharge = 0
+  if (ride?.hireStartedAt) {
+    const start = new Date(ride.hireStartedAt)
+    // hireEndAt holds the rider's PLANNED end until the hire is billed.
+    const end = ride.hirePhase === 'completed' && ride.hireEndAt ? new Date(ride.hireEndAt) : now
+    const hours = Math.max(0, (end.getTime() - start.getTime()) / 3600_000)
+    if (Number(r.nightCharge) > 0 && touchesNight(start, end)) nightCharge = Math.round(Number(r.nightCharge))
+    if (Number(r.foodPerDay) > 0 && hours >= 8) foodCharge = Math.ceil(hours / 24) * Math.round(Number(r.foodPerDay))
+    if (Number(r.overnightCharge) > 0) overnightCharge = midnightsBetween(start, end) * Math.round(Number(r.overnightCharge))
+  }
+  return { extraHours, extraCharge, nightCharge, foodCharge, overnightCharge, total: extraCharge + nightCharge + foodCharge + overnightCharge }
 }

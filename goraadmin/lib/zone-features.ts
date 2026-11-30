@@ -7,7 +7,7 @@ export const ZONE_FEATURES = [
   { key: 'drivers', label: 'Approve / block drivers' },
   { key: 'live_map', label: 'Live map' },
   { key: 'support', label: 'Support tickets & SOS' },
-  { key: 'promos', label: 'Zone promo codes (coming soon)' },
+  { key: 'promos', label: 'Zone promo codes' },
   { key: 'reports', label: 'Reports & downloads' },
   { key: 'staff', label: 'Staff logins' },
 ] as const
@@ -21,14 +21,13 @@ export function cleanFeatures(v: unknown): string[] {
 }
 
 /**
- * Zone admins' promo codes are not live yet. The rider app checks coupons
- * against the app-config list on the phone and only rental bookings are
- * checked on the server, so a zone code showed "Invalid coupon" to the rider
- * while a rental was still discounted. They go live with the coupon update
- * (one server check for every service); until then none can be created and
- * none apply.
+ * Zone admins' promo codes are live: every service's coupon is now checked on
+ * the server (POST /promos/preview, lib/promo), so a zone code works in the
+ * rider app like any other. They apply only in the zone admin's zones while
+ * franchise mode is on, and their discount comes out of the zone admin's
+ * share of that ride (lib/settlement), not Gora's.
  */
-export const ZONE_PROMOS_LIVE = false
+export const ZONE_PROMOS_LIVE = true
 
 /** Days after expiry during which the panel still opens, read-only. */
 export const GRACE_DAYS = 3
@@ -54,6 +53,7 @@ export const PRICING_FIELDS = [
   'baseFare', 'perKm', 'perMin', 'perHour', 'hireReturnCharge', 'perKg', 'minFare',
   'nightHaltCharge', 'emptyReturnPercent', 'outPerHour', 'rtBaseFare', 'rtPerKm', 'rtPerHour',
   'kmLimitPerDay', 'extraKmRate', 'driverAllowance',
+  'hireNightCharge', 'hireOvertimePerHour', 'hireFoodPerDay', 'hireOvernightCharge',
 ] as const
 export const RENTAL_FIELDS = ['hours', 'km', 'basePrice', 'extraHourRate', 'extraKmRate', 'nightCharge'] as const
 

@@ -102,6 +102,23 @@ const RideSchema = new Schema({
   hireExtraHours: { type: Number, default: 0 },
   hireExtraCharge: { type: Number, default: 0 },
   hireFinalFare: { type: Number, default: 0 },
+  // The zone's hire extras when booked (lib/ride-extras), and what they came to
+  // at the end. hireExtraCharge stays the overtime (extra hours) part.
+  hireRates: {
+    type: new Schema({ nightCharge: Number, overtimePerHour: Number, foodPerDay: Number, overnightCharge: Number }, { _id: false }),
+    default: undefined,
+  },
+  // Fleet owner's cut of the driver's earning (lib/fleet), when the driver
+  // drives for one: taken from the driver's wallet at completion.
+  fleetShare: {
+    type: new Schema({ fleetOwnerId: { type: Schema.Types.ObjectId, ref: 'FleetOwner' }, percent: Number, base: Number, amount: Number }, { _id: false }),
+    default: undefined,
+  },
+  // When the receipt email went to the rider (lib/receipt-email), once.
+  receiptEmailedAt: { type: Date, default: null },
+  hireNightCharge: { type: Number, default: 0 },
+  hireFoodCharge: { type: Number, default: 0 },
+  hireOvernightCharge: { type: Number, default: 0 },
   hirePhase: { type: String, enum: ['pending', 'ongoing', 'overtime', 'completed'], default: 'pending' },
   // ── Parcel / Delivery fields ──
   senderName: String,
@@ -185,6 +202,9 @@ const RideSchema = new Schema({
       zoneAdminId: { type: Schema.Types.ObjectId, ref: 'ZoneAdmin', default: null },
       zoneId: { type: Schema.Types.ObjectId, ref: 'Zone', default: null },
       percent: Number, base: Number, amount: Number, at: Date,
+      // A zone admin's own promo code on this ride: its discount comes out of
+      // their share (amount = share − this; can go below 0 = they owe Gora).
+      promoDeduction: Number,
     }, { _id: false }),
     default: undefined,
   },

@@ -6,6 +6,7 @@ import { requireDriverAuth, requireActiveDriver } from '@/lib/auth'
 import { holdOf, holdMessage } from '@/lib/account-hold'
 import { maybeAutoSwitchZone } from '@/lib/zone-auto'
 import { isTeleport } from '@/lib/geo-guard'
+import { vehicleOnlineProblem } from '@/lib/driver-vehicles'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -38,6 +39,11 @@ export async function POST(req: NextRequest) {
           faceVerificationReason: existing.faceVerificationReason || 'mismatch',
         }, 403)
       }
+      // Shift taxis: a car is driven by one person at a time, and a borrowed
+      // car needs its owner's share to still be in place (lib/driver-vehicles).
+      const vd: any = await Driver.findById(payload.id).select('vehicles activeVehicleId vehicleRegistrationNumber vehicleNumber').lean()
+      const vp = vd ? await vehicleOnlineProblem(vd) : null
+      if (vp) return withCors({ error: vp.error, code: vp.code }, 409)
     }
 
     const update: any = { isOnline: !!isOnline }

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Header } from '@/components/header'
 import { PageHeader } from '@/components/ui/page-header'
+import { ServiceFeeCard } from '@/components/service-fee-page'
 import { MapPin, AlertTriangle } from 'lucide-react'
 
 // This page used to present baseFare / perKm / perMin / minFare / night
@@ -40,6 +41,11 @@ export default function RentalServicePage() {
               edit them.
             </p>
           </div>
+        </div>
+
+        <div>
+          <h3 className="text-sm font-semibold text-gray-700 mb-2">Rental cancellation fee</h3>
+          <ServiceFeeCard service="rental" />
         </div>
 
         <div className="bg-white rounded-xl border border-gray-100 shadow-sm divide-y">

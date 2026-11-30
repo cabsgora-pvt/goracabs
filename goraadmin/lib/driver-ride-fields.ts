@@ -17,6 +17,7 @@ export const DRIVER_RIDE_FIELDS = [
   'packageHours', 'packageKm', 'extraHourRate', 'extraKmRate', 'nightChargeRental', 'actualHours', 'actualKm',
   'extraHoursCharge', 'extraKmCharge', 'rentalStartedAt', 'rentalEndedAt', 'extensions',
   'hireStartAt', 'hireEndAt', 'hireTotalHours', 'hirePerHour', 'hireStartedAt', 'hireActualHours', 'hireExtraHours', 'hireExtraCharge', 'transmission',
+  'hireRates', 'hireNightCharge', 'hireFoodCharge', 'hireOvernightCharge',
   'senderName', 'receiverName', 'itemType', 'weightKg', 'packageSize', 'deliveryPhase', 'deliveryDistance', 'failReason', 'deliveredAt', 'codAmount', 'codCollected',
   'bookingFor', 'passengerName',
 ].join(' ')

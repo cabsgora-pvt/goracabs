@@ -8,6 +8,11 @@ const PricingSchema = new Schema({
   perMin: Number,
   perHour: { type: Number, default: 0 },   // used by hire-a-driver pricing
   hireReturnCharge: { type: Number, default: 0 }, // one-way: flat ₹ for driver's return journey
+  // Hire-a-driver extras added to the bill at the end (lib/ride-extras), 0 = none:
+  hireNightCharge: { type: Number, default: 0 },     // ₹ once if any part of the hire is 10 PM–6 AM
+  hireOvertimePerHour: { type: Number, default: 0 }, // ₹/hour beyond the booked hours (0 = perHour)
+  hireFoodPerDay: { type: Number, default: 0 },      // ₹ per started day for a hire of 8+ hours
+  hireOvernightCharge: { type: Number, default: 0 }, // ₹ per night the hire runs past midnight
   perKg: { type: Number, default: 0 },      // used by delivery pricing (₹ per kg of parcel weight)
   minFare: Number,
   commissionPercent: { type: Number, default: 20 },

@@ -24,8 +24,13 @@ const DriverVehicleSchema = new Schema({
   // Normalised (lib/driver-vehicles normalisePlate): upper-case A-Z / 0-9 only.
   registrationNumber: String,
   addedAt: { type: Date, default: Date.now },
-  // 'registration' = the vehicle from sign-up (moved here lazily), 'app' = added later.
-  source: { type: String, enum: ['registration', 'app'], default: 'app' },
+  // 'registration' = the vehicle from sign-up (moved here lazily), 'app' = added
+  // later, 'shared' = another driver's vehicle they shared with this one.
+  source: { type: String, enum: ['registration', 'app', 'shared'], default: 'app' },
+  // Shift taxis (lib/driver-vehicles): on the OWNER's vehicle, the co-drivers
+  // it is shared with (driver ids, max 3); on a co-driver's copy, the owner.
+  sharedWith: { type: [String], default: undefined },
+  sharedFrom: { type: String, default: null },
 })
 const DriverSchema = new Schema({
   name: String,

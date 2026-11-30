@@ -10,7 +10,7 @@ import { limitHit } from '@/lib/rate-limit'
 import { eligibilityProblems } from '@/lib/vehicle-tiers'
 import {
   VEHICLE_SELECT, MAX_VEHICLES, ensureVehicles, vehiclesView, normalisePlate, plateLooksValid,
-  findPlateOwner, notifyClaimAttempt, onActiveRide,
+  findPlateOwner, notifyClaimAttempt, onActiveRide, ownedVehicleOf,
 } from '@/lib/driver-vehicles'
 
 export async function OPTIONS() { return corsOptions() }
@@ -81,23 +81,37 @@ export async function POST(req: NextRequest) {
       return withCors({ error: `You can have up to ${MAX_VEHICLES} vehicles. Delete one to add another.`, code: 'VEHICLE_LIMIT' }, 409)
     }
 
-    const problems = eligibilityProblems(vt, { vehicleModel: model, vehicleYear: year, rating: d.rating })
-    if (problems.length) return withCors({ error: problems[0], code: 'VEHICLE_NOT_ELIGIBLE', problems }, 400)
-
     const otherAccount = () => withCors({
-      error: 'This vehicle is already registered on another account. We have told that account. Once it is removed there, you can add it here.',
+      error: 'This vehicle is already registered on another account. We have told that account. Once it is removed there, you can add it here — or ask the owner to share it with you in My vehicles.',
       code: 'VEHICLE_ON_OTHER_ACCOUNT',
     }, 409)
+    // Another account owns this plate: allowed only when that owner has
+    // shared it with this driver (shift taxis). The car's details are the
+    // owner's; tier rules still apply to this driver.
+    let sharedFrom: string | null = null
+    let useVt: any = vt, useModel = model, useYear = year
     const owner: any = await findPlateOwner(plate, d._id)
     if (owner) {
-      await notifyClaimAttempt(owner._id, plate)
-      return otherAccount()
+      const ov = ownedVehicleOf(owner, plate)
+      if (!ov || !(ov.sharedWith || []).map(String).includes(String(d._id))) {
+        await notifyClaimAttempt(owner._id, plate)
+        return otherAccount()
+      }
+      sharedFrom = String(owner._id)
+      const ownerVt: any = (mongoose.isValidObjectId(String(ov.vehicleTypeId || '')) ? await VehicleType.findById(ov.vehicleTypeId).select('name services category rank requirements isActive').lean() : null)
+        || await VehicleType.findOne({ name: ov.vehicleTypeName }).select('name services category rank requirements isActive').lean()
+      if (!ownerVt || ownerVt.isActive === false) return withCors({ error: "This vehicle's type is not offered right now.", code: 'TYPE_UNAVAILABLE' }, 409)
+      useVt = ownerVt; useModel = ov.model || model; useYear = Number.isInteger(ov.year) ? ov.year : year
     }
+
+    const problems = eligibilityProblems(useVt, { vehicleModel: useModel, vehicleYear: useYear, rating: d.rating })
+    if (problems.length) return withCors({ error: problems[0], code: 'VEHICLE_NOT_ELIGIBLE', problems }, 400)
 
     const v = {
       _id: new mongoose.Types.ObjectId(),
-      vehicleTypeId: String(vt._id), vehicleTypeName: vt.name, model, year,
-      registrationNumber: plate, addedAt: new Date(), source: 'app',
+      vehicleTypeId: String(useVt._id), vehicleTypeName: useVt.name, model: useModel, year: useYear,
+      registrationNumber: plate, addedAt: new Date(), source: sharedFrom ? 'shared' : 'app',
+      ...(sharedFrom ? { sharedFrom } : {}),
     }
     const res = await Driver.updateOne(
       { _id: d._id, status: 'approved', 'vehicles.registrationNumber': { $ne: plate }, [`vehicles.${MAX_VEHICLES - 1}`]: { $exists: false } },
@@ -106,7 +120,7 @@ export async function POST(req: NextRequest) {
     if (!res.modifiedCount) return withCors({ error: 'Could not add the vehicle. Please try again.', code: 'CONFLICT' }, 409)
     // Two accounts adding the same plate at the same moment: whoever is not
     // first takes theirs back out.
-    const race: any = await findPlateOwner(plate, d._id)
+    const race: any = sharedFrom ? null : await findPlateOwner(plate, d._id)
     if (race) {
       await Driver.updateOne({ _id: d._id }, { $pull: { vehicles: { _id: v._id } } })
       return otherAccount()

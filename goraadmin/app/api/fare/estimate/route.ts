@@ -99,6 +99,13 @@ export async function POST(req: NextRequest) {
           imageUrl: vt?.imageUrl || '', capacity: vt?.capacity || 4,
           fare, perHour, baseFare: base, returnCharge, commissionPercent: p.commissionPercent ?? 20,
           breakdown: { base, perHour, hours, hourCharge, returnCharge, tripType, total: fare },
+          // Added to the bill at the end when they apply (lib/ride-extras); 0 = never.
+          extras: {
+            nightCharge: p.hireNightCharge || 0,
+            overtimePerHour: p.hireOvertimePerHour || perHour,
+            foodPerDay: p.hireFoodPerDay || 0,
+            overnightCharge: p.hireOvernightCharge || 0,
+          },
           // Signed so /rides/book can only accept a fare the server produced.
           quoteToken: signQuote({
             service: 'hire_driver', vehicleType: p.vehicleTypeName, fare,

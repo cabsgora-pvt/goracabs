@@ -530,6 +530,13 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       hireEndAt: clientTime(b.hireEndAt),
       hireTotalHours,
       hirePerHour,
+      // The zone's hire extras now, so a later price change never alters this ride.
+      hireRates: service === 'hire_driver' && pricingRow ? {
+        nightCharge: Number(pricingRow.hireNightCharge) || 0,
+        overtimePerHour: Number(pricingRow.hireOvertimePerHour) || 0,
+        foodPerDay: Number(pricingRow.hireFoodPerDay) || 0,
+        overnightCharge: Number(pricingRow.hireOvernightCharge) || 0,
+      } : undefined,
       transmission: b.transmission || '',
       // Multi-stop (in-city)
       stops: Array.isArray(b.stops) && b.stops.length ? b.stops.map((s: any) => ({ address: s.address, lat: s.lat, lng: s.lng })) : undefined,

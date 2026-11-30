@@ -137,15 +137,70 @@ export async function onActiveRide(driverId: any): Promise<boolean> {
   return !!(await Ride.exists({ driverId, status: { $in: ACTIVE_STATUSES } }))
 }
 
-/** Another live account (not `excludeId`) that has `plate`, in its list or in the older flat fields. */
+/**
+ * Another live account (not `excludeId`) that OWNS `plate`: in its vehicle
+ * list (a copy another driver shared with it does not count), or — for an
+ * account whose list was never built — in the older flat fields.
+ */
 export async function findPlateOwner(plate: string, excludeId: any): Promise<any | null> {
   if (!plate) return null
   const rx = legacyPlateRegex(plate)
+  const noList = { $or: [{ vehicles: { $exists: false } }, { vehicles: null }, { vehicles: { $size: 0 } }] }
   return Driver.findOne({
     _id: { $ne: excludeId },
     status: { $ne: 'deleted' },
-    $or: [{ 'vehicles.registrationNumber': plate }, { vehicleRegistrationNumber: rx }, { vehicleNumber: rx }],
-  }).select('_id').lean()
+    $or: [
+      { vehicles: { $elemMatch: { registrationNumber: plate, $or: [{ sharedFrom: null }, { sharedFrom: { $exists: false } }, { sharedFrom: '' }] } } },
+      { $and: [noList, { $or: [{ vehicleRegistrationNumber: rx }, { vehicleNumber: rx }] }] },
+    ],
+  }).select('_id name vehicles').lean()
+}
+
+/** The owner's own vehicle with `plate` (null when it is not in their list). */
+export function ownedVehicleOf(owner: any, plate: string): any | null {
+  return (owner?.vehicles || []).find((v: any) => v.registrationNumber === plate && !v.sharedFrom) || null
+}
+
+/** Whether the owner still shares `plate` with `driverId`. */
+export async function shareStillActive(ownerId: any, plate: string, driverId: any): Promise<boolean> {
+  if (!ownerId) return false
+  const o: any = await Driver.findOne({ _id: ownerId, status: { $ne: 'deleted' } }).select('vehicles').lean()
+  const v = ownedVehicleOf(o, plate)
+  return !!v && (v.sharedWith || []).map(String).includes(String(driverId))
+}
+
+export const MAX_CO_DRIVERS = 3
+
+/**
+ * Going online: the active vehicle may not be one another driver is online
+ * with right now (a shared car is driven by one person at a time), and a
+ * borrowed vehicle needs the owner's share to still be in place.
+ */
+export async function vehicleOnlineProblem(d: any): Promise<{ code: string; error: string } | null> {
+  const list: any[] = d?.vehicles || []
+  const active = list.find(v => String(v._id) === String(d?.activeVehicleId || ''))
+  const plate = active?.registrationNumber || normalisePlate(d?.vehicleRegistrationNumber || d?.vehicleNumber)
+  if (!plate) return null
+  if (active?.sharedFrom && !(await shareStillActive(active.sharedFrom, plate, d._id))) {
+    return { code: 'VEHICLE_SHARE_REMOVED', error: `The owner of ${plate} has removed your access. Choose another vehicle in My vehicles.` }
+  }
+  // Only a car shared through My vehicles is limited to one driver at a time.
+  // Accounts that already carried the same plate before plates became unique
+  // keep working as they always did.
+  const shared = !!active?.sharedFrom || (active?.sharedWith || []).length > 0
+  if (!shared) return null
+  const busy: any = await Driver.findOne({
+    _id: { $ne: d._id }, isOnline: true, status: { $ne: 'deleted' },
+    $or: [{ vehicleRegistrationNumber: legacyPlateRegex(plate) }, { vehicleNumber: legacyPlateRegex(plate) }],
+  }).select('name').lean()
+  if (busy) return { code: 'VEHICLE_IN_USE', error: `${plate} is being driven by ${busy.name || 'another driver'} right now. Go online once they go offline.` }
+  return null
+}
+
+/** "98xxxxxx12" → "98•••••12" */
+function maskPhone(p: any): string {
+  const s = String(p || '')
+  return s.length >= 6 ? `${s.slice(0, 2)}${'•'.repeat(Math.max(0, s.length - 4))}${s.slice(-2)}` : s
 }
 
 /**
@@ -185,6 +240,11 @@ async function typesFor(list: any[]): Promise<{ byId: Map<string, any>; byName: 
 export async function vehiclesView(d: any) {
   const list: any[] = Array.isArray(d?.vehicles) ? d.vehicles : []
   const { byId, byName } = await typesFor(list)
+  // Names for co-drivers (on owned vehicles) and owners (on borrowed ones).
+  const otherIds = Array.from(new Set(list.flatMap(v => [...(v.sharedWith || []), ...(v.sharedFrom ? [v.sharedFrom] : [])]).map(String)))
+    .filter(id => mongoose.isValidObjectId(id))
+  const others: any[] = otherIds.length ? await Driver.find({ _id: { $in: otherIds } }).select('name phone vehicles status').lean() : []
+  const byOther = new Map(others.map(o => [String(o._id), o]))
   const vehicles = list.map(v => {
     const t = byId.get(String(v.vehicleTypeId || '')) || byName.get(String(v.vehicleTypeName || ''))
     const category = t ? categoryOf(t) : ''
@@ -198,6 +258,17 @@ export async function vehiclesView(d: any) {
       addedAt: v.addedAt || null,
       source: v.source || 'app',
       active: String(v._id) === String(d.activeVehicleId || ''),
+      owned: !v.sharedFrom,
+      sharedWith: v.sharedFrom ? [] : (v.sharedWith || []).map((id: any) => {
+        const o = byOther.get(String(id))
+        return { id: String(id), name: o?.name || 'Driver', phoneMasked: maskPhone(o?.phone) }
+      }),
+      sharedFrom: v.sharedFrom ? { id: String(v.sharedFrom), name: byOther.get(String(v.sharedFrom))?.name || 'Owner' } : null,
+      shareActive: v.sharedFrom ? (() => {
+        const o = byOther.get(String(v.sharedFrom))
+        const ov = o && o.status !== 'deleted' ? ownedVehicleOf(o, v.registrationNumber) : null
+        return !!ov && (ov.sharedWith || []).map(String).includes(String(d._id))
+      })() : true,
       vehicleType: t ? {
         _id: String(t._id), name: t.name, imageUrl: t.imageUrl || '', capacity: t.capacity,
         services: t.services || [], category, categoryLabel: CATEGORY_LABELS[category] || category, rank: rankOf(t),

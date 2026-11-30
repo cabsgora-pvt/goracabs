@@ -125,10 +125,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     // ── 'end' ──
     const hireActualHours = ride.hireStartedAt ? hoursSince(ride.hireStartedAt, now) : (ride.hireActualHours || 0)
-    const ex = hireExtras({ ...ride, hireActualHours })
-    const hireFinalFare = Math.round((ride.fare || 0) + ex.extraCharge)
+    // Overtime + the zone's night / food / overnight extras for the time
+    // actually worked (lib/ride-extras; none on rides booked before them).
+    const ex = hireExtras({ ...ride, hireActualHours }, now)
+    const hireFinalFare = Math.round((ride.fare || 0) + ex.total)
     const set: any = {
       hireActualHours, hireExtraHours: ex.extraHours, hireExtraCharge: ex.extraCharge,
+      hireNightCharge: ex.nightCharge, hireFoodCharge: ex.foodCharge, hireOvernightCharge: ex.overnightCharge,
       hireFinalFare, totalFare: hireFinalFare + (ride.tip || 0),
       hirePhase: 'completed', hireEndAt: now,
     }
@@ -167,6 +170,11 @@ function respond(ride: any, alreadyStarted: boolean, pendingExtension: any, extr
       liveExtraCharge: Math.round(liveHire.extraCharge),
       phase: ride.hirePhase, actualHours: ride.hireActualHours, totalHours: ride.hireTotalHours,
       extraHours: ride.hireExtraHours, extraCharge: ride.hireExtraCharge,
+      // Night / food / overnight: the bill's once ended, else so far.
+      nightCharge: ride.hirePhase === 'completed' ? (ride.hireNightCharge || 0) : liveHire.nightCharge,
+      foodCharge: ride.hirePhase === 'completed' ? (ride.hireFoodCharge || 0) : liveHire.foodCharge,
+      overnightCharge: ride.hirePhase === 'completed' ? (ride.hireOvernightCharge || 0) : liveHire.overnightCharge,
+      rates: ride.hireRates || null,
       finalFare: ride.hireFinalFare, status: ride.status, hireStartedAt: ride.hireStartedAt,
       baseFare: ride.fare || 0,
       pendingExtension: pendingExtension ?? livePendingExtension(ride),

@@ -25,6 +25,8 @@ const FIELDS_BY_SERVICE: Record<string, { key: string; label: string }[]> = {
   hire_driver: [
     { key: 'baseFare', label: 'Base fare ₹' }, { key: 'perHour', label: 'Per hour ₹' },
     { key: 'hireReturnCharge', label: 'One-way return ₹' }, { key: 'minFare', label: 'Min fare ₹' },
+    { key: 'hireNightCharge', label: 'Night charge ₹ (10 PM–6 AM)' }, { key: 'hireOvertimePerHour', label: 'Extra hour ₹' },
+    { key: 'hireFoodPerDay', label: 'Food ₹/day (8+ h)' }, { key: 'hireOvernightCharge', label: 'Overnight stay ₹/night' },
   ],
 }
 const RENTAL_FIELDS = [

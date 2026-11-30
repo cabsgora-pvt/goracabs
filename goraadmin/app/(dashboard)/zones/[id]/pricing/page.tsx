@@ -17,7 +17,7 @@ const TABS = [
 ]
 
 type VehicleType = { _id: string; name: string; imageUrl: string; services: string[]; baseFare: number; perKm: number; perMin: number; minFare: number }
-type PricingRow  = { vehicleTypeId: string; vehicleTypeName: string; service: string; baseFare: number; perKm: number; perMin: number; minFare: number; commissionPercent: number; isActive: boolean; nightHaltCharge?: number; emptyReturnPercent?: number; perHour?: number; perKg?: number; outPerHour?: number; rtBaseFare?: number; rtPerKm?: number; rtPerHour?: number; hireReturnCharge?: number; kmLimitPerDay?: number; extraKmRate?: number; driverAllowance?: number; gstPercent?: number }
+type PricingRow  = { vehicleTypeId: string; vehicleTypeName: string; service: string; baseFare: number; perKm: number; perMin: number; minFare: number; commissionPercent: number; isActive: boolean; nightHaltCharge?: number; emptyReturnPercent?: number; perHour?: number; perKg?: number; outPerHour?: number; rtBaseFare?: number; rtPerKm?: number; rtPerHour?: number; hireReturnCharge?: number; hireNightCharge?: number; hireOvertimePerHour?: number; hireFoodPerDay?: number; hireOvernightCharge?: number; kmLimitPerDay?: number; extraKmRate?: number; driverAllowance?: number; gstPercent?: number }
 type RentalPackage = { vehicleTypeId: string; vehicleTypeName: string; hours: number; km: number; basePrice: number; extraHourRate: number; extraKmRate: number; nightCharge: number; commissionPercent: number; isActive: boolean }
 // extra outstation fields tacked onto PricingRow: outPerHour, rtBaseFare, rtPerKm, rtPerHour
 
@@ -402,6 +402,23 @@ export default function ZonePricingPage() {
                     className="w-full border border-indigo-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
                   <p className="text-xs text-indigo-700 mt-1">Added only for One-Way trips (driver returns alone). Round-trip = ₹0.</p>
                 </div>
+                <p className="text-sm font-medium text-indigo-800 mt-4">Extra charges added to the bill at the end (0 = none)</p>
+                <div className="grid grid-cols-2 gap-3 mt-2">
+                  {([
+                    ['hireNightCharge', 'Night charge ₹ (once, if any time is 10 PM–6 AM)'],
+                    ['hireOvertimePerHour', 'Extra hour ₹ (beyond booked hours; 0 = per-hour rate)'],
+                    ['hireFoodPerDay', 'Food allowance ₹ per day (hires of 8+ hours)'],
+                    ['hireOvernightCharge', 'Overnight stay ₹ per night (past midnight)'],
+                  ] as const).map(([k, label]) => (
+                    <label key={k} className="block text-xs text-indigo-800">{label}
+                      <input type="number" step="10" min="0"
+                        value={(editForm as any)[k] || 0}
+                        onChange={e => setEditForm({ ...editForm, [k]: +e.target.value })}
+                        className="w-full border border-indigo-300 rounded-lg px-3 py-2 text-sm mt-1 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-indigo-700 mt-1">Riders see these before booking; the driver's bill adds them from the actual hours.</p>
               </div>
             )}
             {/* Delivery: per-kg weight charge (base + km already above) */}

@@ -43,6 +43,9 @@ import { chargedAtBooking } from './prepay'
 import { distanceKm } from './geo'
 import { rewardReferralAfterRide } from './referral'
 import { payIncentivesAfterRide } from './incentives'
+import { payFleetShare } from './fleet'
+import PromoCode from '@/models/PromoCode'
+import { emailRideReceipt } from './receipt-email'
 import Settings from '@/models/Settings'
 
 /** Rupee tolerance when comparing a gateway amount with what is due. */
@@ -212,6 +215,17 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0): P
     }
   }
   try { set.franchiseShare = await franchiseShareFor(ride.zoneId, set.commissionAmount) } catch (e) { console.error('[complete] franchise share failed', e) }
+  // A zone admin's own promo code: its discount comes out of their share of
+  // this ride (it can go below 0 — then they owe Gora), not out of Gora's.
+  if (f.coupon > 0 && ride.couponCode && set.franchiseShare?.zoneAdminId) {
+    try {
+      const zp: any = await PromoCode.findOne({ code: String(ride.couponCode).toUpperCase(), createdByZoneAdmin: set.franchiseShare.zoneAdminId }).select('_id').lean()
+      if (zp) {
+        set.franchiseShare.promoDeduction = f.coupon
+        set.franchiseShare.amount = Math.round(((set.franchiseShare.amount || 0) - f.coupon) * 100) / 100
+      }
+    } catch (e) { console.error('[complete] zone promo deduction failed', e) }
+  }
 
   // The claim: only the request that flips ongoing → completed settles.
   // Also conditioned on the split total read above: a co-rider paying their
@@ -233,6 +247,9 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0): P
   // the driver's incentives when a target is reached (lib/incentives).
   try { await rewardReferralAfterRide(ride.riderId) } catch (e) { console.error('[complete] referral reward failed', e) }
   try { await payIncentivesAfterRide(ride.driverId) } catch (e) { console.error('[complete] incentive payout failed', e) }
+  try { await payFleetShare(claimed, f) } catch (e) { console.error('[complete] fleet share failed', e) }
+  // Receipt email (switch in Mail settings): never waits for the mail server.
+  void emailRideReceipt(claimed._id).catch(e => console.error('[complete] receipt email failed', e))
 
   let mode: string = ride.paymentMode || 'cash'
   let walletAfter: number | undefined = driver?.walletBalance

@@ -126,6 +126,15 @@ export default function MailSettingsPage() {
               </div>
             </div>
 
+            <label className="flex items-start gap-3 p-4 bg-gray-50 rounded-lg">
+              <input type="checkbox" className="mt-1" checked={settings?.mail?.sendRideReceipts === true}
+                onChange={e => update(['mail', 'sendRideReceipts'], e.target.checked)} />
+              <span>
+                <span className="block font-medium text-gray-800 text-sm">Email ride receipts</span>
+                <span className="block text-xs text-gray-500">After every completed ride, riders who gave an email get a receipt (fare with GST split, discount, tip, tolls, total). Save the SMTP details and send a test first.</span>
+              </span>
+            </label>
+
             <div className="flex flex-wrap items-center gap-4">
               <input value={testTo} onChange={e => setTestTo(e.target.value)} placeholder="Send the test to… (email)"
                 className="border border-gray-300 rounded-lg px-3 py-2 text-sm w-64" />

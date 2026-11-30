@@ -57,8 +57,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         body.vehicleYear = y
       }
     }
-    // Fleet owner the driver drives for ('' / null = none); counts on Fleet Owners.
+    // Fleet owner the driver drives for ('' / null = none). The owner's
+    // commission is taken from this driver's rides (lib/fleet) → password.
     if ('fleetOwnerId' in body) {
+      const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
       const f = body.fleetOwnerId
       if (f === null || f === '') body.fleetOwnerId = null
       else if (!mongoose.isValidObjectId(String(f)) || !(await FleetOwner.exists({ _id: String(f) }))) {

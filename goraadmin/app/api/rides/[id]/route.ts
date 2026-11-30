@@ -135,6 +135,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       const ex = hireExtras(ride)
       ride.liveExtraHours = ex.extraHours
       ride.liveExtraCharge = Math.round(ex.extraCharge)
+      ride.liveNightCharge = ex.nightCharge
+      ride.liveFoodCharge = ex.foodCharge
+      ride.liveOvernightCharge = ex.overnightCharge
     }
 
     return NextResponse.json(ride)
