@@ -6,6 +6,7 @@ import { PRICING_FIELDS, keptAdminRef } from '@/lib/zone-features'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdminBody } from '@/lib/admin-audit'
 import { requireAdmin } from '@/lib/auth'
+import { cleanRowCancelFee } from '@/lib/cancel-fee'
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -34,6 +35,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // New fares from the super admin become the reference a zone admin's
     // limit is measured from (zone-admin/pricing); unchanged fares keep it.
     const { adminRef: _ignored, ...fields } = body
+    if ('cancellationFee' in fields) {
+      const fee = cleanRowCancelFee(fields.cancellationFee)
+      if ('error' in fee) return NextResponse.json({ error: fee.error }, { status: 400 })
+      fields.cancellationFee = fee.value
+    }
     if (existingIdx >= 0) {
       const stored = zone.pricing[existingIdx].toObject()
       zone.pricing[existingIdx] = { ...stored, ...fields, adminRef: keptAdminRef(stored, fields, PRICING_FIELDS) }
@@ -56,6 +62,14 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const { pricing } = await req.json()
     const current: any = await Zone.findById(params.id).select('pricing').lean()
     const byId = new Map<string, any>((current?.pricing || []).map((p: any) => [String(p._id), p]))
+    // A row's own cancellation fee: blank = the service's fee, else ₹0–5,000.
+    if (Array.isArray(pricing)) {
+      for (const p of pricing) {
+        const fee = cleanRowCancelFee(p?.cancellationFee)
+        if ('error' in fee) return NextResponse.json({ error: `${p?.vehicleTypeName || 'A vehicle'}: ${fee.error}` }, { status: 400 })
+        if (p) p.cancellationFee = fee.value
+      }
+    }
     const rows = Array.isArray(pricing)
       ? pricing.map(({ adminRef: _r, ...p }: any) => ({ ...p, adminRef: keptAdminRef(byId.get(String(p._id)), p, PRICING_FIELDS) }))
       : pricing

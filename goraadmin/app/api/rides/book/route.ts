@@ -25,6 +25,7 @@ import { notStaleReviewFilter } from '@/lib/ride-view'
 import { normalizePhone } from '@/lib/phone'
 import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
+import { hireRates } from '@/lib/ride-extras'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -453,7 +454,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     const hireTotalHours = service === 'hire_driver'
       ? (Number(signed?.hours) || hireHours(b.hireTotalHours)) : 0
     const hirePerHour = service === 'hire_driver'
-      ? (signed?.perHour != null ? Number(signed.perHour) || 0 : Number(pricingRow?.perHour) || 0) : 0
+      ? (signed?.perHour != null ? Number(signed.perHour) || 0 : hireRates(pricingRow, String(b.tripType || 'one_way') === 'round_trip').perHour) : 0
 
     // Installed builds of the rider app send 'cod' for a parcel with cash on
     // delivery switched on. The Ride schema only accepts cash / wallet / online,

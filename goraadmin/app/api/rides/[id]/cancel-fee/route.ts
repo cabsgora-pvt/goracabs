@@ -14,7 +14,7 @@ export async function OPTIONS() { return corsOptions() }
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     await connectDB()
-    const ride: any = await Ride.findById(params.id).select('riderId driverId service status prepaidAmount').lean()
+    const ride: any = await Ride.findById(params.id).select('riderId driverId service status prepaidAmount zoneId vehicleType').lean()
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
     const denied = guardRideActor(req, ride)
     if (denied) {
@@ -23,8 +23,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }
 
     // fee = what will ACTUALLY be taken (prepayment, or wallet while the
-    // admin's switch is on); configured = the service's fee. Same rule as the
-    // cancel itself (lib/cancel-fee), so what the rider sees is what happens.
+    // admin's switch is on); configured = the zone / vehicle fee, else the
+    // service's. Same rule as the cancel itself (lib/cancel-fee), so what the
+    // rider sees is what happens.
     const plan = await cancelFeePlan(ride, 'rider')
     const fee = plan.prepaidPart + plan.walletPart
     return withCors({ fee, appliesNow: fee > 0, configured: plan.configured, chargedFrom: plan.chargedFrom })

@@ -17,9 +17,12 @@ const TABS = [
 ]
 
 type VehicleType = { _id: string; name: string; imageUrl: string; services: string[]; baseFare: number; perKm: number; perMin: number; minFare: number }
-type PricingRow  = { vehicleTypeId: string; vehicleTypeName: string; service: string; baseFare: number; perKm: number; perMin: number; minFare: number; commissionPercent: number; isActive: boolean; nightHaltCharge?: number; emptyReturnPercent?: number; perHour?: number; perKg?: number; outPerHour?: number; rtBaseFare?: number; rtPerKm?: number; rtPerHour?: number; hireReturnCharge?: number; hireNightCharge?: number; hireOvertimePerHour?: number; hireFoodPerDay?: number; hireOvernightCharge?: number; kmLimitPerDay?: number; extraKmRate?: number; driverAllowance?: number; gstPercent?: number }
+type PricingRow  = { vehicleTypeId: string; vehicleTypeName: string; service: string; baseFare: number; perKm: number; perMin: number; minFare: number; commissionPercent: number; isActive: boolean; nightHaltCharge?: number; emptyReturnPercent?: number; perHour?: number; perKg?: number; outPerHour?: number; rtBaseFare?: number; rtPerKm?: number; rtPerHour?: number; hireReturnCharge?: number; hireNightCharge?: number; hireOvertimePerHour?: number; hireFoodPerDay?: number; hireOvernightCharge?: number; kmLimitPerDay?: number; extraKmRate?: number; driverAllowance?: number; gstPercent?: number; cancellationFee?: number | null }
 type RentalPackage = { vehicleTypeId: string; vehicleTypeName: string; hours: number; km: number; basePrice: number; extraHourRate: number; extraKmRate: number; nightCharge: number; commissionPercent: number; isActive: boolean }
 // extra outstation fields tacked onto PricingRow: outPerHour, rtBaseFare, rtPerKm, rtPerHour
+// (hire uses rtBaseFare / rtPerHour for its round trip too).
+
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`
 
 export default function ZonePricingPage() {
   const { id } = useParams()
@@ -34,6 +37,14 @@ export default function ZonePricingPage() {
   const [rentalPackages, setRentalPackages] = useState<RentalPackage[]>([])
   const [savingRental, setSavingRental]     = useState(false)
   const [toast, setToast]         = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
+  // Each service's own cancellation fee (Admin → Services), the default for a row left blank.
+  const [serviceFees, setServiceFees] = useState<Record<string, number>>({})
+
+  useEffect(() => {
+    Promise.all(['taxi', 'outstation', 'delivery', 'hire_driver'].map(s =>
+      fetch(`/api/services/${s}`).then(r => r.ok ? r.json() : null).then(d => [s, Number(d?.cancellationFee) || 0] as const).catch(() => [s, 0] as const),
+    )).then(rows => setServiceFees(Object.fromEntries(rows)))
+  }, [])
 
   const fetchData = useCallback(async () => {
     try {
@@ -99,6 +110,18 @@ export default function ZonePricingPage() {
   // Vehicles for active tab that support this service
   const tabVehicles = vehicles.filter(v => (v.services || []).includes(activeTab))
   const tabPricing  = pricing.filter(p => p.service === activeTab)
+  const hasRoundTrip = activeTab === 'outstation' || activeTab === 'hire_driver'
+
+  // The round-trip rate as the rider is charged it (0 = the one-way rate).
+  const roundTripSummary = (r: PricingRow) => {
+    if (r.service === 'hire_driver') {
+      if (!r.rtPerHour && !r.rtBaseFare) return <span className="text-gray-400">Same as one-way</span>
+      return `${rupees(r.rtPerHour || r.perHour || 0)}/hr · base ${rupees(r.rtBaseFare || r.baseFare || 0)}`
+    }
+    if (!r.rtPerKm && !r.rtBaseFare && !r.rtPerHour) return <span className="text-gray-400">Same as one-way</span>
+    const hr = r.rtPerHour || r.outPerHour || 0
+    return `${rupees(r.rtBaseFare || r.baseFare || 0)} + ${rupees(r.rtPerKm || r.perKm || 0)}/km${hr ? ` + ${rupees(hr)}/hr` : ''}`
+  }
 
   // Get pricing row for a vehicle in current tab
   const getPricingRow = (vehicleId: string) =>
@@ -136,8 +159,9 @@ export default function ZonePricingPage() {
       body: JSON.stringify({ pricing: pricing.filter(p => p.isActive) }),
     })
     setSaving(false)
+    const j = await res.json().catch(() => ({}))
     if (res.ok) setToast({ msg: 'All pricing saved!', type: 'success' })
-    else setToast({ msg: 'Failed to save', type: 'error' })
+    else setToast({ msg: j.error || 'Failed to save', type: 'error' })
   }
 
   // ── Rental packages management ──
@@ -290,6 +314,8 @@ export default function ZonePricingPage() {
                   <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Per Min</th>
                   <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Min Fare</th>
                   <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Commission</th>
+                  {hasRoundTrip && <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Round trip</th>}
+                  <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Cancel fee</th>
                   <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Edit</th>
                 </tr>
               </thead>
@@ -330,6 +356,12 @@ export default function ZonePricingPage() {
                       <td className="px-4 py-3">
                         <span className="px-2 py-1 bg-green-50 text-green-700 rounded-md text-xs font-semibold">{row?.commissionPercent ?? 20}%</span>
                       </td>
+                      {hasRoundTrip && <td className="px-4 py-3 text-xs text-gray-700">{row ? roundTripSummary(row) : '—'}</td>}
+                      <td className="px-4 py-3 text-gray-700">
+                        {row?.cancellationFee != null
+                          ? rupees(row.cancellationFee)
+                          : <span className="text-gray-400" title="This service's fee (Admin → Services)">{rupees(serviceFees[activeTab] || 0)}</span>}
+                      </td>
                       {/* Edit */}
                       <td className="px-4 py-3">
                         <button type="button" title="Edit pricing" disabled={!active}
@@ -358,8 +390,8 @@ export default function ZonePricingPage() {
           <form onSubmit={saveEdit} className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               {[
-                { id: 'p-base', label: 'Base Fare (₹)', key: 'baseFare' },
-                { id: 'p-km',   label: 'Per KM (₹)',    key: 'perKm' },
+                { id: 'p-base', label: editRow.service === 'outstation' ? 'One-Way Base Fare (₹)' : 'Base Fare (₹)', key: 'baseFare' },
+                { id: 'p-km',   label: editRow.service === 'outstation' ? 'One-Way Per KM (₹)' : 'Per KM (₹)',    key: 'perKm' },
                 { id: 'p-min',  label: 'Per Min (₹)',   key: 'perMin' },
                 { id: 'p-mf',   label: 'Min Fare (₹)',  key: 'minFare' },
               ].map(f => (
@@ -402,6 +434,24 @@ export default function ZonePricingPage() {
                     className="w-full border border-indigo-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
                   <p className="text-xs text-indigo-700 mt-1">Added only for One-Way trips (driver returns alone). Round-trip = ₹0.</p>
                 </div>
+                <p className="text-sm font-medium text-indigo-800 mt-4">Round trip rates (0 = same as one-way)</p>
+                <div className="grid grid-cols-2 gap-3 mt-2">
+                  <label className="block text-xs text-indigo-800">Round trip · per hour ₹
+                    <input id="p-hire-rthr" type="number" step="10" min="0"
+                      value={editForm.rtPerHour || 0}
+                      onChange={e => setEditForm({ ...editForm, rtPerHour: +e.target.value })}
+                      className="w-full border border-indigo-300 rounded-lg px-3 py-2 text-sm mt-1 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  </label>
+                  <label className="block text-xs text-indigo-800">Round trip · base fare ₹
+                    <input id="p-hire-rtbase" type="number" step="10" min="0"
+                      value={editForm.rtBaseFare || 0}
+                      onChange={e => setEditForm({ ...editForm, rtBaseFare: +e.target.value })}
+                      className="w-full border border-indigo-300 rounded-lg px-3 py-2 text-sm mt-1 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  </label>
+                </div>
+                <p className="text-xs text-indigo-700 mt-1">
+                  e.g. one-way ₹150/hr, round trip ₹120/hr. Riders see the rate for the trip type they pick; a booked ride keeps its rate.
+                </p>
                 <p className="text-sm font-medium text-indigo-800 mt-4">Extra charges added to the bill at the end (0 = none)</p>
                 <div className="grid grid-cols-2 gap-3 mt-2">
                   {([
@@ -509,6 +559,20 @@ export default function ZonePricingPage() {
                     className="w-full border border-orange-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
                   <p className="text-xs text-orange-700 mt-1">Added back when driver returns empty. e.g. 30% means ₹100 fare → ₹130 total.</p>
                 </div>
+              </div>
+            )}
+            {/* This vehicle's own cancellation fee in this zone (lib/cancel-fee) */}
+            {editRow.service !== 'rental' && (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                <label htmlFor="p-cancelfee" className="block text-sm font-medium text-red-800 mb-1">Cancellation fee (₹) — this vehicle in this zone</label>
+                <input id="p-cancelfee" type="number" step="1" min="0" max="5000"
+                  value={editForm.cancellationFee ?? ''}
+                  placeholder={`Blank = ${TABS.find(t => t.key === editRow.service)?.label} fee (${rupees(serviceFees[editRow.service] || 0)})`}
+                  onChange={e => setEditForm({ ...editForm, cancellationFee: e.target.value === '' ? null : +e.target.value })}
+                  className="w-full border border-red-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400" />
+                <p className="text-xs text-red-700 mt-1">
+                  Charged when a rider cancels after the driver accepted. Leave blank to use the service&apos;s fee (Admin → Services); 0 = free to cancel.
+                </p>
               </div>
             )}
             <div className="flex gap-3 pt-2">

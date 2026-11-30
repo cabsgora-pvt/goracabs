@@ -30,6 +30,9 @@ const PricingSchema = new Schema({
   extraKmRate:    { type: Number, default: 0 }, // ₹ per km beyond the included limit
   driverAllowance:{ type: Number, default: 0 }, // ₹ per day driver bata
   gstPercent:     { type: Number, default: 0 }, // GST % applied on fare
+  // Cancellation fee for this vehicle + service in this zone (lib/cancel-fee);
+  // null = the service's fee (Admin → Services). Super admin only.
+  cancellationFee: { type: Number, default: null },
   // The super admin's fares, kept when a zone admin first edits this row, so
   // a zone admin's changes are limited relative to them (zone-admin pricing).
   adminRef: { type: Schema.Types.Mixed, default: undefined },

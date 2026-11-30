@@ -26,6 +26,7 @@ const navSections: { title: string; items: NavItem[] }[] = [
     title: 'Menu',
     items: [
       { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+      { label: 'Live Map', href: '/live-map', icon: MapPin },
       { label: 'Users', href: '/users', icon: Users },
       {
         label: 'Drivers', icon: Car,
@@ -111,7 +112,7 @@ const navSections: { title: string; items: NavItem[] }[] = [
         ]
       },
       { label: 'Promo Codes', href: '/promos', icon: Gift },
-      { label: 'Banners', href: '/banners', icon: Image },
+      { label: 'Banners & Popups', href: '/banners', icon: Image },
       { label: 'Notifications', href: '/notifications', icon: Bell },
     ],
   },

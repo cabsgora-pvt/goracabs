@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
 import { Car, Clock, Map, Package, UserCheck, ArrowRight } from 'lucide-react'
 import { FaresSwitch } from '@/components/fares-switch'
+import { CancelFeesTable } from '@/components/service-fee-page'
 import Link from 'next/link'
 
 const servicesList = [
@@ -59,9 +60,11 @@ export default function ServicesPage() {
         <FaresSwitch
           field="cancellationFeeFromWallet"
           title="Cancellation fees from wallet"
-          description="While OFF, a cancellation fee is only kept from an advance payment (outstation) and drivers get nothing. While ON, a rider who cancels after a driver accepted pays the service's fee from their Gora wallet (only as much as the balance covers — never below ₹0), and the driver gets the fee minus commission. The rider sees the exact amount before confirming."
+          description="While OFF, a cancellation fee is only kept from an advance payment (outstation) and drivers get nothing. While ON, a rider who cancels after a driver accepted pays the cancellation fee (the vehicle's fee in that zone, else the service's) from their Gora wallet (only as much as the balance covers — never below ₹0), and the driver gets the fee minus commission. The rider sees the exact amount before confirming."
           confirmOn="Turn cancellation fees ON? Riders who cancel after a driver accepted will pay the service's fee from their wallet, and drivers will be paid their share."
         />
+
+        <CancelFeesTable />
 
         <div className="bg-blue-50 border border-blue-200 rounded-xl px-5 py-3 flex items-center gap-2">
           <span className="text-blue-800 text-sm font-medium">{activeCount} of {servicesList.length} services are currently active</span>

@@ -2,7 +2,8 @@
 // Cancellation fee: what a rider cancelling after a driver accepted/arrived
 // pays, where it comes from, and the driver's share.
 //
-//   configured  — the service's fee (Admin → Services)
+//   configured  — the fee set for the ride's vehicle + service in its zone
+//                 (Zones → Pricing), else the service's fee (Admin → Services)
 //   prepaidPart — kept from an upfront payment (outstation), as before
 //   walletPart  — taken from the rider's wallet, only while the admin's switch
 //                 settings.fares.cancellationFeeFromWallet is ON, and only as
@@ -18,6 +19,7 @@
 // before they confirm; POST /cancel (lib/refunds cancelRide) applies them.
 // ─────────────────────────────────────────────────────────────────────────────
 import ServiceConfig from '@/models/ServiceConfig'
+import Zone from '@/models/Zone'
 import User from '@/models/User'
 import Driver from '@/models/Driver'
 import Ride from '@/models/Ride'
@@ -37,11 +39,40 @@ export type FeePlan = {
 
 const NONE: FeePlan = { configured: 0, prepaidPart: 0, walletPart: 0, uncollected: 0, chargedFrom: 'none' }
 
+export const MAX_CANCEL_FEE = 5000
+
+/**
+ * A pricing row's own cancellation fee as saved: null (use the service's fee)
+ * or whole rupees 0–5000. Anything else is refused with an error.
+ */
+export function cleanRowCancelFee(v: any): { value: number | null } | { error: string } {
+  if (v === null || v === undefined || v === '') return { value: null }
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 0 || n > MAX_CANCEL_FEE) return { error: `Cancellation fee must be ₹0–₹${MAX_CANCEL_FEE.toLocaleString('en-IN')}, or blank for the service's fee` }
+  return { value: Math.round(n) }
+}
+
+/**
+ * The fee configured for `ride`: its zone's pricing row for the vehicle and
+ * service when the admin set one there (0 = free to cancel), else the
+ * service's fee. Rental packages have no row fee — the service's applies.
+ */
+export async function configuredCancelFee(ride: any): Promise<number> {
+  const service = ride?.service || 'taxi'
+  if (ride?.zoneId && ride?.vehicleType && service !== 'rental') {
+    const z: any = await Zone.findById(ride.zoneId).select('pricing').lean().catch(() => null)
+    const row = (z?.pricing || []).find((p: any) => p.service === service && p.vehicleTypeName === ride.vehicleType)
+    const own = cleanRowCancelFee(row?.cancellationFee)
+    if ('value' in own && own.value !== null) return own.value
+  }
+  const cfg: any = await ServiceConfig.findOne({ service }).lean().catch(() => null)
+  return Math.max(0, Math.round(Number(cfg?.cancellationFee) || 0))
+}
+
 /** What cancelling `ride` (by `by`) right now costs the rider. */
 export async function cancelFeePlan(ride: any, by: string): Promise<FeePlan> {
   if (by !== 'rider' || !ride || !['accepted', 'arrived'].includes(ride.status)) return { ...NONE }
-  const cfg: any = await ServiceConfig.findOne({ service: ride.service || 'taxi' }).lean().catch(() => null)
-  const configured = Math.max(0, Math.round(Number(cfg?.cancellationFee) || 0))
+  const configured = await configuredCancelFee(ride)
   if (!configured) return { ...NONE }
   const prepaidPart = Math.min(configured, Math.max(0, Number(ride.prepaidAmount) || 0))
   let walletPart = 0

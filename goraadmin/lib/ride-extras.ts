@@ -90,3 +90,16 @@ export function hireExtras(ride: any, now = new Date()): HireExtras {
   }
   return { extraHours, extraCharge, nightCharge, foodCharge, overnightCharge, total: extraCharge + nightCharge + foodCharge + overnightCharge }
 }
+
+/**
+ * A hire pricing row's rate for the trip type: a round trip uses the admin's
+ * round-trip per-hour rate and base fare when set (above 0), else the one-way
+ * ones. Used by /fare/estimate (the signed quote) and /rides/book (an
+ * unsigned old-app booking), so both price a round trip the same way.
+ */
+export function hireRates(row: any, roundTrip: boolean): { perHour: number; base: number } {
+  const n = (v: any) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0)
+  const perHour = n(row?.perHour), base = n(row?.baseFare)
+  if (!roundTrip) return { perHour, base }
+  return { perHour: n(row?.rtPerHour) || perHour, base: n(row?.rtBaseFare) || base }
+}

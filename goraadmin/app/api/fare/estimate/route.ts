@@ -13,6 +13,7 @@ import { signQuote, quoteCell, stopsKey, weightKey, hireHours } from '@/lib/quot
 import { rateLimit } from '@/lib/rate-limit'
 import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
+import { hireRates } from '@/lib/ride-extras'
 
 // Category / tier / admin tagline per vehicle, for the rider's vehicle list.
 function tierBits(vt: any) {
@@ -85,8 +86,8 @@ export async function POST(req: NextRequest) {
       const vtMapH = new Map<string, any>(vtsH.map(v => [v.name, v]))
       const isHireRT = tripType === 'round_trip'
       const vehicles = hirePricing.map((p: any) => {
-        const perHour = p.perHour || 0
-        const base = p.baseFare || 0
+        // Round trip has its own rates when the admin set them (0 = the one-way rate).
+        const { perHour, base } = hireRates(p, isHireRT)
         const hourCharge = Math.round(hours * perHour)
         // One-way → add driver's return charge; round trip → driver returns with customer (no extra)
         const returnCharge = isHireRT ? 0 : (p.hireReturnCharge || 0)

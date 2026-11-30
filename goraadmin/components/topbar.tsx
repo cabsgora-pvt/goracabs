@@ -26,7 +26,7 @@ function ago(at: string) {
 // Module tabs across the top, as on the previous panel (Home · Users ·
 // Settings · Masters). Each opens a page that already exists.
 const modules = [
-  { label: 'Home', href: '/dashboard', icon: Home, match: ['/dashboard', '/rides', '/services', '/finance', '/promos', '/banners', '/notifications'] },
+  { label: 'Home', href: '/dashboard', icon: Home, match: ['/dashboard', '/live-map', '/rides', '/services', '/finance', '/promos', '/banners', '/notifications'] },
   { label: 'Users', href: '/users', icon: Users, match: ['/users', '/drivers', '/fleet', '/zone-admins', '/zone-plans'] },
   { label: 'Settings', href: '/settings/general', icon: Settings, match: ['/settings', '/support'] },
   { label: 'Masters', href: '/vehicles/types', icon: FileText, match: ['/vehicles', '/zones'] },

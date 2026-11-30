@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 // List of dashboard paths that require admin auth
 const DASHBOARD_PATHS = [
-  '/dashboard', '/users', '/drivers', '/vehicles', '/services',
+  '/dashboard', '/live-map', '/users', '/drivers', '/vehicles', '/services',
   '/zones', '/rides', '/finance', '/fleet', '/promos',
   '/support', '/notifications', '/banners', '/settings', '/zone-admins', '/zone-plans', '/zone-invoice',
   '/account-requests', '/document-types', '/ride-preferences', '/audit-log', '/review', '/incentives',
