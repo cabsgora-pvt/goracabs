@@ -2,8 +2,9 @@
 import { useEffect, useState } from 'react'
 import { DocumentTypesManager } from '@/components/document-types-manager'
 import { AppVersionEditor } from '@/components/app-version-editor'
+import { AppSupportEditor } from '@/components/app-support-editor'
 
-const TABS = ['Captain Pass Plans', 'Registration Documents', 'Ringtones', 'Referral', 'Wallet Rules', 'Dispatch', 'App Version'] as const
+const TABS = ['Captain Pass Plans', 'Registration Documents', 'Ringtones', 'Referral', 'Wallet Rules', 'Dispatch', 'Support', 'App Version'] as const
 const SERVICES = ['taxi', 'rental', 'outstation', 'delivery', 'hire_driver']
 const SERVICE_LABEL: Record<string, string> = {
   taxi: 'Taxi', rental: 'Rental', outstation: 'Outstation', delivery: 'Parcel', hire_driver: 'Hire Driver',
@@ -300,6 +301,7 @@ export default function DriverAppSettings() {
               </div>
             </div>
           )}
+          {tab === 'Support' && <AppSupportEditor app="driver" phoneHint="Drivers call this from Support, and from “Call Safety Team” in an emergency (112 is used while this is empty)." />}
           {tab === 'App Version' && <AppVersionEditor app="driver" />}
         </div>
       </div>

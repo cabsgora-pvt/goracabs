@@ -223,6 +223,12 @@ const RideSchema = new Schema({
   // Configured fee a rider owed for cancelling but which nothing collected
   // (non-prepaid ride). Reporting only; see lib/refunds.ts.
   cancellationFeeUncollected: { type: Number, default: 0 },
+  // Part of the cancellation fee taken from the rider's wallet (switch:
+  // settings.fares.cancellationFeeFromWallet), and what the driver was paid
+  // for the cancelled ride (fee − commission). cancellationFee stays the part
+  // kept from a prepayment (lib/refunds settles refunds from it).
+  cancellationFeeWallet: { type: Number, default: 0 },
+  cancellationDriverCredit: { type: Number, default: 0 },
   // ── Money captured BEFORE a driver was found (outstation pays at booking) ──
   // Recorded at booking from a server-verified source — the rider's own wallet
   // debit row, or a signature-checked Razorpay order — never from a client

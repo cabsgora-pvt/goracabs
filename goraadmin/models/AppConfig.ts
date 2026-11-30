@@ -9,6 +9,9 @@ const BannerSchema = new Schema({
 
 const OfferSchema = new Schema({
   title: String, desc: String, imageUrl: String, isActive: { type: Boolean, default: true },
+  // Optional coupon the rider can apply at booking, and the last day it shows.
+  couponCode: { type: String, default: '' },
+  validTill: { type: Date, default: null },
 }, { _id: false })
 
 const CouponSchema = new Schema({
@@ -53,6 +56,8 @@ const AppConfigSchema = new Schema({
     address: { type: String, default: '' },
   },
   referral: {
+    // OFF until the admin turns it on; the rider app hides Refer & Earn while off.
+    enabled: { type: Boolean, default: false },
     rewardAmount: { type: Number, default: 100 },
     message: { type: String, default: 'Invite friends and earn rewards' },
   },

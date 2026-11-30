@@ -8,7 +8,7 @@ const WalletTransactionSchema = new Schema({
   balanceAfter: { type: Number, default: 0 },
   note: { type: String, default: '' },
   // recharge = user added money, ride = ride payment, admin = manual adjust, refund
-  source: { type: String, enum: ['recharge', 'ride', 'admin', 'refund', 'cashback', 'cod'], default: 'recharge' },
+  source: { type: String, enum: ['recharge', 'ride', 'admin', 'refund', 'cashback', 'cod', 'cancellation_fee', 'referral'], default: 'recharge' },
   // Razorpay payment id (or other gateway ref) — used for idempotency
   ref: { type: String, default: '', index: true },
 }, { timestamps: true })

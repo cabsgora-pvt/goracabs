@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
 import { requireAuth } from '@/lib/auth'
+import { referralConfig } from '@/lib/referral'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -36,7 +37,10 @@ export async function GET(req: NextRequest) {
       await user.save()
     }
 
+    const cfg = await referralConfig()
     return withCors({
+      enabled: cfg.enabled,
+      rewardAmount: cfg.rewardAmount,
       code: user.referralCode,
       referredCount: user.referredCount || 0,
       referralEarnings: user.referralEarnings || 0,

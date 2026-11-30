@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
 import { requireRider } from '@/lib/auth'
+import { linkReferral } from '@/lib/referral'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -51,6 +52,9 @@ export async function POST(req: NextRequest) {
 
     const user = await User.findOneAndUpdate({ _id: payload.id, status: 'active' }, { $set: set }, { new: true }).lean()
     if (!user) return withCors({ error: 'User not found' }, 404)
+    // A friend's referral code (optional): linked before the first ride only;
+    // an unknown or own code is simply ignored (lib/referral).
+    if (b.referralCode) { try { await linkReferral(payload.id, b.referralCode) } catch { /* ignored */ } }
 
     return withCors({ success: true, user })
   } catch {

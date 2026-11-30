@@ -19,6 +19,7 @@ const LEDGER_LABEL: Record<string, string> = {
   ride_earning: 'Ride earning', commission: 'Commission', recharge: 'Recharge / bonus', withdrawal: 'Withdrawal',
   subscription: 'Captain Pass', cod_remittance: 'COD remittance', withdrawal_hold: 'Withdrawal hold',
   withdrawal_released: 'Withdrawal released', admin_credit: 'Admin credit', admin_debit: 'Admin debit', split_reversal: 'Split reversal',
+  cancellation_fee: 'Cancellation fee', incentive: 'Incentive bonus',
 }
 const fmtIst = (d?: string) => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '—'
 
@@ -106,6 +107,7 @@ function LedgerCard({ id, refreshKey }: { id: string; refreshKey: number }) {
 import Link from 'next/link'
 import { EditAccountButton, HoldCard, ZoneCard } from '@/components/account-admin'
 import { DriverDocModal } from '@/components/account-admin-extra'
+import { DriverFleetSelect } from '@/components/driver-fleet-select'
 import { lowerTierNames } from '@/lib/vehicle-tiers-client'
 
 /**
@@ -851,6 +853,8 @@ export default function DriverDetailPage() {
                 </div>
               </div>
             )}
+
+            <DriverFleetSelect driverId={String(driver._id)} value={driver.fleetOwnerId} onSaved={v => setDriver((d: any) => ({ ...d, fleetOwnerId: v }))} />
 
             {/* Captain Pass (driver subscription) */}
             <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">

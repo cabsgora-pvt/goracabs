@@ -15,5 +15,8 @@ const SettingsSchema = new Schema({
   // Support / safety: { opsPhones: '98xxxxxxxx, 97xxxxxxxx' } — SOS alerts are
   // sent by SMS to these numbers (lib/sos-escalate).
   support: { type: Schema.Types.Mixed, default: {} },
+  // Money switches, all OFF until the admin turns them on (lib/fares-policy):
+  // { surgeEnabled, cancellationFeeFromWallet }
+  fares: { type: Schema.Types.Mixed, default: {} },
 }, { timestamps: true })
 export default mongoose.models.Settings || mongoose.model('Settings', SettingsSchema)

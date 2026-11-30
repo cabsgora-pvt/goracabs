@@ -23,6 +23,8 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
 import { notStaleReviewFilter } from '@/lib/ride-view'
 import { normalizePhone } from '@/lib/phone'
+import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
+import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -169,6 +171,8 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     if (!['taxi', 'rental', 'outstation', 'delivery', 'hire_driver'].includes(service)) {
       return withCors({ error: 'Unknown service' }, 400)
     }
+    // Admin → Services: a service switched off takes no bookings.
+    if (await isServiceOff(service)) return withCors({ error: SERVICE_OFF_MESSAGE, code: 'SERVICE_OFF' }, 403)
 
     // ── Money fields the rider may set: bounded here ──
     let tip = 0
@@ -323,7 +327,10 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       const timeCharge = +(roadDurationMin * perMin).toFixed(2)
       let subtotal = +(base + distanceCharge + timeCharge).toFixed(2)
       if (subtotal < minFare) subtotal = minFare
-      const surge = 0  // surge multiplier hook (set when surge feature is wired)
+      // Same surge as /fare/estimate (only used when the client sent no fare;
+      // a quoted fare already carries it).
+      const sg = SURGE_SERVICES.includes(service) ? await surgeFor(zone?._id) : null
+      const surge = sg ? Math.round(subtotal * (sg.multiplier - 1)) : 0
       const tax = 0    // tax hook
       const total = +(subtotal + surge + tax).toFixed(2)
       const commission = +((total * commissionPercent) / 100).toFixed(2)

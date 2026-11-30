@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import ServiceConfig from '@/models/ServiceConfig'
+import { cancelFeePlan } from '@/lib/cancel-fee'
 import { withCors, corsOptions } from '@/lib/cors'
 import { guardRideActor } from '@/lib/admin-guard'
 
@@ -14,7 +14,7 @@ export async function OPTIONS() { return corsOptions() }
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     await connectDB()
-    const ride: any = await Ride.findById(params.id).select('riderId driverId service status').lean()
+    const ride: any = await Ride.findById(params.id).select('riderId driverId service status prepaidAmount').lean()
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
     const denied = guardRideActor(req, ride)
     if (denied) {
@@ -22,13 +22,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       return withCors(denied.status === 403 ? { ...j, code: 'NOT_PARTICIPANT' } : j, denied.status)
     }
 
-    const driverWasCommitted = ['accepted', 'arrived'].includes(ride.status)
-    let fee = 0
-    if (driverWasCommitted) {
-      const cfg: any = await ServiceConfig.findOne({ service: ride.service }).lean().catch(() => null)
-      fee = Math.max(0, Number(cfg?.cancellationFee) || 0)
-    }
-    return withCors({ fee, appliesNow: driverWasCommitted && fee > 0 })
+    // fee = what will ACTUALLY be taken (prepayment, or wallet while the
+    // admin's switch is on); configured = the service's fee. Same rule as the
+    // cancel itself (lib/cancel-fee), so what the rider sees is what happens.
+    const plan = await cancelFeePlan(ride, 'rider')
+    const fee = plan.prepaidPart + plan.walletPart
+    return withCors({ fee, appliesNow: fee > 0, configured: plan.configured, chargedFrom: plan.chargedFrom })
   } catch (e: any) {
     return withCors({ error: e.message || 'Server error' }, 500)
   }

@@ -47,7 +47,7 @@ export default function FleetPage() {
       <div className="p-6 space-y-6">
         <PageHeader
           title="Fleet Owners"
-          subtitle="Manage fleet owners and their vehicles"
+          subtitle="Drivers and vehicles are counted from the drivers you assign to an owner (driver page → Fleet owner). The agreed commission is for your records; it is not deducted automatically."
           action={
             <button type="button" onClick={() => setShowModal(true)}
               className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark">
@@ -65,7 +65,7 @@ export default function FleetPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-100">
-                  {['Owner Name', 'Phone', 'Email', 'Total Vehicles', 'Total Drivers', 'Commission %', 'Status'].map(h => (
+                  {['Owner Name', 'Phone', 'Email', 'Vehicles', 'Drivers', 'Agreed commission %', 'Status'].map(h => (
                     <th key={h} className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">{h}</th>
                   ))}
                 </tr>

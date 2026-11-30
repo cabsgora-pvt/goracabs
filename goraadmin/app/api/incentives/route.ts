@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import IncentiveRule from '@/models/IncentiveRule'
+import IncentivePayout from '@/models/IncentivePayout'
 import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdminBody } from '@/lib/admin-audit'
@@ -14,7 +15,10 @@ export async function GET(req: NextRequest) {
     const denied = await guardAdmin(req); if (denied) return denied
     await connectDB()
     const rules = await IncentiveRule.find().sort({ createdAt: -1 }).lean()
-    return NextResponse.json({ rules })
+    // What each rule has paid out so far (lib/incentives pays automatically).
+    const paid: any[] = await IncentivePayout.aggregate([{ $group: { _id: '$ruleId', count: { $sum: 1 }, total: { $sum: '$amount' } } }])
+    const byRule = new Map(paid.map(p => [String(p._id), { count: p.count, total: p.total }]))
+    return NextResponse.json({ rules: rules.map((r: any) => ({ ...r, payouts: byRule.get(String(r._id)) || { count: 0, total: 0 } })) })
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 })
   }

@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Modal } from '@/components/ui/modal'
 import { Toast } from '@/components/ui/toast'
 import { Plus, Trash2, ToggleLeft, ToggleRight } from 'lucide-react'
+import { FaresSwitch } from '@/components/fares-switch'
 
 const DAYS = ['all', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
 type Day = typeof DAYS[number]
@@ -119,13 +120,20 @@ export default function SurgePricingPage() {
       <div className="p-6 space-y-6">
         <PageHeader
           title="Surge Pricing Schedules"
-          subtitle="Time-based surge multipliers per zone"
+          subtitle="Time-based fare multipliers per zone, for taxi and parcel rides (India time)"
           action={
             <button type="button" onClick={openAdd}
               className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark">
               <Plus className="w-4 h-4" /> Add Surge Rule
             </button>
           }
+        />
+
+        <FaresSwitch
+          field="surgeEnabled"
+          title="Surge pricing"
+          description="While OFF the rules below are saved but never charged. While ON, a taxi or parcel fare quoted inside a rule's time window is multiplied (the rider sees “High demand · 1.5×” before booking). A window past midnight (19:00–06:00) belongs to the day it starts on."
+          confirmOn="Turn surge pricing ON? Taxi and parcel fares will be multiplied whenever an active rule below covers the time, starting now."
         />
 
         {Object.keys(grouped).length === 0 ? (

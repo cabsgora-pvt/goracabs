@@ -41,6 +41,8 @@ import WalletTransaction from '@/models/WalletTransaction'
 import { commissionPercentFor, franchiseShareFor } from './commission'
 import { chargedAtBooking } from './prepay'
 import { distanceKm } from './geo'
+import { rewardReferralAfterRide } from './referral'
+import { payIncentivesAfterRide } from './incentives'
 import Settings from '@/models/Settings'
 
 /** Rupee tolerance when comparing a gateway amount with what is due. */
@@ -226,6 +228,11 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0): P
     return { status: 400, body: { error: `Ride is ${now?.status || 'gone'}; only an ongoing ride can be completed`, code: 'notOngoing', rideStatus: now?.status } }
   }
   await Driver.updateOne({ _id: ride.driverId }, { $inc: { totalRides: 1 } })
+  // Rewards earned by this completion; a failure never undoes the settlement.
+  // The rider's referral pays on their first completed ride (lib/referral),
+  // the driver's incentives when a target is reached (lib/incentives).
+  try { await rewardReferralAfterRide(ride.riderId) } catch (e) { console.error('[complete] referral reward failed', e) }
+  try { await payIncentivesAfterRide(ride.driverId) } catch (e) { console.error('[complete] incentive payout failed', e) }
 
   let mode: string = ride.paymentMode || 'cash'
   let walletAfter: number | undefined = driver?.walletBalance

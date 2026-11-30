@@ -48,7 +48,10 @@ export async function GET(req: NextRequest) {
     let general: any = {}
     try { general = (await getSettingsAsync())?.general || {} } catch { /* company falls back in the app */ }
     const company = rideInvoiceCompany(general)
-    return withCors({ config: { ...cfg, services: Array.isArray(cfg.services) ? cfg.services : [], company }, company })
+    // Public pages served by this site (app/(public)/privacy, /terms).
+    const site = (process.env.PUBLIC_SITE_URL || 'https://goracabs.com').replace(/\/$/, '')
+    const legal = { privacyUrl: `${site}/privacy`, termsUrl: `${site}/terms` }
+    return withCors({ config: { ...cfg, services: Array.isArray(cfg.services) ? cfg.services : [], company, legal }, company })
   } catch (e: any) {
     return withCors({ error: e.message }, 500)
   }

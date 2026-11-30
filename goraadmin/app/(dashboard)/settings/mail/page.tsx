@@ -40,13 +40,21 @@ export default function MailSettingsPage() {
     }
   }
 
-  const sendTestEmail = () => {
+  // Sends one real email through the SAVED SMTP settings (save first) and
+  // shows what the mail server said.
+  const [testTo, setTestTo] = useState('')
+  const sendTestEmail = async () => {
     setTesting(true)
     setTestResult('')
-    setTimeout(() => {
+    try {
+      const r = await fetch('/api/settings/mail/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: testTo }) })
+      const j = await r.json().catch(() => ({}))
+      setTestResult(r.ok ? (j.message || 'Sent') : `Not sent: ${j.error || 'error'}`)
+    } catch {
+      setTestResult('Not sent: could not reach the server')
+    } finally {
       setTesting(false)
-      setTestResult('Test email sent successfully!')
-    }, 1500)
+    }
   }
 
   if (loading) return (
@@ -61,7 +69,7 @@ export default function MailSettingsPage() {
     <div>
       <Header title="Mail Settings" />
       <div className="p-6 space-y-6">
-        <PageHeader title="Mail Settings" subtitle="Configure SMTP and email sender details" />
+        <PageHeader title="Mail Settings" subtitle="SMTP server for emails from Gora. Save, then send a test to check it really works." />
 
         <form onSubmit={handleSave}>
           <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-6 space-y-5">
@@ -71,7 +79,6 @@ export default function MailSettingsPage() {
                 onChange={e => update(['mail', 'driver'], e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <option value="smtp">SMTP</option>
-                <option value="sendgrid">SendGrid</option>
               </select>
             </div>
 
@@ -119,14 +126,16 @@ export default function MailSettingsPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-4">
-              <button type="button" onClick={sendTestEmail} disabled={testing}
+            <div className="flex flex-wrap items-center gap-4">
+              <input value={testTo} onChange={e => setTestTo(e.target.value)} placeholder="Send the test to… (email)"
+                className="border border-gray-300 rounded-lg px-3 py-2 text-sm w-64" />
+              <button type="button" onClick={sendTestEmail} disabled={testing || !testTo}
                 className="flex items-center gap-2 px-5 py-2 border border-blue-200 text-blue-600 rounded-lg text-sm font-medium hover:bg-blue-50 disabled:opacity-60">
                 <Mail className="w-4 h-4" />
                 {testing ? 'Sending...' : 'Send Test Email'}
               </button>
               {testResult && (
-                <span className="flex items-center gap-1.5 text-sm text-green-700 font-medium">
+                <span className={`flex items-center gap-1.5 text-sm font-medium ${testResult.startsWith('Not sent') ? 'text-red-600' : 'text-green-700'}`}>
                   <CheckCircle className="w-4 h-4" /> {testResult}
                 </span>
               )}

@@ -5,7 +5,8 @@ import { Header } from '@/components/header'
 import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
 
-const tabs = ['Razorpay', 'Stripe', 'Cash & Wallet']
+// Stripe was removed: nothing integrates it.
+const tabs = ['Razorpay', 'Cash & Wallet']
 
 export default function PaymentSettingsPage() {
   const [settings, setSettings] = useState<any>(null)
@@ -152,36 +153,6 @@ export default function PaymentSettingsPage() {
                   <input type="password" value={settings?.payment?.razorpay?.webhookSecret || ''}
                     onChange={e => update(['payment', 'razorpay', 'webhookSecret'], e.target.value)}
                     placeholder="••••••••" title="Razorpay Webhook Secret"
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </>
-            )}
-
-            {activeTab === 'Stripe' && (
-              <>
-                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                  <div>
-                    <p className="font-medium text-gray-800">Enable Stripe</p>
-                    <p className="text-sm text-gray-500">Accept international cards</p>
-                  </div>
-                  <button type="button"
-                    onClick={() => update(['payment', 'stripe', 'enabled'], !settings?.payment?.stripe?.enabled)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${settings?.payment?.stripe?.enabled ? 'bg-primary' : 'bg-gray-200'}`}>
-                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${settings?.payment?.stripe?.enabled ? 'translate-x-6' : 'translate-x-1'}`} />
-                  </button>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Publishable Key</label>
-                  <input value={settings?.payment?.stripe?.publishableKey || ''}
-                    onChange={e => update(['payment', 'stripe', 'publishableKey'], e.target.value)}
-                    placeholder="pk_live_..."
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Secret Key</label>
-                  <input type="password" value={settings?.payment?.stripe?.secretKey || ''}
-                    onChange={e => update(['payment', 'stripe', 'secretKey'], e.target.value)}
-                    placeholder="sk_live_..."
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 </div>
               </>

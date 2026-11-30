@@ -15,6 +15,7 @@ import Zone from '@/models/Zone'
 import mongoose from 'mongoose'
 import { loadVehicleTypeLookup, vehicleCheckOf } from '@/lib/vehicle-check'
 import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
+import FleetOwner from '@/models/FleetOwner'
 import { ensureVehicles, vehiclesView, syncActiveFromFlat } from '@/lib/driver-vehicles'
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
@@ -54,6 +55,14 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         const y = typeof v === 'number' ? v : typeof v === 'string' && /^\d{4}$/.test(v.trim()) ? Number(v) : NaN
         if (!Number.isInteger(y) || y < 1990 || y > maxYear) return NextResponse.json({ error: `Model year must be between 1990 and ${maxYear}` }, { status: 400 })
         body.vehicleYear = y
+      }
+    }
+    // Fleet owner the driver drives for ('' / null = none); counts on Fleet Owners.
+    if ('fleetOwnerId' in body) {
+      const f = body.fleetOwnerId
+      if (f === null || f === '') body.fleetOwnerId = null
+      else if (!mongoose.isValidObjectId(String(f)) || !(await FleetOwner.exists({ _id: String(f) }))) {
+        return NextResponse.json({ error: 'Unknown fleet owner' }, { status: 400 })
       }
     }
     if ('acceptLowerTiers' in body && typeof body.acceptLowerTiers !== 'boolean') {

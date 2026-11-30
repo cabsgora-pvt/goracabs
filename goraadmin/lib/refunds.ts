@@ -47,6 +47,7 @@ import { releasePromoForRide } from './promo'
 import { settleOnlinePayment } from './settlement'
 import Driver from '@/models/Driver'
 import Transaction from '@/models/Transaction'
+import { cancelFeePlan, settleCancellationFee, type FeePlan } from './cancel-fee'
 
 /** Lease on a ride's refund work, so two concurrent runners do not both pay. */
 export const REFUND_LEASE_MS = 60_000
@@ -212,6 +213,7 @@ export async function cancelRide(rideId: any, by: string, reason?: string): Prom
   let ride: any = null
   let cancellationFee = 0
   let uncollectedFee = 0
+  let plan: FeePlan | null = null
   let review: string | null = null
   for (let attempt = 0; attempt < 3 && !ride; attempt++) {
     const current: any = await Ride.findById(rideId).lean()
@@ -237,15 +239,11 @@ export async function cancelRide(rideId: any, by: string, reason?: string): Prom
     // For a cash/wallet/online ride there is nothing to take it from, so it is
     // NOT recorded as charged; the configured amount is kept on the ride as
     // cancellationFeeUncollected for reporting (no collection mechanism yet).
-    cancellationFee = 0
-    uncollectedFee = 0
-    if (by === 'rider' && ['accepted', 'arrived'].includes(current.status)) {
-      const cfg: any = await ServiceConfig.findOne({ service: current.service }).lean().catch(() => null)
-      const configured = Math.max(0, Number(cfg?.cancellationFee) || 0)
-      const prepaid = Math.max(0, Number(current.prepaidAmount) || 0)
-      cancellationFee = Math.min(configured, prepaid)
-      uncollectedFee = configured - cancellationFee
-    }
+    // With the admin's switch ON (lib/cancel-fee), the rest can come from the
+    // rider's wallet; it is taken only after this cancel has landed.
+    plan = await cancelFeePlan(current, by)
+    cancellationFee = plan.prepaidPart
+    uncollectedFee = plan.configured - plan.prepaidPart
 
     // A ride whose upfront payment could not be verified, or one cancelled
     // mid-trip, is flagged for an admin instead of refunded automatically.
@@ -279,6 +277,14 @@ export async function cancelRide(rideId: any, by: string, reason?: string): Prom
     })
   }
 
+  // Wallet part of the fee + the driver's share (switch ON only; once per ride).
+  let walletFee = 0
+  if (plan && (plan.walletPart > 0 || plan.prepaidPart > 0)) {
+    try { walletFee = (await settleCancellationFee(ride, plan)).walletFee } catch (e) { console.error('[cancel] fee settlement failed', e) }
+    ride.cancellationFeeWallet = walletFee
+    ride.cancellationFeeUncollected = plan.configured - plan.prepaidPart - walletFee
+  }
+
   // Refund now; a failure is retried by the sweep (refundPending stays set).
   let refundedAmount = 0
   try { refundedAmount = await settleCancelRefunds(ride._id) } catch (e) { console.error('[cancel] refund failed', e) }
@@ -291,5 +297,5 @@ export async function cancelRide(rideId: any, by: string, reason?: string): Prom
   // settleCancelRefunds above usually did it already).
   if (ride.couponCode && ride.cancelledFromStatus !== 'ongoing') await releasePromoForRide(ride)
 
-  return { ride, cancellationFee, review, refundedAmount }
+  return { ride, cancellationFee: cancellationFee + walletFee, review, refundedAmount }
 }

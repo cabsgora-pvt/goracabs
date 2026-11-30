@@ -11,6 +11,8 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
 import { signQuote, quoteCell, stopsKey, weightKey, hireHours } from '@/lib/quote'
 import { rateLimit } from '@/lib/rate-limit'
+import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
+import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 
 // Category / tier / admin tagline per vehicle, for the rider's vehicle list.
 function tierBits(vt: any) {
@@ -52,6 +54,9 @@ export async function POST(req: NextRequest) {
     if (pickupLat == null || pickupLng == null) return withCors({ error: 'pickup required' }, 400)
 
     await connectDB()
+
+    // Admin → Services: a service switched off is not offered anywhere.
+    if (await isServiceOff(service)) return withCors({ available: false, code: 'SERVICE_OFF', message: SERVICE_OFF_MESSAGE })
 
     // ── Hire a Driver: customer's own car, priced by hours × perHour per vehicle type ──
     if (service === 'hire_driver') {
@@ -336,6 +341,11 @@ export async function POST(req: NextRequest) {
     const vtsAll: any[] = await VehicleType.find({ isActive: true }).select('name imageUrl capacity category rank tagline requirements').lean()
     const vtImg = new Map<string, any>(vtsAll.map(v => [v.name, v]))
 
+    // Surge (Zones → Surge, only while settings.fares.surgeEnabled): taxi and
+    // parcel fares × the rule's multiplier. It is inside the signed quote's
+    // fare, so booking charges exactly what was shown.
+    const surge = SURGE_SERVICES.includes(service) ? await surgeFor(zone._id) : null
+
     // Calculate fare + attach ETA per active vehicle for this service
     const vehicles = (zone.pricing || [])
       .filter((p: any) => p.service === service)
@@ -347,6 +357,7 @@ export async function POST(req: NextRequest) {
         let fare = (p.baseFare || 0) + chargeableKm * (p.perKm || 0) + duration * (p.perMin || 0) + weightCharge
         fare = Math.max(fare, p.minFare || 0)
         fare = Math.round(fare)
+        if (surge) fare = Math.round(fare * surge.multiplier)
         const eta = nearestByType.get(p.vehicleTypeName)
         const vt = vtImg.get(p.vehicleTypeName)
         return {
@@ -359,6 +370,7 @@ export async function POST(req: NextRequest) {
           perKm: p.perKm,
           perMin: p.perMin,
           commissionPercent: p.commissionPercent ?? 20,
+          surgeMultiplier: surge?.multiplier ?? 1,
           quoteToken: signQuote({
             service, vehicleType: p.vehicleTypeName, fare,
             cell: quoteCell(pickupLat, pickupLng, dropLat, dropLng),
@@ -374,6 +386,7 @@ export async function POST(req: NextRequest) {
     return withCors({
       available: true,
       zone: { id: zone._id, name: zone.name },
+      surge,
       // distance/duration drive the fare — unchanged semantics.
       distance, duration, service,
       // Display-only, more realistic trip figures. Not used in any pricing.

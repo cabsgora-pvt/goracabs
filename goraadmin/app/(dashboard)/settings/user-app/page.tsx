@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_SERVICE_TILES, SERVICE_TILE_LABEL_MAX, isTileImageUrl } from '@/lib/service-tiles'
 
 type Cfg = any
-const TABS = ['Banners', 'Offers', 'Coupons', 'Places', 'FAQs', 'Why Choose Us', 'Home Service Tiles', 'Support', 'Referral', 'App Version'] as const
+// 'Places' and 'Why Choose Us' were removed: nothing in the app reads them.
+const TABS = ['Banners', 'Offers', 'Coupons', 'FAQs', 'Home Service Tiles', 'Support', 'Referral', 'App Version'] as const
 
 export default function UserAppSettings() {
   const [cfg, setCfg] = useState<Cfg | null>(null)
@@ -82,12 +83,16 @@ export default function UserAppSettings() {
 
       {/* OFFERS */}
       {tab === 'Offers' && (
-        <Section onAdd={() => addRow('offers', { title: '', desc: '', imageUrl: '', isActive: true })}>
+        <Section onAdd={() => addRow('offers', { title: '', desc: '', imageUrl: '', isActive: true, couponCode: '', validTill: null })}>
           {arr('offers').map((o: any, i: number) => (
             <Card key={i} onDel={() => delRow('offers', i)}>
               <input className={inp} placeholder="Title" value={o.title || ''} onChange={e => upd('offers', i, 'title', e.target.value)} />
               <input className={inp} placeholder="Description" value={o.desc || ''} onChange={e => upd('offers', i, 'desc', e.target.value)} />
               <input className={inp} placeholder="Image URL (optional)" value={o.imageUrl || ''} onChange={e => upd('offers', i, 'imageUrl', e.target.value)} />
+              <input className={inp} placeholder="Coupon code (optional — riders get Copy / Apply to next ride; create it in Coupons)" value={o.couponCode || ''} onChange={e => upd('offers', i, 'couponCode', e.target.value.toUpperCase().trim())} />
+              <label className="text-xs text-gray-500 block">Show until (optional)
+                <input className={inp} type="date" value={o.validTill ? String(o.validTill).slice(0, 10) : ''} onChange={e => upd('offers', i, 'validTill', e.target.value || null)} />
+              </label>
               <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={o.isActive !== false} onChange={e => upd('offers', i, 'isActive', e.target.checked)} /> Active</label>
             </Card>
           ))}
@@ -118,22 +123,6 @@ export default function UserAppSettings() {
         </Section>
       )}
 
-      {/* PLACES */}
-      {tab === 'Places' && (
-        <Section onAdd={() => addRow('places', { name: '', address: '', lat: 0, lng: 0 })}>
-          {arr('places').map((p: any, i: number) => (
-            <Card key={i} onDel={() => delRow('places', i)}>
-              <input className={inp} placeholder="Name" value={p.name || ''} onChange={e => upd('places', i, 'name', e.target.value)} />
-              <input className={inp} placeholder="Address" value={p.address || ''} onChange={e => upd('places', i, 'address', e.target.value)} />
-              <div className="grid grid-cols-2 gap-2">
-                <input className={inp} type="number" placeholder="Lat" value={p.lat || 0} onChange={e => upd('places', i, 'lat', +e.target.value)} />
-                <input className={inp} type="number" placeholder="Lng" value={p.lng || 0} onChange={e => upd('places', i, 'lng', +e.target.value)} />
-              </div>
-            </Card>
-          ))}
-        </Section>
-      )}
-
       {/* FAQs */}
       {tab === 'FAQs' && (
         <Section onAdd={() => addRow('faqs', { q: '', a: '' })}>
@@ -141,21 +130,6 @@ export default function UserAppSettings() {
             <Card key={i} onDel={() => delRow('faqs', i)}>
               <input className={inp} placeholder="Question" value={f.q || ''} onChange={e => upd('faqs', i, 'q', e.target.value)} />
               <textarea className={inp} placeholder="Answer" value={f.a || ''} onChange={e => upd('faqs', i, 'a', e.target.value)} />
-            </Card>
-          ))}
-        </Section>
-      )}
-
-      {/* WHY CHOOSE US */}
-      {tab === 'Why Choose Us' && (
-        <Section onAdd={() => addRow('whyChooseUs', { icon: 'shield', title: '', desc: '' })}>
-          {arr('whyChooseUs').map((w: any, i: number) => (
-            <Card key={i} onDel={() => delRow('whyChooseUs', i)}>
-              <select className={inp} title="Icon" aria-label="Icon" value={w.icon || 'shield'} onChange={e => upd('whyChooseUs', i, 'icon', e.target.value)}>
-                <option value="shield">Shield (safety)</option><option value="clock">Clock</option><option value="star">Star</option><option value="money">Money</option><option value="support">Support</option>
-              </select>
-              <input className={inp} placeholder="Title" value={w.title || ''} onChange={e => upd('whyChooseUs', i, 'title', e.target.value)} />
-              <input className={inp} placeholder="Description" value={w.desc || ''} onChange={e => upd('whyChooseUs', i, 'desc', e.target.value)} />
             </Card>
           ))}
         </Section>
@@ -179,6 +153,10 @@ export default function UserAppSettings() {
       {/* REFERRAL */}
       {tab === 'Referral' && (
         <div className="bg-white border rounded-xl p-4 space-y-3 max-w-md">
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={cfg.referral?.enabled === true} onChange={e => setCfg({ ...cfg, referral: { ...cfg.referral, enabled: e.target.checked } })} />
+            <span><b>Refer &amp; Earn is ON</b><br /><span className="text-xs text-gray-500">When a new rider signs up with a friend&apos;s code and completes their first ride, BOTH get the reward below in their Gora wallet (once). While OFF, nothing is paid and the app hides Refer &amp; Earn. Save after changing.</span></span>
+          </label>
           <Field label="Reward Amount (₹)"><input className={inp} title="Reward amount" placeholder="Reward amount" type="number" value={cfg.referral?.rewardAmount || 0} onChange={e => setCfg({ ...cfg, referral: { ...cfg.referral, rewardAmount: +e.target.value } })} /></Field>
           <Field label="Message"><input className={inp} title="Message" placeholder="Message" value={cfg.referral?.message || ''} onChange={e => setCfg({ ...cfg, referral: { ...cfg.referral, message: e.target.value } })} /></Field>
         </div>

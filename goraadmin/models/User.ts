@@ -34,6 +34,15 @@ const UserSchema = new Schema({
   referralCode: { type: String, unique: true, sparse: true },
   referredCount: { type: Number, default: 0 },
   referralEarnings: { type: Number, default: 0 },
+  // Signed up with another rider's code (lib/referral): both are rewarded once,
+  // on this rider's first completed ride, while referral is switched on.
+  referredBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  referralRewardedAt: { type: Date, default: null },
+  // Home / Work favourites, synced from the rider app: { address, lat, lng } | null.
+  savedPlaces: {
+    home: { type: Schema.Types.Mixed, default: null },
+    work: { type: Schema.Types.Mixed, default: null },
+  },
   // The rider's permanent 4-digit ride PIN (Rapido-style): the start OTP of
   // every ride they book, whatever the service. Made once, from a CSPRNG —
   // here for a new account, by ensureRidePin (lib/ride-otp) for an older one.
