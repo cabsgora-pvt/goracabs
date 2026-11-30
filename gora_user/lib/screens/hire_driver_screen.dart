@@ -8,8 +8,10 @@ import '../services/location_service.dart';
 import '../utils/net_errors.dart';
 import '../utils/ride_booking.dart';
 import '../widgets/booking_for.dart';
+import '../widgets/hire_extras.dart';
 import '../widgets/payment_coupon_bar.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../utils/map_start.dart';
 import '../utils/map_styles.dart';
 
 // Hire a Driver — customer's own car, priced by hours (pickup time → drop time).
@@ -56,7 +58,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
   String _searched = '';
   // Map picker
   bool _showMap = false, _pickingPickup = true;
-  LatLng _center = const LatLng(23.0225, 72.5714);
+  LatLng _center = MapStart.point;
   GoogleMapController? _mapCtrl;
   String _mapAddr = '';
   // The booked hire is tracked on ActiveRideScreen (see _confirmHire), so this
@@ -181,7 +183,9 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
         return;
       }
       setState(() {
-        _vehicles = ((res['vehicles'] as List?) ?? []).map((v) => Map<String, dynamic>.from(v as Map))
+        // The surge reason ("Rain") is the estimate's, shown with each surged vehicle's chip.
+        final reason = surgeReasonOf(res);
+        _vehicles = ((res['vehicles'] as List?) ?? []).map((v) => {...Map<String, dynamic>.from(v as Map), 'surgeReason': reason})
             .where((v) => v['fare'] is! num || (v['fare'] as num) > 0).toList();
         _loading = false;
         _errorRetry = false;
@@ -374,6 +378,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
       builder: (ctx) {
         final v = _vehicles.firstWhere((x) => x['name'] == _selectedVehicle, orElse: () => {});
         final raw = (v['imageUrl'] as String?) ?? '';
+        final rates = HireRates.from(v['extras']);
         return SingleChildScrollView(
           padding: EdgeInsets.only(left: 16, right: 16, top: 10, bottom: 16 + MediaQuery.of(ctx).viewPadding.bottom),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -397,6 +402,12 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
             SummaryRow('Rate'.tr, '₹{rate}/hr'.trf({'rate': v['perHour'] ?? 0})),
             const RideDivider(vertical: 6),
             SummaryRow('Total'.tr, '₹${v['fare'] ?? 0}', bold: true),
+            // The zone's extras (night, extra hours, food, overnight), so the
+            // rider knows them before confirming; nothing when none are set.
+            if (!rates.isEmpty) ...[
+              const SizedBox(height: 10),
+              HireExtrasBlock(rates),
+            ],
             const SizedBox(height: 16),
             PrimaryRideButton(
               label: 'Confirm & Find Driver'.tr,
@@ -418,7 +429,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
         if (pos == null) return;
         _mapCtrl?.animateCamera(CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 15));
       },
-      map: GoogleMap(style: mapStyleFor(context), initialCameraPosition: CameraPosition(target: _center, zoom: 14),
+      map: GoogleMap(style: mapStyleFor(context), initialCameraPosition: CameraPosition(target: _center, zoom: MapStart.zoom(14)),
         onMapCreated: (c) => _mapCtrl = c, onCameraMove: (p) => _center = p.target,
         onCameraIdle: () async { final a = await ApiService.reverseGeocode(_center.latitude, _center.longitude); if (mounted) setState(() => _mapAddr = a); },
         myLocationEnabled: true, myLocationButtonEnabled: false, zoomControlsEnabled: false),
@@ -454,6 +465,9 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
     final num base = (bk['base'] as num?) ?? 0;
     final num hourCharge = (bk['hourCharge'] as num?) ?? 0;
     final num retCharge = (bk['returnCharge'] as num?) ?? 0;
+    final hasBreakdown = base > 0 || hourCharge > 0;
+    // The zone's extra charges, listed under the selected vehicle's fare.
+    final rates = HireRates.from(v['extras']);
     return VehicleOptionRow(
       selected: sel,
       onTap: () => setState(() => _selectedVehicle = v['name'] as String?),
@@ -466,18 +480,26 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
       tagline: v['etaMin'] != null ? 'Driver ~{m} min away'.trf({'m': v['etaMin']}) : null,
       price: '₹${v['fare'] ?? 0}',
       surgeMultiplier: v['surgeMultiplier'] is num ? v['surgeMultiplier'] as num : null,
+      surgeReason: v['surgeReason'] as String?,
       // The breakdown of the SELECTED vehicle only: on every card it turned the
       // list into a wall of near-identical numbers.
-      footer: sel && (base > 0 || hourCharge > 0)
+      footer: sel && (hasBreakdown || !rates.isEmpty)
           ? Padding(
               padding: const EdgeInsets.only(left: 4, right: 2),
-              child: Column(children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const RideDivider(vertical: 8),
-                _bk('Base fare'.tr, '₹${base.toStringAsFixed(0)}'),
-                _bk('Driver time ({n} hr × ₹{rate})'.trf({'n': _totalHours, 'rate': v['perHour'] ?? 0}), '₹${hourCharge.toStringAsFixed(0)}'),
-                if (retCharge > 0) _bk('Driver return (one-way)'.tr, '₹${retCharge.toStringAsFixed(0)}', color: Colors.orange),
-                const RideDivider(vertical: 6),
-                _bk('Total'.tr, '₹${v['fare'] ?? 0}', bold: true),
+                if (hasBreakdown) ...[
+                  _bk('Base fare'.tr, '₹${base.toStringAsFixed(0)}'),
+                  _bk('Driver time ({n} hr × ₹{rate})'.trf({'n': _totalHours, 'rate': v['perHour'] ?? 0}), '₹${hourCharge.toStringAsFixed(0)}'),
+                  if (retCharge > 0) _bk('Driver return (one-way)'.tr, '₹${retCharge.toStringAsFixed(0)}', color: Colors.orange),
+                  const RideDivider(vertical: 6),
+                  _bk('Total'.tr, '₹${v['fare'] ?? 0}', bold: true),
+                ],
+                if (!rates.isEmpty) ...[
+                  if (hasBreakdown) const SizedBox(height: 8),
+                  HireExtrasBlock(rates),
+                  const SizedBox(height: 2),
+                ],
               ]),
             )
           : null,

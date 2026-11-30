@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
+import '../utils/fare_lines.dart';
 import 'home_screen.dart';
+import '../widgets/hire_extras.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 
 class HireDriverBookingDetailsScreen extends StatelessWidget {
@@ -29,6 +31,14 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
   final String tripType; // 'one_way' | 'round_trip'
   final String? gearType;
   final String? visitingLocation;
+  /// The zone's extra-charge rates the hire was booked with (ride.hireRates),
+  /// listed as "Extra charges that apply". None (an older ride): not shown.
+  final HireRates rates;
+  /// The finished hire's bill line by line — base fare, then each extra it
+  /// was charged (extra hours, night, food, overnight), tip and coupon —
+  /// adding up to [price]. Empty (nothing beyond the fare): not shown, and
+  /// [price] keeps its "Approximate Price" label.
+  final List<FareLine> charges;
 
   const HireDriverBookingDetailsScreen({
     Key? key,
@@ -55,6 +65,8 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
     this.tripType = 'one_way',
     this.gearType,
     this.visitingLocation,
+    this.rates = HireRates.none,
+    this.charges = const [],
   }) : super(key: key);
 
   // ── Derived summary values (used by the screenshot-style rows) ──
@@ -94,7 +106,7 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
           name: carType,
           caption: '$hireDuration · $_tripLabel',
           price: price,
-          priceCaption: 'Approximate Price'.tr,
+          priceCaption: charges.isEmpty ? 'Approximate Price'.tr : 'Total'.tr,
         ),
         const SizedBox(height: 12),
         SummaryRouteTile(pickup: pickupLocation, drop: dropLocation),
@@ -132,7 +144,18 @@ class HireDriverBookingDetailsScreen extends StatelessWidget {
             _orDash((visitingLocation == null || visitingLocation!.isEmpty) ? dropLocation : visitingLocation!)),
         const RideDivider(vertical: 8),
         SummaryRow('No of Days'.tr, package),
-        SummaryRow('Approximate Price'.tr, price, bold: true),
+        if (charges.isNotEmpty) ...[
+          for (final c in charges) SummaryRow(c.label, c.amount < 0 ? '−₹${-c.amount}' : '₹${c.amount}'),
+          const RideDivider(vertical: 6),
+        ],
+        SummaryRow(charges.isEmpty ? 'Approximate Price'.tr : 'Total'.tr, price, bold: true),
+
+        // The zone's night / extra hours / food / overnight rates this hire
+        // was booked with — only those set (above ₹0).
+        if (!rates.isEmpty) ...[
+          const SizedBox(height: 16),
+          RideTile(child: HireExtrasBlock(rates, title: 'Extra charges that apply'.tr)),
+        ],
 
         const SizedBox(height: 16),
         CollapsibleInfo(

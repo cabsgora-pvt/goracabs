@@ -4,14 +4,29 @@ import 'ride_tokens.dart';
 
 /// "High demand · 1.5×" for a fare estimate's surgeMultiplier above 1, else
 /// null (1, missing or not a number: no surge). The fare already includes it.
-String? surgeLabel(dynamic multiplier) {
+/// With the admin's [reason] ("Rain", "Evening peak"):
+/// "High demand · 1.5× · Evening peak".
+String? surgeLabel(dynamic multiplier, {String? reason}) {
   if (multiplier is! num || !multiplier.isFinite || multiplier <= 1) return null;
   var m = multiplier.toStringAsFixed(2);
   m = m.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
-  return 'High demand · {m}×'.trf({'m': m});
+  final r = (reason ?? '').trim();
+  return r.isEmpty
+      ? 'High demand · {m}×'.trf({'m': m})
+      : 'High demand · {m}× · {reason}'.trf({'m': m, 'reason': r});
+}
+
+/// The reason a fare estimate gives for its surge (top-level
+/// `surge: {multiplier, reason}`), or '' — no surge, no reason, an older server.
+String surgeReasonOf(Map? estimate) {
+  final s = estimate?['surge'];
+  final r = s is Map ? s['reason'] : null;
+  return r is String ? r.trim() : '';
 }
 
 /// The small "High demand · 1.5×" chip on a vehicle row (see [surgeLabel]).
+/// A label with a reason that does not fit on one line (a 320 px phone) wraps
+/// onto a second one instead of losing the reason.
 class SurgeChip extends StatelessWidget {
   final String label;
   const SurgeChip(this.label, {super.key});
@@ -33,7 +48,7 @@ class SurgeChip extends StatelessWidget {
         const SizedBox(width: 3),
         Flexible(
           child: Text(label,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
         ),
@@ -104,6 +119,9 @@ class VehicleOptionRow extends StatelessWidget {
   /// The fare estimate's surgeMultiplier for this vehicle: above 1 shows a
   /// "High demand · 1.5×" chip; 1 or null shows nothing.
   final num? surgeMultiplier;
+  /// Why prices are up ("Rain"), from the estimate's `surge.reason`: added to
+  /// the chip when there is one. Never shown without a surge.
+  final String? surgeReason;
 
   const VehicleOptionRow({
     super.key,
@@ -120,12 +138,13 @@ class VehicleOptionRow extends StatelessWidget {
     this.badge,
     this.footer,
     this.surgeMultiplier,
+    this.surgeReason,
   });
 
   @override
   Widget build(BuildContext context) {
     final accent = RideUi.accent(context);
-    final surge = surgeLabel(surgeMultiplier);
+    final surge = surgeLabel(surgeMultiplier, reason: surgeReason);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(

@@ -17,6 +17,7 @@ import '../widgets/payment_coupon_bar.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import '../l10n/l10n.dart';
 import 'active_ride_screen.dart';
+import '../utils/map_start.dart';
 import '../utils/map_styles.dart';
 
 // Parcel / Delivery — sender books a driver to carry a package to a receiver.
@@ -86,7 +87,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   List<Map<String, dynamic>> _pickSug = [], _dropSug = [];
   Timer? _debounce;
   bool _showMap = false, _pickingPickup = true;
-  LatLng _center = const LatLng(23.0225, 72.5714);
+  LatLng _center = MapStart.point;
   GoogleMapController? _mapCtrl;
   String _mapAddr = '';
 
@@ -218,7 +219,9 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         return;
       }
       setState(() {
-        _vehicles = (res['vehicles'] as List).map((v) => Map<String, dynamic>.from(v as Map)).toList();
+        // The surge reason ("Rain") is the estimate's, shown with each surged vehicle's chip.
+        final reason = surgeReasonOf(res);
+        _vehicles = (res['vehicles'] as List).map((v) => {...Map<String, dynamic>.from(v as Map), 'surgeReason': reason}).toList();
         _loading = false;
         _error = _vehicles.isEmpty ? 'No delivery pricing configured for this zone'.tr : null;
       });
@@ -831,7 +834,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       map: ValueListenableBuilder<Set<Marker>>(
         // Only the map rebuilds as the vehicles glide.
         valueListenable: serviceFleetListenable,
-        builder: (_, fleet, _) => GoogleMap(style: mapStyleFor(context), initialCameraPosition: CameraPosition(target: _center, zoom: 14),
+        builder: (_, fleet, _) => GoogleMap(style: mapStyleFor(context), initialCameraPosition: CameraPosition(target: _center, zoom: MapStart.zoom(14)),
         markers: fleet,
         onMapCreated: (c) => _mapCtrl = c, onCameraMove: (p) => _center = p.target,
         onCameraIdle: () async {
@@ -892,6 +895,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       subtitle: v['etaMin'] != null ? 'Pickup in ~{n} min'.trf({'n': v['etaMin']}) : null,
       price: '₹${v['fare'] ?? 0}',
       surgeMultiplier: v['surgeMultiplier'] is num ? v['surgeMultiplier'] as num : null,
+      surgeReason: v['surgeReason'] as String?,
     );
   }
 

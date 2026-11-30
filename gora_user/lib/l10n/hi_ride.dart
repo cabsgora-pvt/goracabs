@@ -914,4 +914,16 @@ const Map<String, String> hiRide = {
   'Locating address…': 'पता ढूँढ रहे हैं…',
   'Booking Confirmed!': 'बुकिंग कन्फ़र्म हो गई!',
   'Back to Home': 'होम पर वापस जाएँ',
+
+  // ── Hire a Driver: the zone's extra charges; surge reason ──
+  'Extra charges': 'अतिरिक्त शुल्क',
+  'Extra charges that apply': 'लागू होने वाले अतिरिक्त शुल्क',
+  'Added to your bill only if they apply': 'लागू होने पर ही बिल में जुड़ते हैं',
+  'Night (10 PM – 6 AM): ₹{x} once': 'रात का शुल्क (रात 10 – सुबह 6): ₹{x} एक बार',
+  'Extra hours: ₹{x} per hour': 'अतिरिक्त घंटे: ₹{x} प्रति घंटा',
+  'Food allowance: ₹{x} per day (8+ hours)': 'खाने का भत्ता: ₹{x} प्रति दिन (8+ घंटे)',
+  'Overnight stay: ₹{x} per night': 'रात भर रुकना: ₹{x} प्रति रात',
+  'Food allowance': 'खाने का भत्ता',
+  'Overnight stay': 'रात भर रुकना',
+  'High demand · {m}× · {reason}': 'ज़्यादा माँग · {m}× · {reason}',
 };

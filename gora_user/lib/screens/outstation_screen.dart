@@ -18,6 +18,7 @@ import '../widgets/ride_preferences.dart';
 import '../widgets/account_hold.dart';
 import '../providers/user_provider.dart';
 import 'package:provider/provider.dart';
+import '../utils/map_start.dart';
 import '../utils/map_styles.dart';
 
 class OutstationScreen extends StatefulWidget {
@@ -98,7 +99,7 @@ class _OutstationScreenState extends State<OutstationScreen>
   // Map-picker state (for choosing From/To by dragging a pin)
   bool _showMapPicker = false;
   bool _pickingFrom = true; // which field the picker is currently filling
-  LatLng _pickerCenter = const LatLng(23.0225, 72.5714); // Ahmedabad default
+  LatLng _pickerCenter = MapStart.point; // the last GPS fix, else all of India
   GoogleMapController? _pickerMapController;
   String _pickerAddress = '';
 
@@ -575,6 +576,9 @@ class _OutstationScreenState extends State<OutstationScreen>
             // Surge on the fare, per trip type (1 / missing = none).
             'owSurge': ow['surgeMultiplier'],
             'rtSurge': rt?['surgeMultiplier'],
+            // And why ("Festival rush"), from each estimate's surge.reason.
+            'owSurgeReason': surgeReasonOf(oneWay),
+            'rtSurgeReason': surgeReasonOf(round),
             'extras': ow['extras'] ?? 0,
             // Shown on the empty-return line of the breakdown (display only).
             'owEmptyReturnPct': ow['emptyReturnPercent'] ?? 0,
@@ -681,7 +685,7 @@ class _OutstationScreenState extends State<OutstationScreen>
             child: LayoutBuilder(builder: (context, box) => Stack(
               children: [
                 PlaceGlyphs(builder: (context, glyphs) => GoogleMap(style: mapStyleFor(context), 
-                  initialCameraPosition: const CameraPosition(target: LatLng(23.0225, 72.5714), zoom: 6),
+                  initialCameraPosition: CameraPosition(target: MapStart.point, zoom: MapStart.zoom(11)),
                   onMapCreated: (c) {
                     _mapController = c;
                     _fitMapToRoute();
@@ -1056,7 +1060,7 @@ class _OutstationScreenState extends State<OutstationScreen>
         // Only the map rebuilds as the vehicles glide.
         valueListenable: serviceFleetListenable,
         builder: (_, fleet, _) => GoogleMap(style: mapStyleFor(context), 
-        initialCameraPosition: CameraPosition(target: _pickerCenter, zoom: 13),
+        initialCameraPosition: CameraPosition(target: _pickerCenter, zoom: MapStart.zoom(13)),
         onMapCreated: (c) => _pickerMapController = c,
         onCameraMove: (pos) => _pickerCenter = pos.target,
         markers: fleet,
@@ -1131,6 +1135,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       ),
       price: priceLabel,
       surgeMultiplier: switch (v[_tripType == 'Round Trip' ? 'rtSurge' : 'owSurge']) { final num m => m, _ => null },
+      surgeReason: v[_tripType == 'Round Trip' ? 'rtSurgeReason' : 'owSurgeReason'] as String?,
     );
   }
 

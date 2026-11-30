@@ -11,6 +11,7 @@ import 'services/session_guard.dart';
 import 'services/update_gate.dart';
 import 'theme/app_theme.dart';
 import 'l10n/l10n.dart';
+import 'utils/map_start.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,6 +19,8 @@ void main() async {
   AppTheme.useDisplayFont = true;
   // The saved language (English / Hindi) before the first frame.
   await L10n.instance.load();
+  // The last GPS fix, so maps open where the rider is (lib/utils/map_start).
+  await MapStart.load();
   runApp(
     MultiProvider(
       providers: [

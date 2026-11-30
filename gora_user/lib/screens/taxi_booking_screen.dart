@@ -728,6 +728,8 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
           // Build the vehicle list straight from backend (real admin VehicleType names,
           // so the booked vehicleType matches what the driver registered with).
           if (apiVehicles.isNotEmpty) {
+            // Why prices are up ("Rain"), shown on each surged vehicle's chip.
+            final surgeReason = surgeReasonOf(res);
             // A type priced 0 for this trip (no pricing set up) is not offered.
             _vehicles = apiVehicles.where((a) => a is! Map || a['fare'] is! num || (a['fare'] as num) > 0).map<Map<String, dynamic>>((a) {
               final name = (a['name'] as String?) ?? 'Vehicle';
@@ -748,6 +750,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 'quoteToken': a['quoteToken'],
                 // Above 1: the fare includes surge ("High demand" chip).
                 'surgeMultiplier': a['surgeMultiplier'] is num ? a['surgeMultiplier'] : null,
+                'surgeReason': surgeReason,
               };
             }).toList();
             // Keep selection valid. A home tile preselects by a loose name
@@ -1998,6 +2001,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       price: v['price'] as String?,
       priceCaption: _priceUpdatedFor == v['name'] ? 'Price updated'.tr : null,
       surgeMultiplier: v['surgeMultiplier'] as num?,
+      surgeReason: v['surgeReason'] as String?,
       onTap: () {
         setState(() => _selectedVehicle = v['name']);
         // Show the chosen type's vehicles now, not at the next poll.

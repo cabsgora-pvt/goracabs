@@ -37,6 +37,7 @@ import 'offers_screen.dart';
 import 'notifications_screen.dart';
 import '../widgets/account_hold.dart';
 import '../utils/map_styles.dart';
+import '../utils/map_start.dart';
 
 // FavouritePlace moved to utils/saved_places.dart (with the server sync); it
 // is still reachable from here.
@@ -204,6 +205,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (perm == LocationPermission.denied) return _setLocIssue(HomeLocationIssue.denied);
       if (!await Geolocator.isLocationServiceEnabled()) return _setLocIssue(HomeLocationIssue.gpsOff);
       final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 10));
+      MapStart.remember(pos.latitude, pos.longitude);
       if (!mounted) return;
       final fix = LatLng(pos.latitude, pos.longitude);
       setState(() {

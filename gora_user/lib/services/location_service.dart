@@ -1,4 +1,5 @@
 import 'package:geolocator/geolocator.dart';
+import '../utils/map_start.dart';
 
 class LocationService {
   // Robust location fetch:
@@ -27,11 +28,14 @@ class LocationService {
       try { cached = await Geolocator.getLastKnownPosition(); } catch (_) {}
 
       try {
-        return await Geolocator.getCurrentPosition(
+        final pos = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,
           timeLimit: const Duration(seconds: 10),
         );
+        MapStart.remember(pos.latitude, pos.longitude);
+        return pos;
       } on Exception {
+        if (cached != null) MapStart.remember(cached.latitude, cached.longitude);
         return cached;
       }
     } catch (_) {

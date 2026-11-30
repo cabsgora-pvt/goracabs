@@ -177,7 +177,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
     final svcFinal = _service == 'rental'
         ? _n(_f['finalFare'] ?? _s['finalFare'])
         : _service == 'hire_driver'
-            ? _n(_f['hireFinalFare'])
+            ? _n(_f['hireFinalFare'] ?? _s['hireFinalFare'])
             : _service == 'delivery'
                 ? _n(_f['deliveryFinalFare'])
                 : 0;
@@ -287,7 +287,12 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
       incl(t('incl. night halt'), _n(_f['nightHaltCharge'] ?? _s['nightHaltCharge']));
       incl(t('incl. empty return'), _n(_f['emptyReturnCharge'] ?? _s['emptyReturnCharge']));
     } else if (_service == 'hire_driver') {
-      incl(t('incl. extra hours'), _n(_f['hireExtraCharge']));
+      // All inside hireFinalFare (the line above) and inside GST like the rest
+      // of the fare: never added again, never moved to outsideGst.
+      incl(t('incl. extra hours'), _n(_f['hireExtraCharge'] ?? _s['hireExtraCharge']));
+      incl(t('incl. night charge'), _n(_f['hireNightCharge'] ?? _s['hireNightCharge']));
+      incl(t('incl. food allowance'), _n(_f['hireFoodCharge'] ?? _s['hireFoodCharge']));
+      incl(t('incl. overnight stay'), _n(_f['hireOvernightCharge'] ?? _s['hireOvernightCharge']));
     }
     return rows;
   }

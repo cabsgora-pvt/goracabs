@@ -20,6 +20,9 @@ String walletSourceLabel(String source) => switch (source) {
       'refund' => 'Refund'.tr,
       'cashback' => 'Cashback'.tr,
       'cod' => 'Parcel cash on delivery'.tr,
+      // A cancellation fee taken from the wallet, and a Refer & Earn reward.
+      'cancellation_fee' => 'Cancellation fee'.tr,
+      'referral' => 'Referral reward'.tr,
       _ => source.isEmpty ? 'Wallet'.tr : source[0].toUpperCase() + source.substring(1),
     };
 
@@ -31,6 +34,8 @@ String walletSourceChip(String source) => switch (source) {
       'refund' => 'Refunds'.tr,
       'cashback' => 'Cashback'.tr,
       'cod' => 'Parcel COD'.tr,
+      'cancellation_fee' => 'Cancellation fees'.tr,
+      'referral' => 'Referral rewards'.tr,
       _ => walletSourceLabel(source),
     };
 
@@ -296,16 +301,21 @@ class _WalletScreenState extends State<WalletScreen> {
     final amount = (t['amount'] as num?) ?? 0;
     final after = t['balanceAfter'];
     final label = walletSourceLabel(source);
+    // The row's own note first ("Cancelled ride to Station Rd"); without one,
+    // a cancellation fee or referral reward says what it is rather than just
+    // "Debited" / "Credited".
+    final labelIsTitle = note.isEmpty && (source == 'cancellation_fee' || source == 'referral');
+    final title = note.isNotEmpty ? note : labelIsTitle ? label : (isCredit ? 'Credited'.tr : 'Debited'.tr);
     final tone = isCredit ? const Color(0xFF16A34A) : const Color(0xFFDC2626);
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       leading: PremiumIcon(isCredit ? Icons.south_west_rounded : Icons.north_east_rounded, color: tone, size: 42),
-      title: Text(note.isNotEmpty ? note : (isCredit ? 'Credited'.tr : 'Debited'.tr),
+      title: Text(title,
           maxLines: 1, overflow: TextOverflow.ellipsis, style: Premium.body(context, size: 14.5, weight: FontWeight.w700)),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 2),
         child: Text(
-          [label, _fmtDate(t['createdAt']?.toString())].where((s) => s.isNotEmpty).join(' • '),
+          [if (!labelIsTitle) label, _fmtDate(t['createdAt']?.toString())].where((s) => s.isNotEmpty).join(' • '),
           style: Premium.label(context, size: 12),
         ),
       ),

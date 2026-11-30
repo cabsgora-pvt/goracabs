@@ -5,15 +5,45 @@ import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import 'trip_detail_screen.dart';
 import '../services/api_service.dart';
+import '../utils/fare_lines.dart';
 import '../utils/map_markers.dart';
 import '../utils/receipt.dart';
 import '../utils/trip_map.dart';
+import '../widgets/hire_extras.dart';
 import '../widgets/premium.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'invoice_screen.dart';
 import 'hire_driver_booking_details_screen.dart';
 import 'rating_screen.dart';
 import '../utils/map_styles.dart';
+
+/// A finished hire's bill when it was charged anything beyond its fare
+/// (extra hours, night, food, overnight — all inside hireFinalFare): the
+/// base fare, those extras, waiting, tip and coupon, adding up to the trip's
+/// total (the row's amount, [TripReceipt.total]). Anything the parts do not
+/// explain is one "Other charges" / "Adjustment" line, never hidden. Empty
+/// for a hire with no extras (or a cancelled one).
+List<FareLine> hireChargeLines(Map<String, dynamic> ride) {
+  int n(String k) => (ride[k] as num?)?.round() ?? 0;
+  final r = TripReceipt.from(ride);
+  final extras = [
+    FareLine('Extra hours'.tr, n('hireExtraCharge')),
+    FareLine('Night charge'.tr, n('hireNightCharge')),
+    FareLine('Food allowance'.tr, n('hireFoodCharge')),
+    FareLine('Overnight stay'.tr, n('hireOvernightCharge')),
+  ].where((l) => l.amount > 0).toList();
+  if (extras.isEmpty || r.isCancelled) return const [];
+  final lines = [
+    FareLine('Base fare'.tr, n('baseFare')),
+    ...extras,
+    if (r.waiting > 0) FareLine('Waiting charge'.tr, r.waiting),
+    if (r.tip > 0) FareLine('Tip'.tr, r.tip),
+    if (r.couponOff > 0) FareLine('Coupon'.tr, -r.couponOff),
+  ];
+  final rest = r.total - lines.fold<num>(0, (a, l) => a + l.amount);
+  if (rest.abs() >= 1) lines.add(FareLine(rest > 0 ? 'Other charges'.tr : 'Adjustment'.tr, rest));
+  return lines;
+}
 
 /// "Your trips": every booking the rider has made, newest first, across all
 /// services (rides, parcels, rentals, intercity, hire a driver), in one list.
@@ -183,6 +213,15 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
             'transmission': (r['transmission'] ?? '').toString(),
             'hireStartAt': (r['hireStartAt'] ?? '').toString(),
             'hireEndAt': (r['hireEndAt'] ?? '').toString(),
+            // What the hire was billed beyond its fare (all inside
+            // hireFinalFare), and the zone's rates at booking (older rides:
+            // none).
+            'hireExtraHours': _numOf(r['hireExtraHours'])?.toInt() ?? 0,
+            'hireExtraCharge': _numOf(r['hireExtraCharge'])?.round() ?? 0,
+            'hireNightCharge': _numOf(r['hireNightCharge'])?.round() ?? 0,
+            'hireFoodCharge': _numOf(r['hireFoodCharge'])?.round() ?? 0,
+            'hireOvernightCharge': _numOf(r['hireOvernightCharge'])?.round() ?? 0,
+            'hireRates': r['hireRates'] is Map ? Map<String, dynamic>.from(r['hireRates'] as Map) : null,
             // Delivery extras
             'senderName': (r['senderName'] ?? '').toString(),
             'receiverName': (r['receiverName'] ?? '').toString(),
@@ -455,8 +494,10 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
       bookingDate: _dateOnly(ride['date']),
       bookingTime: _timeOnly(ride['date']),
       driverName: ride['driver']?.toString(),
-      vehicleModel: ride['driverVehicleModel']?.toString(),
-      vehicleNumber: ride['driverVehicleNumber']?.toString(),
+      // No "Your Vehicle Details" here: a hire uses the rider's own car, which
+      // the booking does not record — the driver's car is not theirs.
+      rates: HireRates.from(ride['hireRates']),
+      charges: hireChargeLines(ride),
     );
   }
 

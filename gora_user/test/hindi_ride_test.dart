@@ -52,6 +52,7 @@ const kRideFiles = [
   'lib/screens/emergency_actions_screen.dart',
   'lib/screens/split_requests_screen.dart',
   'lib/widgets/ride_service_panels.dart',
+  'lib/widgets/hire_extras.dart',
   'lib/widgets/cancel_reasons_sheet.dart',
   'lib/widgets/finding_driver_view.dart',
   'lib/widgets/no_driver_found.dart',

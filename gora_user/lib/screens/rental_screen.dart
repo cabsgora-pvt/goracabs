@@ -12,6 +12,7 @@ import '../widgets/payment_coupon_bar.dart';
 import '../widgets/ride_preferences.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import '../l10n/l10n.dart';
+import '../utils/map_start.dart';
 import '../utils/map_styles.dart';
 
 /// A scheduled rental must start at least this far ahead. The server treats a
@@ -89,7 +90,7 @@ class _RentalScreenState extends State<RentalScreen>
   // Map picker
   bool _showMapPicker = false;
   bool _pickingPickup = true;
-  LatLng _pickerCenter = const LatLng(23.0225, 72.5714);
+  LatLng _pickerCenter = MapStart.point;
   GoogleMapController? _pickerMapController;
   String _pickerAddress = '';
   // Packages grouped by vehicle name → list of {hours, km, basePrice, extraHourRate, extraKmRate, commissionPercent, etaMin}
@@ -620,7 +621,7 @@ class _RentalScreenState extends State<RentalScreen>
         // Only the map rebuilds as the vehicles glide.
         valueListenable: serviceFleetListenable,
         builder: (_, fleet, _) => GoogleMap(style: mapStyleFor(context), 
-        initialCameraPosition: CameraPosition(target: _pickerCenter, zoom: 14),
+        initialCameraPosition: CameraPosition(target: _pickerCenter, zoom: MapStart.zoom(14)),
         onMapCreated: (c) => _pickerMapController = c,
         onCameraMove: (pos) => _pickerCenter = pos.target,
         markers: fleet,

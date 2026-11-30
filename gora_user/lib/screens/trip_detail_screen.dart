@@ -238,6 +238,12 @@ class TripDetailScreen extends StatelessWidget {
       rows.add(_fareRow(context, 'Rate'.tr, '₹{n}/hr'.trf({'n': _n(ride['hirePerHour'])})));
       final s = _fmtDt(ride['hireStartAt']?.toString() ?? ''), e = _fmtDt(ride['hireEndAt']?.toString() ?? '');
       if (s.isNotEmpty || e.isNotEmpty) rows.add(_fareRow(context, 'Schedule'.tr, '$s → $e'));
+      // What the hire was charged beyond its fare — all inside hireFinalFare,
+      // so with the base fare they add up to the total.
+      if (_n(ride['hireExtraCharge']) > 0) rows.add(_fareRow(context, 'Extra hours'.tr, '₹${_n(ride['hireExtraCharge'])}', color: Colors.orange));
+      if (_n(ride['hireNightCharge']) > 0) rows.add(_fareRow(context, 'Night charge'.tr, '₹${_n(ride['hireNightCharge'])}'));
+      if (_n(ride['hireFoodCharge']) > 0) rows.add(_fareRow(context, 'Food allowance'.tr, '₹${_n(ride['hireFoodCharge'])}'));
+      if (_n(ride['hireOvernightCharge']) > 0) rows.add(_fareRow(context, 'Overnight stay'.tr, '₹${_n(ride['hireOvernightCharge'])}'));
     } else if (_service == 'delivery') {
       rows.add(_fareRow(context, 'Item'.tr, (ride['itemType'] ?? 'Parcel').toString().tr));
       if (_d(ride['weightKg']) > 0) rows.add(_fareRow(context, 'Weight'.tr, '{n} kg'.trf({'n': _d(ride['weightKg']).toStringAsFixed(0)})));

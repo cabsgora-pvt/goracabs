@@ -486,6 +486,12 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
     ];
   } else {
     final exCharge = _n(ride['hireExtraCharge']);
+    // The zone's night / food / overnight charges, as the server billed them
+    // at the end (0 or missing: not charged). Like overtime they are inside
+    // hireFinalFare, so these rows add up to the total.
+    final night = _n(ride['hireNightCharge']);
+    final food = _n(ride['hireFoodCharge']);
+    final overnight = _n(ride['hireOvernightCharge']);
     rows = [
       _billRow('On duty'.tr, '{n} hr'.trf({'n': _n(ride['hireActualHours']).toStringAsFixed(1)})),
       _billRow('Booked'.tr, '{n} hr'.trf({'n': _n(ride['hireTotalHours'])})),
@@ -493,6 +499,9 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
       _billRow('Base fare'.tr, _money(base)),
       if (exCharge > 0)
         _billRow('Overtime ({n} hr)'.trf({'n': _n(ride['hireExtraHours'])}), _money(exCharge), color: Colors.orange[800]),
+      if (night > 0) _billRow('Night charge'.tr, _money(night)),
+      if (food > 0) _billRow('Food allowance'.tr, _money(food)),
+      if (overnight > 0) _billRow('Overnight stay'.tr, _money(overnight)),
     ];
   }
   final waiting = _n(ride['waitingChargeTotal']);

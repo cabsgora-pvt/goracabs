@@ -672,7 +672,8 @@ void main() {
             fromLocation: 'Navrangpura', toLocation: 'Bodakdev', hideLocationInputs: true)));
         await wait(tester, 1200);
       });
-      expect(find.text('High demand · 1.5×'), findsOneWidget);
+      // With the estimate's reason (surge.reason) on the chip.
+      expect(find.text('High demand · 1.5× · Evening rush'), findsOneWidget);
       final chip = find.byType(SurgeChip);
       expect(chip, findsOneWidget);
       final row = find.ancestor(of: chip, matching: find.byType(VehicleOptionRow));
