@@ -27,7 +27,7 @@ import 'package:customer_app/utils/fare_lines.dart';
 //  3. the invoice in the new style;
 //  4. rental confirm says when it really starts and that drop is optional;
 //  5. the inquiry form is prefilled from the profile;
-//  6. the parcel CTA names what is missing; the contact sheet is keyboard-safe.
+//  6. the parcel CTA names what is missing (parcels have no contact sheet now).
 // ─────────────────────────────────────────────────────────────────────────────
 
 http.Response _json(Object body) => http.Response(jsonEncode(body), 200);
@@ -357,63 +357,26 @@ void main() {
   });
 
   // ── 6. Parcel ──
+  // The receiver contact sheet and the item type went with the Rapido-style
+  // parcel; its sizes, photo and booking body: test/parcel_rapido_test.dart.
   group('parcel', () {
     UserProvider rider() => UserProvider()..setUser({'name': 'Yash Kathiriya', 'phone': '9876500000'});
 
-    testWidgets('the disabled CTA names the missing item type', (tester) async {
+    testWidgets('the disabled CTA names the missing drop; with one, the priced vehicle can be booked', (tester) async {
       _size(tester, const Size(392, 850));
       await http.runWithClient(() async {
         await tester.pumpWidget(_app(const ParcelBookingScreen(), user: rider()));
         await wait(tester, 1000);
+        final before = tester.widget<ElevatedButton>(
+            find.ancestor(of: find.text('Add drop location'), matching: find.byType(ElevatedButton)));
+        expect(before.onPressed, isNull);
         await tester.enterText(find.byType(TextField).at(1), 'Ahmedabad');
         await wait(tester, 800);
         await tester.tap(find.widgetWithText(ListTile, 'Ahmedabad'));
         await wait(tester, 800);
-        await _tapVisible(tester, find.text('Add receiver contact'));
-        await wait(tester, 400);
-        await tester.enterText(find.widgetWithText(TextField, 'Receiver name'), 'Meera Patel');
-        await tester.enterText(find.widgetWithText(TextField, 'Receiver phone'), '9123456780');
-        await tester.tap(find.text('Done'));
-        await wait(tester, 600);
-        await _tapVisible(tester, find.text('Cab'));
       }, () => _api);
-      final btn = tester.widget<ElevatedButton>(find.ancestor(of: find.text("Select what you're sending"), matching: find.byType(ElevatedButton)));
-      expect(btn.onPressed, isNull);
-      await _tapVisible(tester, find.text('Documents'));
-      expect(find.text('Book Cab · ₹3430'), findsOneWidget);
-      await _teardown(tester);
-    });
-
-    testWidgets('contact sheet: keyboard-safe, opens on the name, "next" moves to phone', (tester) async {
-      _size(tester, const Size(392, 850));
-      await http.runWithClient(() async {
-        await tester.pumpWidget(_app(const ParcelBookingScreen(), user: rider()));
-        await wait(tester, 1000);
-        await tester.enterText(find.byType(TextField).at(1), 'Ahmedabad');
-        await wait(tester, 800);
-        await tester.tap(find.widgetWithText(ListTile, 'Ahmedabad'));
-        await wait(tester, 800);
-        await _tapVisible(tester, find.text('Add receiver contact'));
-        await wait(tester, 400);
-      }, () => _api);
-      EditableText field(String hint) => tester.widget<EditableText>(find.descendant(
-          of: find.widgetWithText(TextField, hint), matching: find.byType(EditableText)));
-      expect(field('Receiver name').focusNode.hasFocus, isTrue, reason: 'keyboard opens on the first empty field');
-      expect(field('Receiver name').textInputAction, TextInputAction.next);
-      await tester.enterText(find.widgetWithText(TextField, 'Receiver name'), 'Meera');
-      await tester.testTextInput.receiveAction(TextInputAction.next);
-      await tester.pump();
-      expect(field('Receiver phone').focusNode.hasFocus, isTrue);
-
-      // The keyboard lifts the whole sheet: the Done button stays above it.
-      final before = tester.getRect(find.text('Done')).bottom;
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      addTearDown(tester.view.resetViewInsets);
-      await wait(tester, 400);
-      final after = tester.getRect(find.text('Done')).bottom;
-      expect(after, lessThanOrEqualTo(850 - 300));
-      expect(before - after, closeTo(300, 40));
-      expect(tester.takeException(), isNull);
+      final btn = tester.widget<ElevatedButton>(find.ancestor(of: find.text('Book Cab'), matching: find.byType(ElevatedButton)));
+      expect(btn.onPressed, isNotNull);
       await _teardown(tester);
     });
   });

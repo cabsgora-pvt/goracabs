@@ -245,11 +245,16 @@ class TripDetailScreen extends StatelessWidget {
       if (_n(ride['hireFoodCharge']) > 0) rows.add(_fareRow(context, 'Food allowance'.tr, '₹${_n(ride['hireFoodCharge'])}'));
       if (_n(ride['hireOvernightCharge']) > 0) rows.add(_fareRow(context, 'Overnight stay'.tr, '₹${_n(ride['hireOvernightCharge'])}'));
     } else if (_service == 'delivery') {
-      rows.add(_fareRow(context, 'Item'.tr, (ride['itemType'] ?? 'Parcel').toString().tr));
+      // Parcels are booked with just a size now: no item type, no receiver.
+      // Older parcels keep their rows; an empty one is not shown.
+      final item = (ride['itemType'] ?? '').toString().trim();
+      final sender = (ride['senderName'] ?? '').toString().trim();
+      final receiver = (ride['receiverName'] ?? '').toString().trim();
+      if (item.isNotEmpty) rows.add(_fareRow(context, 'Item'.tr, item.tr));
       if (_d(ride['weightKg']) > 0) rows.add(_fareRow(context, 'Weight'.tr, '{n} kg'.trf({'n': _d(ride['weightKg']).toStringAsFixed(0)})));
       if ((ride['packageSize'] ?? '').toString().isNotEmpty) rows.add(_fareRow(context, 'Size'.tr, ride['packageSize'].toString().tr));
-      rows.add(_fareRow(context, 'Sender'.tr, (ride['senderName'] ?? '').toString()));
-      rows.add(_fareRow(context, 'Receiver'.tr, (ride['receiverName'] ?? '').toString()));
+      if (sender.isNotEmpty) rows.add(_fareRow(context, 'Sender'.tr, sender));
+      if (receiver.isNotEmpty) rows.add(_fareRow(context, 'Receiver'.tr, receiver));
       if ((ride['isFragile'] as bool?) ?? false) rows.add(_fareRow(context, 'Handling'.tr, 'Fragile'.tr, color: Colors.orange));
       if (_n(ride['codAmount']) > 0) rows.add(_fareRow(context, 'COD collected'.tr, '₹${_n(ride['codAmount'])}', color: Colors.orange));
       rows.add(_fareRow(context, 'Distance'.tr, '{km} km'.trf({'km': _d(ride['distance']).toStringAsFixed(1)})));
@@ -259,6 +264,7 @@ class TripDetailScreen extends StatelessWidget {
 
     if (receipt.waiting > 0) rows.add(_fareRow(context, 'Waiting charge'.tr, '₹${receipt.waiting}'));
     if (_n(ride['tip']) > 0) rows.add(_fareRow(context, 'Tip'.tr, '₹${_n(ride['tip'])}', color: Colors.green));
+    if (receipt.autoToll > 0) rows.add(_fareRow(context, 'Toll charges'.tr, '₹${receipt.autoToll}'));
     if (receipt.couponDiscount > 0) {
       final code = receipt.couponCode.isEmpty ? '' : ' (${receipt.couponCode})';
       // A rental's fare already has the coupon off: shown, not subtracted again.
@@ -347,6 +353,7 @@ class TripDetailScreen extends StatelessWidget {
       if (receipt.isCancelled) _cancellationLine(receipt),
       '',
       if (receipt.waiting > 0) 'Waiting charge: ₹{n}'.trf({'n': receipt.waiting}),
+      if (receipt.autoToll > 0) 'Toll charges: ₹{n}'.trf({'n': receipt.autoToll}),
       if (receipt.couponOff > 0) 'Coupon: -₹{n}'.trf({'n': receipt.couponOff}),
       '${receipt.totalLabel().tr}: ₹${receipt.totalValue}',
       'Payment: {line}'.trf({'line': _paymentLine(receipt)}),

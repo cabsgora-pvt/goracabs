@@ -260,6 +260,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
       if (_waiting > 0) InvoiceLine(t('Waiting charge'), _waiting),
       if (_tip > 0) InvoiceLine(t('Tip'), _tip),
       if (_tolls > 0) InvoiceLine(t('Tolls (paid to driver)'), _tolls),
+      if (r.autoToll > 0) InvoiceLine(t('Toll charges'), r.autoToll),
       if (r.couponOff > 0)
         InvoiceLine(r.couponCode.isEmpty ? t('Coupon') : t('Coupon ({code})', {'code': r.couponCode}), r.couponOff,
             kind: InvoiceLineKind.discount)
@@ -330,7 +331,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
       totalShown: _total,
       invoiceTotal: r.total,
       // Tip (the driver's) and tolls (at cost) are outside GST.
-      outsideGst: r.isCancelled ? 0 : r.tip + r.tolls,
+      outsideGst: r.isCancelled ? 0 : r.tip + r.tolls + r.autoToll,
       paymentLine: _paymentLineIn(english: true),
       statusLine: status,
     );

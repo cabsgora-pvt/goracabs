@@ -18,7 +18,7 @@ import 'package:customer_app/screens/active_ride_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The taxi booking flow end to end, against canned API answers:
-// choose → confirm pickup → confirm ride → handed to the live ride screen.
+// choose → confirm (pickup, payment, Book) → handed to the live ride screen.
 //
 // Tracking, payment and "no driver found" are the live ride screen's job
 // (test/active_ride_screen_test.dart), as for every other service.
@@ -159,9 +159,8 @@ Future<void> bookToRide(WidgetTester tester) async {
     await advance(tester, const Duration(milliseconds: 300));
     await tester.tap(find.text('Choose Bike'));
     await advance(tester, const Duration(milliseconds: 600));
-    await tester.tap(find.text('Confirm Pickup'));
-    await advance(tester, const Duration(milliseconds: 600));
-    await tester.tap(find.text('Confirm Ride'));
+    // One confirm step: pickup, ride, payment and the Book button together.
+    await tester.tap(find.text('Book Bike'));
     await advance(tester, const Duration(seconds: 1));
   });
   expect(find.byType(ActiveRideScreen), findsOneWidget);
@@ -351,9 +350,7 @@ void main() {
       }
       await tester.tap(find.text('Choose Bike'));
       await advance(tester, const Duration(milliseconds: 600));
-      await tester.tap(find.text('Confirm Pickup'));
-      await advance(tester, const Duration(milliseconds: 600));
-      await tester.tap(find.text('Confirm Ride'));
+      await tester.tap(find.text('Book Bike'));
       await advance(tester, const Duration(seconds: 1));
       final book = server.requests.lastWhere((r) => r.url.path.endsWith('/rides/book'));
       return jsonDecode(book.body) as Map<String, dynamic>;

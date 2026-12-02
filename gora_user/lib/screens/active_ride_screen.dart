@@ -31,7 +31,9 @@ import '../widgets/cancel_reasons_sheet.dart';
 import '../widgets/no_driver_found.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'emergency_actions_screen.dart';
+import 'live_trip_details_screen.dart';
 import 'parcel_bill_screen.dart';
+import 'support_screen.dart';
 
 // Generic live-tracking screen for ANY active ride (taxi/rental/outstation/hire/delivery).
 // Shows status, OTP, driver card, live driver map + ETA, and cancel.
@@ -53,8 +55,27 @@ class ActiveRideScreen extends StatefulWidget {
 }
 
 class _ActiveRideScreenState extends State<ActiveRideScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  Map<String, dynamic>? _ride;
+    // Two animations: the assigned driver's glide and the nearby vehicles'.
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  // The ride as last read. Also published on [_rideListenable] for the Trip
+  // details page, which follows the ride while it is open.
+  Map<String, dynamic>? _rideValue;
+  Map<String, dynamic>? get _ride => _rideValue;
+  set _ride(Map<String, dynamic>? r) {
+    _rideValue = r;
+    _rideListenable.value = r;
+  }
+  final ValueNotifier<Map<String, dynamic>?> _rideListenable = ValueNotifier<Map<String, dynamic>?>(null);
+  // The Trip details page, while it is open (closed when the ride ends).
+  Route<void>? _detailsRoute;
+
+  // While a driver is being found: the available vehicles of the booked type
+  // around the pickup, as on the booking map — the icons stay on the map from
+  // choosing a ride until a driver is assigned.
+  late final AmbientVehicleFleet _nearby;
+  Timer? _nearbyPoll;
+  bool _nearbyBusy = false;
+  static const Duration _nearbyEvery = Duration(seconds: 5);
   // Where the vehicle is drawn right now (it glides between fixes).
   LatLng? get _driverLatLng => _vehicle.position;
   double get _driverHeading => _vehicle.bearing;
@@ -219,6 +240,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     // ValueListenableBuilder on _vehicle.revision). It used to setState this
     // whole screen — sheet, driver card, buttons — on every animation frame.
     _vehicle = SmoothVehicleMarker(vsync: this);
+    _nearby = AmbientVehicleFleet(vsync: this, duration: _nearbyEvery);
     WidgetsBinding.instance.addObserver(this);
     _poll();
     _loadTypeImages();
@@ -251,6 +273,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         state == AppLifecycleState.detached) {
       _inBackground = true;
       _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
+      _stopNearby();
       return;
     }
     if (state != AppLifecycleState.resumed) return;
@@ -260,13 +283,69 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     _poll();
     _loc();
     _eta();
+    _syncNearby();
   }
 
   @override
   void dispose() {
     ActiveRideScreen.open.remove(widget.rideId);
     WidgetsBinding.instance.removeObserver(this);
-    _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel(); _vehicle.dispose(); _sheet.dispose(); super.dispose();
+    _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel(); _vehicle.dispose(); _sheet.dispose();
+    _nearbyPoll?.cancel();
+    _nearby.dispose();
+    // _rideListenable is left to the garbage collector: a Trip details page
+    // still on its way out may read it once more.
+    super.dispose();
+  }
+
+  /// The nearby layer runs while a driver is being found for a ride wanted
+  /// now, on screen and in front; it stops (and empties) once one is assigned.
+  bool get _wantsNearby {
+    final r = _ride;
+    return r != null && _phase == 'finding' && _scheduledFor(r) == null &&
+        !_inBackground && !_finishing && !_closing && !_noDriver;
+  }
+
+  void _syncNearby() {
+    if (!mounted) return;
+    if (!_wantsNearby) {
+      _stopNearby(clear: _phase != 'finding' || _noDriver || _closing || _finishing);
+      return;
+    }
+    if (_nearbyPoll != null) return;
+    _loadNearby();
+    _nearbyPoll = Timer.periodic(_nearbyEvery, (_) => _loadNearby());
+  }
+
+  void _stopNearby({bool clear = false}) {
+    _nearbyPoll?.cancel();
+    _nearbyPoll = null;
+    if (clear) _nearby.clear();
+  }
+
+  /// Available drivers of the booked type around the pickup.
+  Future<void> _loadNearby() async {
+    final r = _ride;
+    if (r == null || _nearbyBusy || !_wantsNearby) return;
+    final la = ApiService.toDoubleOrNull(r['pickupLat']), ln = ApiService.toDoubleOrNull(r['pickupLng']);
+    if (la == null || ln == null) return;
+    final type = (r['vehicleType'] ?? '').toString().trim();
+    _nearbyBusy = true;
+    try {
+      final drivers = await ApiService.getNearbyDrivers(la, ln,
+          radiusKm: 4,
+          vehicleType: type.isEmpty ? null : type,
+          service: (r['service'] ?? '').toString());
+      if (!mounted || !_wantsNearby) return;
+      _nearby.onlyType = type.isEmpty ? null : type;
+      if (drivers.isEmpty) {
+        _nearby.clear();
+      } else {
+        await _nearby.update(drivers);
+      }
+    } catch (_) {/* decoration only */} finally {
+      _nearbyBusy = false;
+    }
   }
 
   /// A ride the driver has ended that the rider still pays from here: an
@@ -275,14 +354,29 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// is paid or the driver marks the cash collected.
   static bool _awaitingOnlinePayment(Map<String, dynamic> r) => riderMustPay(r);
 
+  // The poll that is out, for a caller that must read the ride after it.
+  Future<void>? _pollOut;
+
   Future<void> _poll() async {
     if (_pollInFlight) return;
     _pollInFlight = true;
+    final done = Completer<void>();
+    _pollOut = done.future;
     try {
       await _pollOnce();
     } finally {
       _pollInFlight = false;
+      _pollOut = null;
+      done.complete();
     }
+  }
+
+  /// Reads the ride again now — after the poll that is already out, whose
+  /// answer may be from before a change the rider just made.
+  Future<void> _refreshRide() async {
+    final out = _pollOut;
+    if (out != null) await out;
+    if (mounted) await _poll();
   }
 
   Future<void> _pollOnce() async {
@@ -366,6 +460,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       // again to trigger a retry. _collapsedFor keeps it idempotent, so a sheet
       // the rider has dragged open stays open.
       _applySheetForPhase(phase);
+      _syncNearby();
       _maybeAskExtension(Map<String, dynamic>.from(r));
     } catch (_) {}
   }
@@ -779,6 +874,10 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (_finishing) return;
     _finishing = true;
     _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
+    _stopNearby(clear: true);
+    // The bill and the rating screen take over from the ride screen itself,
+    // not from a Trip details page left open over it.
+    _dismissTripDetails();
     // A "driver added a toll" alert still up, or queued, is news about a trip
     // that is over; the bill lists every toll.
     final messenger = ScaffoldMessenger.of(context);
@@ -1065,6 +1164,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (_noDriver || _closing || !mounted) return;
     _noDriver = true;
     _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
+    _stopNearby(clear: true);
+    _dismissTripDetails();
     final rebook = widget.rebook;
     final choice = await showNoDriverFoundDialog(context, canTryAgain: rebook != null);
     if (!mounted) return;
@@ -1080,8 +1181,65 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (_closing || !mounted) return;
     _closing = true;
     _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
+    _stopNearby(clear: true);
+    // Closing pops the ride screen: a Trip details page over it goes first.
+    _dismissTripDetails();
     Navigator.pop(context);
   }
+
+  /// Closes the Trip details page if it is open.
+  void _dismissTripDetails() {
+    final route = _detailsRoute;
+    _detailsRoute = null;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  /// Trip details: everything about the ride, and changing how it is paid.
+  void _openTripDetails() {
+    if (_detailsRoute != null || _ride == null || _closing || _finishing) return;
+    final route = MaterialPageRoute<void>(builder: (_) => LiveTripDetailsScreen(
+      ride: _rideListenable,
+      rideId: widget.rideId,
+      onPaymentChanged: _onPaymentChanged,
+      onRefresh: _refreshRide,
+      onShare: () { final r = _ride; if (r != null) _shareTrip(r); },
+      onSupport: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportScreen())),
+      onCancel: _cancel,
+    ));
+    _detailsRoute = route;
+    Navigator.push(context, route).whenComplete(() {
+      if (identical(_detailsRoute, route)) _detailsRoute = null;
+    });
+  }
+
+  /// The server took a new payment method: show it at once, then read the
+  /// ride again so every part of the screen has the server's own copy.
+  void _onPaymentChanged(String mode) {
+    final r = _ride;
+    if (r != null && mounted) setState(() => _ride = {...r, 'paymentMode': mode});
+    _refreshRide();
+  }
+
+  /// "Trip details" on the ride sheet, with how the ride will be paid.
+  Widget _tripDetailsRow(Map<String, dynamic> r) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: RideTile(
+      key: const ValueKey('trip-details-button'),
+      onTap: _openTripDetails,
+      child: Row(children: [
+        Icon(Icons.receipt_long_rounded, size: 20, color: RideUi.accent(context)),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Trip details'.tr, style: RideUi.body(context, size: 14, weight: FontWeight.w800)),
+          const SizedBox(height: 1),
+          Text('Payment: {method}'.trf({'method': paymentModeLabel(rideModeOf(r))}),
+              key: const ValueKey('trip-details-button-payment'),
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.caption(context, size: 12.5)),
+        ])),
+        Icon(Icons.chevron_right_rounded, size: 22, color: RideUi.muted(context)),
+      ]),
+    ),
+  );
 
   /// Cancel, with a reason — as every service's own sheet asked for, and as
   /// support needs when a rider disputes a cancellation fee.
@@ -1440,9 +1598,16 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           onPointerDown: (_) => _mapPointers++,
           onPointerUp: (_) => _mapPointers = _mapPointers > 0 ? _mapPointers - 1 : 0,
           onPointerCancel: (_) => _mapPointers = _mapPointers > 0 ? _mapPointers - 1 : 0,
-          child: GoogleMap(
+          // Only the map redraws, each frame, while the driver glides between
+          // fixes and the nearby vehicles drift (not the whole screen).
+          child: AnimatedBuilder(
+          animation: Listenable.merge([_vehicle.revision, _nearby.listenable]),
+          builder: (context, _) => GoogleMap(
           initialCameraPosition: CameraPosition(target: _driverLatLng ?? LatLng(pLat, pLng), zoom: 13),
           markers: {
+            // Vehicles of the booked type around the pickup, while a driver is
+            // being found (under the pickup pin).
+            if (_phase == 'finding') ..._nearby.listenable.value,
             // Flat glyphs sit ON the point (anchor 0.5, 0.5); a teardrop pin's
             // tip is its point, so these must not reuse the pin's bottom anchor.
             Marker(
@@ -1520,7 +1685,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           onCameraMoveStarted: () {
             if (_mapPointers > 0 && _following) setState(() => _following = false);
           },
-          zoomControlsEnabled: false, myLocationButtonEnabled: false))),
+          zoomControlsEnabled: false, myLocationButtonEnabled: false)))),
         // Only while the rider has panned away — a permanent button would just
         // be clutter over the map when the camera is already following.
         // Searching radar, pinned over the pickup point. While searching the
@@ -2133,6 +2298,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           const SizedBox(height: 14),
           if (svc == 'outstation') ..._outstation(r),
           ..._addresses(r),
+          _tripDetailsRow(r),
           _cancelButton(),
         ];
 
@@ -2187,6 +2353,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                   style: TextStyle(fontSize: 12.5, color: _dark ? Colors.green[300] : Colors.green[700], fontWeight: FontWeight.w700)),
               ),
           ],
+          _tripDetailsRow(r),
           _cancelButton(),
         ];
 
@@ -2215,6 +2382,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           const SizedBox(height: 8),
           if (svc == 'outstation') ..._outstation(r),
           ..._addresses(r),
+          _tripDetailsRow(r),
           if (status == 'arrived' || status == 'accepted') _reportIssueRow(),
           _cancelButton(),
         ];
@@ -2272,6 +2440,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             const SizedBox(height: 8),
           ],
           ..._addresses(r),
+          _tripDetailsRow(r),
         ];
 
       // The driver is waiting to be paid, so lead with the amount.
@@ -2379,6 +2548,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           if (dr != null) _driverCard(r, dr, pic, compact: true),
           const SizedBox(height: 8),
           ..._addresses(r),
+          _tripDetailsRow(r),
         ];
 
       // 'assigned', plus any phase a newer backend introduces that this build
@@ -2402,6 +2572,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           const SizedBox(height: 8),
           if (svc == 'outstation') ..._outstation(r),
           ..._addresses(r),
+          _tripDetailsRow(r),
           if (status == 'accepted' || status == 'arrived') _reportIssueRow(),
           _cancelButton(),
         ];
@@ -2470,11 +2641,12 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Your parcel is coming back to you'.tr,
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Colors.orange[900])),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _dark ? Colors.orange[300] : Colors.orange[900])),
               const SizedBox(height: 2),
-              Text(reason.isEmpty ? 'The receiver could not take it.'.tr : reason,
+              // A parcel may name no receiver: nothing here assumes one.
+              Text(reason.isEmpty ? 'The parcel could not be delivered.'.tr : reason,
                 maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: Colors.orange[900])),
+                style: TextStyle(fontSize: 12, color: _dark ? Colors.orange[200] : Colors.orange[900])),
             ])),
           ]),
         ),
@@ -2485,7 +2657,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     final dropOtp = (r['dropOtp'] ?? '').toString();
     if (dropOtp.isEmpty) return const [];
     return [
-      _otpRow(dropOtp, label: 'Delivery PIN — share it with the receiver'.tr),
+      // Parcels are booked without a receiver: the rider passes this on to
+      // whoever takes the parcel at the drop.
+      _otpRow(dropOtp, label: 'Share this OTP with the person receiving the parcel'.tr),
       const SizedBox(height: 12),
     ];
   }

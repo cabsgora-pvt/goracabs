@@ -15,8 +15,10 @@ import '../services/update_gate.dart';
 import '../utils/active_ride.dart';
 import '../utils/geo.dart';
 import '../utils/home_services.dart';
+import '../utils/recent_places.dart';
 import '../utils/saved_places.dart';
 import '../utils/vehicle_marker.dart';
+import '../widgets/home_ending.dart';
 import '../widgets/popular_places.dart';
 import '../widgets/premium.dart';
 import '../widgets/ride_ui/ride_ui.dart';
@@ -30,7 +32,6 @@ import 'parcel_booking_screen.dart';
 import 'inquiry_screen.dart';
 import 'wallet_screen.dart';
 import 'ride_history_screen.dart';
-import 'split_requests_screen.dart';
 import 'support_screen.dart';
 import 'settings_screen.dart';
 import 'profile_screen.dart';
@@ -100,11 +101,21 @@ class _HomeScreenState extends State<HomeScreen>
   // for half an hour no longer blocks one).
   Map<String, dynamic>? _activeRide;
   bool _blocksBooking = false;
-  // The rider's own recent drop-offs (newest first, de-duplicated), from the
+  // The rider's own recent drop-offs (newest first, each place once), from the
   // first page of the ride history (/rides/user?limit=20), read at start and
   // when a ride ends. Replaces a hardcoded Pune/Delhi list; the section is
-  // hidden when the rider has none.
-  List<Map<String, dynamic>> _recentDrops = const [];
+  // hidden when the rider has none. See utils/recent_places.dart.
+  List<Map<String, dynamic>> _recentPlaces = const [];
+  // Recent places the rider removed (kept on this phone).
+  List<Map<String, dynamic>> _hiddenRecents = const [];
+
+  /// The recents shown: the first three not removed and not where the rider
+  /// is now (the pickup) — removing one brings up the next.
+  List<Map<String, dynamic>> get _recentDrops {
+    final at = _currentLatLng;
+    return visibleRecentPlaces(_recentPlaces,
+        hidden: _hiddenRecents, here: at == null ? null : (lat: at.latitude, lng: at.longitude));
+  }
   static bool _autoResumed = false; // auto-open the active ride once per app launch
   Timer? _activeTimer;
   // Current location for the home mini-map + chip
@@ -162,6 +173,9 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.addObserver(this);
     _checkActiveRide();
     _loadRecentHistory();
+    HiddenRecents.load().then((h) {
+      if (mounted && h.isNotEmpty) setState(() => _hiddenRecents = h);
+    });
     // Re-check periodically so the banner clears when the ride completes/cancels
     _startActiveTimer();
     _fetchCurrentLocation();
@@ -182,17 +196,6 @@ class _HomeScreenState extends State<HomeScreen>
     ApiService.getHomeBanners().then((b) {
       if (mounted && b.isNotEmpty) setState(() => _pageBanners = b);
     });
-  }
-
-  // Parse '#RRGGBB' (or '0xFF...') hex strings into a Color, defensively.
-  Color _parseHexColor(String? hex, Color fallback) {
-    if (hex == null || hex.isEmpty) return fallback;
-    var h = hex.trim();
-    if (h.startsWith('#')) h = h.substring(1);
-    if (h.startsWith('0x') || h.startsWith('0X')) h = h.substring(2);
-    if (h.length == 6) h = 'FF$h';
-    final v = int.tryParse(h, radix: 16);
-    return v == null ? fallback : Color(v);
   }
 
   void _setLocIssue(HomeLocationIssue i) {
@@ -483,8 +486,8 @@ class _HomeScreenState extends State<HomeScreen>
       final res = await ApiService.getMyRides(limit: 20);
       final list = res['rides'];
       if (list is! List || !mounted) return;
-      final recent = _recentDropsFrom(list);
-      setState(() => _recentDrops = recent);
+      final recent = recentPlacesFrom(list);
+      setState(() => _recentPlaces = recent);
     } catch (_) {}
   }
 
@@ -654,7 +657,11 @@ class _HomeScreenState extends State<HomeScreen>
   // and a white draggable sheet holding "Where to?", recent drops, services
   // and offers.
   Widget _buildHomePage() {
-    return Scaffold(
+    // The map is light in both themes (mapStyleFor), and it runs under the
+    // status bar: dark status icons, or the clock vanishes in dark mode.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
       backgroundColor: RideUi.surface(context),
       body: LayoutBuilder(builder: (context, box) {
         final h = box.maxHeight;
@@ -732,7 +739,9 @@ class _HomeScreenState extends State<HomeScreen>
               radius: 24,
               child: ListView(
                 controller: scrollCtrl,
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                // Room under the footer's skyline, so the sheet's end sits
+                // clear of the bottom bar when scrolled all the way down.
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
                 children: [
                   const SheetHandle(bottom: 14),
                   // An admin hold blocks booking; say so before anything else.
@@ -755,9 +764,9 @@ class _HomeScreenState extends State<HomeScreen>
                   const SizedBox(height: 12),
                   _buildFavouritesRow(),
                   // Recent drops — the rider's real recent destinations; hidden when none.
-                  if (_recentDrops.isNotEmpty) ...[
+                  if (_recentDrops case final recents when recents.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    _buildRecentList(),
+                    _buildRecentList(recents),
                   ],
                   const SizedBox(height: 22),
                   RideSectionTitle('Services'.tr),
@@ -765,14 +774,10 @@ class _HomeScreenState extends State<HomeScreen>
                   _buildServicesGrid(),
                   // Popular places near the rider (stations, airport, tourist
                   // spots, temples …) — tap to book a ride there.
-                  PopularPlacesSection(
-                    at: _currentLatLng,
-                    onTap: (p) => Navigator.push(context, MaterialPageRoute(builder: (_) => _taxiBooking(
-                          to: p.dropLabel, toLat: p.lat, toLng: p.lng))),
-                  ),
+                  PopularPlacesSection(at: _currentLatLng, onTap: _openPopularPlace),
                   // The admin's ads, then the sign-off — the end of the sheet.
                   _buildAdsSection(),
-                  _buildFooter(),
+                  const HomeFooter(key: ValueKey('home-footer')),
                 ],
               ),
             ),
@@ -811,10 +816,21 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ]);
       }),
+    ),
     );
   }
 
   void _openSearch() => Navigator.push(context, MaterialPageRoute(builder: (_) => _taxiBooking()));
+
+  /// A popular place opens the normal taxi booking with the drop already set:
+  /// the place's own pin (exact lat / lng from the server, never looked up
+  /// again from text) and its name as the drop text ("Mehrangarh Fort").
+  /// The pickup is the home pin / GPS, as for every other destination.
+  void _openPopularPlace(PopularPlace p) {
+    if (!_canBook()) return;
+    Navigator.push(context, MaterialPageRoute(
+        builder: (_) => _taxiBooking(to: p.dropLabel, toLat: p.lat, toLng: p.lng)));
+  }
 
   // Big grey "Where to?" pill with a "Now" chip on the right. Taxi rides are
   // booked for now (there is no scheduling in the taxi flow), so the chip
@@ -1215,54 +1231,98 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // Recent drop-offs from the rider's ride history (GET /rides/user, newest
-  // first): completed taxi rides with a real drop pin, one entry per address,
-  // at most three. Taxi only — the tile books a taxi to it, and a rental/hire
-  // "drop" is just the pickup again.
-  static List<Map<String, dynamic>> _recentDropsFrom(List rides) {
-    final seen = <String>{};
-    final out = <Map<String, dynamic>>[];
-    for (final r in rides) {
-      if (r is! Map) continue;
-      if ((r['status'] ?? '').toString() != 'completed') continue;
-      if ((r['service'] ?? 'taxi').toString() != 'taxi') continue;
-      final addr = (r['dropAddress'] ?? '').toString().trim();
-      final lat = (r['dropLat'] as num?)?.toDouble();
-      final lng = (r['dropLng'] as num?)?.toDouble();
-      if (addr.isEmpty || lat == null || lng == null) continue;
-      if (!seen.add(addr.toLowerCase())) continue;
-      // "Phoenix Marketcity, Viman Nagar, Pune" → title "Phoenix Marketcity",
-      // subtitle the rest; a single-part address is shown as the title only.
-      final comma = addr.indexOf(',');
-      out.add({
-        'name': comma > 0 ? addr.substring(0, comma).trim() : addr,
-        'address': comma > 0 ? addr.substring(comma + 1).trim() : '',
-        'fullAddress': addr,
-        'lat': lat,
-        'lng': lng,
-      });
-      if (out.length == 3) break;
-    }
-    return out;
-  }
-
   // The recent drops, one row each, hairlines between and around them so the
   // rows read as separate places.
-  Widget _buildRecentList() => Column(
+  Widget _buildRecentList(List<Map<String, dynamic>> recents) => Column(
         key: const ValueKey('home-recents'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < _recentDrops.length; i++) ...[
+          for (var i = 0; i < recents.length; i++) ...[
             const RideDivider(),
-            _buildRecentTile(_recentDrops[i], i),
+            _buildRecentTile(recents[i], i),
           ],
           const RideDivider(),
         ],
       );
 
+  /// Hides [place] from the recents on this phone (and every visit to the
+  /// same place); the next recent place moves up. "Undo" brings it back.
+  Future<void> _removeRecent(Map<String, dynamic> place) async {
+    final before = List<Map<String, dynamic>>.of(_hiddenRecents);
+    setState(() => _hiddenRecents = [..._hiddenRecents, place]);
+    await HiddenRecents.save(_hiddenRecents);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      content: Text('Removed from recent places'.tr),
+      // A snack bar with an action stays until dismissed by default: this one
+      // goes after a few seconds, so it never follows the rider to other screens.
+      persist: false,
+      duration: const Duration(seconds: 4),
+      action: SnackBarAction(
+        label: 'Undo'.tr,
+        onPressed: () {
+          if (!mounted) return;
+          setState(() => _hiddenRecents = before);
+          HiddenRecents.save(before);
+        },
+      ),
+    ));
+  }
+
+  /// The recent row's options (the ⋮ button, or a long press): save the
+  /// place, or remove it from the recents.
+  void _openRecentActions(Map<String, dynamic> place, String? saved) {
+    final full = (place['fullAddress'] ?? '').toString();
+    final lat = place['lat'] as double?, lng = place['lng'] as double?;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: RideUi.surface(context),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(full, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: RideUi.body(ctx, size: 14.5, weight: FontWeight.w700)),
+            ),
+            ListTile(
+              key: const ValueKey('recent-action-save'),
+              leading: Icon(saved != null ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, color: RideUi.accent(ctx)),
+              title: Text(saved != null ? 'Saved as {place}'.trf({'place': placeLabel(saved)}) : 'Save place'.tr,
+                  style: RideUi.body(ctx, size: 14.5)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openSaveFavourite(
+                  address: full,
+                  at: lat != null && lng != null ? LatLng(lat, lng) : null,
+                  initialLabel: saved ?? 'Home',
+                );
+              },
+            ),
+            ListTile(
+              key: const ValueKey('recent-action-remove'),
+              leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFD32F2F)),
+              title: Text('Remove'.tr,
+                  style: RideUi.body(ctx, size: 14.5).copyWith(color: const Color(0xFFD32F2F))),
+              onTap: () {
+                Navigator.pop(ctx);
+                _removeRecent(place);
+              },
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   // Recent location row (Uber shortcut style: clock · title/subtitle ·
-  // bookmark) → opens a normal ride with that drop already filled in (address
-  // + pin). The bookmark saves it as Home / Work / Office / Other.
+  // bookmark · ⋮) → opens a normal ride with that drop already filled in
+  // (address + pin). The bookmark saves it as Home / Work / Office / Other;
+  // the ⋮ menu (or a long press) can also remove it from the recents.
   Widget _buildRecentTile(Map<String, dynamic> l, int index) {
     final full = (l['fullAddress'] ?? '').toString();
     final lat = l['lat'] as double?, lng = l['lng'] as double?;
@@ -1274,6 +1334,7 @@ class _HomeScreenState extends State<HomeScreen>
         Navigator.push(context, MaterialPageRoute(
             builder: (_) => _taxiBooking(to: full, toLat: lat, toLng: lng)));
       },
+      onLongPress: () => _openRecentActions(l, saved),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
         child: Row(children: [
@@ -1292,9 +1353,10 @@ class _HomeScreenState extends State<HomeScreen>
                   style: RideUi.caption(context, size: 12.5)),
             ],
           ])),
-          const SizedBox(width: 4),
+          const SizedBox(width: 2),
           IconButton(
             key: ValueKey('recent-save-$index'),
+            visualDensity: VisualDensity.compact,
             tooltip: saved != null ? 'Saved as {place}'.trf({'place': placeLabel(saved)}) : 'Save place'.tr,
             onPressed: () => _openSaveFavourite(
               address: full,
@@ -1303,6 +1365,13 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             icon: Icon(saved != null ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
                 color: saved != null ? RideUi.accent(context) : RideUi.muted(context)),
+          ),
+          IconButton(
+            key: ValueKey('recent-menu-$index'),
+            visualDensity: VisualDensity.compact,
+            tooltip: 'More options'.tr,
+            onPressed: () => _openRecentActions(l, saved),
+            icon: Icon(Icons.more_vert_rounded, color: RideUi.muted(context)),
           ),
         ]),
       ),
@@ -1343,28 +1412,31 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // Uber "Suggestions" tile: light-grey rounded square with the service image,
-  // short label underneath. The white-background artwork is multiplied onto the
-  // grey so it sits IN the tile instead of as a white square on top of it.
-  // An admin image (app config) replaces the bundled art, which stays as the
-  // placeholder while it loads and the fallback when it fails.
+  // Rapido-style service tile: a soft blue rounded tile with the service image
+  // centred in it, short label underneath. An admin image (app config)
+  // replaces the bundled art, which stays as the placeholder while it loads
+  // and the fallback when it fails.
   Widget _buildServiceItem(Map<String, dynamic> s, double width, int index) {
-    // Tiles alternate the logo's two colours, softened, so the grid reads as
-    // Gora's own rather than a generic grey.
+    // Every tile the same soft brand blue (light theme), unless the admin gave
+    // this one its own background (Settings → User app → services bgColor).
+    // The dark theme keeps a dark tile.
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final tileColor = dark
-        ? RideUi.tile(context)
-        : (index.isEven ? AppTheme.blueSoft : AppTheme.orangeSoft);
+    final tileColor = dark ? RideUi.tile(context) : (s['bgColor'] as Color? ?? AppTheme.blueSoft);
     final art = s['tile'] as String?;
     final tileIcon = s['tileIcon'] as IconData?;
     final net = (s['imageUrl'] as String?) ?? '';
+    // The picture fills the tile's inner box (the same padding on every side,
+    // whatever the image's own size or shape), centred and never cropped.
+    Widget fit(Widget img) => SizedBox.expand(child: img);
     final Widget bundled = tileIcon != null
-        ? Icon(tileIcon, size: width * 0.42, color: RideUi.accent(context))
-        : Image.asset(
+        ? Center(child: Icon(tileIcon, size: width * 0.40, color: RideUi.accent(context)))
+        : fit(Image.asset(
             art ?? s['icon'] as String,
             fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => Icon(Icons.local_taxi, color: RideUi.accent(context)),
-          );
+            alignment: Alignment.center,
+            errorBuilder: (_, _, _) => Center(child: Icon(Icons.local_taxi, color: RideUi.accent(context))),
+          ));
+    final inset = (width * 0.13).roundToDouble();
     return SizedBox(
       width: width,
       child: InkWell(
@@ -1373,22 +1445,25 @@ class _HomeScreenState extends State<HomeScreen>
         onTap: () => _openService(s),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
+            key: ValueKey('service-tile-${s['key']}'),
             width: width,
-            height: width * 0.78,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            height: width * 0.82,
+            padding: EdgeInsets.all(inset),
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: tileColor,
               borderRadius: BorderRadius.circular(RideUi.radius),
             ),
             child: net.isEmpty
                 ? bundled
-                : Image.network(
+                : fit(Image.network(
                     net,
                     fit: BoxFit.contain,
+                    alignment: Alignment.center,
                     // The bundled art until the first frame arrives.
                     frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : bundled,
                     errorBuilder: (_, _, _) => bundled,
-                  ),
+                  )),
           ),
           const SizedBox(height: 6),
           // The built-in captions in the app's language; an admin's own label
@@ -1455,9 +1530,20 @@ class _HomeScreenState extends State<HomeScreen>
 
   // "Offers for you" — the admin's ads as a swipeable carousel (it also turns
   // every few seconds), at the end of the sheet. Hidden when there are none.
+  // A text-only ad is a designed card (HomeAdCard: a gradient, its title and
+  // subtitle, an illustration badge), never a bare colour block. One ad fills
+  // the width; several peek at the next one and get page dots.
   Widget _buildAdsSection() {
     final ads = _adBanners();
     if (ads.isEmpty) return const SizedBox.shrink();
+    Widget card(int i) => HomeAdCard(
+          key: ValueKey('home-ad-$i'),
+          title: ads[i]['title'] ?? '',
+          sub: ads[i]['sub'] ?? '',
+          color: ads[i]['color'] ?? '',
+          imageUrl: ads[i]['imageUrl'] ?? '',
+          index: i,
+        );
     return Column(
       key: const ValueKey('home-ads'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1468,6 +1554,7 @@ class _HomeScreenState extends State<HomeScreen>
         LayoutBuilder(builder: (context, box) {
           // Cards about 2:1 on any phone width.
           final h = (box.maxWidth * 0.9 / 2.1).clamp(120.0, 210.0).toDouble();
+          if (ads.length == 1) return SizedBox(height: h, width: double.infinity, child: card(0));
           return SizedBox(
             height: h,
             child: PageView.builder(
@@ -1475,109 +1562,18 @@ class _HomeScreenState extends State<HomeScreen>
               padEnds: false,
               itemCount: ads.length,
               onPageChanged: (i) => _adPage.value = i,
-              itemBuilder: (_, i) => Padding(
-                padding: const EdgeInsets.only(right: 10),
-                child: _adCard(ads[i], i),
-              ),
+              itemBuilder: (_, i) => Padding(padding: const EdgeInsets.only(right: 10), child: card(i)),
             ),
           );
         }),
         if (ads.length > 1) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           ValueListenableBuilder<int>(
             valueListenable: _adPage,
-            builder: (context, page, _) => Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < ads.length; i++)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    width: i == page ? 18 : 6,
-                    height: 6,
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    decoration: BoxDecoration(
-                      color: i == page ? RideUi.accent(context) : RideUi.divider(context),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-              ],
-            ),
+            builder: (context, page, _) => AdPageDots(count: ads.length, page: page.clamp(0, ads.length - 1)),
           ),
         ],
       ],
-    );
-  }
-
-  // One ad: the admin's image full-bleed (title over a fade when it has one),
-  // or a card in the ad's colour with its title and subtitle.
-  Widget _adCard(Map<String, String> ad, int index) {
-    final color = _parseHexColor(ad['color'], AppTheme.primaryBlue);
-    final imageUrl = ad['imageUrl'] ?? '';
-    final title = ad['title'] ?? '';
-    final sub = ad['sub'] ?? '';
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (title.isNotEmpty)
-          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16.5, height: 1.2)),
-        if (sub.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.88), fontSize: 12.5)),
-        ],
-      ],
-    );
-    return ClipRRect(
-      key: ValueKey('home-ad-$index'),
-      borderRadius: BorderRadius.circular(RideUi.radius),
-      child: imageUrl.isNotEmpty
-          ? Stack(fit: StackFit.expand, children: [
-              Image.network(imageUrl, fit: BoxFit.cover, errorBuilder: (_, _, _) => Container(color: color)),
-              if (title.isNotEmpty || sub.isNotEmpty) ...[
-                DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
-                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Colors.black.withValues(alpha: 0.65)],
-                ))),
-                Padding(padding: const EdgeInsets.all(16), child: text),
-              ],
-            ])
-          : Container(
-              color: color,
-              padding: const EdgeInsets.all(16),
-              child: Row(children: [
-                Expanded(child: text),
-                const SizedBox(width: 8),
-                Icon(Icons.local_offer_rounded, color: Colors.white.withValues(alpha: 0.9), size: 36),
-              ]),
-            ),
-    );
-  }
-
-  // The sign-off under everything (Rapido style): a big faded hashtag and
-  // where the app is made. Text only — nothing to tap.
-  Widget _buildFooter() {
-    final faded = RideUi.muted(context).withValues(alpha: 0.32);
-    final line = RideUi.caption(context, size: 13).copyWith(fontWeight: FontWeight.w600);
-    return Padding(
-      key: const ValueKey('home-footer'),
-      padding: const EdgeInsets.fromLTRB(4, 44, 4, 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text('#GoGora',
-              style: TextStyle(fontSize: 48, fontWeight: FontWeight.w900, height: 1.0, letterSpacing: -1.5, color: faded)),
-        ),
-        const SizedBox(height: 12),
-        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, runSpacing: 4, children: [
-          Text('Made for India'.tr, style: line),
-          const Icon(Icons.favorite_rounded, size: 14, color: Color(0xFFE5484D)),
-          Text('Crafted in Rajasthan'.tr, style: line),
-        ]),
-      ]),
     );
   }
 
@@ -1650,10 +1646,7 @@ class _HomeScreenState extends State<HomeScreen>
               _buildProfileMenuItem(Icons.history, 'Trip Details'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const RideHistoryScreen()));
               }),
-              // Was only in the home menu (removed); everything else it had is here.
-              _buildProfileMenuItem(Icons.call_split, 'Split Requests'.tr, () {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const SplitRequestsScreen()));
-              }),
+              // No "Split Requests" here (client ask, Dec 2026).
               _buildProfileMenuItem(Icons.card_giftcard_outlined, 'Offers & Promos'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const OffersScreen()));
               }),

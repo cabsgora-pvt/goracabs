@@ -128,7 +128,7 @@ void main() {
         await tester.pumpWidget(_app(const ParcelBookingScreen()));
         await wait(tester, 800);
       }, () => _api);
-      for (final h in const ['Add sender address', 'Add recipient address']) {
+      for (final h in const ['Where should we pick it up?', 'Where should it go?']) {
         _expectSingleField(tester, h);
       }
       await _teardown(tester);

@@ -99,8 +99,9 @@ void main() {
     // Top of the sheet: the amount, and right under it what is still owed.
     expect(find.text('PAID AT BOOKING'), findsOneWidget);
     expect(find.text('Fare paid when you booked. Please pay ₹170 for tolls to your driver.'), findsOneWidget);
-    // Further down, the tolls themselves.
-    await screen.scrollSheetToEnd(tester);
+    // Further down, the tolls themselves (above the Trip details row).
+    await tester.scrollUntilVisible(find.byType(OutstationTollPanel), 200,
+        scrollable: find.descendant(of: find.byType(DraggableScrollableSheet), matching: find.byType(Scrollable)).first);
     expect(find.byType(OutstationTollPanel), findsOneWidget);
     await screen.teardown(tester);
   });

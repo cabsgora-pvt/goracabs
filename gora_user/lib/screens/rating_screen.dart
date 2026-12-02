@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../services/api_service.dart';
+import '../utils/driver_rating.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'home_screen.dart';
 
@@ -32,6 +33,19 @@ class RatingScreen extends StatefulWidget {
 class _RatingScreenState extends State<RatingScreen> {
   int selectedRating = 0;
   final _feedbackController = TextEditingController();
+  // Quick suggestions picked under the stars (English, see driver_rating.dart).
+  Set<String> _tags = {};
+
+  void _rate(int stars) => setState(() {
+        selectedRating = stars;
+        // Only what the new stars offer stays picked.
+        _tags = keepDriverTagsFor(stars, _tags);
+      });
+
+  void _toggleTag(String tag) => setState(() {
+        _tags = {..._tags};
+        if (!_tags.remove(tag)) _tags.add(tag);
+      });
 
   @override
   void dispose() {
@@ -48,7 +62,8 @@ class _RatingScreenState extends State<RatingScreen> {
         final res = await ApiService.rateRide(
           widget.rideId!,
           selectedRating,
-          _feedbackController.text,
+          _feedbackController.text.trim(),
+          tags: driverRatingTagsToSend(selectedRating, _tags),
         );
         // A ride can be rated once, and only once it is complete. Neither is
         // worth stopping the rider for; say so and carry on home.
@@ -63,6 +78,35 @@ class _RatingScreenState extends State<RatingScreen> {
       context,
       MaterialPageRoute(builder: (context) => const HomeScreen()),
       (route) => false,
+    );
+  }
+
+  /// One quick suggestion: a pill that fills with the brand colour when picked.
+  Widget _tagChip(String tag) {
+    final on = _tags.contains(tag);
+    final accent = RideUi.accent(context);
+    return Material(
+      color: on ? accent.withValues(alpha: 0.14) : RideUi.tile(context),
+      shape: StadiumBorder(side: BorderSide(color: on ? accent : RideUi.divider(context), width: on ? 1.5 : 1)),
+      child: InkWell(
+        key: ValueKey('rating-tag-$tag'),
+        customBorder: const StadiumBorder(),
+        onTap: () => _toggleTag(tag),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (on) ...[
+              Icon(Icons.check_rounded, size: 16, color: accent),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(tag.tr,
+                  style: RideUi.body(context, size: 13, weight: on ? FontWeight.w700 : FontWeight.w600)
+                      .copyWith(color: on ? accent : RideUi.ink(context))),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 
@@ -121,11 +165,8 @@ class _RatingScreenState extends State<RatingScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: List.generate(5, (index) {
                           return IconButton(
-                            onPressed: () {
-                              setState(() {
-                                selectedRating = index + 1;
-                              });
-                            },
+                            key: ValueKey('rating-star-${index + 1}'),
+                            onPressed: () => _rate(index + 1),
                             padding: const EdgeInsets.symmetric(horizontal: 4),
                             constraints: const BoxConstraints(),
                             icon: Icon(
@@ -142,10 +183,27 @@ class _RatingScreenState extends State<RatingScreen> {
                       height: 20,
                       child: Text(_labels[selectedRating].tr, style: RideUi.body(context, size: 14, weight: FontWeight.w700)),
                     ),
+                    if (driverRatingQuestion(selectedRating) case final question?) ...[
+                      const SizedBox(height: 18),
+                      Text(question.tr,
+                          key: const ValueKey('rating-question'),
+                          textAlign: TextAlign.center,
+                          style: RideUi.body(context, size: 15, weight: FontWeight.w800)),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        key: const ValueKey('rating-tags'),
+                        alignment: WrapAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [for (final t in driverRatingTags(selectedRating)) _tagChip(t)],
+                      ),
+                    ],
                     const SizedBox(height: 22),
                     TextField(
+                      key: const ValueKey('rating-comment'),
                       controller: _feedbackController,
                       maxLines: 4,
+                      maxLength: 500,
                       decoration: InputDecoration(
                         hintText: 'Write your feedback about the driver and ride...'.tr,
                         hintStyle: RideUi.caption(context, size: 14),

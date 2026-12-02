@@ -73,6 +73,11 @@ const Map<String, String> hiHome = {
   'Popular places near you': 'आपके आस-पास की मशहूर जगहें',
   'Book a ride to {place}': '{place} के लिए राइड बुक करें',
   '{km} km away': '{km} किमी दूर',
+  'View more': 'और देखें',
+
+  // ── Recent places (remove; "Remove" and "More options" come from hiRide) ──
+  'Removed from recent places': 'हाल की जगहों से हटा दिया',
+  'Undo': 'वापस लाएँ',
 
   // ── Taxi booking: plan your ride ──
   'Pinned location': 'पिन की गई लोकेशन',
@@ -191,6 +196,25 @@ const Map<String, String> hiHome = {
   'Check your connection and try again.': 'अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
   'PAY USING': 'इससे भुगतान करें',
   'Add ₹{n}': '₹{n} जोड़ें',
+  // Wallet hub: tabs, quick add, empty states, how it works.
+  'Spent': 'खर्च',
+  'Proceed': 'आगे बढ़ें',
+  'No money added yet': 'अभी तक कोई पैसा नहीं जोड़ा गया',
+  'No payments yet': 'अभी तक कोई भुगतान नहीं हुआ',
+  'No refunds yet': 'अभी तक कोई रिफ़ंड नहीं आया',
+  'How the Gora wallet works': 'गोरा वॉलेट कैसे काम करता है',
+  'How do I add money?': 'पैसे कैसे जोड़ें?',
+  'Tap Add Money or one of the quick amounts, choose UPI, card, net banking or a wallet, and pay. The money shows in your balance as soon as the payment is confirmed.':
+      '"पैसे जोड़ें" या कोई झटपट राशि पर टैप करें, UPI, कार्ड, नेट बैंकिंग या वॉलेट चुनें और भुगतान करें। भुगतान पक्का होते ही पैसे आपके बैलेंस में दिखेंगे।',
+  'How do I pay with my wallet?': 'वॉलेट से भुगतान कैसे करें?',
+  'Choose Wallet as the payment method when you book. For most trips the fare is taken from your balance when the trip ends.':
+      'बुकिंग करते समय भुगतान के तरीके में "वॉलेट" चुनें। ज़्यादातर यात्राओं में किराया यात्रा खत्म होने पर आपके बैलेंस से कटता है।',
+  'How do refunds work?': 'रिफ़ंड कैसे मिलता है?',
+  'When a trip you paid for is cancelled, or you paid more than the fare, the money comes back to your Gora wallet. You will find it under Refunds.':
+      'जिस यात्रा का भुगतान किया था वह रद्द हो जाए, या किराये से ज़्यादा भुगतान हो जाए, तो पैसे आपके गोरा वॉलेट में वापस आ जाते हैं। ये आपको "रिफ़ंड" में दिखेंगे।',
+  'Paid, but the money is not in your wallet?': 'भुगतान किया, पर पैसे वॉलेट में नहीं आए?',
+  'Pull down on this page to refresh. If it is still missing after a few minutes, raise a ticket in Help & Support with the payment details.':
+      'इस पेज को नीचे खींचकर रिफ़्रेश करें। कुछ मिनट बाद भी पैसे न दिखें, तो मदद और सपोर्ट में भुगतान की जानकारी के साथ टिकट बनाएँ।',
 
   // ── Payment method picker ──
   'Online (UPI / Card)': 'ऑनलाइन (UPI / कार्ड)',
@@ -291,4 +315,9 @@ const Map<String, String> hiHome = {
   'Empty return ({p}%)': 'खाली वापसी शुल्क ({p}%)',
   'Night halt ({n} nights)': 'रात रुकने का शुल्क ({n} रातें)',
   'Driver allowance ({n} days)': 'ड्राइवर भत्ता ({n} दिन)',
+
+  // ── Taxi booking: one confirm step (pickup + ride + payment), same place ──
+  'Book {vehicle}': '{vehicle} बुक करें',
+  "Pickup and drop can't be the same place": 'पिकअप और ड्रॉप एक ही जगह नहीं हो सकते',
+  'Change drop': 'ड्रॉप बदलें',
 };

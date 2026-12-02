@@ -76,6 +76,87 @@ class TopupLimits {
   }
 }
 
+/// The wallet's history tabs (Rapido-style): everything, money added, money
+/// spent, refunds — and referral rewards, when there are any.
+enum WalletFilter { all, added, spent, refunds, referral }
+
+/// The tab a wallet row belongs to besides All, read from the row's `type`
+/// and `source` (GET /wallet): a recharge credit is Added; every debit — ride
+/// payments, cancellation fees, a deduction by Gora — is Spent; a refund
+/// credit is Refunds; a Refer & Earn credit is Referral. Anything else (a
+/// parcel's cash-on-delivery or an adjustment by Gora paid in) is under All
+/// only. Null for those.
+WalletFilter? walletFilterOf(Map t) {
+  if (t['type'] != 'credit') return WalletFilter.spent;
+  return switch ((t['source'] ?? '').toString()) {
+    'recharge' => WalletFilter.added,
+    'refund' => WalletFilter.refunds,
+    'referral' => WalletFilter.referral,
+    _ => null,
+  };
+}
+
+/// Whether row [t] shows under [f].
+bool walletRowShown(WalletFilter f, Map t) => f == WalletFilter.all || walletFilterOf(t) == f;
+
+/// A tab's label.
+String walletFilterLabel(WalletFilter f) => switch (f) {
+      WalletFilter.all => 'All'.tr,
+      WalletFilter.added => 'Added'.tr,
+      WalletFilter.spent => 'Spent'.tr,
+      WalletFilter.refunds => 'Refunds'.tr,
+      WalletFilter.referral => walletSourceChip('referral'),
+    };
+
+/// A tab's key name (`wallet-filter-<name>`).
+String walletFilterKey(WalletFilter f) => switch (f) {
+      WalletFilter.all => 'all',
+      WalletFilter.added => 'added',
+      WalletFilter.spent => 'spent',
+      WalletFilter.refunds => 'refund',
+      WalletFilter.referral => 'referral',
+    };
+
+/// The amounts offered as one-tap top-ups on the wallet page.
+const kWalletQuickAmounts = [100, 200, 500, 1000];
+
+/// The icon that says what a wallet row was.
+IconData walletRowIcon(String source, bool credit) => switch (source) {
+      'recharge' => Icons.add_card_rounded,
+      'ride' => Icons.local_taxi_rounded,
+      'refund' => Icons.replay_rounded,
+      'referral' => Icons.card_giftcard_rounded,
+      'cashback' => Icons.savings_rounded,
+      'cancellation_fee' => Icons.event_busy_rounded,
+      'cod' => Icons.inventory_2_rounded,
+      'admin' => Icons.tune_rounded,
+      _ => credit ? Icons.south_west_rounded : Icons.north_east_rounded,
+    };
+
+/// "How the Gora wallet works" (English; shown through .tr).
+const kWalletFaqs = [
+  (
+    'How do I add money?',
+    'Tap Add Money or one of the quick amounts, choose UPI, card, net banking or a wallet, and pay. '
+        'The money shows in your balance as soon as the payment is confirmed.',
+  ),
+  (
+    'How do I pay with my wallet?',
+    'Choose Wallet as the payment method when you book. For most trips the fare is taken from your balance '
+        'when the trip ends.',
+  ),
+  (
+    'How do refunds work?',
+    'When a trip you paid for is cancelled, or you paid more than the fare, the money comes back to your '
+        'Gora wallet. You will find it under Refunds.',
+  ),
+  (
+    'Paid, but the money is not in your wallet?',
+    'Pull down on this page to refresh. If it is still missing after a few minutes, raise a ticket in '
+        'Help & Support with the payment details.',
+  ),
+];
+
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
   @override
@@ -88,11 +169,26 @@ class _WalletScreenState extends State<WalletScreen> {
   List<Map<String, dynamic>> _txns = [];
   bool _loading = true;
   String? _error;
-  String? _source; // filter: null = all
+  WalletFilter _filter = WalletFilter.all;
   int _seq = 0;
+  TopupLimits _limits = TopupLimits.fallback;
+  final _customAmount = TextEditingController();
+  String? _customError;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+    ApiService.getAppConfig().then((c) {
+      if (mounted) setState(() => _limits = TopupLimits.fromConfig(c));
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _customAmount.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     final seq = ++_seq;
@@ -119,10 +215,13 @@ class _WalletScreenState extends State<WalletScreen> {
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
-        if (_source != null && !_txns.any((t) => t['source'] == _source)) _source = null;
+        // The referral tab is there only while there are referral rows.
+        if (_filter == WalletFilter.referral && !_hasReferral) _filter = WalletFilter.all;
       }
     });
   }
+
+  bool get _hasReferral => _txns.any((t) => walletFilterOf(t) == WalletFilter.referral);
 
   String _fmtDate(String? iso) {
     if (iso == null) return '';
@@ -133,16 +232,31 @@ class _WalletScreenState extends State<WalletScreen> {
     return '${d.day} ${m[d.month - 1].tr}, $h:${d.minute.toString().padLeft(2, '0')} ${d.hour >= 12 ? 'PM' : 'AM'}';
   }
 
-  Future<void> _openAddMoney() async {
-    final added = await showAddMoneySheet(context);
-    if (added && mounted) _load();
+  /// Opens Add Money; [quick] starts it with that amount chosen.
+  Future<void> _openAddMoney({int? quick}) async {
+    final added = await showAddMoneySheet(context, quickAmount: quick);
+    if (added && mounted) {
+      _customAmount.clear();
+      _load();
+    }
+  }
+
+  void _addCustom() {
+    final problem = _limits.check(_customAmount.text);
+    setState(() => _customError = problem);
+    if (problem != null) return;
+    FocusScope.of(context).unfocus();
+    _openAddMoney(quick: int.parse(_customAmount.text.trim()));
   }
 
   @override
   Widget build(BuildContext context) {
     final failedFirst = _balance == null && _error != null && !_loading;
-    final sources = <String>[for (final t in _txns) (t['source'] ?? '').toString()].where((s) => s.isNotEmpty).toSet().toList();
-    final shown = _source == null ? _txns : _txns.where((t) => t['source'] == _source).toList();
+    final tabs = [
+      WalletFilter.all, WalletFilter.added, WalletFilter.spent, WalletFilter.refunds,
+      if (_hasReferral) WalletFilter.referral,
+    ];
+    final shown = _txns.where((t) => walletRowShown(_filter, t)).toList();
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
@@ -159,6 +273,7 @@ class _WalletScreenState extends State<WalletScreen> {
           else ...[
             _balanceCard(),
             if (_error != null) _staleBanner(_error!),
+            if (_balance != null) _customAmountRow(),
           ],
           if (!failedFirst) ...[
             Padding(padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
@@ -168,34 +283,21 @@ class _WalletScreenState extends State<WalletScreen> {
                   Text(_txns.length == 1 ? '1 entry'.tr : '{n} entries'.trf({'n': _txns.length}),
                       style: Premium.label(context, size: 12)),
               ])),
-            if (sources.length > 1)
+            if (_txns.isNotEmpty)
+              // Wrapped, not scrolled sideways: every tab stays in sight on a
+              // narrow phone (Referral rewards included).
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
-                child: Wrap(
-                  runSpacing: 4,
-                  children: [
-                    _chip('All'.tr, null),
-                    for (final s in sources) _chip(walletSourceChip(s), s),
-                  ],
-                ),
+                key: const ValueKey('wallet-tabs'),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Wrap(spacing: 8, runSpacing: 8, children: [for (final f in tabs) _tab(f)]),
               ),
             if (_loading && _balance == null)
               const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
             else if (shown.isEmpty)
-              PremiumCard(
-                padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
-                child: Center(child: Column(children: [
-                  const PremiumIcon(Icons.receipt_long_rounded, size: 56),
-                  const SizedBox(height: 14),
-                  Text(_source == null ? 'No transactions yet'.tr : 'No transactions of this kind'.tr,
-                      style: Premium.body(context, size: 15, weight: FontWeight.w700)),
-                  const SizedBox(height: 4),
-                  Text('Money added, ride payments and refunds show here'.tr, textAlign: TextAlign.center,
-                      style: Premium.label(context)),
-                ])),
-              )
+              _empty()
             else
               PremiumCard(
+                key: const ValueKey('wallet-history'),
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Column(children: [
                   for (var i = 0; i < shown.length; i++) ...[
@@ -204,6 +306,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   ],
                 ]),
               ),
+            _faq(),
           ],
           const SizedBox(height: 20),
         ]),
@@ -211,15 +314,176 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  Widget _chip(String label, String? source) => Padding(
-    padding: const EdgeInsets.only(right: 8),
-    child: ChoiceChip(
-      key: ValueKey('wallet-filter-${source ?? 'all'}'),
-      label: Text(label),
-      selected: _source == source,
-      onSelected: (_) => setState(() => _source = source),
-    ),
-  );
+  Widget _tab(WalletFilter f) {
+    final on = _filter == f;
+    final accent = Premium.accent(context);
+    // Selected: filled with the brand blue (white text; navy text on the
+    // lighter blue of the dark theme).
+    return Material(
+      color: on ? accent : Premium.card(context),
+      shape: StadiumBorder(side: BorderSide(color: on ? accent : Premium.hairline(context))),
+      child: InkWell(
+        key: ValueKey('wallet-filter-${walletFilterKey(f)}'),
+        customBorder: const StadiumBorder(),
+        onTap: () => setState(() => _filter = f),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text(walletFilterLabel(f),
+              style: Premium.body(context, size: 13, weight: FontWeight.w700,
+                  color: on ? (Theme.of(context).brightness == Brightness.dark ? AppTheme.darkBg : Colors.white) : null)),
+        ),
+      ),
+    );
+  }
+
+  /// Nothing to show: no history at all, or none of this kind yet.
+  Widget _empty() {
+    final title = _txns.isEmpty
+        ? 'No transactions yet'.tr
+        : switch (_filter) {
+            WalletFilter.added => 'No money added yet'.tr,
+            WalletFilter.spent => 'No payments yet'.tr,
+            WalletFilter.refunds => 'No refunds yet'.tr,
+            _ => 'No transactions of this kind'.tr,
+          };
+    final icon = switch (_filter) {
+      WalletFilter.added => Icons.add_card_rounded,
+      WalletFilter.spent => Icons.local_taxi_rounded,
+      WalletFilter.refunds => Icons.replay_rounded,
+      _ => Icons.receipt_long_rounded,
+    };
+    return PremiumCard(
+      key: const ValueKey('wallet-empty'),
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
+      child: Center(child: Column(children: [
+        PremiumIcon(icon, size: 56),
+        const SizedBox(height: 14),
+        Text(title, textAlign: TextAlign.center, style: Premium.body(context, size: 15, weight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text('Money added, ride payments and refunds show here'.tr, textAlign: TextAlign.center,
+            style: Premium.label(context)),
+      ])),
+    );
+  }
+
+  /// One-tap top-ups on the balance card: +₹100 … +₹1000 (those within the
+  /// top-up limits), in one row on any phone. Each opens Add Money with that
+  /// amount chosen.
+  Widget _quickChips() {
+    final quick = kWalletQuickAmounts.where((a) => a >= _limits.min && a <= _limits.max).toList();
+    if (quick.isEmpty) return const SizedBox.shrink();
+    return Row(key: const ValueKey('wallet-quick-add'), children: [
+      for (var i = 0; i < quick.length; i++) ...[
+        if (i > 0) const SizedBox(width: 6),
+        Expanded(
+          child: Material(
+            color: Colors.white.withValues(alpha: 0.16),
+            shape: StadiumBorder(side: BorderSide(color: Colors.white.withValues(alpha: 0.35))),
+            child: InkWell(
+              key: ValueKey('wallet-quick-${quick[i]}'),
+              customBorder: const StadiumBorder(),
+              onTap: () => _openAddMoney(quick: quick[i]),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('+₹${quick[i]}',
+                        style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ]);
+  }
+
+  /// Any other amount, right under the balance card: checked against the
+  /// top-up limits, then Add Money opens with it.
+  Widget _customAmountRow() {
+    final accent = Premium.accent(context);
+    return Padding(
+      key: const ValueKey('wallet-custom-amount'),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('wallet-quick-custom'),
+            controller: _customAmount,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) => _addCustom(),
+            onChanged: (_) {
+              if (_customError != null) setState(() => _customError = null);
+            },
+            decoration: InputDecoration(
+              hintText: 'Enter custom amount'.tr,
+              errorText: _customError,
+              errorMaxLines: 2,
+              isDense: true,
+              filled: true,
+              fillColor: Premium.card(context),
+              prefixIcon: const Icon(Icons.currency_rupee, size: 18),
+              prefixIconConstraints: const BoxConstraints(minWidth: 36),
+              contentPadding: const EdgeInsets.symmetric(vertical: 13, horizontal: 8),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Premium.hairline(context))),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: Premium.hairline(context))),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: accent, width: 1.4)),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        ElevatedButton(
+          key: const ValueKey('wallet-quick-go'),
+          onPressed: _addCustom,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.primaryBlue, foregroundColor: Colors.white,
+            minimumSize: const Size(0, 46), padding: const EdgeInsets.symmetric(horizontal: 16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0,
+          ),
+          child: Text('Proceed'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+      ]),
+    );
+  }
+
+  /// "How the Gora wallet works": a few questions riders ask.
+  Widget _faq() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+          child: Text('How the Gora wallet works'.tr, style: Premium.title(context, size: 18)),
+        ),
+        PremiumCard(
+          key: const ValueKey('wallet-faq'),
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Theme(
+            // No ExpansionTile borders inside the card.
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: Column(children: [
+              for (var i = 0; i < kWalletFaqs.length; i++)
+                ExpansionTile(
+                  key: ValueKey('wallet-faq-$i'),
+                  title: Text(kWalletFaqs[i].$1.tr, style: Premium.body(context, size: 14.5, weight: FontWeight.w700)),
+                  iconColor: Premium.accent(context),
+                  collapsedIconColor: Premium.muted(context),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                      child: Text(kWalletFaqs[i].$2.tr, style: Premium.label(context, size: 13.5)),
+                    ),
+                  ],
+                ),
+            ]),
+          ),
+        ),
+      ]);
 
   Widget _balanceCard() => PremiumHeaderCard(
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -246,9 +510,14 @@ class _WalletScreenState extends State<WalletScreen> {
             ),
       const SizedBox(height: 6),
       Text('Use it to pay for rides, rentals and parcels'.tr, style: const TextStyle(color: Colors.white60, fontSize: 12)),
-      const SizedBox(height: 20),
+      if (_balance != null) ...[
+        const SizedBox(height: 16),
+        _quickChips(),
+      ],
+      const SizedBox(height: 14),
       SizedBox(width: double.infinity, child: ElevatedButton.icon(
-        onPressed: _balance == null ? null : _openAddMoney,
+        key: const ValueKey('wallet-add-money'),
+        onPressed: _balance == null ? null : () => _openAddMoney(),
         icon: const Icon(Icons.add_rounded, size: 20),
         label: Text('Add Money'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
         style: ElevatedButton.styleFrom(
@@ -309,7 +578,19 @@ class _WalletScreenState extends State<WalletScreen> {
     final tone = isCredit ? const Color(0xFF16A34A) : const Color(0xFFDC2626);
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: PremiumIcon(isCredit ? Icons.south_west_rounded : Icons.north_east_rounded, color: tone, size: 42),
+      leading: Stack(clipBehavior: Clip.none, children: [
+        PremiumIcon(walletRowIcon(source, isCredit), color: tone, size: 42),
+        // In or out at a glance, whatever the source icon.
+        Positioned(
+          right: -3,
+          bottom: -3,
+          child: Container(
+            padding: const EdgeInsets.all(1.5),
+            decoration: BoxDecoration(color: Premium.card(context), shape: BoxShape.circle),
+            child: Icon(isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded, size: 12, color: tone),
+          ),
+        ),
+      ]),
       title: Text(title,
           maxLines: 1, overflow: TextOverflow.ellipsis, style: Premium.body(context, size: 14.5, weight: FontWeight.w700)),
       subtitle: Padding(
@@ -319,12 +600,21 @@ class _WalletScreenState extends State<WalletScreen> {
           style: Premium.label(context, size: 12),
         ),
       ),
-      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text('${isCredit ? '+' : '-'}${walletMoney(amount)}',
-          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: -0.2, color: tone)),
-        if (after is num)
-          Text('Bal {amount}'.trf({'amount': walletMoney(after)}), style: Premium.label(context, size: 11.5)),
-      ]),
+      // At most ~a third of a narrow row, shrunk to fit rather than leaving
+      // the title a sliver (a long Hindi "balance" squeezed it to nothing).
+      trailing: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 108),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text('${isCredit ? '+' : '-'}${walletMoney(amount)}',
+              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: -0.2, color: tone)),
+            if (after is num)
+              Text('Bal {amount}'.trf({'amount': walletMoney(after)}), style: Premium.label(context, size: 11.5)),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -332,13 +622,16 @@ class _WalletScreenState extends State<WalletScreen> {
 /// Opens the Add Money sheet; true when money was added (the server credited
 /// it after verifying the payment). [initialAmount] pre-fills the amount, e.g.
 /// what a booking is short by.
-Future<bool> showAddMoneySheet(BuildContext context, {int? initialAmount}) async {
+///
+/// [quickAmount]: an amount the rider already picked on the wallet page
+/// (+₹500, or typed): the sheet opens with it chosen, ready to pay.
+Future<bool> showAddMoneySheet(BuildContext context, {int? initialAmount, int? quickAmount}) async {
   final added = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Premium.card(context),
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (_) => AddMoneySheet(initialAmount: initialAmount),
+    builder: (_) => AddMoneySheet(initialAmount: initialAmount, quickAmount: quickAmount),
   );
   return added == true;
 }
@@ -366,7 +659,10 @@ enum TopupGateway { checking, on, off, unknown }
 
 class AddMoneySheet extends StatefulWidget {
   final int? initialAmount;
-  const AddMoneySheet({super.key, this.initialAmount});
+  /// Chosen on the wallet page: one of the preset amounts is selected as a
+  /// chip, any other goes in the amount field.
+  final int? quickAmount;
+  const AddMoneySheet({super.key, this.initialAmount, this.quickAmount});
   @override
   State<AddMoneySheet> createState() => _AddMoneySheetState();
 }
@@ -384,6 +680,14 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
   @override
   void initState() {
     super.initState();
+    final q = widget.quickAmount;
+    if (q != null && q > 0) {
+      if (amounts.contains('$q')) {
+        _selectedAmount = '$q';
+      } else {
+        _customAmountController.text = '$q';
+      }
+    }
     _suggest();
     ApiService.getAppConfig().then((c) {
       if (mounted) setState(() { _limits = TopupLimits.fromConfig(c); _suggest(); });

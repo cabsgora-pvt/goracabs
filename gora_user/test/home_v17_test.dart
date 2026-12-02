@@ -25,9 +25,9 @@ import 'package:customer_app/widgets/ride_ui/ride_ui.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Home v17 (client list): the moved map pin is the pickup everywhere; a tapped
-// destination goes straight to the vehicles; no menu button (Split Requests on
-// the Account tab); no "Book again"; popular places three to a row and never
-// malls; service tiles from the admin; "Offers for you" + the #GoGora footer;
+// destination goes straight to the vehicles; no menu button (its entries on
+// the Account tab); no "Book again"; popular places three to a row, two rows
+// on home, and never malls; service tiles from the admin; "Offers for you" + the #GoGora footer;
 // recent rows with a save action and Home / Work shortcuts.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -229,9 +229,8 @@ void main() {
         await advance(tester, 400);
         await tester.tap(find.text('Choose Bike'));
         await advance(tester, 700);
-        await tester.tap(find.text('Confirm Pickup'));
-        await advance(tester, 700);
-        await tester.tap(find.text('Confirm Ride'));
+        // One confirm step: pickup, payment and Book together.
+        await tester.tap(find.text('Book Bike'));
         await advance(tester, 1200);
       });
       final book = server.bodies('/rides/book').single;
@@ -417,8 +416,8 @@ void main() {
     });
   });
 
-  group('6 · no menu button; Split Requests on Account', () {
-    testWidgets('top bar has no menu; Account lists every former menu entry', (tester) async {
+  group('6 · no menu button; the former menu entries on Account', () {
+    testWidgets('top bar has no menu; Account lists the former menu entries (not Split Requests)', (tester) async {
       await open(tester);
       expect(find.byTooltip('Menu'), findsNothing);
       expect(find.byIcon(Icons.menu_rounded), findsNothing);
@@ -428,16 +427,14 @@ void main() {
         await advance(tester, 600);
       });
       // Menu had Profile, My Rides, Split Requests, Wallet, Offers,
-      // Notifications, Support, Settings.
-      for (final t in ['Edit Profile', 'Trip Details', 'Split Requests', 'Wallet', 'Offers & Promos',
+      // Notifications, Support, Settings. Split Requests is gone from the
+      // profile too (client ask, Dec 2026 — see home_finish_test).
+      for (final t in ['Edit Profile', 'Trip Details', 'Wallet', 'Offers & Promos',
           'Notifications', 'Help & Support', 'Settings']) {
         expect(find.text(t), findsOneWidget, reason: t);
       }
-      await act(() async {
-        await tester.tap(find.text('Split Requests'));
-        await advance(tester, 800);
-      });
-      expect(find.byType(SplitRequestsScreen), findsOneWidget);
+      expect(find.text('Split Requests'), findsNothing);
+      expect(find.byType(SplitRequestsScreen), findsNothing);
       await teardown(tester);
     });
   });
@@ -514,12 +511,13 @@ void main() {
       }
     });
 
-    testWidgets('at most three rows', (tester) async {
+    testWidgets('at most two rows on home; "View more" for the rest', (tester) async {
       await show(tester, [
         for (var i = 0; i < 12; i++) place('p$i', 'Place $i', 'Tourist place', 'tourist_attraction', dLat: i * 0.01),
       ]);
-      expect(find.byKey(const ValueKey('popular-p8')), findsOneWidget);
-      expect(find.byKey(const ValueKey('popular-p9')), findsNothing);
+      expect(find.byKey(const ValueKey('popular-p5')), findsOneWidget);
+      expect(find.byKey(const ValueKey('popular-p6')), findsNothing);
+      expect(find.byKey(const ValueKey('popular-view-more')), findsOneWidget);
     });
   });
 
@@ -632,7 +630,7 @@ void main() {
       await teardown(tester);
     });
 
-    testWidgets('dark theme: the footer text is a faded light ink, not black', (tester) async {
+    testWidgets('dark theme: the footer tag is bright brand colours, never black or faded', (tester) async {
       tester.view.physicalSize = const Size(400, 2600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -647,9 +645,13 @@ void main() {
         ));
         await advance(tester, 1200);
       });
-      final c = tester.widget<Text>(find.text('#GoGora')).style!.color!;
-      expect(c.r, greaterThan(0.9), reason: 'white-based in dark mode');
-      expect(c.a, lessThan(0.5), reason: 'faded');
+      // Two-tone (#Go blue, Gora orange) since Dec 2026: bold, not a faded grey.
+      final tag = tester.widget<Text>(find.text('#GoGora'));
+      for (final s in (tag.textSpan! as TextSpan).children!.cast<TextSpan>()) {
+        final c = s.style!.color!;
+        expect(c.a, 1.0, reason: 'not faded: ${s.text}');
+        expect(c.computeLuminance(), greaterThan(0.15), reason: 'reads on the dark sheet: ${s.text}');
+      }
       await teardown(tester);
     });
   });

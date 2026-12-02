@@ -167,7 +167,7 @@ void main() {
     });
   });
 
-  group('taxi Confirm ride sheet', () {
+  group('taxi confirm step', () {
     Future<void> toConfirmSheet(WidgetTester tester) async {
       _size(tester);
       await tester.runAsync(() => VehicleMarkers.descriptorFor('Bike'));
@@ -178,9 +178,12 @@ void main() {
       await wait(tester, 300);
       await tester.tap(find.text('Choose Bike'));
       await wait(tester, 600);
-      await tester.tap(find.text('Confirm Pickup'));
-      await wait(tester, 600);
-      expect(find.text('Confirm your ride'), findsOneWidget);
+      // The one confirm step: pickup, ride, options, payment and Book.
+      expect(find.text('Confirm pickup'), findsOneWidget);
+      expect(find.text('Book Bike'), findsOneWidget);
+      // Tip, the female-driver switch and preferences are further down the sheet.
+      await tester.drag(find.text('Confirm pickup'), const Offset(0, -500));
+      await wait(tester, 400);
     }
 
     testWidgets('shows only taxi preferences; the picked keys are booked', (tester) async {
@@ -193,6 +196,7 @@ void main() {
         expect(find.text('Fragile parcel'), findsNothing, reason: 'delivery only');
         expect(find.byIcon(Icons.pets_rounded), findsOneWidget);
         await tester.ensureVisible(find.text('Pet friendly'));
+        await tester.pump();
         await tester.tap(find.text('Pet friendly'));
         await tester.pump();
         await tester.tap(find.text('Extra luggage'));
@@ -202,8 +206,7 @@ void main() {
         await tester.tap(find.text('Extra luggage'));
         await tester.pump();
         expect(find.text('Pet friendly: Travelling with a pet'), findsOneWidget);
-        await tester.ensureVisible(find.text('Confirm Ride'));
-        await tester.tap(find.text('Confirm Ride'));
+        await tester.tap(find.text('Book Bike'));
         await wait(tester, 1000);
       });
       final body = _bookBody();
@@ -217,8 +220,7 @@ void main() {
     testWidgets('nothing picked → no preferences key', (tester) async {
       await act(() async {
         await toConfirmSheet(tester);
-        await tester.ensureVisible(find.text('Confirm Ride'));
-        await tester.tap(find.text('Confirm Ride'));
+        await tester.tap(find.text('Book Bike'));
         await wait(tester, 1000);
       });
       expect(_bookBody().containsKey('preferences'), isFalse);

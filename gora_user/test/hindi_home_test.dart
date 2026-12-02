@@ -56,6 +56,7 @@ const _files = [
   'lib/screens/rental_screen.dart',
   'lib/screens/invoice_screen.dart',
   'lib/widgets/popular_places.dart',
+  'lib/widgets/home_ending.dart',
   'lib/widgets/payment_method_picker.dart',
   'lib/widgets/app_open_popup.dart',
   'lib/utils/home_services.dart',
@@ -599,10 +600,12 @@ void main() {
         await _tap(tester, find.byIcon(Icons.person_rounded));
         _shows('MY ACCOUNT');
         _shows('Edit Profile');
-        for (final t in ['Wallet', 'Trip Details', 'Split Requests', 'Offers & Promos', 'Notifications',
+        for (final t in ['Wallet', 'Trip Details', 'Offers & Promos', 'Notifications',
             'Help & Support', 'Settings', 'Logout']) {
           _shows(t);
         }
+        // No Split Requests on the profile (client ask, Dec 2026).
+        expect(find.text(_hi('Split Requests')), findsNothing);
         expect(find.text(_hi('Profile')), findsOneWidget, reason: 'the selected tab');
       });
     });
@@ -626,16 +629,19 @@ void main() {
         await _tap(tester, find.text(_hi('Bike')));
         expect(find.text('Choose {vehicle}'.trf({'vehicle': _hi('Bike')})), findsOneWidget);
         await _tap(tester, find.text('Choose {vehicle}'.trf({'vehicle': _hi('Bike')})));
+        // One confirm step: pickup, the ride, tip, options, payment and Book.
         _shows('Confirm pickup');
-        // The title and the button read the same in Hindi; the button is last.
-        await _tap(tester, find.text(_hi('Confirm Pickup')).last);
-        _shows('Confirm your ride');
+        // Tip and options are further down the sheet.
+        await tester.drag(find.text(_hi('Confirm pickup')), const Offset(0, -600));
+        await _advance(tester, 400);
         _shows('Add Tip');
         _shows('Total Fare');
         _shows('Prefer a female driver');
         await _tap(tester, find.text('₹20'), ms: 200);
-        expect(find.text('₹20 टिप के साथ कन्फ़र्म करें'), findsOneWidget);
-        await _tap(tester, find.text('₹20 टिप के साथ कन्फ़र्म करें'), ms: 1500);
+        expect(find.text('(₹{n} tip added)'.trf({'n': 20})), findsOneWidget);
+        final bookLabel = 'Book {vehicle}'.trf({'vehicle': _hi('Bike')});
+        expect(bookLabel, isNot(contains('Book')), reason: 'the Book button in Hindi');
+        await _tap(tester, find.text(bookLabel), ms: 1500);
       });
       final book = _bodies('/rides/book').single;
       expect(book['vehicleType'], 'Bike');

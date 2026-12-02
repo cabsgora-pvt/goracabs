@@ -599,6 +599,8 @@ class _OutstationScreenState extends State<OutstationScreen>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Could not load prices. Check your connection.'.tr),
         action: SnackBarAction(label: 'Retry'.tr, onPressed: _loadOutstationFares),
+        persist: false,
+        duration: const Duration(seconds: 6),
       ));
     }
   }
@@ -1220,6 +1222,9 @@ class _OutstationScreenState extends State<OutstationScreen>
     final num driverAllowance = (bk['driverAllowance'] as num?) ?? 0;
     final num gstPercent = (bk['gstPercent'] as num?) ?? 0;
     final num nightHalt = (bk['nightHalt'] as num?) ?? 0;
+    // Toll per km set by the admin: already inside the fare.
+    final num toll = (bk['toll'] as num?) ?? 0;
+    final num tollPerKm = (bk['tollPerKm'] as num?) ?? 0;
     showModalBottomSheet(
       context: context, isScrollControlled: true, backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -1233,12 +1238,16 @@ class _OutstationScreenState extends State<OutstationScreen>
           _incRow(true, 'Base fare + per-km + driving time'.tr),
           if (driverAllowance > 0) _incRow(true, 'Driver allowance (₹{n})'.trf({'n': driverAllowance.toStringAsFixed(0)})),
           if (nightHalt > 0) _incRow(true, 'Night halt charge included'.tr),
+          if (toll > 0)
+            _incRow(true, tollPerKm > 0
+                ? 'Toll charges ₹{n} (₹{r}/km)'.trf({'n': toll.toStringAsFixed(0), 'r': tollPerKm.toString()})
+                : 'Toll charges ₹{n}'.trf({'n': toll.toStringAsFixed(0)})),
           _incRow(true, 'Pickup & drop at your chosen points'.tr),
           const SizedBox(height: 16),
           Text('Exclusions (pay extra)'.tr, style: RideUi.title(ctx, size: 18)),
           const SizedBox(height: 8),
           if (extraKmRate > 0) _incRow(false, 'Extra distance beyond limit — ₹{n}/km'.trf({'n': extraKmRate.toStringAsFixed(0)})),
-          _incRow(false, 'Toll, parking & state permit charges'.tr),
+          _incRow(false, toll > 0 ? 'Parking & state permit charges'.tr : 'Toll, parking & state permit charges'.tr),
           if (gstPercent == 0) _incRow(false, 'GST as applicable'.tr),
           _incRow(false, 'Any waiting beyond free time'.tr),
           const SizedBox(height: 18),

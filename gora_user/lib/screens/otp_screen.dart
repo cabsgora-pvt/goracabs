@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../l10n/l10n.dart';
 import '../widgets/ride_ui/ride_tokens.dart';
 import '../providers/user_provider.dart';
+import '../utils/sms_otp.dart';
 import 'signup_screen.dart';
 import 'home_screen.dart';
 
@@ -35,19 +36,47 @@ class _OtpScreenState extends State<OtpScreen> {
   Timer? _cooldownTimer;
   int _resendIn = kOtpResendCooldown.inSeconds;
   bool _resending = false;
+  // Android SMS auto-read (User Consent API): which listen is current, and
+  // whether one is waiting for an SMS.
+  int _smsSeq = 0;
+  bool _smsListening = false;
 
   @override
   void initState() {
     super.initState();
     _startCooldown();
+    _listenForSms();
   }
 
   @override
   void dispose() {
     _cooldownTimer?.cancel();
+    _smsSeq++;
+    if (_smsListening) SmsOtp.source.stop();
     _otpCtrl.dispose();
     _otpFocus.dispose();
     super.dispose();
+  }
+
+  /// Waits for the OTP SMS (the rider allows Gora to read that one message)
+  /// and fills the code in as if it had been typed — six digits then verify
+  /// on their own. A denial, a timeout or no support at all leave the boxes
+  /// for the rider to type in.
+  Future<void> _listenForSms() async {
+    final seq = ++_smsSeq;
+    _smsListening = true;
+    String? sms;
+    try {
+      sms = await SmsOtp.source.listen();
+    } catch (_) {
+      sms = null;
+    }
+    if (!mounted || seq != _smsSeq) return;
+    _smsListening = false;
+    final code = sms == null ? null : extractOtpCode(sms);
+    if (code == null || _loading) return;
+    _otpCtrl.value = TextEditingValue(text: code, selection: TextSelection.collapsed(offset: code.length));
+    _onOtpChanged(code);
   }
 
   void _startCooldown() {
@@ -133,6 +162,9 @@ class _OtpScreenState extends State<OtpScreen> {
         _submitted = null;
       }
     });
+    // A new SMS is on its way: listen for it if the first listen has ended
+    // (it read the old SMS, was denied or timed out).
+    if (ok && !_smsListening) _listenForSms();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(ok ? 'OTP resent'.tr : (res['error'] ?? res['message'] ?? 'Could not resend the OTP'.tr).toString())),
     );
@@ -225,12 +257,16 @@ class _OtpScreenState extends State<OtpScreen> {
     final digits = _otp;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Stack(children: [
+      // 46 px boxes, narrower on a small phone (six of them overflowed a
+      // 320 px screen by 4 px).
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: List.generate(6, (i) {
           final focused = _otpFocus.hasFocus && (i == digits.length || (i == 5 && digits.length == 6));
-          return Container(
-            width: 46, height: 56,
+          return Flexible(child: Container(
+            constraints: const BoxConstraints(maxWidth: 46),
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            height: 56,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: dark ? Colors.white.withValues(alpha: 0.08) : Colors.grey[100],
@@ -242,7 +278,7 @@ class _OtpScreenState extends State<OtpScreen> {
             ),
             child: Text(i < digits.length ? digits[i] : '',
                 style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-          );
+          ));
         }),
       ),
       Positioned.fill(

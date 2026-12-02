@@ -5,6 +5,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../config/app_config.dart';
 import '../l10n/l10n.dart';
 import '../utils/duration_format.dart';
+import '../utils/geo.dart' show haversineMeters;
 import '../services/api_service.dart';
 import '../services/route_observer.dart';
 import '../utils/vehicle_marker.dart';
@@ -105,12 +106,16 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   String? _dropProblem;
   String? _pickupProblem;
 
-  // Real available vehicles around the pickup, of the selected type. These were
-  // hard-coded Delhi coordinates, so in any other city the "nearby" vehicles a
-  // rider saw while choosing were not there at all — and in Delhi they never
-  // moved and were never real.
+  // Real available vehicles around the pickup. These were hard-coded Delhi
+  // coordinates, so in any other city the "nearby" vehicles a rider saw while
+  // choosing were not there at all — and in Delhi they never moved and were
+  // never real. Every type shows until the rider picks one; then only that
+  // type (Rapido style), on the vehicle list and the confirm step alike.
   late final AmbientVehicleFleet _fleet;
   Timer? _nearbyTimer;
+  // The vehicle list is the server's (real admin type names), not the
+  // placeholder list shown before the first estimate.
+  bool _vehiclesFromServer = false;
 
   // Flat pickup dot and drop square, as on every other ride map. The pickup is
   // drawn larger here because the rider presses and drags it.
@@ -133,6 +138,35 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   bool _locationConfirmed = false;
   bool _showMapPicker = false;
   LatLng _selectedMapLocation = const LatLng(28.6139, 77.2090);
+  // The drop's coordinates are a real place (a picked suggestion, the map
+  // pin, or passed in) rather than the stand-in that sits on the pickup until
+  // a drop is chosen. Only then can pickup and drop be "the same place".
+  bool _dropPicked = false;
+
+  /// Pickup and drop are (nearly) the same spot: nothing to book.
+  bool get _samePlace => _hasFix && _dropPicked && _dropController.text.trim().isNotEmpty &&
+      isSamePlace(_myLocation, _selectedMapLocation);
+
+  /// Says why the trip cannot go ahead (snack bar).
+  void _saySamePlace() {
+    final m = ScaffoldMessenger.of(context);
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(
+      key: const ValueKey('same-place-snack'),
+      content: Text(kSamePlaceMessage.tr),
+    ));
+  }
+
+  /// A drop picked on the pickup itself is taken off again, with the reason.
+  void _rejectSameDrop() {
+    setState(() {
+      _dropController.clear();
+      _dropPicked = false;
+      _selectedMapLocation = _myLocation;
+      _routePoints = [];
+    });
+    _saySamePlace();
+  }
   LatLng _myLocation = const LatLng(28.6139, 77.2090);
   GoogleMapController? _mapController;
   List<TextEditingController> _stopControllers = [];
@@ -376,7 +410,13 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   /// just filled in and Confirm Location stays the way on.
   Future<void> _pickDropSuggestion(Map<String, dynamic> s) async {
     final ok = await _selectSuggestion(s, forMapPicker: false);
-    if (!ok || !mounted || _locationConfirmed || _showMapPicker) return;
+    if (!ok || !mounted) return;
+    // The drop is where the rider is being picked up: not a trip.
+    if (_samePlace) {
+      _rejectSameDrop();
+      return;
+    }
+    if (_locationConfirmed || _showMapPicker) return;
     if (!_canContinueFromDrop) return;
     FocusScope.of(context).unfocus();
     setState(() => _locationConfirmed = true);
@@ -411,6 +451,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     final lng = (details['lng'] as num).toDouble();
     setState(() {
       _selectedMapLocation = LatLng(lat, lng);
+      _dropPicked = true;
       _dropController.text = details['address'] as String? ?? desc;
       if (forMapPicker) {
         _mapSearchController.text = details['address'] as String? ?? desc;
@@ -483,7 +524,8 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     // around the GoogleMap) - not a whole-screen setState every frame.
     _fleet = AmbientVehicleFleet(
       vsync: this,
-      duration: const Duration(seconds: 4),
+      // One poll long, so a moving vehicle keeps a steady pace between polls.
+      duration: kNearbyPoll,
     );
     WidgetsBinding.instance.addObserver(this);
     _startNearbyTimer();
@@ -498,6 +540,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     // field _selectSuggestion sets when the rider picks a place themselves.
     if (widget.initialDropLat != null && widget.initialDropLng != null) {
       _selectedMapLocation = LatLng(widget.initialDropLat!, widget.initialDropLng!);
+      _dropPicked = true;
     }
     // The home pin: the pickup from the first frame, chosen by the rider (so
     // no GPS fix replaces it), and the search bias.
@@ -522,6 +565,36 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       _locationConfirmed = true;
     }
     _initLocation();
+    // A drop handed over as text only (an old saved place with no
+    // coordinates): find where it is, or it would be booked at the pickup.
+    if ((widget.toLocation ?? '').trim().isNotEmpty && !_dropPicked) _resolveDropText();
+  }
+
+  /// Looks the drop text up (the way stops are) and sets it as the drop.
+  /// Not found: the drop is cleared and the rider asked to choose it again.
+  Future<void> _resolveDropText() async {
+    final txt = _dropController.text.trim();
+    LatLng? ll;
+    try {
+      final results = await ApiService.placesAutocomplete(txt,
+          lat: _hasFix ? _myLocation.latitude : null, lng: _hasFix ? _myLocation.longitude : null);
+      if (results.isNotEmpty) {
+        final d = await ApiService.placeDetails(results.first['placeId'] as String? ?? '');
+        if (d != null && d['lat'] is num && d['lng'] is num) ll = LatLng((d['lat'] as num).toDouble(), (d['lng'] as num).toDouble());
+      }
+    } catch (_) {}
+    if (!mounted || _dropPicked || _dropController.text.trim() != txt) return; // the rider chose meanwhile
+    if (ll == null) {
+      setState(() { _dropController.clear(); _routePoints = []; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('drop-not-found-snack'),
+        content: Text("Couldn't find that drop. Please choose it again.".tr),
+      ));
+      return;
+    }
+    setState(() { _selectedMapLocation = ll!; _dropPicked = true; });
+    if (_samePlace) { _rejectSameDrop(); return; }
+    _loadRealFares();
   }
 
   bool get _hasInitialPickup => widget.initialPickupLat != null && widget.initialPickupLng != null &&
@@ -532,6 +605,8 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       // The pickup came from the home pin: no GPS read. Only its address may
       // still be needed (the pin moved faster than home's lookup).
       _loadRealFares();
+      // The vehicles around it now, not at the first 5 s poll.
+      _loadNearby();
       if (_pickupController.text == TaxiBookingScreen.kPinnedPickupLabel.tr) {
         final at = _myLocation;
         final addr = await ApiService.reverseGeocode(at.latitude, at.longitude);
@@ -556,6 +631,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
         if (_dropController.text.trim().isEmpty) _selectedMapLocation = _myLocation;
       });
       _mapController?.animateCamera(CameraUpdate.newLatLngZoom(_myLocation, 16));
+      _loadNearby();
       // Replace generic "Current Location" with the real street/area name
       if (_pickupController.text.trim().isEmpty || _pickupController.text == 'Current Location'.tr) {
         final addr = await ApiService.reverseGeocode(pos.latitude, pos.longitude);
@@ -566,6 +642,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Could not get your location. Check GPS/location permission.'.tr),
         action: SnackBarAction(label: 'Retry'.tr, onPressed: _initLocation),
+        persist: false,
         duration: const Duration(seconds: 6),
       ));
     }
@@ -587,30 +664,53 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     PlaceMarkers.drop(dpr).then((d) { if (mounted) setState(() => _dropGlyph = d); });
   }
 
-  /// Available vehicles of the selected type near the pickup, while the rider
-  /// is choosing.
+  /// The vehicle type the nearby layer shows: the one the rider picked, once
+  /// the list holds the server's own type names. Null (every type) before.
+  String? get _nearbyType {
+    final sel = _selectedVehicle;
+    if (!_vehiclesFromServer || sel == null) return null;
+    return _vehicles.any((v) => v['name'] == sel) ? sel : null;
+  }
+
+  /// Available vehicles near the pickup — every type until the rider picks
+  /// one, then only that type. Shown through the vehicle list and the confirm
+  /// step, until the booked ride's own screen takes over.
   Future<void> _loadNearby() async {
     if (!mounted || _nearbyBusy) return;
     _nearbyBusy = true;
+    final type = _nearbyType;
+    var stale = false;
     try {
       final drivers = await ApiService.getNearbyDrivers(
         _myLocation.latitude, _myLocation.longitude,
-        radiusKm: 4, vehicleType: _selectedVehicle, service: 'taxi',
+        radiusKm: 4, vehicleType: type, service: 'taxi',
       );
-      if (!mounted) return;
-      if (drivers.isEmpty) {
-        _fleet.clear();
-      } else {
-        await _fleet.update(drivers);
+      // The rider picked another type while this was out: its answer is for
+      // the old one. Asked again for the new one right away (below).
+      stale = type != _nearbyType;
+      if (mounted && !stale) {
+        _fleet.onlyType = type;
+        if (drivers.isEmpty) {
+          _fleet.clear();
+        } else {
+          await _fleet.update(drivers);
+        }
       }
     } catch (_) {/* decoration only — never let it break booking */} finally {
       _nearbyBusy = false;
     }
+    if (stale && mounted) _loadNearby();
   }
 
   void _startNearbyTimer() {
     _nearbyTimer?.cancel();
-    _nearbyTimer = Timer.periodic(const Duration(seconds: 5), (_) => _loadNearby());
+    _nearbyTimer = Timer.periodic(kNearbyPoll, (_) => _loadNearby());
+  }
+
+  /// A vehicle type was picked: only that type on the map, from now.
+  void _showOnlySelectedType() {
+    _fleet.onlyType = _nearbyType;
+    _loadNearby();
   }
 
   @override
@@ -751,6 +851,8 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 // Above 1: the fare includes surge ("High demand" chip).
                 'surgeMultiplier': a['surgeMultiplier'] is num ? a['surgeMultiplier'] : null,
                 'surgeReason': surgeReason,
+                // ₹ of the fare that is the admin's toll per km (0 = none).
+                'toll': a['toll'] is num ? (a['toll'] as num).round() : 0,
               };
             }).toList();
             // Keep selection valid. A home tile preselects by a loose name
@@ -763,8 +865,14 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   ? group.first['name'] as String?
                   : null;
             }
+            _vehiclesFromServer = true;
+            // The ride on the confirm step is no longer offered: back to the
+            // list rather than a confirm step for nothing.
+            if (_showPickupConfirmation && _selectedVehicleData == null) _showPickupConfirmation = false;
           }
         });
+        // A home tile's pick now has its real type name: narrow the map to it.
+        if (_fleet.onlyType != _nearbyType) _showOnlySelectedType();
         final newPrice = sel == null || _selectedVehicle != sel ? null : _priceOf(sel);
         if (sel != null && fareChanged(oldPrice, newPrice)) _flashPriceUpdated(sel, newPrice!);
       }
@@ -832,8 +940,16 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0A3CC8), foregroundColor: Colors.white),
             onPressed: () {
               Navigator.pop(context); // close dialog
-              // Navigate to Outstation screen — user picks From/To again there
-              Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const OutstationScreen()));
+              // To Outstation with this trip already in it: the pickup and the
+              // drop the rider picked (a popular place 40 km off, say). It used
+              // to open blank, and the rider had to find both again.
+              final out = outstationForTrip(
+                pickupText: _pickupController.text,
+                pickup: _hasFix ? _myLocation : null,
+                dropText: _dropController.text,
+                drop: _dropPicked ? _selectedMapLocation : null,
+              );
+              Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => out));
             },
             icon: const Icon(Icons.map, size: 16),
             label: Text('Switch to Outstation'.tr),
@@ -928,6 +1044,12 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   /// the live ride screen's.
   Future<void> _startBooking() async {
     if (_bookingLocked) return;
+    // The pickup pin dragged onto the drop (or a drop passed in that is where
+    // the rider stands): no trip to book.
+    if (_samePlace) {
+      _saySamePlace();
+      return;
+    }
     setState(() => _booking = true);
     try {
       await bookAndTrack(context, book: _bookRide);
@@ -962,6 +1084,10 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   /// in full: the server validates the coupon (only the code is sent) and
   /// takes its discount off what the rider pays.
   Future<Map<String, dynamic>> _bookRide(String clientRequestId, bool freshQuote) async {
+    // Never book a drop that is only text: its point would be the pickup's.
+    if (_dropController.text.trim().isNotEmpty && !_dropPicked) {
+      return {'error': 'Please choose your drop from the list'.tr};
+    }
     final selectedVehicleData = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
     final stops = await _resolveStops();
     if (freshQuote || stops.isNotEmpty) {
@@ -1111,6 +1237,32 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     return lines;
   }
 
+  /// The picked vehicle's row from the fare estimate, or null.
+  Map<String, dynamic>? get _selectedVehicleData {
+    for (final v in _vehicles) {
+      if (v['name'] == _selectedVehicle) return v;
+    }
+    return null;
+  }
+
+  /// From the confirm step back to the vehicle list.
+  void _backToVehicles() {
+    setState(() => _showPickupConfirmation = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _fitMapToRoute(); });
+  }
+
+  /// Vehicle list → the confirm step.
+  void _toConfirmStep() {
+    if (_samePlace) {
+      _saySamePlace();
+      return;
+    }
+    setState(() => _showPickupConfirmation = true);
+    // After the frame, so the map padding for the confirm sheet is in place
+    // and the pin lands in the visible part.
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _focusPickup(); });
+  }
+
   @override
   Widget build(BuildContext context) {
     // Show full screen location selection first
@@ -1118,17 +1270,28 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       return _buildLocationSelectionScreen();
     }
 
-    // Sheet sizes: the vehicle list rests at ~45%, the pickup check is short.
-    final sheetInit = _showPickupConfirmation ? 0.30 : 0.45;
-    final sheetMin = _showPickupConfirmation ? 0.26 : 0.35;
-    final sheetMax = _showPickupConfirmation ? 0.40 : 0.88;  // drag up to see full vehicle list
+    // The confirm step: one screen with the pickup (on the map, draggable),
+    // the ride and its fare, payment, coupon, tip and options, and one
+    // "Book" button — what used to be "Confirm pickup" and then a separate
+    // "Confirm your ride" sheet.
+    final picked = _selectedVehicleData;
+    final confirming = _showPickupConfirmation && picked != null;
+    // Sheet sizes: the vehicle list rests at ~45%, the confirm step a little
+    // higher (it carries more), both drag up to see everything.
+    final sheetInit = confirming ? 0.50 : 0.45;
+    final sheetMin = confirming ? 0.30 : 0.35;
+    const sheetMax = 0.88;
 
     // Show map and vehicle selection after location is confirmed
-    return Scaffold(
-      body: Column(
-        children: [
-          Expanded(
-            child: LayoutBuilder(builder: (context, box) => Stack(
+    return PopScope(
+      // Back on the confirm step returns to the vehicle list (it used to
+      // leave the booking altogether).
+      canPop: !confirming,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_bookingLocked) _backToVehicles();
+      },
+      child: Scaffold(
+      body: LayoutBuilder(builder: (context, box) => Stack(
               children: [
                 // Only the map rebuilds while the nearby vehicles glide.
                 ValueListenableBuilder<Set<Marker>>(
@@ -1168,9 +1331,9 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   ),
                 if (!_bookingLocked)
                   DraggableScrollableSheet(
-                    // A new key per step, so switching to the pickup check
+                    // A new key per step, so switching to the confirm step
                     // rebuilds the sheet at its own resting size.
-                    key: ValueKey(_showPickupConfirmation),
+                    key: ValueKey(confirming),
                     initialChildSize: sheetInit,
                     minChildSize: sheetMin,
                     maxChildSize: sheetMax,
@@ -1182,31 +1345,12 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
                           children: [
                             const SheetHandle(bottom: 14),
-                            if (_showPickupConfirmation) ...[
-                              Text('Confirm pickup'.tr, style: RideUi.title(context, size: 22)),
-                              const SizedBox(height: 4),
-                              Text('Double check your pickup point — press and hold the green pin, then drag to adjust.'.tr,
-                                  style: RideUi.caption(context, size: 13)),
-                              const SizedBox(height: 14),
-                              RideTile(
-                                child: Row(
-                                  children: [
-                                    const RouteDot(size: 12),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        _pickupController.text,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: RideUi.body(context, size: 14.5, weight: FontWeight.w700),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ] else ...[
+                            if (confirming)
+                              ..._confirmStep(picked)
+                            else ...[
                               // ── Pickup → Drop + Distance card ──
                               _buildTripSummaryCard(),
+                              if (_samePlace) ...[const SizedBox(height: 10), _samePlaceBanner()],
                               const SizedBox(height: 18),
                               RideSectionTitle('Choose a ride'.tr, size: 20),
                               const SizedBox(height: 8),
@@ -1220,12 +1364,55 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   ),
               ],
             )),
-          ),
-          if (!_bookingLocked)
-            PrimaryCtaBar(
+      // The bar is the Scaffold's bottom bar, so a snack bar (a coupon applied,
+      // a refusal) shows above it instead of over the Book button.
+      bottomNavigationBar: _bookingLocked
+          ? null
+          : confirming
+          ? PrimaryCtaBar(
+              key: const ValueKey('confirm-cta'),
+              // Payment method and coupon right above the button (Rapido's
+              // "Cash · Offers" row), for the fare the rider is booking, and
+              // who the ride is for.
+              top: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                PaymentCouponBar(
+                baseFare: int.tryParse((picked['price'] as String).replaceAll('₹', '')) ?? 0,
+                // The server's preview (/promos/preview) for this trip, tip
+                // included, as the booking will see it.
+                service: 'taxi',
+                tip: (_selectedTip ?? 0).clamp(0, kMaxTip),
+                pickupLat: _myLocation.latitude,
+                pickupLng: _myLocation.longitude,
+                // Show what the booking already holds (display only).
+                initialPaymentMode: _paymentMode,
+                initialCouponCode: _couponCode,
+                initialCouponDiscount: _couponDiscount,
+                onChanged: (pm, cc, cd) {
+                  setState(() {
+                    _paymentMode = pm;
+                    _couponCode = cc;
+                    _couponDiscount = cd;
+                  });
+                },
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: BookingForChip(
+                    value: _bookingFor,
+                    onChanged: (b) => setState(() => _bookingFor = b),
+                  ),
+                ),
+              ]),
+              // The vehicle's name as shown (Bike → बाइक); the booking still
+              // sends the admin's own name.
+              label: 'Book {vehicle}'.trf({'vehicle': (picked['name'] as String).tr}),
+              onPressed: _bookingLocked ? null : _startBooking,
+            )
+          : PrimaryCtaBar(
               // The method and coupon are picked on the confirm step (where the
               // vehicle, and so the fare, is fixed); this chip shows the choice.
-              leading: _showPickupConfirmation ? null : _paymentChip(),
+              leading: _paymentChip(),
               top: Align(
                 alignment: Alignment.centerLeft,
                 child: BookingForChip(
@@ -1237,27 +1424,181 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   ? 'Select a vehicle'.tr
                   // The vehicle's name as shown (Bike → बाइक); the booking
                   // still sends the admin's own name.
-                  : _showPickupConfirmation ? 'Confirm Pickup'.tr : 'Choose {vehicle}'.trf({'vehicle': _selectedVehicle!.tr}),
-              onPressed: _selectedVehicle == null || _bookingLocked ? null : () {
-                setState(() {
-                  _locationConfirmed = true; // Ensure header is hidden when booking starts
-                });
-                if (_showPickupConfirmation) {
-                  // Show waiting popup
-                  _showWaitingDialog();
-                } else {
-                  setState(() {
-                    _showPickupConfirmation = true;
-                  });
-                  // After the frame, so the map padding for the shorter sheet
-                  // is in place and the pin lands in the visible part.
-                  WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _focusPickup(); });
-                }
-              },
+                  : 'Choose {vehicle}'.trf({'vehicle': _selectedVehicle!.tr}),
+              onPressed: _selectedVehicle == null || _bookingLocked ? null : _toConfirmStep,
             ),
-        ],
-      ),
+    ),
     );
+  }
+
+  /// "Pickup and drop can't be the same place", with a way to change the drop.
+  Widget _samePlaceBanner() {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fg = dark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
+    return Container(
+      key: const ValueKey('same-place-warning'),
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: fg.withValues(alpha: dark ? 0.14 : 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: fg.withValues(alpha: 0.35)),
+      ),
+      child: Row(children: [
+        Icon(Icons.wrong_location_outlined, size: 20, color: fg),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(kSamePlaceMessage.tr, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: fg)),
+        ),
+        TextButton(
+          key: const ValueKey('same-place-change'),
+          onPressed: () => setState(() {
+            _showPickupConfirmation = false;
+            _locationConfirmed = false;
+          }),
+          style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32)),
+          child: Text('Change drop'.tr, style: TextStyle(fontWeight: FontWeight.w800, color: RideUi.accent(context))),
+        ),
+      ]),
+    );
+  }
+
+  /// The confirm step's sheet: pickup (drag the pin on the map), the picked
+  /// ride and its fare, tip, preferences. Payment, coupon, who the ride is
+  /// for and the Book button sit in the bar under it.
+  List<Widget> _confirmStep(Map<String, dynamic> v) {
+    final name = (v['name'] ?? '').toString();
+    final net = (v['image'] == '__net__') ? (v['networkImage'] as String?) : null;
+    final etaText = (v['eta'] ?? '').toString();
+    final etaMatch = RegExp(r'^(\d+) min$').firstMatch(etaText);
+    final etaMin = etaMatch != null ? int.tryParse(etaMatch.group(1)!) : null;
+    final etaLine = etaMin != null
+        ? '{time} away'.trf({'time': formatMinutes(etaMin)})
+        : etaText == 'No driver' ? 'No driver nearby'.tr : '(Tap to see breakdown)'.tr;
+    return [
+      Text('Confirm pickup'.tr, style: RideUi.title(context, size: 22)),
+      const SizedBox(height: 4),
+      Text('Double check your pickup point — press and hold the green pin, then drag to adjust.'.tr,
+          style: RideUi.caption(context, size: 13)),
+      const SizedBox(height: 14),
+      RideTile(
+        key: const ValueKey('confirm-route'),
+        child: TripRouteSummary(
+          pickup: _pickupController.text,
+          drop: _dropController.text,
+          fontSize: 14,
+          maxLines: 2,
+        ),
+      ),
+      if (_samePlace) ...[const SizedBox(height: 10), _samePlaceBanner()],
+      const SizedBox(height: 12),
+      // The ride and its fare. A tap shows the breakdown; Change goes back to
+      // the list.
+      RideTile(
+        key: const ValueKey('confirm-vehicle'),
+        onTap: _showFareBreakdown,
+        padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+        child: Row(children: [
+          VehicleThumb(
+            networkUrl: net,
+            asset: net == null ? v['image'] as String? : null,
+            fallbackIcon: v['icon'] as IconData? ?? Icons.directions_car,
+            size: 48,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: RideUi.body(context, size: 15.5, weight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(etaLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.caption(context, size: 12)),
+              if (_selectedTip != null)
+                Text('(₹{n} tip added)'.trf({'n': _selectedTip}), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF16A34A), fontWeight: FontWeight.w700)),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text('Total Fare'.tr, style: RideUi.caption(context, size: 11)),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text('${v['price']}', style: RideUi.body(context, size: 18, weight: FontWeight.w900)),
+              const SizedBox(width: 4),
+              Icon(Icons.info_outline, size: 15, color: RideUi.muted(context)),
+            ]),
+            if (_priceUpdatedFor == name)
+              Text('Price updated'.tr, style: RideUi.caption(context, size: 11))
+            else
+              InkWell(
+                key: const ValueKey('confirm-change-vehicle'),
+                onTap: _backToVehicles,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text('Change'.tr,
+                      style: RideUi.body(context, size: 12.5, weight: FontWeight.w800).copyWith(color: RideUi.accent(context))),
+                ),
+              ),
+          ]),
+        ]),
+      ),
+      const RideDivider(vertical: 16),
+      Text('Add Tip'.tr, style: RideUi.body(context, size: 15, weight: FontWeight.w800)),
+      const SizedBox(height: 2),
+      Text('Support your driver by adding a tip'.tr, style: RideUi.caption(context, size: 12.5)),
+      const SizedBox(height: 10),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: _tipAmounts.map((amount) {
+          final isSelected = _selectedTip == amount;
+          return ChoiceChip(
+            label: Text('₹$amount'),
+            selected: isSelected,
+            showCheckmark: false,
+            onSelected: (_) => setState(() => _selectedTip = isSelected ? null : amount),
+            labelStyle: TextStyle(
+              color: isSelected ? Colors.white : RideUi.ink(context),
+              fontWeight: FontWeight.w700,
+            ),
+            selectedColor: RideUi.navy,
+            backgroundColor: RideUi.tile(context),
+            side: BorderSide.none,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          );
+        }).toList(),
+      ),
+      const SizedBox(height: 16),
+      RideTile(
+        padding: const EdgeInsets.fromLTRB(14, 2, 6, 2),
+        child: Row(children: [
+          Icon(Icons.female_rounded, size: 20, color: RideUi.ink(context)),
+          const SizedBox(width: 10),
+          Expanded(child: Text('Prefer a female driver'.tr, style: RideUi.body(context, size: 13.5, weight: FontWeight.w700))),
+          Switch(
+            value: _preferFemaleDriver,
+            activeThumbColor: const Color(0xFF0A3CC8),
+            onChanged: (on) => setState(() => _preferFemaleDriver = on),
+          ),
+        ]),
+      ),
+      if (_preferFemaleDriver)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+          child: Text("We'll try to match you with one nearby — if none are free, your next-best driver is offered instead.".tr,
+              style: RideUi.caption(context, size: 11)),
+        ),
+      // Admin-defined preferences (pet friendly, luggage ...); hidden when
+      // none apply to taxi.
+      if (_ridePrefs.isNotEmpty) ...[
+        const RideDivider(vertical: 16),
+        RidePreferenceChips(
+          preferences: _ridePrefs,
+          selected: _selectedPrefs,
+          onChanged: (s) => setState(() => _selectedPrefs = s),
+        ),
+      ],
+      const SizedBox(height: 8),
+    ];
   }
 
   // Read-only payment summary for the vehicle list's bottom bar.
@@ -1513,6 +1854,12 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 }
               }
               if (!mounted) return;
+              // Same spot as the pickup: no trip to price. The drop is taken
+              // off so the rider picks another one.
+              if (_samePlace) {
+                _rejectSameDrop();
+                return;
+              }
               setState(() => _locationConfirmed = true);
               _loadRealFares();
             },
@@ -1723,6 +2070,11 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                       width: double.infinity,
                       child: ElevatedButton(
                         onPressed: () async {
+                          // The pin still on the pickup: move the map to the drop first.
+                          if (_hasFix && isSamePlace(_myLocation, _selectedMapLocation)) {
+                            _saySamePlace();
+                            return;
+                          }
                           // Always reverse-geocode the actual pin position — typed search text
                           // may be stale if the user dragged the map after typing.
                           final addr = await ApiService.reverseGeocode(
@@ -1734,6 +2086,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                                 : (_mapSearchController.text.trim().isNotEmpty
                                     ? _mapSearchController.text.trim()
                                     : 'Selected location'.tr);
+                            _dropPicked = true;
                             _showMapPicker = false;
                             _locationConfirmed = true;
                           });
@@ -1983,6 +2336,12 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     } else {
       subtitle = noDriver ? 'No driver nearby'.tr : '';
     }
+    // The admin's toll per km is inside the price: say so.
+    final toll = v['toll'] is num ? (v['toll'] as num) : 0;
+    if (toll > 0) {
+      final t = 'incl. ₹{n} toll'.trf({'n': toll.round()});
+      subtitle = subtitle.isEmpty ? t : '$subtitle · $t';
+    }
     final net = (v['image'] == '__net__') ? (v['networkImage'] as String?) : null;
     return VehicleOptionRow(
       selected: isSelected,
@@ -2004,188 +2363,8 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       surgeReason: v['surgeReason'] as String?,
       onTap: () {
         setState(() => _selectedVehicle = v['name']);
-        // Show the chosen type's vehicles now, not at the next poll.
-        _loadNearby();
-      },
-    );
-  }
-
-  void _showWaitingDialog() {
-    if (_bookingLocked) return; // a ride is already live
-    final selectedVehicleData = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
-    showModalBottomSheet(
-      context: context,
-      isDismissible: false,
-      enableDrag: false,
-      // Scroll-controlled so the sheet can take the height it needs on a small
-      // phone; the content scrolls inside a cap instead of overflowing.
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            final net = (selectedVehicleData['image'] == '__net__') ? (selectedVehicleData['networkImage'] as String?) : null;
-            return ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
-              child: RideSheetContainer(
-                radius: 24,
-                child: SafeArea(
-                  top: false,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SheetHandle(bottom: 14),
-                        Text('Confirm your ride'.tr, style: RideUi.title(context, size: 22)),
-                        const SizedBox(height: 14),
-                        // Vehicle + fare. Tapping it opens the fare breakdown.
-                        RideTile(
-                          onTap: _showFareBreakdown,
-                          padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),
-                          child: Row(children: [
-                            VehicleThumb(
-                              networkUrl: net,
-                              asset: net == null ? selectedVehicleData['image'] as String? : null,
-                              fallbackIcon: selectedVehicleData['icon'] as IconData,
-                              size: 48,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text((selectedVehicleData['name'] ?? '').toString().tr, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: RideUi.body(context, size: 15.5, weight: FontWeight.w800)),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _selectedTip != null ? '(₹{n} tip added)'.trf({'n': _selectedTip}) : '(Tap to see breakdown)'.tr,
-                                  style: TextStyle(fontSize: 11.5, color: _selectedTip != null ? const Color(0xFF16A34A) : RideUi.muted(context)),
-                                ),
-                              ]),
-                            ),
-                            const SizedBox(width: 8),
-                            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                              Text('Total Fare'.tr, style: RideUi.caption(context, size: 11)),
-                              Row(mainAxisSize: MainAxisSize.min, children: [
-                                Text('${selectedVehicleData['price']}',
-                                    style: RideUi.body(context, size: 18, weight: FontWeight.w900)),
-                                const SizedBox(width: 4),
-                                Icon(Icons.info_outline, size: 15, color: RideUi.muted(context)),
-                              ]),
-                            ]),
-                          ]),
-                        ),
-                        const SizedBox(height: 12),
-                        TripRouteSummary(pickup: _pickupController.text, drop: _dropController.text, fontSize: 13),
-                        const RideDivider(vertical: 16),
-                        Text('Add Tip'.tr, style: RideUi.body(context, size: 15, weight: FontWeight.w800)),
-                        const SizedBox(height: 2),
-                        Text('Support your driver by adding a tip'.tr, style: RideUi.caption(context, size: 12.5)),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: _tipAmounts.map((amount) {
-                            final isSelected = _selectedTip == amount;
-                            return ChoiceChip(
-                              label: Text('₹$amount'),
-                              selected: isSelected,
-                              showCheckmark: false,
-                              onSelected: (_) {
-                                setDialogState(() {
-                                  _selectedTip = isSelected ? null : amount;
-                                });
-                              },
-                              labelStyle: TextStyle(
-                                color: isSelected ? Colors.white : RideUi.ink(context),
-                                fontWeight: FontWeight.w700,
-                              ),
-                              selectedColor: RideUi.navy,
-                              backgroundColor: RideUi.tile(context),
-                              side: BorderSide.none,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            );
-                          }).toList(),
-                        ),
-                        const SizedBox(height: 16),
-                        PaymentCouponBar(
-                          baseFare: int.tryParse(
-                                  (selectedVehicleData['price'] as String).replaceAll('₹', '')) ??
-                              0,
-                          // The server's preview (/promos/preview) for this
-                          // trip, tip included, as the booking will see it.
-                          service: 'taxi',
-                          tip: (_selectedTip ?? 0).clamp(0, kMaxTip),
-                          pickupLat: _myLocation.latitude,
-                          pickupLng: _myLocation.longitude,
-                          // Show what the booking already holds (display only).
-                          initialPaymentMode: _paymentMode,
-                          initialCouponCode: _couponCode,
-                          initialCouponDiscount: _couponDiscount,
-                          onChanged: (pm, cc, cd) {
-                            setDialogState(() {});
-                            setState(() {
-                              _paymentMode = pm;
-                              _couponCode = cc;
-                              _couponDiscount = cd;
-                            });
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        RideTile(
-                          padding: const EdgeInsets.fromLTRB(14, 2, 6, 2),
-                          child: Row(children: [
-                            Icon(Icons.female_rounded, size: 20, color: RideUi.ink(context)),
-                            const SizedBox(width: 10),
-                            Expanded(child: Text('Prefer a female driver'.tr, style: RideUi.body(context, size: 13.5, weight: FontWeight.w700))),
-                            Switch(
-                              value: _preferFemaleDriver,
-                              activeThumbColor: const Color(0xFF0A3CC8),
-                              onChanged: (v) => setDialogState(() => setState(() => _preferFemaleDriver = v)),
-                            ),
-                          ]),
-                        ),
-                        if (_preferFemaleDriver)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-                            child: Text("We'll try to match you with one nearby — if none are free, your next-best driver is offered instead.".tr,
-                                style: RideUi.caption(context, size: 11)),
-                          ),
-                        // Admin-defined preferences (pet friendly, luggage ...);
-                        // hidden when none apply to taxi.
-                        if (_ridePrefs.isNotEmpty) ...[
-                          const RideDivider(vertical: 16),
-                          RidePreferenceChips(
-                            preferences: _ridePrefs,
-                            selected: _selectedPrefs,
-                            onChanged: (s) => setDialogState(() => setState(() => _selectedPrefs = s)),
-                          ),
-                        ],
-                        const SizedBox(height: 18),
-                        PrimaryRideButton(
-                          label: _selectedTip != null ? 'Confirm with ₹{n} Tip'.trf({'n': _selectedTip}) : 'Confirm Ride'.tr,
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                            _startBooking();
-                          },
-                        ),
-                        const SizedBox(height: 4),
-                        RideTextAction(
-                          label: 'Back'.tr,
-                          color: RideUi.muted(context),
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
+        // Only the chosen type's vehicles on the map, now, not at the next poll.
+        _showOnlySelectedType();
       },
     );
   }
@@ -2198,4 +2377,40 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
 bool fareChanged(String? before, String? after) {
   bool real(String? p) => p != null && RegExp(r'\d').hasMatch(p);
   return real(before) && real(after) && before != after;
+}
+
+/// How often the booking map asks for the vehicles around the pickup.
+const Duration kNearbyPoll = Duration(seconds: 5);
+
+/// Pickup and drop closer than this are "the same place": nothing to book.
+const double kSamePlaceMeters = 100;
+
+/// What the rider is told when pickup and drop are the same place.
+const String kSamePlaceMessage = "Pickup and drop can't be the same place";
+
+/// True when [a] and [b] are within [kSamePlaceMeters] of each other.
+bool isSamePlace(LatLng a, LatLng b) =>
+    haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude) < kSamePlaceMeters;
+
+/// The Outstation screen for a taxi trip whose drop is outside the city: the
+/// trip's pickup ([pickup], named by [pickupText] unless that is only a
+/// placeholder — Outstation then looks it up) and its drop when the rider
+/// picked one ([drop], named by [dropText]).
+OutstationScreen outstationForTrip({
+  required String pickupText,
+  LatLng? pickup,
+  required String dropText,
+  LatLng? drop,
+}) {
+  final from = TaxiBookingScreen.serverLabel(pickupText.trim());
+  final to = TaxiBookingScreen.serverLabel(dropText.trim());
+  final hasTo = drop != null && to.isNotEmpty;
+  return OutstationScreen(
+    initialPickupAddress: pickup == null || TaxiBookingScreen.isPlaceholderPickup(pickupText) ? null : from,
+    initialPickupLat: pickup?.latitude,
+    initialPickupLng: pickup?.longitude,
+    initialTo: hasTo ? to : null,
+    initialToLat: hasTo ? drop.latitude : null,
+    initialToLng: hasTo ? drop.longitude : null,
+  );
 }

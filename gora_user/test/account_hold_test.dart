@@ -194,10 +194,8 @@ void main() {
         await wait(tester, 300);
         await tester.tap(find.text('Choose Bike'));
         await wait(tester, 600);
-        await tester.tap(find.text('Confirm Pickup'));
-        await wait(tester, 600);
-        await tester.ensureVisible(find.text('Confirm Ride'));
-        await tester.tap(find.text('Confirm Ride'));
+        // One confirm step: pickup, payment and the Book button together.
+        await tester.tap(find.text('Book Bike'));
         await wait(tester, 1000);
       });
     }

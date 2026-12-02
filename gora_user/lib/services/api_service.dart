@@ -454,6 +454,14 @@ class ApiService {
   static Future<Map<String, dynamic>> getCancelFee(String rideId) =>
       get('/rides/$rideId/cancel-fee');
 
+  // Changes how a live ride (pending / accepted / arrived / ongoing) will be
+  // paid: mode 'cash' | 'wallet' | 'online'. 200 {success, paymentMode};
+  // 409 {code: 'PREPAID'} (paid at booking), {code: 'INSUFFICIENT_WALLET',
+  // walletBalance, amountDue}, {code: 'PAYMENT_LOCKED'} (completed / payment
+  // already requested); 400 for a mode it does not take.
+  static Future<Map<String, dynamic>> changeRidePaymentMode(String rideId, String mode) =>
+      post('/rides/$rideId/payment-mode', {'paymentMode': mode}, auth: true);
+
   // ── Rental packages (for pickup zone) ─────────────────────
   static Future<Map<String, dynamic>> getRentalPackages({
     required double pickupLat, required double pickupLng,
@@ -627,14 +635,45 @@ class ApiService {
   // GET → {tickets:[{id, subject, category, status, rideId, createdAt, updatedAt, messages}]}
   static Future<Map<String, dynamic>> getSupportTickets() => get('/user/support/tickets');
   // POST → 201 {success, ticket}; 429 RATE_LIMITED; 400 when subject/message empty.
+  // [attachments]: up to 3 screenshot urls from [uploadSupportScreenshot]; a
+  // ticket and its detail carry them back as `attachments: [url]`.
   static Future<Map<String, dynamic>> createSupportTicket(
-          {required String subject, required String message, String category = 'general', String? rideId}) =>
+          {required String subject, required String message, String category = 'general', String? rideId,
+          List<String> attachments = const []}) =>
       post('/user/support/tickets', {
         'subject': subject,
         'message': message,
         'category': category,
         if (rideId != null && rideId.isNotEmpty) 'rideId': rideId,
+        if (attachments.isNotEmpty) 'attachments': attachments.take(3).toList(),
       }, auth: true);
+
+  /// Uploads a support-ticket screenshot as a PRIVATE file (only the rider
+  /// and Gora's admins can open it, with a Bearer token):
+  /// `{url: '/api/files/<name>'}` on success; else {error, httpStatus} with the
+  /// server's own words (413 too large, 429 too many uploads, ...), or
+  /// {offline: true} when the request never got an answer.
+  static Future<Map<String, dynamic>> uploadSupportScreenshot(List<int> bytes, {String filename = 'screenshot.jpg'}) async {
+    final client = http.Client();
+    try {
+      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/upload'));
+      final token = await getToken();
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.fields['private'] = '1';
+      request.fields['purpose'] = 'support';
+      request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+      final streamed = await client.send(request).timeout(uploadTimeout);
+      final res = await http.Response.fromStream(streamed).timeout(uploadTimeout);
+      final out = _decode(res, sentToken: token != null);
+      final url = out['url'];
+      if (res.statusCode < 400 && url is String && url.isNotEmpty) return {'url': url};
+      return {'error': out['error'], 'httpStatus': res.statusCode};
+    } catch (_) {
+      return {'offline': true};
+    } finally {
+      client.close();
+    }
+  }
   static Future<Map<String, dynamic>> getSupportTicket(String id) =>
       get('/user/support/tickets/${Uri.encodeComponent(id)}');
   static Future<Map<String, dynamic>> replySupportTicket(String id, String message) =>
@@ -656,9 +695,14 @@ class ApiService {
       post('/rides/$id/cancel', {'cancelledBy': 'rider', 'reason': reason}, auth: true);
 
   // Who rates is taken from the token. Completed rides only, and once:
-  // 409 ALREADY_RATED / NOT_COMPLETED.
-  static Future<Map<String, dynamic>> rateRide(String id, int rating, String review) =>
-      post('/rides/$id/rate', {'rating': rating, 'review': review}, auth: true);
+  // 409 ALREADY_RATED / NOT_COMPLETED. [tags]: the quick suggestions picked
+  // with the stars, in English (at most 8), see utils/driver_rating.dart.
+  static Future<Map<String, dynamic>> rateRide(String id, int rating, String review, {List<String> tags = const []}) =>
+      post('/rides/$id/rate', {
+        'rating': rating,
+        'review': review,
+        if (tags.isNotEmpty) 'tags': tags.take(8).toList(),
+      }, auth: true);
 
   /// The rider's ride history, newest first, a page at a time:
   /// {rides, page, limit, hasMore}. (It used to send everything, chat and all.)

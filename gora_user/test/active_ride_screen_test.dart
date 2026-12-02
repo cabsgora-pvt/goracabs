@@ -546,7 +546,7 @@ void main() {
 
     testWidgets('parcel on its way shows the delivery PIN, not the spent pickup PIN', (tester) async {
       await pumpRide(tester, parcel(status: 'ongoing', uiPhase: 'ongoing', deliveryPhase: 'in_transit'), kCommon);
-      expect(find.text('Delivery PIN — share it with the receiver'), findsOneWidget);
+      expect(find.text('Share this OTP with the person receiving the parcel'), findsOneWidget);
       expect(find.text('7390'), findsOneWidget);
       expect(find.text('4821'), findsNothing);
       await teardown(tester);

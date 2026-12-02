@@ -8,8 +8,8 @@ import 'package:flutter/material.dart';
 // all of that fights the one thing that matters — the route line — so nav apps
 // mute the map underneath and let the route carry the colour.
 //
-// Two variants, chosen from the app theme so the map agrees with whatever the
-// user picked in settings.
+// Two variants are kept, but riders always get the light one — in the dark
+// theme too (client ask: a "white map" in dark mode; see useNightMap).
 //
 // Kept as Dart string constants rather than asset JSON so a missing or
 // malformed asset can never leave the map unstyled at runtime; the map simply
@@ -99,21 +99,17 @@ double routeWidthForZoom(double zoom) {
 /// Casing sits under the core line; this keeps the dark edge proportional.
 double casingWidthForZoom(double zoom) => routeWidthForZoom(zoom) + 5;
 
-/// Whether the ride map should use the night basemap.
+/// Whether the ride map should use the night basemap: never, in either theme.
 ///
-/// Follows the app's own resolved theme, and only that.
+/// Client ask (Dec 2026): "Dark mode me white map chahiye like cab wala" —
+/// in dark mode the maps stay the light ("white") map riders know from the
+/// cab screens; only the app around them goes dark. The live-ride screen
+/// picks its basemap, route colours and status-bar icons from this, so they
+/// all stay on the light map's side together.
 ///
-/// `Theme.of(context).brightness` is what reflects the user's Light / Dark /
-/// System choice from ThemeProvider; reading the DEVICE brightness instead
-/// (MediaQuery.platformBrightnessOf) ignores it, so someone who picked Dark in
-/// the app on a light-mode phone was still shown a white map.
-///
-/// Unlike the driver app this does NOT force dark at night. The driver has the
-/// phone mounted in a windscreen where a white map is a safety problem; a rider
-/// is holding it, and overriding a theme they explicitly chose would just be
-/// the app disagreeing with its own settings screen.
-bool useNightMap(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark;
+/// The driver app is different (a windscreen at night); a rider holds the
+/// phone, and the light map is what they asked for.
+bool useNightMap(BuildContext context) => false;
 
 // ── Route colours ────────────────────────────────────────────────────────────
 // The brand navy (#0A3CC8) is a LIGHT-theme colour. On the night basemap
@@ -137,7 +133,8 @@ Color routeTravelledColor(bool night) => night
     ? const Color(0xFF5B9DFF).withOpacity(0.28)
     : const Color(0xFF6B7280).withOpacity(0.40);
 
-/// The basemap style for the app's theme: the night style in dark mode (so a
-/// bright map doesn't glare out of a dark screen), Google's own in light.
-String? mapStyleFor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark ? kMapStyleNight : null;
+/// The basemap style every map in the app uses: Google's own standard (light)
+/// map, in the light AND the dark theme — the "white map" riders asked for in
+/// dark mode too (see [useNightMap]). [kMapStyleNight] is kept for reference
+/// but no longer chosen.
+String? mapStyleFor(BuildContext context) => null;

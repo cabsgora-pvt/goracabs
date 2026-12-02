@@ -1,20 +1,25 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
+import 'ride_ui/ride_tokens.dart';
 
 const _brand = Color(0xFF0A3CC8);
 
 // Bottom sheet to change the payment method during a ride. Returns the chosen
-// value ('cash' | 'wallet' | 'online') or null if dismissed.
-Future<String?> showPaymentPicker(BuildContext context, String current) {
+// value ('cash' | 'wallet' | 'online') or null if dismissed. [wallet] /
+// [online] false leave out a method the admin has switched off.
+Future<String?> showPaymentPicker(BuildContext context, String current, {bool wallet = true, bool online = true}) {
   return showModalBottomSheet<String>(
     context: context,
     backgroundColor: Colors.transparent,
     builder: (_) {
+      // The navy is too dark on the dark sheet: the lighter brand blue there.
+      final accent = RideUi.accent(context);
       Widget opt(String value, String label, IconData icon) => ListTile(
-            leading: Icon(icon, color: _brand),
+            key: ValueKey('pay-option-$value'),
+            leading: Icon(icon, color: accent),
             title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-            trailing: current == value ? const Icon(Icons.check_circle, color: _brand) : null,
+            trailing: current == value ? Icon(Icons.check_circle, color: accent) : null,
             onTap: () => Navigator.pop(context, value),
           );
       return Container(
@@ -32,8 +37,8 @@ Future<String?> showPaymentPicker(BuildContext context, String current) {
               child: Align(alignment: Alignment.centerLeft, child: Text('Payment method'.tr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
             ),
             opt('cash', 'Cash'.tr, Icons.payments_outlined),
-            opt('wallet', 'Gora Wallet'.tr, Icons.account_balance_wallet_outlined),
-            opt('online', 'Online (UPI / Card)'.tr, Icons.credit_card),
+            if (wallet || current == 'wallet') opt('wallet', 'Gora Wallet'.tr, Icons.account_balance_wallet_outlined),
+            if (online || current == 'online') opt('online', 'Online (UPI / Card)'.tr, Icons.credit_card),
             const SizedBox(height: 12),
           ]),
         ),

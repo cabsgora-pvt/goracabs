@@ -26,8 +26,8 @@ import 'package:customer_app/widgets/ride_ui/ride_ui.dart';
 //  * Overflow sweep with REAL (mocked) data loaded — vehicle lists, packages,
 //    long addresses — at 320x568, 360x640 and 412x915, scrolled end to end so
 //    every lazily built row is laid out.
-//  * The redesigned controls still drive the same state: Send / Receive, the
-//    hours stepper, trip type, transmission, COD, the CTA price.
+//  * The redesigned controls still drive the same state: the parcel size, the
+//    hours stepper, trip type, transmission, the CTA price.
 //  * Summary pages show only what they were given — no invented driver, plate
 //    or parcel PIN.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -177,8 +177,8 @@ Future<void> _tapVisible(WidgetTester tester, Finder f) async {
   await wait(tester, 300);
 }
 
-/// Parcel Send tab: drop → receiver → item type → [vehicle]. Pickup comes from
-/// the (mocked) GPS fix, the sender from the profile.
+/// Parcel: drop → size → [vehicle]. Pickup comes from the (mocked) GPS fix, the
+/// sender from the profile.
 Future<void> _setParcelDrop(WidgetTester tester) async {
   await tester.enterText(find.byType(TextField).at(1), 'Ahmedabad');
   await wait(tester, 800);
@@ -186,17 +186,10 @@ Future<void> _setParcelDrop(WidgetTester tester) async {
   await wait(tester, 800);
 }
 
-Future<void> _fillParcel(WidgetTester tester, {required String vehicle, bool receiver = true, bool item = true}) async {
+Future<void> _fillParcel(WidgetTester tester, {required String vehicle, String size = 'medium'}) async {
   await _setParcelDrop(tester);
-  if (receiver) {
-    await _tapVisible(tester, find.text('Add receiver contact'));
-    await wait(tester, 400);
-    await tester.enterText(find.widgetWithText(TextField, 'Receiver name'), 'Meera Patel');
-    await tester.enterText(find.widgetWithText(TextField, 'Receiver phone'), '9123456780');
-    await tester.tap(find.text('Done'));
-    await wait(tester, 600);
-  }
-  if (item) await _tapVisible(tester, find.text('Documents'));
+  await _tapVisible(tester, find.byKey(ValueKey('parcel-size-$size')));
+  await wait(tester, 600);
   await _tapVisible(tester, find.text(vehicle));
 }
 
@@ -284,30 +277,12 @@ void main() {
         await _teardown(tester);
       });
 
-      testWidgets('parcel receive tab $tag', (tester) async {
-        _size(tester, size);
-        final o = await _collectOverflows(() => http.runWithClient(() async {
-          await tester.pumpWidget(_app(const ParcelBookingScreen()));
-          await wait(tester, 800);
-          await tester.tap(find.text('Receive Parcel'));
-          await wait(tester, 800);
-          await _scrollThrough(tester);
-        }, () => _api));
-        expect(o, isEmpty, reason: 'parcel receive overflowed at $tag');
-        await _teardown(tester);
-      });
-
-      testWidgets('parcel filled form, More options open, confirm sheet $tag', (tester) async {
+      testWidgets('parcel filled form $tag', (tester) async {
         _size(tester, size);
         final o = await _collectOverflows(() => http.runWithClient(() async {
           await tester.pumpWidget(_app(const ParcelBookingScreen(), user: _rider()));
           await wait(tester, 1000);
           await _fillParcel(tester, vehicle: 'Prime SUV');
-          await _tapVisible(tester, find.textContaining('More options'));
-          await _tapVisible(tester, find.text('COD'));
-          await _scrollThrough(tester);
-          await _tapVisible(tester, find.text('Book Prime SUV · ₹4983'));
-          await wait(tester, 600);
           await _scrollThrough(tester);
         }, () => _api));
         expect(o, isEmpty, reason: 'parcel filled form overflowed at $tag');
@@ -317,62 +292,9 @@ void main() {
   });
 
   // ── The controls still drive the same state ──
+  // The parcel's sizes, photo and full booking body: test/parcel_rapido_test.dart.
   group('parcel', () {
-    testWidgets('Send / Receive switches the page; Receive lists sent + incoming', (tester) async {
-      _size(tester, const Size(392, 850));
-      await http.runWithClient(() async {
-        await tester.pumpWidget(_app(const ParcelBookingScreen()));
-        await wait(tester, 800);
-        expect(find.text('Send a parcel'), findsOneWidget);
-        await tester.tap(find.text('Receive Parcel'));
-        await wait(tester, 800);
-      }, () => _api);
-      expect(find.text('Receive a parcel'), findsOneWidget);
-      expect(find.text('Incoming to you'), findsOneWidget);
-      expect(find.text('Sent by you'), findsOneWidget);
-      expect(find.text('4821'), findsOneWidget, reason: 'the receiver still sees their drop OTP');
-      await _teardown(tester);
-    });
-
-    testWidgets('sender is prefilled from the profile; extras start under a closed More options', (tester) async {
-      _size(tester, const Size(392, 850));
-      await http.runWithClient(() async {
-        await tester.pumpWidget(_app(const ParcelBookingScreen(), user: _rider()));
-        await wait(tester, 1000);
-      }, () => _api);
-      expect(find.text('Yash Kathiriya · 9876500000'), findsOneWidget, reason: 'sender prefilled from UserProvider');
-      // Receiver row only after a drop is chosen.
-      expect(find.text('Add receiver contact'), findsNothing);
-      // Nothing optional is on screen until More options is opened.
-      for (final t in const ['COD', 'Handle with extra care', 'Package size', 'Item value ₹ (for insurance)', 'Pickup time', 'Add photo']) {
-        expect(find.text(t, skipOffstage: false), findsNothing, reason: '$t should be under More options');
-      }
-      await tester.scrollUntilVisible(find.text('More options'), 150, scrollable: find.byType(Scrollable).first);
-      // No weight picker (Ola / Rapido style) — just the one limits line.
-      expect(find.text('Weight'), findsNothing);
-      expect(find.text('Max 20 kg · must fit in a backpack · no illegal, alcohol or restricted items'), findsOneWidget);
-      expect(find.textContaining('kg'), findsOneWidget, reason: 'the limits line is the only weight text');
-      // No item type is chosen for the rider.
-      ServiceChip chip(String l) => tester.widget<ServiceChip>(find.widgetWithText(ServiceChip, l));
-      expect(chip('Documents').selected, isFalse);
-      await _teardown(tester);
-    });
-
-    testWidgets('More options reveals COD and its amount; the header says COD is on', (tester) async {
-      _size(tester, const Size(392, 850));
-      await http.runWithClient(() async {
-        await tester.pumpWidget(_app(const ParcelBookingScreen()));
-        await wait(tester, 1000);
-        await _tapVisible(tester, find.text('More options'));
-        expect(find.text('COD amount ₹ (receiver pays)', skipOffstage: false), findsNothing);
-        await _tapVisible(tester, find.text('COD'));
-      }, () => _api);
-      expect(find.text('COD amount ₹ (receiver pays)', skipOffstage: false), findsOneWidget);
-      expect(find.text('More options · COD'), findsOneWidget);
-      await _teardown(tester);
-    });
-
-    testWidgets('CTA stays disabled until drop, receiver, item and vehicle are set; weightKg is always 0', (tester) async {
+    testWidgets('CTA names what is missing; one tap books the size at the weight it was priced at', (tester) async {
       _size(tester, const Size(392, 850));
       final estimates = <Map<String, dynamic>>[];
       Map<String, dynamic>? booked;
@@ -388,78 +310,33 @@ void main() {
         await tester.pumpWidget(_app(const ParcelBookingScreen(), user: _rider()));
         await wait(tester, 1000);
         expect(_ctaButton(tester, 'Add drop location').onPressed, isNull);
-        expect(estimates.last['weightKg'], 0, reason: 'no per-kg charge');
-
-        // Drop + vehicle, but no receiver and no item yet.
-        await _setParcelDrop(tester);
-        expect(find.text('Receiver · required'), findsOneWidget);
-        await _tapVisible(tester, find.text('Bike'));
-        // The disabled button names what is missing.
-        expect(_ctaButton(tester, 'Add receiver details').onPressed, isNull);
-
-        await _tapVisible(tester, find.text('Documents'));
-        expect(_ctaButton(tester, 'Add receiver details').onPressed, isNull, reason: 'receiver still missing');
-
-        expect(estimates, isNotEmpty);
-        expect(estimates.every((e) => e['weightKg'] == 0), isTrue, reason: 'every quote sends weightKg 0');
-
-        await _tapVisible(tester, find.text('Add receiver contact'));
-        await tester.enterText(find.widgetWithText(TextField, 'Receiver name'), 'Meera Patel');
-        expect(_ctaButton(tester, 'Add receiver details').onPressed, isNull, reason: 'phone still missing');
-        await tester.enterText(find.widgetWithText(TextField, 'Receiver phone'), '9123456780');
-        await tester.tap(find.text('Done'));
-        await wait(tester, 600);
-        expect(find.text('Meera Patel · 9123456780'), findsOneWidget);
-        expect(_ctaButton(tester, 'Book Bike · ₹90').onPressed, isNotNull);
-
-        await tester.tap(find.text('Book Bike · ₹90'));
-        await wait(tester, 600);
-        expect(find.text('Confirm parcel'), findsOneWidget);
-        final sheet = find.byType(BottomSheet);
-        expect(find.descendant(of: sheet, matching: find.textContaining('kg')), findsNothing, reason: 'no weight on the confirm sheet');
-        expect(find.descendant(of: sheet, matching: find.text('Documents')), findsWidgets, reason: 'the item type is shown instead');
-        await tester.tap(find.text('Confirm & Find Driver'));
+        expect(estimates.last['weightKg'], 5, reason: 'the first size, Small (5 kg)');
+        await _fillParcel(tester, vehicle: 'Bike');
+        expect(estimates.last['weightKg'], 10, reason: 'Medium (10 kg)');
+        expect(_ctaButton(tester, 'Book Bike').onPressed, isNotNull);
+        await tester.tap(find.text('Book Bike'));
         await wait(tester, 800);
       }, () => client);
       expect(booked, isNotNull);
-      expect(booked!['weightKg'], 0);
       expect(booked!['service'], 'delivery');
       expect(booked!['vehicleType'], 'Bike');
-      expect(booked!['itemType'], 'Documents');
+      expect(booked!['packageSize'], 'medium');
+      expect(booked!['weightKg'], 10);
       expect(booked!['senderName'], 'Yash Kathiriya');
       expect(booked!['senderPhone'], '9876500000');
-      expect(booked!['receiverName'], 'Meera Patel');
-      expect(booked!['receiverPhone'], '9123456780');
       expect(booked!['quoteToken'], 'q-Bike');
-      expect(booked!['codAmount'], 0);
-      expect(booked!['packageSize'], 'S');
-      expect(booked!['isFragile'], false);
-      // Signed over weight and stops: the quote that was replayed was asked
-      // for with the same drop, weight and (no) stops that were booked.
+      for (final k in ['receiverName', 'receiverPhone', 'itemType', 'codAmount', 'isFragile']) {
+        expect(booked!.containsKey(k), isFalse, reason: k);
+      }
+      // Signed over the weight: the replayed quote was asked for the same drop
+      // and weight that were booked.
       final q = estimates.last;
       expect(q['service'], 'delivery');
       expect(q['weightKg'], booked!['weightKg']);
       expect(q['dropLat'], booked!['dropLat']);
       expect(q['dropLng'], booked!['dropLng']);
-      expect(q['stops'], booked!['stops']);
       expect(booked!['clientRequestId'], isA<String>());
       expect(booked!.containsKey('couponDiscount'), isFalse);
-      await _teardown(tester);
-    });
-
-    testWidgets('item type chips select one at a time', (tester) async {
-      _size(tester, const Size(392, 850));
-      await http.runWithClient(() async {
-        await tester.pumpWidget(_app(const ParcelBookingScreen()));
-        await wait(tester, 800);
-        await tester.ensureVisible(find.text('Electronics'));
-        await wait(tester, 200);
-        await tester.tap(find.text('Electronics'));
-        await wait(tester, 200);
-      }, () => _api);
-      ServiceChip chip(String l) => tester.widget<ServiceChip>(find.widgetWithText(ServiceChip, l));
-      expect(chip('Electronics').selected, isTrue);
-      expect(chip('Documents').selected, isFalse);
       await _teardown(tester);
     });
   });

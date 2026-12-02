@@ -23,8 +23,8 @@ import 'package:customer_app/utils/net_errors.dart';
 // Place search on the service screens (parcel, rental, intercity, hire):
 // location bias + one Places session per search, the empty-list states
 // (searching / rate limited / nothing found), the stale-answer guard, and the
-// fare / package loads saying offline vs server with a Retry. Also the parcel
-// receiver's phone check.
+// fare / package loads saying offline vs server with a Retry. (Parcels have no
+// receiver any more, so there is no receiver phone to check.)
 
 http.Response _json(Object body, [int status = 200]) => http.Response(jsonEncode(body), status);
 
@@ -72,16 +72,6 @@ Future<void> _teardown(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await wait(tester, 1000);
   while (tester.takeException() != null) {}
-}
-
-Future<void> _tapVisible(WidgetTester tester, Finder f) async {
-  if (f.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(f, 150, scrollable: find.byType(Scrollable).first, maxScrolls: 30);
-  }
-  await tester.ensureVisible(f);
-  await wait(tester, 200);
-  await tester.tap(f);
-  await wait(tester, 300);
 }
 
 void _size(WidgetTester tester) {
@@ -203,69 +193,6 @@ void main() {
         await wait(tester, 800);
       }, () => client);
       expect(find.text('No places found for "zzqx"'), findsOneWidget);
-      await _teardown(tester);
-    });
-  });
-
-  group('parcel receiver phone', () {
-    Future<void> fill(WidgetTester tester, String phone) async {
-      await tester.enterText(find.byType(TextField).at(1), 'Ahmedabad');
-      await wait(tester, 800);
-      await tester.tap(find.widgetWithText(ListTile, 'Ahmedabad'));
-      await wait(tester, 800);
-      await _tapVisible(tester, find.text('Add receiver contact'));
-      await wait(tester, 400);
-      await tester.enterText(find.widgetWithText(TextField, 'Receiver name'), 'Meera Patel');
-      await tester.enterText(find.widgetWithText(TextField, 'Receiver phone'), phone);
-      await wait(tester, 200);
-    }
-
-    testWidgets('a landline / short number is refused with a clear message', (tester) async {
-      _size(tester);
-      await http.runWithClient(() async {
-        await tester.pumpWidget(_app(const ParcelBookingScreen()));
-        await wait(tester, 1000);
-        await fill(tester, '12345');
-        expect(find.byKey(const ValueKey('receiver-phone-error')), findsOneWidget);
-        await tester.tap(find.text('Done'));
-        await wait(tester, 600);
-        await _tapVisible(tester, find.text('Documents'));
-        await _tapVisible(tester, find.text('Bike'));
-      }, () => MockClient(_base));
-      expect(find.text('Enter a valid receiver mobile number'), findsOneWidget);
-      expect(find.text('Receiver · check the mobile number'), findsOneWidget);
-      await _teardown(tester);
-    });
-
-    testWidgets('a pasted +91 number is accepted and booked as 10 digits', (tester) async {
-      _size(tester);
-      Map<String, dynamic>? booked;
-      final client = MockClient((req) async {
-        if (req.url.path.endsWith('/rides/book')) {
-          booked = jsonDecode(req.body) as Map<String, dynamic>;
-          return _json({'error': 'stop here'});
-        }
-        return _base(req);
-      });
-      await http.runWithClient(() async {
-        await tester.pumpWidget(_app(const ParcelBookingScreen()));
-        await wait(tester, 1000);
-        await fill(tester, '+91 91234 56780');
-        expect(find.byKey(const ValueKey('receiver-phone-error')), findsNothing);
-        await tester.tap(find.text('Done'));
-        await wait(tester, 600);
-        await _tapVisible(tester, find.text('Documents'));
-        await _tapVisible(tester, find.text('Bike'));
-        await _tapVisible(tester, find.text('Book Bike · ₹90'));
-        await wait(tester, 600);
-        final confirm = find.textContaining('Confirm');
-        if (confirm.evaluate().isNotEmpty) {
-          await tester.tap(confirm.last);
-          await wait(tester, 800);
-        }
-      }, () => client);
-      expect(booked, isNotNull);
-      expect(booked!['receiverPhone'], '9123456780');
       await _teardown(tester);
     });
   });

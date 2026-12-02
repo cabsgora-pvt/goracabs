@@ -23,6 +23,8 @@ String localized(String en, {bool english = false, Map<String, Object?> args = c
 ///  * couponDiscount comes off what the rider pays, except on a rental, whose
 ///    fare already had it taken off at booking (shown, not subtracted again);
 ///  * outstation tolls are paid to the driver outside the fare and added;
+///  * the admin's toll per km (`autoToll`) is inside totalFare, outside the
+///    fare (no GST, no coupon on it) — shown as its own "Toll charges" line;
 ///  * a cancelled trip owes only its cancellation fee.
 class TripReceipt {
   final String service;
@@ -36,6 +38,8 @@ class TripReceipt {
   final int couponDiscount;
   final String couponCode;
   final int tolls;
+  /// Toll per km set by the admin (server lib/toll): part of [recordedTotal].
+  final int autoToll;
   final int cancellationFee;
   final String cancellationReason;
   final String cancelledBy;
@@ -53,6 +57,7 @@ class TripReceipt {
     required this.couponDiscount,
     required this.couponCode,
     required this.tolls,
+    this.autoToll = 0,
     required this.cancellationFee,
     required this.cancellationReason,
     required this.cancelledBy,
@@ -107,6 +112,7 @@ class TripReceipt {
       couponDiscount: _n(ride['couponDiscount']),
       couponCode: _s(ride['couponCode']),
       tolls: service == 'outstation' ? _n(ride['tollCharge']) : 0,
+      autoToll: _n(ride['autoToll']),
       cancellationFee: _n(ride['cancellationFee']),
       cancellationReason: _s(ride['cancellationReason']),
       cancelledBy: _s(ride['cancelledBy']),
@@ -121,7 +127,7 @@ class TripReceipt {
   bool get isPaid => paymentStatus == 'paid';
 
   /// The fare before the coupon: what the server recorded, else its parts.
-  int get gross => recordedTotal > 0 ? recordedTotal : billable + waiting + tip;
+  int get gross => recordedTotal > 0 ? recordedTotal : billable + waiting + tip + autoToll;
 
   /// The coupon actually taken off what the rider pays (0 on a rental, whose
   /// fare already has it off).

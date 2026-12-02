@@ -74,9 +74,8 @@ Future<void> toConfirm(WidgetTester tester, {Future<void> Function()? beforeConf
   await tester.tap(find.text('Choose Bike'));
   await advance(tester, const Duration(milliseconds: 600));
   if (beforeConfirm != null) await beforeConfirm();
-  await tester.tap(find.text('Confirm Pickup'));
-  await advance(tester, const Duration(milliseconds: 600));
-  await tester.tap(find.text('Confirm Ride'));
+  // The confirm step books in one tap (pickup, payment and Book together).
+  await tester.tap(find.text('Book Bike'));
   await advance(tester, const Duration(seconds: 1));
 }
 

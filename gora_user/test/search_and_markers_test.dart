@@ -205,7 +205,10 @@ void main() {
       // Destination preset, as when the rider arrives from home with one — the
       // booking map shows once there is somewhere to go.
       child: MaterialApp(theme: AppTheme.lightTheme, home: const TaxiBookingScreen(
-        fromLocation: 'Navrangpura', toLocation: 'Bodakdev', hideLocationInputs: true, preselectedVehicle: 'Bike')),
+        // With its coordinates, as home passes them: a drop that is only text is
+        // looked up first (and cleared when not found), never drawn on the pickup.
+        fromLocation: 'Navrangpura', toLocation: 'Bodakdev', initialDropLat: 23.0386, initialDropLng: 72.5110,
+        hideLocationInputs: true, preselectedVehicle: 'Bike')),
     );
 
     testWidgets('nearby vehicles are real drivers, not hard-coded Delhi positions', (tester) async {
