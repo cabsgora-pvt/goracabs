@@ -59,7 +59,8 @@ void main() {
       'itemType': 'Electronics', 'weightKg': 2, 'packageSize': 'M', 'isFragile': true, 'codAmount': 2500,
     })]);
     expect(find.text('PARCEL'), findsOneWidget);
-    expect(find.text('Electronics · 2 kg · Size M'), findsOneWidget);
+    // An old app's "M" reads as a word (see parcel_no_receiver_test.dart).
+    expect(find.text('Electronics · 2 kg · Size Medium'), findsOneWidget);
     expect(find.text('Fragile'), findsOneWidget);
     expect(find.text('COD ₹2500'), findsOneWidget);
     await close(tester);

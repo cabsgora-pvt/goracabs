@@ -11,6 +11,8 @@ import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../logic/job_settlement.dart';
+import '../logic/parcel_contacts.dart';
+import '../logic/parcel_size.dart';
 import '../logic/ride_actions.dart';
 import 'collect_fare_page.dart';
 import '../widgets/arrival_hint.dart';
@@ -283,9 +285,14 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
         content: Text(otpLockedMessage.tr), backgroundColor: AppColors.red, duration: const Duration(seconds: 6)));
       return;
     }
-    // The receiver's own per-parcel code (not the sender's ride PIN).
+    // The parcel's own drop code (not the sender's ride PIN): the receiver's,
+    // or — with no receiver booked — the one the sender was given to pass on.
     final otp = await OtpDialog.show(context,
-        title: 'Enter Delivery OTP'.tr, label: 'Ask the receiver for their 4-digit OTP'.tr, action: 'Deliver'.tr);
+        title: 'Enter Delivery OTP'.tr,
+        label: parcelHasReceiver(widget.ride)
+            ? 'Ask the receiver for their 4-digit OTP'.tr
+            : 'Ask for the 4-digit delivery OTP — the sender has it'.tr,
+        action: 'Deliver'.tr);
     if (otp == null || otp.isEmpty || !mounted) return;
     setState(() => _busy = true);
     Map<String, dynamic> res;
@@ -339,17 +346,12 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     // a typed-in sender name has no photo of its own. Used to only show it
     // when senderName was left blank, which it almost never is (the booking
     // form requires it), so the sender's photo was effectively always blank.
-    final sender = RideContact(
-      name: r.senderName.isNotEmpty ? r.senderName : r.userName,
-      phone: r.senderPhone.isNotEmpty ? r.senderPhone : r.userPhone,
-      role: 'Sender',
-      picUrl: r.userProfilePicUrl,
-    );
-    final receiver = RideContact(
-      name: r.receiverName.isNotEmpty ? r.receiverName : 'Receiver',
-      phone: r.receiverPhone,
-      role: 'Receiver',
-    );
+    final sender = parcelSenderContact(r);
+    // New parcels have no receiver (the rider app stopped asking): the way to
+    // the drop is then "Drop", and the one to call is the sender — never a
+    // "Receiver" with no number.
+    final hasReceiver = parcelHasReceiver(r);
+    final dropContact = parcelDropContact(r);
 
     return RideShell(
       rideId: r.id,
@@ -358,9 +360,9 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
       // On the way to the receiver the map leads; at the sender, and when
       // finishing, the details do.
       driving: _collected && !finishing,
-      // Sender until the parcel is collected, then receiver.
+      // Sender until the parcel is collected, then receiver (or the drop).
       leg: _collected
-          ? NavLeg(label: 'Receiver', destLat: r.dropLat, destLng: r.dropLng, destAddress: r.dropAddress)
+          ? NavLeg(label: hasReceiver ? 'Receiver' : 'Drop', destLat: r.dropLat, destLng: r.dropLng, destAddress: r.dropAddress)
           : NavLeg(label: 'Pickup', destLat: r.pickupLat, destLng: r.pickupLng, destAddress: r.pickupAddress),
       // Sender → receiver: a stand-in only once the parcel is on its way.
       fallbackPolyline: _collected ? r.routePolyline : null,
@@ -371,15 +373,25 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
         // Straight after the OTP the driver is standing at the sender with the
         // parcel in hand: "collect the parcel" would only be noise.
         if (!_collected && widget.collectOnOpen) return;
-        _arrivalHint.show(context, _collected
-            ? 'You have reached the receiver — capture proof and enter the OTP'.tr
-            : 'You have reached the sender — collect the parcel'.tr);
+        _arrivalHint.show(context, !_collected
+            ? 'You have reached the sender — collect the parcel'.tr
+            : hasReceiver
+                ? 'You have reached the receiver — capture proof and enter the OTP'.tr
+                : 'You have reached the drop — capture proof and enter the OTP'.tr);
       },
-      phase: (finishing ? 'PARCEL · FINISHING' : (_collected ? 'PARCEL · TO RECEIVER' : 'PARCEL · TO SENDER')).tr,
+      phase: finishing
+          ? 'PARCEL · FINISHING'.tr
+          : !_collected
+              ? 'PARCEL · TO SENDER'.tr
+              : hasReceiver ? 'PARCEL · TO RECEIVER'.tr : 'PARCEL · TO DROP'.tr,
       // The COD reminder — the thing the driver must not forget at the door —
       // lives in the always-visible strip, not in anything that scrolls.
       status: RideStatusStrip(
-        phase: (finishing ? 'Finishing' : (_collected ? 'To receiver' : 'To sender')).tr,
+        phase: finishing
+            ? 'Finishing'.tr
+            : !_collected
+                ? 'To sender'.tr
+                : hasReceiver ? 'To receiver'.tr : 'To drop'.tr,
         accruing: finishing ? null : r.codAmount,
         accruingLabel: 'COD to collect'.tr,
         metrics: [
@@ -387,8 +399,9 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
           if (r.isFragile) RideStatusMetric(Icons.warning_amber, 'Fragile'.tr, warn: true),
         ],
       ),
-      // The person at the door is the one the driver needs to reach.
-      contact: _collected ? receiver : sender,
+      // The person at the door is the one the driver needs to reach — at the
+      // drop, the receiver, or the sender when there is none.
+      contact: _collected ? dropContact : sender,
       chatWith: r.userName,
       details: [
         if (r.codAmount > 0 && !finishing) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
@@ -402,7 +415,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
           // booked with — 0.5 kg used to round to "1 kg", 0.4 kg to "0 kg".
           if (r.weightKg > 0) _line(Icons.fitness_center, 'Weight'.tr,
               r.weightKg == r.weightKg.roundToDouble() ? '${r.weightKg.round()} kg' : '${r.weightKg.toStringAsFixed(1)} kg'),
-          if (r.packageSize.isNotEmpty) _line(Icons.straighten, 'Size'.tr, r.packageSize),
+          if (r.packageSize.trim().isNotEmpty) _line(Icons.straighten, 'Size'.tr, parcelSizeLabel(r.packageSize)),
           if (r.isFragile) _line(Icons.warning_amber, 'Care'.tr, 'FRAGILE — handle carefully'.tr),
         ]),
         // Sender's parcel photos
@@ -419,10 +432,18 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
           _line(Icons.radio_button_checked, 'Pickup'.tr, r.pickupAddress),
         ]),
         const SizedBox(height: 10),
-        _card('Receiver'.tr, [
-          _line(Icons.person, 'Name'.tr, r.receiverName.isNotEmpty ? r.receiverName : '—'),
-          _line(Icons.location_on, 'Drop'.tr, r.dropAddress),
-        ]),
+        if (hasReceiver)
+          _card('Receiver'.tr, [
+            _line(Icons.person, 'Name'.tr, r.receiverName.isNotEmpty ? r.receiverName : '—'),
+            _line(Icons.location_on, 'Drop'.tr, r.dropAddress),
+          ])
+        else
+          // No receiver booked: whoever is at the drop has the OTP from the
+          // sender, and the sender is the one to call.
+          _card('Drop'.tr, [
+            _line(Icons.person, 'Contact'.tr, '{name} (sender)'.trf({'name': dropContact.name})),
+            _line(Icons.location_on, 'Drop'.tr, r.dropAddress),
+          ]),
         if (_proofPhoto != null) Padding(padding: const EdgeInsets.only(top: 10), child: ClipRRect(borderRadius: BorderRadius.circular(8),
           child: Image.network(_proofPhoto!, height: 120, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()))),
       ],
@@ -466,11 +487,14 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
                   SizedBox(width: double.infinity, child: ElevatedButton(
                     style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 50)),
                     onPressed: _busy ? null : _deliver,
-                    child: Text(_busy ? 'Verifying…'.tr : 'Delivered — enter receiver OTP'.tr,
+                    child: Text(_busy
+                        ? 'Verifying…'.tr
+                        : hasReceiver ? 'Delivered — enter receiver OTP'.tr : 'Delivered — enter delivery OTP'.tr,
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)))),
                   TextButton.icon(onPressed: _busy ? null : _markFailed,
                     icon: const Icon(Icons.assignment_return, size: 16, color: AppColors.red),
-                    label: Text('Receiver unavailable — return to sender'.tr, style: const TextStyle(color: AppColors.red, fontSize: 13))),
+                    label: Text(hasReceiver ? 'Receiver unavailable — return to sender'.tr : 'Cannot deliver — return to sender'.tr,
+                        style: const TextStyle(color: AppColors.red, fontSize: 13))),
                 ],
     );
   }

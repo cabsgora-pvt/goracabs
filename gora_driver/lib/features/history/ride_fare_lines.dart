@@ -70,6 +70,7 @@ List<FareLine> fareLinesOf(RideRecord r, {bool english = false}) {
   }
   if (r.waitingCharge > 0) out.add(FareLine(_t('Waiting charge', en), r.waitingCharge, FareLineKind.charge));
   if (r.tip > 0) out.add(FareLine(_t('Tip', en), r.tip, FareLineKind.charge));
+  if (r.autoToll > 0) out.add(FareLine(_t('Toll charges (all yours, no commission)', en), r.autoToll, FareLineKind.charge));
   out.add(FareLine(_t('Total fare', en), r.totalFare, FareLineKind.total));
   if (r.commission > 0) {
     out.add(FareLine(

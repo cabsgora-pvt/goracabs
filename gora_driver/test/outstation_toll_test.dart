@@ -168,6 +168,16 @@ void main() {
     await shell.teardown(tester);
   });
 
+  testWidgets("toll per km already in the fare: no manual tolls, a note says so", (tester) async {
+    await shell.openScreen(tester, onRide: shell.ride(service: 'outstation', status: 'ongoing', autoToll: 120));
+    await shell.showDetails(tester);
+    expect(find.byKey(const ValueKey('toll_included_note')), findsOneWidget);
+    expect(find.textContaining('₹120'), findsWidgets);
+    expect(find.text('Add toll'), findsNothing);
+    expect(tester.widget<NavMapPanel>(find.byType(NavMapPanel)).onTollRoad, isNull, reason: 'no toll-road prompt either');
+    await shell.teardown(tester);
+  });
+
   testWidgets('no tolls before the outstation trip has started', (tester) async {
     await shell.openScreen(tester, onRide: outstation(status: 'accepted'));
     expect(find.text('Tolls'), findsNothing);

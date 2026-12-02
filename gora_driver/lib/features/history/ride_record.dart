@@ -74,6 +74,9 @@ class RideRecord {
   num get tip => _n('tip');
   num get waitingCharge => _n('waitingChargeTotal');
   num get tolls => _n('tollCharge');
+  /// Toll per km the admin set (server lib/toll): part of the total, no
+  /// commission on it, all of it the driver's.
+  num get autoToll => _n('autoToll');
   num get coupon => service == 'rental' ? 0 : _n('couponDiscount');
   num get commission => _n('commissionAmount');
   num get commissionPercent => _n('commissionPercent');

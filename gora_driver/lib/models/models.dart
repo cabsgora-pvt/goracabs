@@ -86,6 +86,9 @@ class RideRequestModel {
   final num baseFare;            // fare before tip
   final num tipAmount;           // tip added by rider
   final num totalFareValue;      // fare + tip (numeric)
+  /// Toll per km the admin set (server lib/toll), already in the rider's
+  /// price; while > 0 the driver does not add tolls by hand.
+  final num autoToll;
   final num distanceKm;          // trip road distance (km, numeric)
   final num pickupDistanceKm;    // driver → pickup distance (km); 0 if backend omits it
   final int durationMin;         // road duration (min)
@@ -144,6 +147,7 @@ class RideRequestModel {
     this.baseFare = 0,
     this.tipAmount = 0,
     this.totalFareValue = 0,
+    this.autoToll = 0,
     this.distanceKm = 0,
     this.pickupDistanceKm = 0,
     this.durationMin = 0,
@@ -232,6 +236,7 @@ class RideRequestModel {
       baseFare: fare,
       tipAmount: tip,
       totalFareValue: total,
+      autoToll: (r['autoToll'] as num?) ?? 0,
       distanceKm: (r['distance'] as num?) ?? 0,
       pickupDistanceKm: (r['pickupDistance'] as num?) ?? 0,
       offerExpiresAt: DateTime.tryParse((r['offerExpiresAt'] ?? '').toString())?.toLocal(),

@@ -604,14 +604,14 @@ void main() {
 
     testWidgets('request card, weight 0: no "0 kg"', (tester) async {
       await card(tester, 0);
-      expect(find.text('Documents · Size S'), findsOneWidget);
+      expect(find.text('Documents · Size Small'), findsOneWidget);
       expect(find.textContaining('kg'), findsNothing);
       await _teardown(tester);
     });
 
     testWidgets('request card, weight 1: still shown', (tester) async {
       await card(tester, 1);
-      expect(find.text('Documents · 1 kg · Size S'), findsOneWidget);
+      expect(find.text('Documents · 1 kg · Size Small'), findsOneWidget);
       await _teardown(tester);
     });
 

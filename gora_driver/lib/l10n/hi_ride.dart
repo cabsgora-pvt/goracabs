@@ -176,6 +176,7 @@ const Map<String, String> hiRide = {
   'Keep': 'रहने दें',
   'Remove': 'हटाएँ',
   'Add toll': 'टोल जोड़ें',
+  'Tolls are included in this fare (₹{n}) — all yours, no need to add them.': 'टोल इस किराए में शामिल है (₹{n}) — पूरा आपका, अलग से जोड़ने की ज़रूरत नहीं।',
   'Toll road. Paying a toll here? Add it.': 'टोल रोड है। यहाँ टोल भरा? उसे जोड़ें।',
   'No toll': 'कोई टोल नहीं',
   'Toll of ₹{amount} not saved — no connection': '₹{amount} का टोल सेव नहीं हुआ — इंटरनेट नहीं है',
@@ -489,6 +490,18 @@ const Map<String, String> hiRide = {
   'PARCEL · TO SENDER': 'पार्सल · भेजने वाले की ओर',
   'To receiver': 'लेने वाले की ओर',
   'To sender': 'भेजने वाले की ओर',
+  // No receiver booked (new rider app): to the drop, and the sender is called.
+  'PARCEL · TO DROP': 'पार्सल · ड्रॉप की ओर',
+  'To drop': 'ड्रॉप की ओर',
+  'You have reached the drop — capture proof and enter the OTP': 'आप ड्रॉप पर पहुँच गए — फ़ोटो लें और OTP डालें',
+  'Ask for the 4-digit delivery OTP — the sender has it': '4 अंकों का डिलीवरी OTP पूछें — यह भेजने वाले के पास है',
+  'Delivered — enter delivery OTP': 'डिलीवर हो गया — डिलीवरी OTP डालें',
+  'Cannot deliver — return to sender': 'डिलीवर नहीं हो सका — भेजने वाले को वापस करें',
+  '{name} (sender)': '{name} (भेजने वाला)',
+  // Parcel sizes
+  'Small': 'छोटा',
+  'Medium': 'मीडियम',
+  'Large': 'बड़ा',
 
   // ── Chat ──
   'Chat is closed for this ride.': 'इस राइड की चैट बंद है।',

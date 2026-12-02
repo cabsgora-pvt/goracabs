@@ -53,6 +53,7 @@ RideRequestModel ride({
   RideProgress progress = const RideProgress(),
   double cod = 0,
   String vehicleTypeName = '',
+  num autoToll = 0,
 }) => RideRequestModel(
   id: id,
   userName: 'Chandrashekhar Balasubramanian',
@@ -84,6 +85,7 @@ RideRequestModel ride({
   distanceKm: 18.4, durationMin: 42, totalFareValue: 124999, baseFare: 124999,
   progress: progress,
   vehicleTypeName: vehicleTypeName,
+  autoToll: autoToll,
 );
 
 class ApiCall {

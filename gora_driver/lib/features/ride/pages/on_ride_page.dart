@@ -116,7 +116,9 @@ class _OnRideViewState extends State<_OnRideView> {
 
   RideRequestModel get r => widget.ride;
   bool get _isRound => r.service == 'outstation' && r.tripType == 'round_trip';
-  bool get _tracksTolls => r.service == 'outstation';
+  // Tolls are entered by hand on an outstation trip — unless the admin's toll
+  // per km is already in its price (the server refuses a second toll then).
+  bool get _tracksTolls => r.service == 'outstation' && r.autoToll <= 0;
   num get _tollTotal => TollEntry.total(_tolls);
   bool get _tollsEditable => _tracksTolls && !_tollsLocked && !_ending;
 
@@ -383,6 +385,19 @@ class _OnRideViewState extends State<_OnRideView> {
         ]),
       ),
     if (_tracksTolls && started) _tollPanel(),
+    if (r.service == 'outstation' && r.autoToll > 0 && started)
+      Container(
+        key: const ValueKey('toll_included_note'),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(12)),
+        child: Row(children: [
+          Icon(Icons.toll, size: 18, color: AppColors.primaryInk),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Tolls are included in this fare (₹{n}) — all yours, no need to add them.'.trf({'n': r.autoToll.round()}),
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textDark))),
+        ]),
+      ),
     _locationRow(Icons.radio_button_checked, AppColors.green, started ? 'From'.tr : 'Pickup'.tr, r.pickupAddress),
     for (final (i, s) in r.stops.indexed)
       Padding(

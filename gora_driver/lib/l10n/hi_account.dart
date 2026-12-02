@@ -308,6 +308,7 @@ const Map<String, String> hiAccount = {
   'Ride fare': 'राइड किराया',
   'Waiting charge': 'वेटिंग चार्ज',
   'Tip': 'टिप',
+  'Toll charges (all yours, no commission)': 'टोल चार्ज (पूरा आपका, कोई कमीशन नहीं)',
   'Your earning': 'आपकी कमाई',
   'Includes night halt': 'इसमें रात रुकना शामिल',
   'Includes return charge': 'इसमें वापसी का चार्ज शामिल',

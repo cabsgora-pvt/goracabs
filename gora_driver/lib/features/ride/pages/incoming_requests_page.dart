@@ -13,6 +13,7 @@ import '../../../services/ride_alert_service.dart';
 import '../../home/logic/feed_status.dart';
 import '../logic/accept_outcome.dart';
 import '../logic/dismissed_requests.dart';
+import '../logic/parcel_size.dart';
 import '../logic/request_announcement.dart';
 import '../widgets/lower_tier_chip.dart';
 import '../widgets/ride_details_sheet.dart' show paymentModeLabel, paymentModeIcon;
@@ -872,7 +873,8 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
     final facts = [
       r.itemType.isNotEmpty ? r.itemType : 'Parcel'.tr,
       if (r.weightKg > 0) kg(r.weightKg),
-      if (r.packageSize.isNotEmpty) 'Size {s}'.trf({'s': r.packageSize}),
+      // A size key ("small") or an old app's letter ("M") reads as a word.
+      if (r.packageSize.trim().isNotEmpty) 'Size {s}'.trf({'s': parcelSizeLabel(r.packageSize)}),
     ];
     Widget chip(String text, Color color) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
