@@ -51,7 +51,7 @@ async function verbalConfirm(req: NextRequest, id: string, b: any) {
     return NextResponse.json({ error: 'Say who confirmed the handover and how (5–300 characters)', code: 'NOTE_REQUIRED' }, { status: 400 })
   }
   await connectDB()
-  const ride: any = await Ride.findById(id).select('service status deliveryPhase fare tip codAmount paymentMode driverId').lean()
+  const ride: any = await Ride.findById(id).select('service status deliveryPhase fare tip autoToll codAmount paymentMode driverId').lean()
   if (!ride) return NextResponse.json({ error: 'Ride not found' }, { status: 404 })
   if (ride.service !== 'delivery') return NextResponse.json({ error: 'Not a delivery', code: 'NOT_DELIVERY' }, { status: 400 })
   const now = new Date()
@@ -61,7 +61,7 @@ async function verbalConfirm(req: NextRequest, id: string, b: any) {
     codCollected: Math.max(0, Math.round(ride.codAmount || 0)),
     deliveryVerbalConfirm: { by: String(admin?.email || ''), adminId: String(admin?.id || ''), note, at: now },
   }
-  set.totalFare = set.deliveryFinalFare + (ride.tip || 0)
+  set.totalFare = set.deliveryFinalFare + (ride.tip || 0) + (ride.autoToll || 0)
   if (ride.paymentMode === 'online' || ride.paymentMode === 'wallet') { set.awaitingPayment = true; set.paymentStatus = 'pending' }
   const done: any = await Ride.findOneAndUpdate(
     { _id: id, service: 'delivery', status: 'ongoing', deliveryPhase: { $in: ['collected', 'in_transit'] } },

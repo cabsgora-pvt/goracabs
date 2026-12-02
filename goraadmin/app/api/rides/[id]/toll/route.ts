@@ -84,6 +84,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
 
     if (action === 'add') {
+      // A trip priced with the admin's toll per km (ride.autoToll, lib/toll)
+      // already charges the rider for tolls: no second, manual toll on top.
+      const priced: any = await Ride.findOne({ _id: params.id, driverId: who.id }).select('autoToll').lean()
+      if (Number(priced?.autoToll) > 0) {
+        return withCors({ error: `Tolls are already included in this trip's fare (₹${priced.autoToll}).`, code: 'TOLL_INCLUDED', autoToll: priced.autoToll }, 409)
+      }
       const amount = Math.round(Number(b.amount))
       if (!Number.isFinite(amount) || amount < 1 || amount > MAX_TOLL_RUPEES) {
         return withCors({ error: `Toll must be between ₹1 and ₹${MAX_TOLL_RUPEES}` }, 400)

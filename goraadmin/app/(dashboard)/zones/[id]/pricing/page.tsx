@@ -17,7 +17,7 @@ const TABS = [
 ]
 
 type VehicleType = { _id: string; name: string; imageUrl: string; services: string[]; baseFare: number; perKm: number; perMin: number; minFare: number }
-type PricingRow  = { vehicleTypeId: string; vehicleTypeName: string; service: string; baseFare: number; perKm: number; perMin: number; minFare: number; commissionPercent: number; isActive: boolean; nightHaltCharge?: number; emptyReturnPercent?: number; perHour?: number; perKg?: number; outPerHour?: number; rtBaseFare?: number; rtPerKm?: number; rtPerHour?: number; hireReturnCharge?: number; hireNightCharge?: number; hireOvertimePerHour?: number; hireFoodPerDay?: number; hireOvernightCharge?: number; kmLimitPerDay?: number; extraKmRate?: number; driverAllowance?: number; gstPercent?: number; cancellationFee?: number | null }
+type PricingRow  = { vehicleTypeId: string; vehicleTypeName: string; service: string; baseFare: number; perKm: number; perMin: number; minFare: number; commissionPercent: number; isActive: boolean; nightHaltCharge?: number; emptyReturnPercent?: number; perHour?: number; perKg?: number; outPerHour?: number; rtBaseFare?: number; rtPerKm?: number; rtPerHour?: number; hireReturnCharge?: number; hireNightCharge?: number; hireOvertimePerHour?: number; hireFoodPerDay?: number; hireOvernightCharge?: number; kmLimitPerDay?: number; extraKmRate?: number; driverAllowance?: number; gstPercent?: number; cancellationFee?: number | null; tollPerKm?: number }
 type RentalPackage = { vehicleTypeId: string; vehicleTypeName: string; hours: number; km: number; basePrice: number; extraHourRate: number; extraKmRate: number; nightCharge: number; commissionPercent: number; isActive: boolean }
 // extra outstation fields tacked onto PricingRow: outPerHour, rtBaseFare, rtPerKm, rtPerHour
 // (hire uses rtBaseFare / rtPerHour for its round trip too).
@@ -111,6 +111,8 @@ export default function ZonePricingPage() {
   const tabVehicles = vehicles.filter(v => (v.services || []).includes(activeTab))
   const tabPricing  = pricing.filter(p => p.service === activeTab)
   const hasRoundTrip = activeTab === 'outstation' || activeTab === 'hire_driver'
+  // Services that can carry a toll per km (lib/toll).
+  const hasToll = activeTab === 'taxi' || activeTab === 'delivery' || activeTab === 'outstation'
 
   // The round-trip rate as the rider is charged it (0 = the one-way rate).
   const roundTripSummary = (r: PricingRow) => {
@@ -315,6 +317,7 @@ export default function ZonePricingPage() {
                   <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Min Fare</th>
                   <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Commission</th>
                   {hasRoundTrip && <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Round trip</th>}
+                  {hasToll && <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Toll / km</th>}
                   <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Cancel fee</th>
                   <th className="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Edit</th>
                 </tr>
@@ -357,6 +360,7 @@ export default function ZonePricingPage() {
                         <span className="px-2 py-1 bg-green-50 text-green-700 rounded-md text-xs font-semibold">{row?.commissionPercent ?? 20}%</span>
                       </td>
                       {hasRoundTrip && <td className="px-4 py-3 text-xs text-gray-700">{row ? roundTripSummary(row) : '—'}</td>}
+                      {hasToll && <td className="px-4 py-3 text-gray-700">{row?.tollPerKm ? `₹${row.tollPerKm}` : <span className="text-gray-400">—</span>}</td>}
                       <td className="px-4 py-3 text-gray-700">
                         {row?.cancellationFee != null
                           ? rupees(row.cancellationFee)
@@ -559,6 +563,20 @@ export default function ZonePricingPage() {
                     className="w-full border border-orange-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
                   <p className="text-xs text-orange-700 mt-1">Added back when driver returns empty. e.g. 30% means ₹100 fare → ₹130 total.</p>
                 </div>
+              </div>
+            )}
+            {/* Toll per km (lib/toll): taxi, parcel, outstation */}
+            {['taxi', 'delivery', 'outstation'].includes(editRow.service) && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                <label htmlFor="p-toll" className="block text-sm font-medium text-amber-900 mb-1">Toll per km (₹) — added to the rider&apos;s bill</label>
+                <input id="p-toll" type="number" step="0.1" min="0" max="20"
+                  value={editForm.tollPerKm || 0}
+                  onChange={e => setEditForm({ ...editForm, tollPerKm: +e.target.value })}
+                  className="w-full border border-amber-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                <p className="text-xs text-amber-800 mt-1">
+                  {editRow.service === 'outstation' ? 'Charged on the whole trip (round trip: both ways).' : 'Charged on the ride distance.'}{' '}
+                  e.g. ₹1.5/km × 40 km = ₹60 toll. Riders see it in the fare and on the bill as &ldquo;Toll charges&rdquo;; no commission or GST on it — the driver gets all of it. 0 = no toll.
+                </p>
               </div>
             )}
             {/* This vehicle's own cancellation fee in this zone (lib/cancel-fee) */}

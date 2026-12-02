@@ -9,7 +9,9 @@ import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
 
-// POST { rating: 1..5, review? }   (`by` in the body is ignored)
+// POST { rating: 1..5, review?, tags? }   (`by` in the body is ignored)
+// tags: the quick suggestions picked with the stars ("Polite", "Late"…), up
+// to 8 short strings, kept as the app sent them (English).
 // The side comes from the token: a rider token rates the DRIVER, a driver
 // token rates the RIDER. Only on a completed ride, only by its own rider /
 // assigned driver, and once per side (409 ALREADY_RATED on a repeat).
@@ -24,6 +26,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (b?.rating == null || !Number.isFinite(n)) return withCors({ error: 'rating must be 1 to 5' }, 400)
     const rating = Math.min(5, Math.max(1, Math.round(n)))
     const review = typeof b?.review === 'string' ? b.review.trim().slice(0, 500) : ''
+    if (b?.tags != null && !Array.isArray(b.tags)) return withCors({ error: 'tags must be a list' }, 400)
+    const tags: string[] = []
+    for (const t of (b?.tags || []) as any[]) {
+      const v = typeof t === 'string' ? t.trim().replace(/\s+/g, ' ').slice(0, 40) : ''
+      if (v && !tags.includes(v)) tags.push(v)
+      if (tags.length === 8) break
+    }
 
     await connectDB()
     if (!mongoose.isValidObjectId(params.id)) return withCors({ error: 'Ride not found' }, 404)
@@ -38,9 +47,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     const field = byDriver ? 'riderRating' : 'driverRating'
     const reviewField = byDriver ? 'riderReview' : 'driverReview'
+    const tagsField = byDriver ? 'riderRatingTags' : 'driverRatingTags'
     const res = await Ride.updateOne(
       { _id: ride._id, status: 'completed', [field]: null },
-      { $set: { [field]: rating, [reviewField]: review } },
+      { $set: { [field]: rating, [reviewField]: review, ...(tags.length ? { [tagsField]: tags } : {}) } },
     )
     if (!res.modifiedCount) return withCors({ error: 'Already rated', code: 'ALREADY_RATED' }, 409)
 
@@ -53,7 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       ])
       if (agg[0]?.avg != null) await Driver.updateOne({ _id: ride.driverId }, { $set: { rating: +Number(agg[0].avg).toFixed(2) } })
     }
-    return withCors({ success: true, rated: byDriver ? 'rider' : 'driver', rating })
+    return withCors({ success: true, rated: byDriver ? 'rider' : 'driver', rating, tags })
   } catch (e: any) {
     return withCors({ error: e.message || 'Server error' }, 500)
   }

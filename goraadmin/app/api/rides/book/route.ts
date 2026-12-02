@@ -26,6 +26,7 @@ import { normalizePhone } from '@/lib/phone'
 import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 import { hireRates } from '@/lib/ride-extras'
+import { packageSizeLabel } from '@/lib/parcel-size-label'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -419,6 +420,12 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       }
     }
 
+    // Toll per km (lib/toll): inside the quoted price but kept apart from the
+    // fare — no commission or coupon on it, all of it to the driver. Only from
+    // a signed quote; an unsigned (old app) booking has none.
+    const autoToll = ['taxi', 'delivery', 'outstation'].includes(service) ? Math.max(0, Math.round(Number(signed?.toll) || 0)) : 0
+    if (autoToll > 0) computedFare = Math.round(computedFare - autoToll)
+
     const fare = computedFare
     // Never a ride on a non-finite / zero / negative fare, whatever the quote
     // enforcement mode (an unsigned old-app fare included). A rental may reach
@@ -437,7 +444,8 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
         commission: +((fare * commissionPercent) / 100).toFixed(2),
       }
     }
-    const totalFare = fare + tip
+    // What the rider pays as booked: fare + tip + toll per km (lib/toll).
+    const totalFare = fare + tip + autoToll
 
     // ── Coupon, every service except rental (done above): validated and
     // redeemed on the server; the fare stays full and the discount comes off
@@ -473,7 +481,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     // without it left Gora paying the driver's tip.
     let required = 0
     if (chargedAtBooking(service, paymentMode)) {
-      required = Math.max(0, Math.round(fare + tip - couponDiscount))
+      required = Math.max(0, Math.round(fare + tip - couponDiscount + autoToll))
       linked = await claimPrepayment({ _id: rideObjectId, service, paymentMode, fare, totalFare, createdAt: new Date(), maxPrepay: MAX_PREPAY }, riderId, b)
       if (!linked || linked.amount < required - 1) {
         await releaseCoupon()
@@ -483,7 +491,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
           error: linked
             ? `Your payment of ₹${linked.amount} does not cover the ₹${required} fare. It was added to your Gora wallet; please pay again.`
             : `Please pay ₹${required} to book this trip.`,
-          code: 'prepaymentRequired', amountDue: required, fare, tip, couponDiscount,
+          code: 'prepaymentRequired', amountDue: required, fare, tip, couponDiscount, autoToll,
           ...(refund ? { refunded: refund.amount, refundedTo: 'wallet', walletBalance: refund.balance } : {}),
         }, 402)
       }
@@ -545,10 +553,11 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       senderName: b.senderName, senderPhone: b.senderPhone,
       receiverName: b.receiverName, receiverPhone: b.receiverPhone,
       itemType: b.itemType, weightKg: b.weightKg || 0,
+      ...(autoToll > 0 ? { autoToll } : {}),
       parcelPhotos: Array.isArray(b.parcelPhotos) ? b.parcelPhotos : [],
       dropOtp: service === 'delivery' ? dropOtp : undefined,
       deliveryPhase: service === 'delivery' ? 'pending' : undefined,
-      packageSize: b.packageSize || '',
+      packageSize: service === 'delivery' ? await packageSizeLabel(b.packageSize) : '',
       isFragile: !!b.isFragile,
       itemValue,
       codAmount,

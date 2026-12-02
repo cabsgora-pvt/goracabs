@@ -184,6 +184,19 @@ export default function TicketsPage() {
               <span className="text-xs text-gray-500">Created {fmt(viewTicket.createdAt)}</span>
             </div>
             <Linked t={viewTicket} />
+            {Array.isArray(viewTicket.attachments) && viewTicket.attachments.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold text-gray-500 mb-1.5">Screenshots</p>
+                <div className="flex gap-2 flex-wrap">
+                  {viewTicket.attachments.map((u: string) => (
+                    <a key={u} href={u} target="_blank" rel="noreferrer" title="Open screenshot"
+                      className="block w-24 h-24 rounded-lg border border-gray-200 bg-gray-50 overflow-hidden hover:ring-2 hover:ring-blue-400">
+                      <img src={u} alt="Screenshot" className="w-full h-full object-cover" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="space-y-3 max-h-60 overflow-y-auto">
               {(viewTicket.messages || []).map((msg: any, i: number) => (
                 <div key={msg._id || i} className={`flex ${msg.sender === 'admin' ? 'justify-end' : 'justify-start'}`}>

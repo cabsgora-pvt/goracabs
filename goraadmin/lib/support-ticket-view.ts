@@ -12,5 +12,6 @@ export function ticketView(t: any) {
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
     messages: (t.messages || []).map((m: any) => ({ sender: m.sender, message: m.message, sentAt: m.sentAt })),
+    attachments: Array.isArray(t.attachments) ? t.attachments.map(String) : [],
   }
 }

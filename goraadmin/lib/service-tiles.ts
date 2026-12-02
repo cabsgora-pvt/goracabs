@@ -9,7 +9,8 @@
 export const SERVICE_TILE_KEYS = ['bike', 'auto', 'cab', 'rental', 'outstation', 'parcel', 'hire_driver', 'inquiry'] as const
 export type ServiceTileKey = typeof SERVICE_TILE_KEYS[number]
 
-export type ServiceTile = { key: ServiceTileKey; label: string; imageUrl: string; active: boolean }
+// bgColor: the tile's background ('#RRGGBB'), '' = the app's own (soft blue).
+export type ServiceTile = { key: ServiceTileKey; label: string; imageUrl: string; active: boolean; bgColor: string }
 
 export const SERVICE_TILE_LABEL_MAX = 30
 const IMAGE_URL_MAX = 500
@@ -58,7 +59,9 @@ export function cleanServiceTiles(v: unknown): { services: ServiceTile[] } | { e
     const imageUrl = String(t.imageUrl ?? '').trim()
     if (!isTileImageUrl(imageUrl)) return { error: `Image for ${key} must be an uploaded image or an https:// link` }
     if (t.active != null && typeof t.active !== 'boolean') return { error: `Show/Hide for ${key} must be true or false` }
-    out.push({ key: key as ServiceTileKey, label, imageUrl, active: t.active !== false })
+    const bgColor = String(t.bgColor ?? '').trim()
+    if (bgColor && !/^#[0-9a-fA-F]{6}$/.test(bgColor)) return { error: `Background colour for ${key} must look like #E8F0FF` }
+    out.push({ key: key as ServiceTileKey, label, imageUrl, active: t.active !== false, bgColor: bgColor.toUpperCase() })
   }
   return { services: out }
 }

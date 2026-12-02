@@ -14,6 +14,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 import { hireRates } from '@/lib/ride-extras'
+import { tollFor, tollRateOf } from '@/lib/toll'
 
 // Category / tier / admin tagline per vehicle, for the rider's vehicle list.
 function tierBits(vt: any) {
@@ -230,7 +231,10 @@ export async function POST(req: NextRequest) {
         preGst = Math.max(preGst, minFare)
         let gst = 0
         if (gstPercent > 0) { gst = Math.round((preGst * gstPercent) / 100); breakdown.gst = gst; breakdown.gstPercent = gstPercent }
-        const fare = preGst + gst
+        // Toll per km on the whole trip, after GST (no GST on tolls).
+        const toll = tollFor(p, 'outstation', totalKm)
+        if (toll > 0) { breakdown.toll = toll; breakdown.tollPerKm = tollRateOf(p, 'outstation') }
+        const fare = preGst + gst + toll
         breakdown.total = fare
         const eta = nearestByType.get(v.name)
         return {
@@ -244,13 +248,14 @@ export async function POST(req: NextRequest) {
           commissionPercent: commission,
           nightHaltCharge, emptyReturnPercent,
           kmLimitPerDay: kmLimitPerDay * days, extraKmRate, driverAllowance: driverAllowance * days, gstPercent,
-          extras, breakdown,
+          extras, breakdown, toll,
           quoteToken: signQuote({
             service: 'outstation', vehicleType: v.name, fare,
             cell: quoteCell(pickupLat, pickupLng, dropLat, dropLng),
             x: {
               tripType: isRT ? 'round_trip' : 'one_way', stops: stopsKey(stopPts), days,
               nh: breakdown.nightHalt || 0, er: breakdown.emptyReturn || 0,
+              ...(toll > 0 ? { toll } : {}),
             },
           }),
           etaMin: eta?.min ?? null,
@@ -366,6 +371,9 @@ export async function POST(req: NextRequest) {
         fare = Math.max(fare, p.minFare || 0)
         fare = Math.round(fare)
         if (surge) fare = Math.round(fare * surge.multiplier)
+        // Toll per km (never surged), inside the price the rider sees.
+        const toll = tollFor(p, service, distance)
+        fare += toll
         const eta = nearestByType.get(p.vehicleTypeName)
         const vt = vtImg.get(p.vehicleTypeName)
         return {
@@ -379,10 +387,12 @@ export async function POST(req: NextRequest) {
           perMin: p.perMin,
           commissionPercent: p.commissionPercent ?? 20,
           surgeMultiplier: surge?.multiplier ?? 1,
+          // ₹ of `fare` that is toll (0 = none) and its ₹/km rate.
+          toll, ...(toll > 0 ? { tollPerKm: tollRateOf(p, service) } : {}),
           quoteToken: signQuote({
             service, vehicleType: p.vehicleTypeName, fare,
             cell: quoteCell(pickupLat, pickupLng, dropLat, dropLng),
-            x: { stops: stopsKey(stops), weight: service === 'delivery' ? weightKey(weightKg) : 0 },
+            x: { stops: stopsKey(stops), weight: service === 'delivery' ? weightKey(weightKg) : 0, ...(toll > 0 ? { toll } : {}) },
           }),
           // null = no driver currently available of this type
           etaMin: eta?.min ?? null,

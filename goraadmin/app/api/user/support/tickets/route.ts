@@ -9,6 +9,7 @@ import { requireActiveRider, activeDenied } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
 import { ticketView, TICKET_LIMITS, TICKET_CATEGORIES } from '@/lib/support-ticket-view'
+import { cleanTicketAttachments } from '@/lib/support-attachments'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -28,8 +29,9 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST { subject, message, category?, rideId? } → 201 { success, ticket }.
-// rideId, when sent, must be one of this rider's rides.
+// POST { subject, message, category?, rideId?, attachments? } → 201 { success, ticket }.
+// rideId, when sent, must be one of this rider's rides. attachments: up to 3
+// screenshots the rider uploaded (POST /api/upload private=1 purpose=support).
 export async function POST(req: NextRequest) {
   try {
     const a = await requireActiveRider(req); if (!a.ok) return activeDenied(a)
@@ -49,6 +51,8 @@ export async function POST(req: NextRequest) {
       if (!own) return withCors({ error: 'Ride not found', code: 'BAD_RIDE' }, 404)
       rideId = b.rideId
     }
+    const att = await cleanTicketAttachments(b.attachments, { type: 'rider', id: String(a.id) })
+    if ('error' in att) return withCors({ error: att.error, code: 'BAD_ATTACHMENT' }, 400)
     const u: any = await User.findById(a.id).select('name phone').lean()
     const ticket = await SupportTicket.create({
       userId: a.id,
@@ -60,6 +64,7 @@ export async function POST(req: NextRequest) {
       status: 'open',
       priority: category === 'safety' ? 'high' : 'medium',
       messages: [{ sender: 'user', message, sentAt: new Date() }],
+      ...(att.urls.length ? { attachments: att.urls } : {}),
     })
     return withCors({ success: true, ticket: ticketView(ticket.toObject()) }, 201)
   } catch {

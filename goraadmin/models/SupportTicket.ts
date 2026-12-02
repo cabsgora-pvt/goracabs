@@ -18,6 +18,9 @@ const TicketSchema = new Schema({
   priority: { type: String, enum: ['low', 'medium', 'high'], default: 'medium' },
   status: { type: String, enum: ['open', 'in_progress', 'resolved', 'closed'], default: 'open' },
   messages: [MessageSchema],
+  // Screenshots the requester attached (their own uploads, usually private
+  // /api/files/… links; lib/support-attachments).
+  attachments: { type: [String], default: undefined },
 }, { timestamps: true })
 TicketSchema.index({ status: 1 })
 export default mongoose.models.SupportTicket || mongoose.model('SupportTicket', TicketSchema)

@@ -30,6 +30,9 @@ const PricingSchema = new Schema({
   extraKmRate:    { type: Number, default: 0 }, // ₹ per km beyond the included limit
   driverAllowance:{ type: Number, default: 0 }, // ₹ per day driver bata
   gstPercent:     { type: Number, default: 0 }, // GST % applied on fare
+  // ₹ per km of toll added to the rider's bill (lib/toll; taxi, parcel,
+  // outstation). 0 = none. No commission on it — the driver gets all of it.
+  tollPerKm: { type: Number, default: 0 },
   // Cancellation fee for this vehicle + service in this zone (lib/cancel-fee);
   // null = the service's fee (Admin → Services). Super admin only.
   cancellationFee: { type: Number, default: null },

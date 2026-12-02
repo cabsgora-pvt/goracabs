@@ -123,6 +123,7 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
     ['Night halt / empty return', (r.nightHaltCharge || r.emptyReturnCharge) && `${rupees(r.nightHaltCharge)} / ${rupees(r.emptyReturnCharge)}`],
     ['Tip', has(r.tip) && rupees(r.tip)],
     ['Total fare', has(r.totalFare) && rupees(r.totalFare), 'font-semibold'],
+    ['Toll charges (per km)', has(r.autoToll) && `${rupees(r.autoToll)} · in the rider's bill, all to the driver`],
     ['Tolls (paid to driver)', has(r.tollCharge) && `${rupees(r.tollCharge)} · ${(r.tolls || []).length} toll(s)${(r.tolls || []).some((t: any) => t.reportedAt) ? ' · reported by rider' : ''}`],
     ['Coupon', r.couponCode && `${r.couponCode} −${rupees(r.couponDiscount)}${r.couponSource ? ` (${r.couponSource})` : ''}${r.couponReleasedAt ? ' · given back' : ''}`],
     ['Coupon reimbursed to driver', has(r.couponReimbursed) && rupees(r.couponReimbursed)],
@@ -321,7 +322,7 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                 ['Phone', rider?.phone || r.riderPhone],
                 ['Wallet', rider && rupees(rider.walletBalance)],
                 ['Account', rider?.status],
-                ['Rated driver', has(r.driverRating) && `${r.driverRating}★${r.riderReview ? ` “${r.riderReview}”` : ''}`],
+                ['Rated driver', has(r.driverRating) && `${r.driverRating}★${r.driverRatingTags?.length ? ` · ${r.driverRatingTags.join(', ')}` : ''}${r.driverReview ? ` “${r.driverReview}”` : ''}`],
               ]} />
               {!rider && r.riderId && <p className="text-xs text-red-600 mt-2">Account no longer exists</p>}
             </Section>
@@ -335,7 +336,7 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                   ['Wallet', driver && rupees(driver.walletBalance)],
                   ['Online', driver && (driver.isOnline ? 'yes' : 'no')],
                   ['Last location', driver?.locationUpdatedAt && `${fmtIST(driver.locationUpdatedAt)} (${elapsed(driver.locationUpdatedAt)} ago)`],
-                  ['Rated rider', has(r.riderRating) && `${r.riderRating}★${r.driverReview ? ` “${r.driverReview}”` : ''}`],
+                  ['Rated rider', has(r.riderRating) && `${r.riderRating}★${r.riderRatingTags?.length ? ` · ${r.riderRatingTags.join(', ')}` : ''}${r.riderReview ? ` “${r.riderReview}”` : ''}`],
                 ]} />
               )}
             </Section>

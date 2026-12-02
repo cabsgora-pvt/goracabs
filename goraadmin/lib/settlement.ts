@@ -72,9 +72,10 @@ export function couponOffOf(ride: any): number {
 }
 
 export type Figures = {
-  fare: number            // full amount for records (base + tip)
+  fare: number            // full amount for records (base + tip + toll)
   baseFare: number        // commissionable amount (billable + waiting)
   tip: number
+  toll: number            // toll per km (ride.autoToll): no commission, all to the driver
   splitCollected: number
   splitCommission: number
   remainingBase: number
@@ -91,18 +92,19 @@ export function figuresFor(ride: any, commissionPercent: number): Figures {
   const billable = sf > 0 ? sf : money(ride.fare)
   const waiting = money(ride.waitingChargeTotal)
   const tip = money(ride.tip)
+  const toll = money(ride.autoToll)
   const baseFare = billable + waiting
-  const fare = baseFare + tip
+  const fare = baseFare + tip + toll
   const splitCollected = Math.min(money(ride.splitCollected), baseFare)
   const splitCommission = money(ride.splitCommission)
   const remainingBase = baseFare - splitCollected
   const commission = Math.round((remainingBase * commissionPercent) / 100)
-  const driverEarning = (remainingBase - commission) + tip
+  const driverEarning = (remainingBase - commission) + tip + toll
   const coupon = Math.min(couponOffOf(ride), Math.max(0, remainingBase))
   const prepaid = chargedAtBooking(String(ride.service || ''), String(ride.paymentMode || ''))
     ? money(ride.prepaidAmount) : 0
-  const amountDue = Math.max(0, Math.round(remainingBase + tip - coupon - prepaid))
-  return { fare, baseFare, tip, splitCollected, splitCommission, remainingBase, commission, driverEarning, coupon, prepaid, amountDue }
+  const amountDue = Math.max(0, Math.round(remainingBase + tip + toll - coupon - prepaid))
+  return { fare, baseFare, tip, toll, splitCollected, splitCommission, remainingBase, commission, driverEarning, coupon, prepaid, amountDue }
 }
 
 /** What the rider owes on this ride (commission-independent). */

@@ -21,7 +21,7 @@ const FEED_SCAN_LIMIT = 60
 const FEED_MAX = 20
 const FEED_FIELDS = [
   'riderId', 'riderName', 'bookingFor', 'passengerName', 'pickupAddress', 'dropAddress', 'pickupLat', 'pickupLng', 'dropLat', 'dropLng',
-  'fare', 'tip', 'totalFare', 'distance', 'duration', 'vehicleType', 'paymentMode',
+  'fare', 'tip', 'totalFare', 'autoToll', 'distance', 'duration', 'vehicleType', 'paymentMode',
   'createdAt', 'stops', 'service', 'tripType', 'cityFrom', 'cityTo', 'departureAt', 'returnAt', 'scheduledAt',
   'numPassengers', 'packageHours', 'packageKm', 'hireTotalHours', 'transmission', 'hireStartAt', 'hireEndAt',
   'senderName', 'receiverName', 'itemType', 'weightKg', 'packageSize', 'isFragile', 'codAmount', 'parcelPhotos',

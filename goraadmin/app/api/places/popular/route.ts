@@ -5,7 +5,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
 import { rateLimitAsync } from '@/lib/rate-limit'
 import PopularPlacesCache from '@/models/PopularPlacesCache'
-import { POPULAR, cellOf, distanceKm, fetchPopular, isMallLike } from '@/lib/popular-places'
+import { POPULAR, cellOf, distanceKm, fetchPopular, isMallLike, displayName } from '@/lib/popular-places'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
 
     const out = places
       .filter((p: any) => !isMallLike(p))
-      .map((p: any) => ({ ...p, distanceKm: Math.round(distanceKm(lat, lng, p.lat, p.lng) * 10) / 10 }))
+      .map((p: any) => ({ ...p, name: displayName(p), distanceKm: Math.round(distanceKm(lat, lng, p.lat, p.lng) * 10) / 10 }))
       // The cell is ~11 km wide, so allow its reach plus that.
       .filter((p: any) => p.distanceKm <= reachKm + 15)
       .sort((a: any, b: any) => a.distanceKm - b.distanceKm)

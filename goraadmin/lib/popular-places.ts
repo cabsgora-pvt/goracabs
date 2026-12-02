@@ -264,3 +264,19 @@ async function fetchPopularLegacy(cellLat: number, cellLng: number, key: string,
   }
   return { places: out.slice(0, POPULAR.MAX), status }
 }
+
+/**
+ * The name a rider should see: Google names some stations by the town alone
+ * ("Jodhpur", "Jalori Gate"), which reads like a city, not a place to go.
+ * Stations, bus stands and airports get their kind added when the name does
+ * not already say it ("Jodhpur Railway Station"); everything else is as is.
+ */
+export function displayName(p: { name?: any; type?: any }): string {
+  const name = String(p?.name ?? '').trim()
+  if (!name) return name
+  const type = String(p?.type ?? '')
+  if (type === 'train_station' && !/\b(station|junction|jn\.?|railway|rly|halt|terminus|cantt)\b/i.test(name)) return `${name} Railway Station`
+  if (type === 'bus_station' && !/\b(bus|stand|depot|station|terminal|adda)\b/i.test(name)) return `${name} Bus Stand`
+  if (type === 'airport' && !/\b(airport|air ?port|aerodrome)\b/i.test(name)) return `${name} Airport`
+  return name
+}

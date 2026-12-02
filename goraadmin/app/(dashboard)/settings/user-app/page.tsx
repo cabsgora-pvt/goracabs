@@ -1,10 +1,11 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_SERVICE_TILES, SERVICE_TILE_LABEL_MAX, isTileImageUrl } from '@/lib/service-tiles'
+import { DEFAULT_PARCEL_SIZES, PARCEL_SIZE_LIMITS } from '@/lib/parcel-sizes'
 
 type Cfg = any
 // 'Places' and 'Why Choose Us' were removed: nothing in the app reads them.
-const TABS = ['Banners', 'Offers', 'Coupons', 'FAQs', 'Home Service Tiles', 'Support', 'Referral', 'App Version'] as const
+const TABS = ['Banners', 'Offers', 'Coupons', 'FAQs', 'Home Service Tiles', 'Parcel Sizes', 'Support', 'Referral', 'App Version'] as const
 
 export default function UserAppSettings() {
   const [cfg, setCfg] = useState<Cfg | null>(null)
@@ -140,6 +141,11 @@ export default function UserAppSettings() {
         <HomeServiceTiles value={arr('services')} onChange={v => setCfg({ ...cfg, services: v })} />
       )}
 
+      {/* PARCEL SIZES */}
+      {tab === 'Parcel Sizes' && (
+        <ParcelSizes value={cfg.parcel?.sizes} onChange={sizes => setCfg({ ...cfg, parcel: { ...(cfg.parcel || {}), sizes } })} />
+      )}
+
       {/* SUPPORT */}
       {tab === 'Support' && (
         <div className="bg-white border rounded-xl p-4 space-y-3 max-w-md">
@@ -204,16 +210,18 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 // The 8 tiles on the rider app's home grid. A tile left at its default (no
 // label, no image, shown) keeps the app's bundled label / artwork; when every
 // tile is at its default the list is saved empty and the app uses its own.
-type Tile = { key: string; label: string; imageUrl: string; active: boolean }
-const blankTile = (key: string): Tile => ({ key, label: '', imageUrl: '', active: true })
-const isDefaultTile = (t: Tile) => !t.label && !t.imageUrl && t.active !== false
+type Tile = { key: string; label: string; imageUrl: string; active: boolean; bgColor: string }
+const blankTile = (key: string): Tile => ({ key, label: '', imageUrl: '', active: true, bgColor: '' })
+const isDefaultTile = (t: Tile) => !t.label && !t.imageUrl && t.active !== false && !t.bgColor
+// The app's own tile background (AppTheme.blueSoft) when none is set.
+const TILE_BLUE = '#EAF0FF'
 
 function HomeServiceTiles({ value, onChange }: { value: any[]; onChange: (v: Tile[]) => void }) {
   const [uploading, setUploading] = useState<string | null>(null)
   const [err, setErr] = useState('')
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({})
   const stored = new Map<string, Tile>((value || []).filter(t => t && t.key).map((t: any) => [t.key, {
-    key: t.key, label: t.label || '', imageUrl: t.imageUrl || '', active: t.active !== false,
+    key: t.key, label: t.label || '', imageUrl: t.imageUrl || '', active: t.active !== false, bgColor: t.bgColor || '',
   }]))
   const tiles: Tile[] = DEFAULT_SERVICE_TILES.map(d => stored.get(d.key) || blankTile(d.key))
   const commit = (next: Tile[]) => onChange(next.every(isDefaultTile) ? [] : next)
@@ -252,7 +260,8 @@ function HomeServiceTiles({ value, onChange }: { value: any[]; onChange: (v: Til
           return (
             <div key={t.key} data-tile={t.key} className={`bg-white border rounded-xl p-3 space-y-2 ${hidden ? 'opacity-60' : ''}`}>
               <div className="flex items-center gap-3">
-                <div className="w-20 h-16 rounded-lg bg-gray-100 flex items-center justify-center overflow-hidden flex-shrink-0">
+                <div className="w-20 h-16 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0 p-1"
+                  style={{ background: t.bgColor || TILE_BLUE }}>
                   {img
                     ? <img src={img} alt={`${d.label} tile`} className="max-w-full max-h-full object-contain" />
                     : <span className="text-[10px] text-gray-400 text-center px-1">App icon</span>}
@@ -277,6 +286,14 @@ function HomeServiceTiles({ value, onChange }: { value: any[]; onChange: (v: Til
                 <label className="text-xs flex items-center gap-1">
                   <input type="checkbox" checked={!hidden} onChange={e => update(t.key, { active: e.target.checked })} /> Show
                 </label>
+                <label className="text-xs flex items-center gap-1" title="Tile background colour">
+                  <input type="color" className="w-7 h-6 border border-gray-300 rounded cursor-pointer" aria-label={`${d.label} background colour`}
+                    value={t.bgColor || TILE_BLUE} onChange={e => update(t.key, { bgColor: e.target.value.toUpperCase() })} />
+                  Background
+                </label>
+                {t.bgColor && (
+                  <button type="button" onClick={() => update(t.key, { bgColor: '' })} className="text-[11px] text-gray-500 underline">app blue</button>
+                )}
                 <button type="button" onClick={() => update(t.key, blankTile(t.key))} disabled={isDefaultTile(t)}
                   className="ml-auto text-xs font-semibold text-red-500 disabled:opacity-30">Reset to default</button>
               </div>
@@ -284,7 +301,54 @@ function HomeServiceTiles({ value, onChange }: { value: any[]; onChange: (v: Til
           )
         })}
       </div>
-      <p className="text-[11px] text-gray-400">PNG / WebP with a transparent background looks best (about 368×300 px).</p>
+      <p className="text-[11px] text-gray-400">PNG / WebP with a transparent background looks best (about 368×300 px). Every tile has the app&apos;s soft blue background unless you pick a colour.</p>
+    </div>
+  )
+}
+
+// ── Parcel sizes ────────────────────────────────────────────────────────────
+// The sizes a rider picks when sending a parcel; each is a weight limit, and
+// the parcel is priced at that weight (the zone's per-kg delivery rate).
+type PSize = { label: string; maxKg: number | ''; note: string }
+
+function ParcelSizes({ value, onChange }: { value: any; onChange: (v: PSize[]) => void }) {
+  const sizes: PSize[] = (Array.isArray(value) && value.length ? value : DEFAULT_PARCEL_SIZES)
+    .map((s: any) => ({ label: s.label || '', maxKg: s.maxKg ?? '', note: s.note || '' }))
+  const set = (i: number, patch: Partial<PSize>) => onChange(sizes.map((s, x) => (x === i ? { ...s, ...patch } : s)))
+  const inp = 'w-full border border-gray-300 rounded px-2 py-1.5 text-sm'
+  const L = PARCEL_SIZE_LIMITS
+  return (
+    <div className="space-y-3 max-w-2xl">
+      <p className="text-xs text-gray-500">
+        The sizes riders choose from when they send a parcel, lightest first. Each size is a weight limit — the parcel is
+        priced at that weight with the zone&apos;s per-kg delivery rate (Zones → Pricing → Delivery). {L.min}–{L.max} sizes,
+        whole kg from {L.minKg} to {L.maxKg}. Click <b>Save All</b> to publish.
+      </p>
+      {sizes.map((s, i) => (
+        <div key={i} className="bg-white border rounded-xl p-3 grid grid-cols-12 gap-2 items-end" data-parcel-size={i}>
+          <div className="col-span-4"><Field label="Name">
+            <input className={inp} maxLength={L.label} placeholder="Small" title="Size name" value={s.label} onChange={e => set(i, { label: e.target.value })} />
+          </Field></div>
+          <div className="col-span-2"><Field label="Up to (kg)">
+            <input className={inp} type="number" min={L.minKg} max={L.maxKg} step={1} title="Weight limit in kg" value={s.maxKg}
+              onChange={e => set(i, { maxKg: e.target.value === '' ? '' : +e.target.value })} />
+          </Field></div>
+          <div className="col-span-5"><Field label="Note (optional)">
+            <input className={inp} maxLength={L.note} placeholder="Documents, keys, phone" title="Size note" value={s.note} onChange={e => set(i, { note: e.target.value })} />
+          </Field></div>
+          <div className="col-span-1 flex justify-end">
+            <button type="button" disabled={sizes.length <= L.min} onClick={() => onChange(sizes.filter((_, x) => x !== i))}
+              className="text-red-500 text-xs font-bold disabled:opacity-30" title="Remove size">✕</button>
+          </div>
+        </div>
+      ))}
+      <div className="flex gap-2">
+        <button type="button" disabled={sizes.length >= L.max}
+          onClick={() => onChange([...sizes, { label: '', maxKg: '', note: '' }])}
+          className="text-sm font-semibold text-[#405189] border border-dashed border-[#405189] rounded-lg px-4 py-2 hover:bg-[#405189]/5 disabled:opacity-40">+ Add size</button>
+        <button type="button" onClick={() => onChange(DEFAULT_PARCEL_SIZES.map(s => ({ label: s.label, maxKg: s.maxKg, note: s.note })))}
+          className="text-xs font-semibold text-gray-500 underline">Reset to Small 5 kg / Medium 10 kg</button>
+      </div>
     </div>
   )
 }

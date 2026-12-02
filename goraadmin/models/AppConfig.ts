@@ -38,6 +38,12 @@ const WhyUsSchema = new Schema({ icon: String, title: String, desc: String }, { 
 // list = the app keeps its bundled tiles; imageUrl '' = the bundled image.
 const ServiceTileSchema = new Schema({
   key: String, label: String, imageUrl: String, active: { type: Boolean, default: true },
+  bgColor: { type: String, default: '' },   // '#RRGGBB'; '' = the app's soft blue
+}, { _id: false })
+
+// A parcel size the rider picks (lib/parcel-sizes: defaults, validation).
+const ParcelSizeSchema = new Schema({
+  key: String, label: String, maxKg: Number, note: String,
 }, { _id: false })
 
 const AppConfigSchema = new Schema({
@@ -49,6 +55,10 @@ const AppConfigSchema = new Schema({
   faqs: { type: [FaqSchema], default: [] },
   whyChooseUs: { type: [WhyUsSchema], default: [] },
   services: { type: [ServiceTileSchema], default: [] },
+  // Parcel package sizes; empty = DEFAULT_PARCEL_SIZES (GET always serves a list).
+  parcel: {
+    sizes: { type: [ParcelSizeSchema], default: [] },
+  },
   support: {
     phone: { type: String, default: '' },
     email: { type: String, default: '' },

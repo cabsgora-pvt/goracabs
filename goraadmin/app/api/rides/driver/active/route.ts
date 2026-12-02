@@ -91,6 +91,8 @@ export async function GET(req: NextRequest) {
         place: t.place || '', reported: !!t.reportedAt,
       })),
       tollCharge: r.tollCharge || 0,
+      // Toll per km set by the admin (lib/toll): on the rider's bill, all of it the driver's.
+      autoToll: r.autoToll || 0,
       // Additive (driver app v1.8): the rider block on the trip screen.
       riderRating: u?.rating ?? null,
       riderProfilePicUrl: u?.profilePicUrl || '',

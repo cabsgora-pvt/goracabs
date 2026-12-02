@@ -68,6 +68,10 @@ const RideSchema = new Schema({
   },
   // Sum of `tolls`, maintained with it in the same atomic update.
   tollCharge: { type: Number, default: 0 },
+  // Toll per km set by the admin (lib/toll): fixed at booking from the signed
+  // quote, NOT part of `fare` (no commission / coupon on it), added to what the
+  // rider pays and all of it to the driver (lib/settlement).
+  autoToll: { type: Number, default: 0 },
   // Night halt confirmed by both parties (one boolean stamps once user/driver confirms)
   nightHaltConfirmed: { type: Boolean, default: false },
   nightHaltConfirmedAt: Date,
@@ -134,7 +138,8 @@ const RideSchema = new Schema({
   deliveryDistance: { type: Number, default: 0 },   // km driven during delivery
   deliveryLastLat: Number, deliveryLastLng: Number,
   failReason: String,
-  packageSize: { type: String, enum: ['S', 'M', 'L', ''], default: '' },
+  // The size the rider picked, by name ("Small"); old apps sent S / M / L.
+  packageSize: { type: String, default: '', maxlength: 30 },
   isFragile: { type: Boolean, default: false },
   itemValue: { type: Number, default: 0 },     // declared value (for insurance reference)
   codAmount: { type: Number, default: 0 },     // cash-on-delivery the receiver owes the SENDER
@@ -228,6 +233,8 @@ const RideSchema = new Schema({
     commission: Number,
   },
   paymentMode: { type: String, enum: ['cash', 'wallet', 'online'], default: 'cash' },
+  // When the rider last switched the payment method (/rides/{id}/payment-mode).
+  paymentModeChangedAt: Date,
   paymentStatus: { type: String, enum: ['pending', 'paid'], default: 'pending' },
   scheduledAt: Date,
   acceptedAt: Date,
@@ -293,6 +300,10 @@ const RideSchema = new Schema({
   riderRating: Number,
   riderReview: String,
   driverReview: String,
+  // Quick tags picked with the stars (/rides/{id}/rate): about the driver
+  // (from the rider) and about the rider (from the driver).
+  driverRatingTags: { type: [String], default: undefined },
+  riderRatingTags: { type: [String], default: undefined },
   rejectedBy: [String],
   // ── Offer-based dispatch (Rapido-style) ──
   // Instead of listing a pending ride to every matching driver at once, it is

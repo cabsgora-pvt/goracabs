@@ -7,6 +7,15 @@ import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdminBody } from '@/lib/admin-audit'
 import { requireAdmin } from '@/lib/auth'
 import { cleanRowCancelFee } from '@/lib/cancel-fee'
+import { MAX_TOLL_PER_KM } from '@/lib/toll'
+
+/** A row's toll rate as saved: ₹0–20 per km, up to 2 decimals; blank = 0. */
+function cleanTollPerKm(v: any): { value: number } | { error: string } {
+  if (v === null || v === undefined || v === '') return { value: 0 }
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 0 || n > MAX_TOLL_PER_KM) return { error: `Toll per km must be ₹0–₹${MAX_TOLL_PER_KM}` }
+  return { value: Math.round(n * 100) / 100 }
+}
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -40,6 +49,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if ('error' in fee) return NextResponse.json({ error: fee.error }, { status: 400 })
       fields.cancellationFee = fee.value
     }
+    if ('tollPerKm' in fields) {
+      const t = cleanTollPerKm(fields.tollPerKm)
+      if ('error' in t) return NextResponse.json({ error: t.error }, { status: 400 })
+      fields.tollPerKm = t.value
+    }
     if (existingIdx >= 0) {
       const stored = zone.pricing[existingIdx].toObject()
       zone.pricing[existingIdx] = { ...stored, ...fields, adminRef: keptAdminRef(stored, fields, PRICING_FIELDS) }
@@ -68,6 +82,9 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         const fee = cleanRowCancelFee(p?.cancellationFee)
         if ('error' in fee) return NextResponse.json({ error: `${p?.vehicleTypeName || 'A vehicle'}: ${fee.error}` }, { status: 400 })
         if (p) p.cancellationFee = fee.value
+        const t = cleanTollPerKm(p?.tollPerKm)
+        if ('error' in t) return NextResponse.json({ error: `${p?.vehicleTypeName || 'A vehicle'}: ${t.error}` }, { status: 400 })
+        if (p) p.tollPerKm = t.value
       }
     }
     const rows = Array.isArray(pricing)
