@@ -105,7 +105,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         // Only the server saying the session is gone ends it. Anything else —
         // a 5xx, a proxy's HTML page, a captive portal — is a network problem.
         final error = res['error']?.toString();
-        if (driverData == null && error != null &&
+        // A 401 (SESSION_REVOKED — signed in on another phone — among them)
+        // or a blocked / deleted account is not "offline": the session is
+        // over, and the API's session hook takes the driver to login.
+        final status = res['_status'];
+        final ended = status is int && sessionEndReason(status, res) != null;
+        if (driverData == null && error != null && !ended &&
             error != 'Unauthorized' && error != 'Driver not found') {
           emit(AuthOfflineState());
           return;

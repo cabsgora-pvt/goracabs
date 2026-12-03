@@ -104,7 +104,15 @@ class DocData {
 class DocumentDetailPage extends StatefulWidget {
   final DocSpec spec;
   final DocData initial;
-  const DocumentDetailPage({super.key, required this.spec, required this.initial});
+  /// The "Step 4 of 4" header. Off when a document is added outside
+  /// registration (My vehicles → Add vehicle).
+  final bool showSteps;
+  const DocumentDetailPage({super.key, required this.spec, required this.initial, this.showSteps = true});
+
+  /// Tests: stands in for the camera / gallery (widget tests have no
+  /// image_picker plugin). Null in the app.
+  @visibleForTesting
+  static Future<XFile?> Function(ImageSource source)? pickOverride;
   @override
   State<DocumentDetailPage> createState() => _DocumentDetailPageState();
 }
@@ -157,8 +165,11 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     // gallery is still offered for a photo already taken.
     final source = await pickPhotoSource(context);
     if (source == null || !mounted) return;
-    final file = await ImagePicker().pickImage(source: source, imageQuality: 70,
-        maxWidth: DriverApiService.maxImageSide, maxHeight: DriverApiService.maxImageSide);
+    final override = DocumentDetailPage.pickOverride;
+    final file = override != null
+        ? await override(source)
+        : await ImagePicker().pickImage(source: source, imageQuality: 70,
+            maxWidth: DriverApiService.maxImageSide, maxHeight: DriverApiService.maxImageSide);
     if (file == null) return;
     setState(() => front ? _frontBusy = true : _backBusy = true);
     try {
@@ -252,6 +263,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     return RegStepScaffold(
       step: CapRegSteps.documents,
       stepLabel: 'Documents'.tr,
+      showSteps: widget.showSteps,
       title: s.name.tr,
       subtitle: 'Add the details and a clear photo of this document.'.tr,
       bottom: RegCta(label: 'Save'.tr, trailing: Icons.check_rounded, onPressed: _save),

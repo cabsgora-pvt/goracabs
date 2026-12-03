@@ -21,7 +21,9 @@ String? sessionEndReason(int status, Map<String, dynamic>? body) {
   final code = (body?['code'] ?? '').toString();
   if (status == 401) {
     if (code == 'ACCOUNT_DELETED' || body?['accountDeleted'] == true) return accountDeletedText;
-    if (code == 'SESSION_REVOKED') return 'Your session has ended. Please sign in again.';
+    // One phone per account: signing in on another phone (or "Log out from
+    // all devices") ends this session.
+    if (code == 'SESSION_REVOKED') return sessionRevokedText;
     return sessionExpiredText;
   }
   if (status == 403) {
@@ -31,6 +33,7 @@ String? sessionEndReason(int status, Map<String, dynamic>? body) {
   return null;
 }
 
+const sessionRevokedText = 'You signed in on another phone. Please sign in again.';
 const accountBlockedText = 'Your account is blocked. Please contact support.';
 const accountDeletedText = 'This account has been deleted.';
 
@@ -281,6 +284,16 @@ class DriverApiService {
   static Future<Map<String, dynamic>> saveVehicle(Map<String, dynamic> data) =>
       post('/auth/driver/register/vehicle', data, auth: true);
 
+  /// Registration's vehicle step for a driver WITHOUT a vehicle (Hire a
+  /// Driver — they drive customers' own cars): {driverOnly: true}. Answered
+  /// like the vehicle step (registrationStep 'documents').
+  static Future<Map<String, dynamic>> saveDriverOnly() =>
+      post('/auth/driver/register/vehicle', {'driverOnly': true}, auth: true);
+
+  /// "Log out from all devices": ends every session of this driver, this one
+  /// included. 200 {success: true}.
+  static Future<Map<String, dynamic>> logoutAll() => post('/auth/driver/logout-all', {}, auth: true);
+
   /// With [finish] (registration's last step) the server also checks the
   /// required documents and submits the application: registrationStep
   /// 'submitted', status 'pending'. A missing one is a 400
@@ -320,7 +333,10 @@ class DriverApiService {
   // Admin-defined registration documents: { documents: [{key,name,category,description,needsNumber,numberLabel,
   // frontLabel,backLabel,needsBack,needsExpiry,required,vehicleTypes,...}] }. With [vehicleType] the server
   // returns only the documents for that vehicle type.
-  static Future<Map<String, dynamic>> getDocumentTypes({String? vehicleType}) {
+  // With [driverOnly] (Hire a Driver: no vehicle of their own) only the
+  // driver's own documents: GET /document-types?driverOnly=1.
+  static Future<Map<String, dynamic>> getDocumentTypes({String? vehicleType, bool driverOnly = false}) {
+    if (driverOnly) return get('/document-types?driverOnly=1');
     final t = (vehicleType ?? '').trim();
     return get(t.isEmpty ? '/document-types' : '/document-types?vehicleType=${Uri.encodeQueryComponent(t)}');
   }
@@ -518,8 +534,40 @@ class DriverApiService {
 
   // ── Support tickets ───────────────────────────────────────
   static Future<Map<String, dynamic>> getSupportTickets() => get('/auth/driver/support/tickets');
-  static Future<Map<String, dynamic>> createSupportTicket(String subject, String message, {String category = 'general'}) =>
-      post('/auth/driver/support/tickets', {'subject': subject, 'message': message, 'category': category}, auth: true);
+  // [attachments]: up to 3 screenshot links from [uploadSupportScreenshot]
+  // (/api/files/<name>, as the upload answered); a ticket and its detail
+  // carry them back as `attachments: [url]` (none on an older ticket).
+  static Future<Map<String, dynamic>> createSupportTicket(String subject, String message,
+          {String category = 'general', List<String> attachments = const []}) =>
+      post('/auth/driver/support/tickets', {
+        'subject': subject, 'message': message, 'category': category,
+        if (attachments.isNotEmpty) 'attachments': attachments.take(3).toList(),
+      }, auth: true);
+
+  /// Uploads a support-ticket screenshot as a PRIVATE file (only this driver
+  /// and Gora's admins can open it, with the Bearer token): POST /upload,
+  /// multipart `file` + `private`=1 + `purpose`=support. `{url}` — the
+  /// server's own link (/api/files/<name>), which is what a ticket's
+  /// `attachments` takes — on success; else {error, httpStatus} in the
+  /// server's words (413 too large, 429 too many uploads …), or
+  /// {offline: true} when no answer came. Never throws.
+  static Future<Map<String, dynamic>> uploadSupportScreenshot(List<int> bytes, {String filename = 'screenshot.jpg'}) async {
+    try {
+      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/upload'));
+      final token = await getToken();
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.fields['private'] = '1';
+      request.fields['purpose'] = 'support';
+      request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+      final res = await http.Response.fromStream(await request.send().timeout(uploadTimeout)).timeout(uploadTimeout);
+      final out = _decode(res, sentToken: token);
+      final url = out['url'];
+      if (res.statusCode < 400 && url is String && url.isNotEmpty) return {'url': url};
+      return {'error': out['error'], 'httpStatus': res.statusCode};
+    } catch (_) {
+      return {'offline': true};
+    }
+  }
   static Future<Map<String, dynamic>> getSupportTicket(String id) => get('/auth/driver/support/tickets/$id');
   static Future<Map<String, dynamic>> replySupportTicket(String id, String message) =>
       post('/auth/driver/support/tickets/$id', {'message': message}, auth: true);
@@ -546,10 +594,44 @@ class DriverApiService {
   static Future<Map<String, dynamic>> saveUpiId(String upiId) =>
       put('/auth/driver/banks', {'upiId': upiId});
 
+  /// Saves the UPI QR withdrawals can be paid to (the server's own url from
+  /// [uploadUpiQr]); '' removes it. GET /auth/driver/banks then returns it as
+  /// `upiQrUrl` (absent on older servers).
+  static Future<Map<String, dynamic>> saveUpiQr(String url) =>
+      put('/auth/driver/banks', {'upiQrUrl': url});
+
+  /// Uploads a UPI QR photo as a PRIVATE file (multipart `file` with the
+  /// fields private='1', purpose='upi_qr') → the server's url as it gave it
+  /// (/api/files/…), or null with [lastUploadError] set. Never throws.
+  static Future<String?> uploadUpiQr(Uint8List bytes, String filename) async {
+    lastUploadError = null;
+    try {
+      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/upload'));
+      final token = await getToken();
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.fields['private'] = '1';
+      request.fields['purpose'] = 'upi_qr';
+      request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+      final res = await http.Response.fromStream(await request.send().timeout(uploadTimeout)).timeout(uploadTimeout);
+      final data = _decode(res, sentToken: token);
+      final url = data['url'];
+      if (url is String && url.isNotEmpty) return url;
+      lastUploadError = (data['error'] ?? 'Upload failed'.tr).toString();
+      return null;
+    } on TimeoutException {
+      lastUploadError = 'Upload timed out — check your connection and try again.'.tr;
+      return null;
+    } catch (_) {
+      lastUploadError = 'Upload failed — check your connection and try again.'.tr;
+      return null;
+    }
+  }
+
   /// {amount, accountId?}: the payout account is one of the driver's saved
   /// accounts (the server never takes bank details from here). 400
   /// bankAccountRequired / bankAccountNotFound, 403 notApproved / accountHold,
-  /// 409 one already pending.
+  /// 409 one already pending. {amount, method: 'upi_qr'}: paid to the saved
+  /// UPI QR (400 upiQrRequired when none is saved).
   static Future<Map<String, dynamic>> requestWithdrawal(Map<String, dynamic> data) =>
       post('/auth/driver/withdraw', data, auth: true);
 

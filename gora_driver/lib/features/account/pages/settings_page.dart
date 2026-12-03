@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../config/app_version.dart';
+import '../../../core/constants/app_colors.dart';
 import '../../../l10n/l10n.dart';
+import '../../../providers/driver_provider.dart';
 import '../../../providers/theme_provider.dart';
+import '../../../services/driver_api_service.dart' show sessionEndReason;
+import '../../../services/session.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../onboarding/language_pick_page.dart';
 import '../../vehicles/my_vehicles_page.dart';
@@ -17,6 +21,11 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>();
+    // Hire a Driver: no vehicle of their own, so no "My vehicles".
+    var driverOnly = false;
+    try {
+      driverOnly = context.watch<DriverProvider>().driverOnly;
+    } catch (_) {} // no profile provider above (a test)
     // Rebuilt on a language change made from here.
     return ListenableBuilder(
       listenable: L10n.instance,
@@ -51,15 +60,25 @@ class SettingsPage extends StatelessWidget {
               ),
             ]),
 
-            CapMenuGroup(title: 'Vehicle'.tr, children: [
-              CapMenuRow(
-                key: const ValueKey('settings-vehicles'),
-                icon: Icons.directions_car_outlined,
-                label: 'My vehicles'.tr,
-                sub: 'Add a vehicle or choose the one you drive'.tr,
-                onTap: () => Navigator.pushNamed(context, MyVehiclesPage.route),
-              ),
-            ]),
+            if (driverOnly)
+              CapMenuGroup(title: 'Your service'.tr, children: [
+                CapMenuRow(
+                  key: const ValueKey('settings-driver-only'),
+                  icon: Icons.person_pin_rounded,
+                  label: 'Hire a Driver'.tr,
+                  sub: "You drive customers' own cars".tr,
+                ),
+              ])
+            else
+              CapMenuGroup(title: 'Vehicle'.tr, children: [
+                CapMenuRow(
+                  key: const ValueKey('settings-vehicles'),
+                  icon: Icons.directions_car_outlined,
+                  label: 'My vehicles'.tr,
+                  sub: 'Add a vehicle or choose the one you drive'.tr,
+                  onTap: () => Navigator.pushNamed(context, MyVehiclesPage.route),
+                ),
+              ]),
 
             CapSectionTitle('Navigation'.tr, padding: const EdgeInsets.fromLTRB(4, 18, 4, 8)),
             const VoiceSettingsCard(),
@@ -71,6 +90,7 @@ class SettingsPage extends StatelessWidget {
             ]),
 
             CapMenuGroup(title: 'Account'.tr, children: [
+              const LogoutAllDevicesRow(),
               CapMenuRow(
                 icon: Icons.person_remove_outlined,
                 label: 'Delete account'.tr,
@@ -89,6 +109,78 @@ class SettingsPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Log out from all devices": one account signs in on one phone at a time,
+/// and this ends every session — the other phones' and this one's. It
+/// confirms first; on the server's {success: true} this phone signs out like
+/// Logout (online service stopped, session cleared, login screen). A refusal
+/// or no connection leaves the driver signed in, with the reason.
+class LogoutAllDevicesRow extends StatefulWidget {
+  const LogoutAllDevicesRow({super.key});
+
+  @override
+  State<LogoutAllDevicesRow> createState() => _LogoutAllDevicesRowState();
+}
+
+class _LogoutAllDevicesRowState extends State<LogoutAllDevicesRow> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    if (_busy) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('logout-all-dialog'),
+        icon: const Icon(Icons.devices_other_rounded, color: AppColors.red, size: 32),
+        title: Text('Log out from all devices?'.tr),
+        content: Text(
+            'You will be signed out on every phone, this one too. You can sign in again with your mobile number.'.tr),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
+          TextButton(
+            key: const ValueKey('logout-all-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.red),
+            child: Text('Log out'.tr),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    String? error;
+    try {
+      final res = await Session.logoutAll(context: context);
+      final status = res['_status'];
+      // This session had already ended (signed in on another phone): the
+      // phone is being signed out with that reason — no second message.
+      final ended = status is int && sessionEndReason(status, res) != null;
+      if (!ended && res['success'] != true) {
+        final e = (res['error'] ?? '').toString().trim();
+        error = e.isNotEmpty ? e : 'Could not log out from all devices. Please try again.'.tr;
+      }
+    } catch (_) {
+      error = 'Could not log out from all devices. Check your internet and try again.'.tr;
+    }
+    if (mounted) setState(() => _busy = false);
+    if (error != null) {
+      messenger.showSnackBar(SnackBar(content: Text(error), backgroundColor: AppColors.red));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CapMenuRow(
+        key: const ValueKey('settings-logout-all'),
+        icon: Icons.devices_other_rounded,
+        label: 'Log out from all devices'.tr,
+        sub: 'Sign out on every phone, this one too'.tr,
+        trailing: _busy
+            ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Cap.accent))
+            : null,
+        onTap: _busy ? null : _run,
+      );
 }
 
 /// One Appearance choice: Light, Dark or Same as phone, with a radio mark.

@@ -121,12 +121,16 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 16),
 
           // Vehicle info
-          _SectionLabel('VEHICLE'.tr),
-          _InfoCard(items: [
-            _Item(Icons.directions_car, 'Vehicle'.tr, dp.vehicleModel.isNotEmpty ? dp.vehicleModel : '—'),
-            _Item(Icons.pin, 'Plate Number'.tr, dp.vehicleNumber.isNotEmpty ? dp.vehicleNumber : '—'),
-            _Item(Icons.category, 'Vehicle type'.tr, dp.vehicleType.isNotEmpty ? dp.vehicleType : '—'),
-          ]),
+          // Hire a Driver (no vehicle of their own): their service, not
+          // empty vehicle rows.
+          _SectionLabel(dp.driverOnly ? 'SERVICE'.tr : 'VEHICLE'.tr),
+          _InfoCard(items: dp.driverOnly
+              ? [_Item(Icons.person_pin, 'Service'.tr, 'Hire a Driver'.tr)]
+              : [
+                  _Item(Icons.directions_car, 'Vehicle'.tr, dp.vehicleModel.isNotEmpty ? dp.vehicleModel : '—'),
+                  _Item(Icons.pin, 'Plate Number'.tr, dp.vehicleNumber.isNotEmpty ? dp.vehicleNumber : '—'),
+                  _Item(Icons.category, 'Vehicle type'.tr, dp.vehicleType.isNotEmpty ? dp.vehicleType : '—'),
+                ]),
           const SizedBox(height: 16),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(Icons.info_outline_rounded, size: 16, color: AppColors.textGrey),

@@ -7,6 +7,7 @@ import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/ride_alert_service.dart';
 import '../../../l10n/l10n.dart';
+import '../../wallet/online_gate.dart';
 
 abstract class HomeEvent extends Equatable {
   @override List<Object?> get props => [];
@@ -67,6 +68,18 @@ class GoOnlineFailedState extends HomeState {
   final String? code;
   GoOnlineFailedState(this.message, {this.seq = 0, this.code});
   @override List<Object?> get props => [message, seq, code];
+}
+
+/// Going online was refused by an admin rule (409 LOW_WALLET: the wallet is
+/// below the minimum for the driver's services; 409 PASS_REQUIRED: only
+/// Captain Pass drivers may go online). The screen shows a sheet with the
+/// way out — add balance, or get a pass. The driver stays offline.
+class OnlineGateRefusedState extends HomeState {
+  final OnlineGate gate;
+  /// Bumped per refusal, so tapping GO again shows the sheet again.
+  final int seq;
+  OnlineGateRefusedState(this.gate, {this.seq = 0});
+  @override List<Object?> get props => [gate, seq];
 }
 
 /// Why going online failed, for the driver.
@@ -137,6 +150,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   Future<void> _onRefused(OnlineRefusedEvent e, Emitter emit) async {
     if (!isOnline) return;
     await _goOfflineLocally();
+    final gate = OnlineGate.fromResponse(e.res);
+    if (gate != null) {
+      emit(OnlineGateRefusedState(gate, seq: ++_failSeq));
+      return;
+    }
     emit(GoOnlineFailedState(goOnlineRefusedText(e.res), seq: ++_failSeq, code: vehicleOnlineRefusal(e.res)));
   }
 
@@ -211,6 +229,14 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         emit(GoOnlineFailedState(goOnlineRefusedText(res), seq: ++_failSeq, code: vehicle));
         return;
       }
+      // Reopened while online, but the wallet fell below the minimum (or a
+      // pass is now required): offline, and the way back.
+      final gate = OnlineGate.fromResponse(res);
+      if (gate != null) {
+        await _goOfflineLocally();
+        emit(OnlineGateRefusedState(gate, seq: ++_failSeq));
+        return;
+      }
     } catch (_) {/* network blip: the service still polls, and the next toggle re-posts */}
     if (!await _startService()) {
       // No alerts could arrive: say so instead of showing "online".
@@ -251,6 +277,13 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         }
         if (res['faceVerificationRequired'] == true) {
           emit(FaceVerificationLockedState((res['faceVerificationReason'] ?? 'mismatch').toString()));
+          return;
+        }
+        // Refused by an admin rule (low wallet / pass required): the sheet
+        // with the way out, not just a line of text.
+        final gate = OnlineGate.fromResponse(res);
+        if (gate != null) {
+          emit(OnlineGateRefusedState(gate, seq: ++_failSeq));
           return;
         }
         if (res['error'] != null) {

@@ -17,8 +17,14 @@ void openRegistrationStep(NavigatorState nav, ResumeStep step, {String phone = '
     // reached straight from personal details.
     ResumeStep.face => (FaceCapturePage.route, {'zoneId': driver?['zoneId'], 'zoneName': driver?['zoneName']}),
     ResumeStep.vehicle => (VehicleSelectionPage.route, null),
-    // The documents asked for depend on the vehicle type chosen earlier.
-    ResumeStep.documents => (DocumentUploadPage.route, {'vehicleType': driver?['selectedVehicleTypeName']}),
+    // The documents asked for depend on the vehicle type chosen earlier — or,
+    // for Hire a Driver (no vehicle), are the driver's own only.
+    ResumeStep.documents => (
+        DocumentUploadPage.route,
+        driver?['driverOnly'] == true
+            ? {'driverOnly': true}
+            : {'vehicleType': driver?['selectedVehicleTypeName']},
+      ),
     // Documents already saved (server step 'bank'): submit, no bank form.
     ResumeStep.submit => (SubmitApplicationPage.route, {'driver': driver}),
   };

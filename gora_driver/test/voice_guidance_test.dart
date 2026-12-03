@@ -325,12 +325,15 @@ void main() {
       await close(tester);
     });
 
+    // "Go to Pickup" lives in the trip sheet now and hands off through the
+    // map's controller, as it does here.
     testWidgets('after handing off to Google Maps it stays silent, and speaks again on return', (tester) async {
       installMocks();
+      final nav = NavMapController();
       await drive(tester, () async {
-        await tester.pumpWidget(map(pickup));
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: NavMapPanel(leg: pickup, height: 600, controller: nav))));
         await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.text('Go to Pickup'));
+        expect(await nav.openExternal(), isTrue);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(launched, isTrue);
@@ -355,10 +358,11 @@ void main() {
       installMocks();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/url_launcher'), (call) async => false);
+      final nav = NavMapController();
       await drive(tester, () async {
-        await tester.pumpWidget(map(pickup));
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: NavMapPanel(leg: pickup, height: 600, controller: nav))));
         await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.text('Go to Pickup'));
+        expect(await nav.openExternal(), isFalse);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         await arriveAt(tester, pickup);

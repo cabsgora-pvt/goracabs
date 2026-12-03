@@ -3,6 +3,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
+import '../../../utils/phone_input.dart';
 import '../../../l10n/l10n.dart';
 
 // Emergency contacts.
@@ -78,7 +79,9 @@ class _SosPageState extends State<SosPage> {
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: name, decoration: InputDecoration(labelText: 'Name'.tr)),
         const SizedBox(height: 8),
-        TextField(controller: phone, decoration: InputDecoration(labelText: 'Phone number'.tr), keyboardType: TextInputType.phone),
+        // A pasted "+91 98765 43210" keeps the number, not the country code.
+        TextField(controller: phone, decoration: InputDecoration(labelText: 'Phone number'.tr), keyboardType: TextInputType.phone,
+            inputFormatters: const [IndianPhoneInputFormatter()]),
         const SizedBox(height: 8),
         TextField(controller: rel, decoration: InputDecoration(labelText: 'Relation'.tr)),
       ]),

@@ -908,10 +908,12 @@ void main() {
       ));
       await _pumpFor(tester, const Duration(milliseconds: 400));
       expect(find.text('+91 9876543210'), findsOneWidget);
-      // Pick a state from the dropdown. Closing its menu re-runs
+      // Pick a state from the (searchable) list. Closing it re-runs
       // didChangeDependencies, which used to wipe the choice.
-      await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
+      await tester.tap(find.byKey(const ValueKey('reg_state_field')));
       await _pumpFor(tester, const Duration(milliseconds: 400));
+      await tester.enterText(find.byKey(const ValueKey('search_picker_query')), 'guj');
+      await _pumpFor(tester, const Duration(milliseconds: 200));
       await tester.tap(find.text('Gujarat').last);
       await _pumpFor(tester, const Duration(milliseconds: 400));
       await tester.ensureVisible(find.text('Continue'));

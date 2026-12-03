@@ -48,11 +48,16 @@ class ArrivedAtPickupState extends RideState {
 class ArriveFailedState extends RideState {
   final RideRequestModel ride;
   final String message;
+  /// The server's refusal code, e.g. TOO_FAR_FROM_PICKUP — the screen then
+  /// offers to start with the rider's OTP instead (the rider may have walked
+  /// up to the car away from the booked pin).
+  final String? code;
   // RideState is Equatable and Bloc drops a state equal to the current one, so
   // without this a second identical failure would never reach the screen.
   final int _nonce = DateTime.now().microsecondsSinceEpoch;
-  ArriveFailedState(this.ride, this.message);
-  @override List<Object?> get props => [ride, message, _nonce];
+  ArriveFailedState(this.ride, this.message, {this.code});
+  bool get tooFar => code == 'TOO_FAR_FROM_PICKUP';
+  @override List<Object?> get props => [ride, message, code, _nonce];
 }
 class RideStartedState extends RideState {
   final RideRequestModel ride;
@@ -142,7 +147,7 @@ class RideBloc extends Bloc<RideEvent, RideState> {
     // and the rider — still had them on the way.
     if (res['error'] != null) {
       // TOO_FAR_FROM_PICKUP → "You are 240 m from the pickup…".
-      emit(ArriveFailedState(ride, rideActionError(res)));
+      emit(ArriveFailedState(ride, rideActionError(res), code: res['code']?.toString()));
       return;
     }
     emit(ArrivedAtPickupState(ride, waitingSec: (res['waitingSec'] as num?)?.toInt() ?? 0));

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 
 /// Visual tokens for the Rapido-Captain / Uber-Driver style UI: white space,
 /// bold near-black headings, light-grey rounded tiles, hairline dividers and a
@@ -8,6 +9,9 @@ import '../../core/constants/app_colors.dart';
 /// Colours resolve through [AppColors], whose surface/text getters follow the
 /// app-wide dark flag, so every captain_ui widget reads correctly in dark mode
 /// without needing a BuildContext.
+///
+/// Type follows the rider app (see [AppTheme.useAppFonts]): [title] and
+/// [display] in Baloo 2, [body], [caption] and [overline] in Poppins.
 class Cap {
   Cap._();
 
@@ -41,19 +45,19 @@ class Cap {
   /// Brand accent that keeps contrast on dark surfaces.
   static Color get accent => AppColors.dark ? AppColors.primaryLight : navy;
 
-  static TextStyle title({double size = 22}) =>
-      TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: ink, letterSpacing: -0.3, height: 1.2);
+  static TextStyle title({double size = 22}) => AppTheme.display(
+      TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: ink, letterSpacing: -0.3, height: 1.2));
 
   static TextStyle body({double size = 14, FontWeight weight = FontWeight.w600, Color? color}) =>
-      TextStyle(fontSize: size, fontWeight: weight, color: color ?? ink);
+      AppTheme.text(TextStyle(fontSize: size, fontWeight: weight, color: color ?? ink));
 
   /// Big bold figure or name: balances, today's earning, the driver's name.
-  static TextStyle display({double size = 30, Color? color}) =>
-      TextStyle(fontSize: size, fontWeight: FontWeight.w900, color: color ?? ink, letterSpacing: -0.8, height: 1.1);
+  static TextStyle display({double size = 30, Color? color}) => AppTheme.display(
+      TextStyle(fontSize: size, fontWeight: FontWeight.w900, color: color ?? ink, letterSpacing: -0.8, height: 1.1));
 
   /// Small upper-case label above a figure or a section ("AVAILABLE BALANCE").
-  static TextStyle overline({double size = 11, Color? color}) =>
-      TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: color ?? muted, letterSpacing: 1.5, height: 1.2);
+  static TextStyle overline({double size = 11, Color? color}) => AppTheme.text(
+      TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: color ?? muted, letterSpacing: 1.5, height: 1.2));
 
   /// Soft card shadow; deeper on dark surfaces so cards still lift.
   static List<BoxShadow> get softShadow => [
@@ -71,7 +75,7 @@ class Cap {
   );
 
   static TextStyle caption({double size = 12.5, Color? color}) =>
-      TextStyle(fontSize: size, fontWeight: FontWeight.w500, color: color ?? muted, height: 1.35);
+      AppTheme.text(TextStyle(fontSize: size, fontWeight: FontWeight.w500, color: color ?? muted, height: 1.35));
 
   /// Grey filled field with a single hairline border; navy when focused.
   /// Use with a [CapLabel] above the field rather than a floating label.
@@ -88,7 +92,7 @@ class Cap {
         );
     return InputDecoration(
       hintText: hint,
-      hintStyle: TextStyle(color: muted, fontWeight: FontWeight.w500, fontSize: 14.5),
+      hintStyle: AppTheme.text(TextStyle(color: muted, fontWeight: FontWeight.w500, fontSize: 14.5)),
       filled: true,
       fillColor: tile,
       counterText: '',

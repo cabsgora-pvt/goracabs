@@ -53,7 +53,13 @@ class DocumentUploadPage extends StatefulWidget {
   /// complete. Shown as a banner on top. When null the page looks in its
   /// route arguments ({'error': ...}).
   final String? initialError;
-  const DocumentUploadPage({super.key, this.vehicleType, this.initialError});
+
+  /// Hire a Driver (no vehicle of their own): only the driver's own
+  /// documents (GET /document-types?driverOnly=1, never a vehicle one). When
+  /// null the page looks in its route arguments ({'driverOnly': true}), then
+  /// the loaded profile, then fetches the profile.
+  final bool? driverOnly;
+  const DocumentUploadPage({super.key, this.vehicleType, this.initialError, this.driverOnly});
   @override
   State<DocumentUploadPage> createState() => _DocumentUploadPageState();
 }
@@ -62,9 +68,15 @@ class DocumentUploadPage extends StatefulWidget {
 /// or [kDefaultDocSpecs] when the reply has none we can use. Documents limited
 /// to other vehicle types than [vehicleType] are dropped too, in case an older
 /// server ignores ?vehicleType.
-List<DocSpec> docSpecsFromApi(Map<String, dynamic> res, {String? vehicleType}) {
+///
+/// [driverOnly] (Hire a Driver): no vehicle documents at all — neither the
+/// 'vehicle' category nor one limited to some vehicle types — in case an older
+/// server ignores ?driverOnly=1; the fallback list loses its vehicle ones too.
+List<DocSpec> docSpecsFromApi(Map<String, dynamic> res, {String? vehicleType, bool driverOnly = false}) {
+  bool keep(DocSpec s) => !driverOnly || (s.category != 'vehicle' && s.vehicleTypes.isEmpty);
+  final fallback = kDefaultDocSpecs.where(keep).toList();
   final rows = res['documents'];
-  if (rows is! List) return kDefaultDocSpecs;
+  if (rows is! List) return fallback;
   final seen = <String>{};
   final specs = <DocSpec>[];
   for (final r in rows) {
@@ -72,9 +84,9 @@ List<DocSpec> docSpecsFromApi(Map<String, dynamic> res, {String? vehicleType}) {
     final m = Map<String, dynamic>.from(r);
     if (m['isActive'] == false) continue;
     final s = DocSpec.fromJson(m);
-    if (s != null && s.appliesTo(vehicleType) && seen.add(s.key)) specs.add(s);
+    if (s != null && keep(s) && s.appliesTo(driverOnly ? null : vehicleType) && seen.add(s.key)) specs.add(s);
   }
-  return specs.isEmpty ? kDefaultDocSpecs : specs;
+  return specs.isEmpty ? fallback : specs;
 }
 
 class _DocumentUploadPageState extends State<DocumentUploadPage> {
@@ -105,34 +117,53 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
     _loadSpecs();
   }
 
-  /// The driver's selected vehicle type, or '' when it cannot be found.
-  Future<String> _vehicleType() async {
+  /// Whose documents these are: Hire a Driver (no vehicle), or the selected
+  /// vehicle type ('' when it cannot be found). From the widget, then the
+  /// route arguments, then the loaded profile, then — one fetch — the
+  /// server's profile.
+  Future<({bool driverOnly, String vehicleType})> _whose() async {
     String clean(Object? v) => (v ?? '').toString().trim();
-    var t = clean(widget.vehicleType);
-    if (t.isNotEmpty) return t;
     final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is Map) t = clean(args['vehicleType']);
-    if (t.isNotEmpty) return t;
+    final argMap = args is Map ? args : const {};
+    if (widget.driverOnly == true || argMap['driverOnly'] == true) return (driverOnly: true, vehicleType: '');
+    var t = clean(widget.vehicleType);
+    if (t.isEmpty) t = clean(argMap['vehicleType']);
+    if (t.isNotEmpty) return (driverOnly: false, vehicleType: t);
     try {
-      t = clean(Provider.of<DriverProvider>(context, listen: false).vehicleType);
+      final dp = Provider.of<DriverProvider>(context, listen: false);
+      if (widget.driverOnly == null && dp.driverOnly) return (driverOnly: true, vehicleType: '');
+      t = clean(dp.vehicleType);
     } catch (_) {} // no provider above this page
-    if (t.isNotEmpty) return t;
+    if (t.isNotEmpty) return (driverOnly: false, vehicleType: t);
     try {
       final d = (await DriverApiService.getProfile())['driver'];
-      if (d is Map) t = clean(d['selectedVehicleTypeName'] ?? d['vehicleType']);
+      if (d is Map) {
+        if (widget.driverOnly == null && d['driverOnly'] == true) return (driverOnly: true, vehicleType: '');
+        t = clean(d['selectedVehicleTypeName'] ?? d['vehicleType']);
+      }
     } catch (_) {}
-    return t;
+    return (driverOnly: false, vehicleType: t);
   }
 
   Future<void> _loadSpecs() async {
     var specs = kDefaultDocSpecs;
     try {
-      final type = await _vehicleType();
-      specs = docSpecsFromApi(await DriverApiService.getDocumentTypes(vehicleType: type), vehicleType: type);
-    } catch (_) {}
+      final who = await _whose();
+      _driverOnly = who.driverOnly;
+      specs = docSpecsFromApi(
+        await DriverApiService.getDocumentTypes(vehicleType: who.vehicleType, driverOnly: who.driverOnly),
+        vehicleType: who.vehicleType,
+        driverOnly: who.driverOnly,
+      );
+    } catch (_) {
+      if (_driverOnly) specs = docSpecsFromApi(const {}, driverOnly: true);
+    }
     if (!mounted) return;
     setState(() { _specs = specs; _loadingSpecs = false; });
   }
+
+  /// Hire a Driver: no vehicle documents.
+  bool _driverOnly = false;
 
   Future<void> _openDoc(DocSpec spec) async {
     final result = await Navigator.push<DocData>(
@@ -194,7 +225,9 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
       step: CapRegSteps.documents,
       stepLabel: 'Documents'.tr,
       title: 'Upload your documents'.tr,
-      subtitle: 'Clear, uncropped photos help us approve you faster.'.tr,
+      subtitle: _driverOnly
+          ? 'Hire a Driver: only your own documents, no vehicle papers.'.tr
+          : 'Clear, uncropped photos help us approve you faster.'.tr,
       heroExtra: _progressCard(total),
       bottom: RegCta(
         label: _allComplete ? 'Submit documents'.tr : 'Complete all required documents to continue'.tr,

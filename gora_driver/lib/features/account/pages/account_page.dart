@@ -83,7 +83,27 @@ class AccountPage extends StatelessWidget {
                     ]),
                   ),
                 ]),
-                if (vehicleLine.isNotEmpty || dp.vehicleNumber.isNotEmpty) ...[
+                // Hire a Driver (no vehicle of their own): their service instead.
+                if (dp.driverOnly) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    key: const ValueKey('account-driver-only'),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(children: [
+                      const Icon(Icons.person_pin_rounded, size: 20, color: Colors.white),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text("Hire a Driver · You drive customers' cars".tr,
+                            maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ]),
+                  ),
+                ] else if (vehicleLine.isNotEmpty || dp.vehicleNumber.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -132,7 +152,8 @@ class AccountPage extends StatelessWidget {
 
             CapMenuGroup(title: 'Profile & vehicle'.tr, children: [
               CapMenuRow(icon: Icons.person_outline_rounded, label: 'Profile'.tr, onTap: () => go('/profile')),
-              CapMenuRow(icon: Icons.directions_car_outlined, label: 'My vehicles'.tr, onTap: () => go('/vehicles')),
+              if (!dp.driverOnly)
+                CapMenuRow(icon: Icons.directions_car_outlined, label: 'My vehicles'.tr, onTap: () => go('/vehicles')),
               CapMenuRow(icon: Icons.map_outlined, label: 'My zone'.tr, sub: dp.zoneName.isNotEmpty ? dp.zoneName : null,
                   onTap: () => go('/zone')),
               CapMenuRow(icon: Icons.folder_outlined, label: 'Documents'.tr, onTap: () => go('/documents')),

@@ -8,6 +8,7 @@ import '../../widgets/captain_ui/captain_ui.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_step_scaffold.dart';
 import 'widgets/reg_ui.dart';
+import 'widgets/search_picker.dart';
 import '../../services/driver_api_service.dart';
 import 'face_capture_page.dart';
 import 'registration_draft.dart';
@@ -137,6 +138,64 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
     } catch (_) {
       if (mounted) setState(() => _zonesLoading = false);
     }
+  }
+
+  /// The state, from a searchable list of every state / union territory.
+  Future<void> _pickState() async {
+    final v = await showSearchPicker<String>(
+      context,
+      title: 'Select your state'.tr,
+      searchHint: 'Search state'.tr,
+      selected: _selectedState,
+      options: [for (final st in _indianStates) SearchOption(value: st, label: st.tr, keywords: [st])],
+    );
+    if (v == null || !mounted) return;
+    setState(() => _selectedState = v);
+    _draft.schedule();
+  }
+
+  /// The city / zone, from the server's service zones (they decide which
+  /// rides the driver gets), searchable by zone name or city.
+  Future<void> _pickZone() async {
+    if (_zones.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No zones available right now. Please try again later.'.tr)));
+      setState(() => _zonesLoading = true);
+      _loadZones();
+      return;
+    }
+    final v = await showSearchPicker<String>(
+      context,
+      title: 'Where will you drive?'.tr,
+      searchHint: 'Search city or zone'.tr,
+      selected: _selectedZoneId,
+      notListedHint: 'City not listed? Pick the zone nearest to where you will drive.'.tr,
+      options: [
+        for (final z in _zones)
+          if (_zoneIdOf(z).isNotEmpty)
+            SearchOption(
+              value: _zoneIdOf(z),
+              label: (z['name'] ?? '').toString(),
+              subtitle: _zoneCity(z),
+              keywords: [(z['city'] ?? '').toString()],
+            ),
+      ],
+    );
+    if (v == null || !mounted) return;
+    final zone = _zones.firstWhere((z) => _zoneIdOf(z) == v, orElse: () => {});
+    setState(() {
+      _selectedZoneId = v;
+      _selectedZoneName = zone['name'] as String?;
+    });
+    _draft.schedule();
+  }
+
+  static String _zoneIdOf(Map z) => (z['_id'] ?? z['id'] ?? '').toString();
+
+  /// The zone's city as a second line, when it says more than the name.
+  static String? _zoneCity(Map z) {
+    final city = (z['city'] ?? '').toString().trim();
+    final name = (z['name'] ?? '').toString().trim().toLowerCase();
+    return city.isEmpty || name.contains(city.toLowerCase()) ? null : city;
   }
 
   Future<void> _submit() async {
@@ -280,55 +339,29 @@ class _PersonalDetailsPageState extends State<PersonalDetailsPage> {
                 RegField(
                   label: 'State'.tr,
                   required: true,
-                  child: DropdownButtonFormField<String>(
-                    value: _selectedState,
-                    // Without isExpanded the dropdown sizes to its longest
-                    // item, so a long state name overflowed a 320pt screen.
-                    // Expanding it makes the label ellipsise instead.
-                    isExpanded: true,
-                    decoration: regInput(hint: 'Select your state'.tr, icon: Icons.map_outlined, iconColor: RegPalette.orange),
-                    items: _indianStates.map((s) => DropdownMenuItem(
-                      value: s,
-                      child: Text(s.tr, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    )).toList(),
-                    onChanged: (v) { setState(() => _selectedState = v); _draft.schedule(); },
+                  // A searchable list: type a few letters instead of
+                  // scrolling through every state.
+                  child: RegSearchField(
+                    key: const ValueKey('reg_state_field'),
+                    value: _selectedState?.tr,
+                    hint: 'Select your state'.tr,
+                    icon: Icons.map_outlined,
+                    iconColor: RegPalette.orange,
+                    onTap: _pickState,
                   ),
                 ),
                 RegField(
                   label: 'City / zone'.tr,
                   required: true,
-                  child: _zonesLoading
-                      ? Container(
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: RegPalette.field,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: RegPalette.hairline, width: 1.2),
-                          ),
-                          alignment: Alignment.center,
-                          child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Cap.accent)),
-                        )
-                      : DropdownButtonFormField<String>(
-                          value: _selectedZoneId,
-                          isExpanded: true,
-                          decoration: regInput(hint: 'Where will you drive?'.tr, icon: Icons.location_city_rounded, iconColor: RegPalette.teal),
-                          items: _zones.map((z) => DropdownMenuItem(
-                            value: z['_id'] as String? ?? z['id'] as String?,
-                            child: Text(z['name'] as String? ?? '',
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          )).toList(),
-                          onChanged: (v) {
-                            final zone = _zones.firstWhere(
-                              (z) => (z['_id'] ?? z['id']) == v,
-                              orElse: () => {},
-                            );
-                            setState(() {
-                              _selectedZoneId = v;
-                              _selectedZoneName = zone['name'] as String?;
-                            });
-                            _draft.schedule();
-                          },
-                        ),
+                  child: RegSearchField(
+                    key: const ValueKey('reg_zone_field'),
+                    value: _selectedZoneName,
+                    hint: 'Where will you drive?'.tr,
+                    icon: Icons.location_city_rounded,
+                    iconColor: RegPalette.teal,
+                    loading: _zonesLoading,
+                    onTap: _pickZone,
+                  ),
                 ),
               ],
             )),

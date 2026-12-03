@@ -339,8 +339,12 @@ void main() {
     final log = <shell.ApiCall>[];
     await shell.openScreen(tester, onRide: outstation(tolls: _two), log: log, override: server(after: [_two[1]]));
     await shell.scrollSheet(tester);
+    // Scrolled to the end, the first toll is above the fold: bring it back.
+    final remove1 = find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'Remove toll 1');
+    await tester.ensureVisible(remove1);
+    await tester.pump();
     await shell.act(() async {
-      await tester.tap(find.byTooltip('Remove toll 1'));
+      await tester.tap(remove1);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Remove toll 1?'), findsOneWidget);

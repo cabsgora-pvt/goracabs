@@ -2,9 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../widgets/captain_ui/cap_tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
@@ -105,6 +106,9 @@ class _OnRideViewState extends State<_OnRideView> {
   // the server had ongoing. Progress only moves forward.
   bool _arrivedHere = false;
   bool _startedHere = false;
+  // The server refused "Arrived" (too far from the pin, no location): the
+  // OTP is then offered under the swipe even while the swipe is on.
+  bool _arriveRefused = false;
   // Too many wrong pickup OTPs (server otpLocked / 423 OTP_LOCKED).
   late bool _otpLocked = widget.ride.otpLocked;
 
@@ -133,10 +137,16 @@ class _OnRideViewState extends State<_OnRideView> {
     _tolls = List.of(p.tolls);
     // Reopened after payment was requested: the server has frozen the list.
     _tollsLocked = p.awaitingPayment;
+    // Reopened already at the pickup (Arrived swiped before): that arrival
+    // has been and gone — the map must not announce it again.
+    if (r.status == 'arrived') _pickupArrivalSeen();
     // A resumed screen (app restart mid-trip) can already be 'ongoing' —
     // RideStartedState won't fire again to trigger this, so check directly.
     if (r.status == 'ongoing') _startFaceCheckTimer();
   }
+
+  /// The pickup arrival counts as announced for this ride (see ArrivalNotices).
+  void _pickupArrivalSeen() => ArrivalNotices.claim(ArrivalNotices.keyOf(r.id, _currentLeg(false).key));
 
   void _startFaceCheckTimer() {
     _faceCheckTimer?.cancel();
@@ -186,7 +196,12 @@ class _OnRideViewState extends State<_OnRideView> {
       create: (_) => RideBloc()..currentRide = r,
       child: BlocListener<RideBloc, RideState>(
         listener: (context, state) {
-          if (state is ArrivedAtPickupState) _arrivedHere = true;
+          if (state is ArrivedAtPickupState) {
+            _arrivedHere = true;
+            // Swiped before the map's 60 m geofence noticed: it need not
+            // announce the pickup afterwards.
+            _pickupArrivalSeen();
+          }
           if (state is RideStartedState) { _arrivedHere = true; _startedHere = true; }
           // Rental, hire and parcel continue on their own screens once started.
           if (state is RideStartedState && r.service == 'rental') {
@@ -207,8 +222,9 @@ class _OnRideViewState extends State<_OnRideView> {
           // Taxi/outstation stay on this page once started — the other three
           // services already left via the branches above.
           if (state is RideStartedState) _startFaceCheckTimer();
-          // Done what the nudge asked: it has nothing more to say.
-          if (state is ArrivedAtPickupState) _arrivalHint.dismiss();
+          // Done what the nudge asked (or skipped it with the OTP): it has
+          // nothing more to say.
+          if (state is ArrivedAtPickupState || state is RideStartedState) _arrivalHint.dismiss();
           if (state is RideCancelledState) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text(state.message.tr), backgroundColor: AppColors.red, duration: const Duration(seconds: 6)));
@@ -216,8 +232,25 @@ class _OnRideViewState extends State<_OnRideView> {
             return;
           }
           if (state is ArriveFailedState) {
+            // Refused as too far from the booked pin: the rider may well be
+            // standing at the car anyway. Their OTP starts the ride from here
+            // (the server takes it from 'accepted'), so offer that at once.
+            final bloc = context.read<RideBloc>();
+            _arriveRefused = true;
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(state.message), backgroundColor: AppColors.red));
+              key: const ValueKey('arrive-refused'),
+              content: Text(state.message),
+              backgroundColor: AppColors.red,
+              duration: const Duration(seconds: 6),
+              persist: false,
+              action: state.tooFar
+                  ? SnackBarAction(
+                      label: (_isParcel ? 'Enter PIN' : 'Start with OTP').tr,
+                      textColor: Colors.white,
+                      onPressed: () { if (context.mounted) _showOtpDialog(context, bloc); },
+                    )
+                  : null,
+            ));
             return;
           }
           if (state is RideEndedState) {
@@ -259,7 +292,11 @@ class _OnRideViewState extends State<_OnRideView> {
             // ride back at "arrive". The server status can only move forward, so
             // OR-ing it in is safe: it can make these true, never false.
             final serverArrived = r.status == 'arrived' || r.status == 'ongoing';
-            final arrived = serverArrived || _arrivedHere || state is ArrivedAtPickupState || state is RideStartedState || state is RideEndedState || state is OtpErrorState;
+            // A wrong OTP is not an arrival: the OTP can now be entered before
+            // arriving ("Start with OTP"), and a wrong one there must leave the
+            // driver on the way, not at a pickup the server never recorded.
+            // After a real arrival _arrivedHere already holds it.
+            final arrived = serverArrived || _arrivedHere || state is ArrivedAtPickupState || state is RideStartedState || state is RideEndedState;
             final started = r.status == 'ongoing' || _startedHere || state is RideStartedState;
             final leg = _currentLeg(started);
 
@@ -277,6 +314,9 @@ class _OnRideViewState extends State<_OnRideView> {
               // the driver stays in control of ride state.
               onArrived: () {
                 if (!context.mounted) return;
+                // Already marked arrived (the screen reopened at the pickup):
+                // there is no Arrived swipe left to ask for.
+                if (arrived && !started) return;
                 _arrivalHint.show(context, started
                     ? 'You have reached the drop — end the ride when the rider is out'.tr
                     : 'You have reached the pickup — swipe Arrived'.tr);
@@ -313,12 +353,12 @@ class _OnRideViewState extends State<_OnRideView> {
               ),
               details: _details(started),
               actions: _actions(context, state, bloc, arrived: arrived, started: started),
-              // Until the ride starts: everything about it in one sheet, and
-              // the driver's own cancel, with a reason. Under way the buttons
-              // go — the sheet's height is the map's — and the details (rider
-              // block included) stay one tap on the handle away.
-              onRideDetails: started ? null : () => RideDetailsSheet.show(context, r,
-                  onCancel: _cancelling ? null : () => _cancelRide(context)),
+              // Everything about the ride in one sheet, before and after the
+              // start — the bar keeps its shape ("Go to Drop" for "Go to
+              // Pickup"). The driver's own cancel, with a reason, only until
+              // the ride starts.
+              onRideDetails: () => RideDetailsSheet.show(context, r,
+                  onCancel: started || _cancelling ? null : () => _cancelRide(context)),
               onCancelRide: started || _cancelling ? null : () => _cancelRide(context),
             );
           },
@@ -453,6 +493,13 @@ class _OnRideViewState extends State<_OnRideView> {
                     ),
                   ]),
                 ),
+              // The rider walked up to the car away from the booked pin, so
+              // Arrived cannot be marked (over 100 m, or no location) or was
+              // refused: the ride can still start with the rider's OTP — the
+              // server takes it straight from 'accepted'. Only on the
+              // driver's tap, and only with the code the rider reads out.
+              // Near the pin, with the swipe on, the one action is the swipe.
+              if (!ok || _arriveRefused) _startWithOtpLink(context, bloc),
             ]);
           },
         ),
@@ -484,6 +531,30 @@ class _OnRideViewState extends State<_OnRideView> {
       if (started) ..._tripEnd(context, bloc),
     ];
   }
+
+  /// "Rider is with you? Start with OTP" — under the arrive swipe, before
+  /// arriving. Opens the same OTP entry as at the pickup.
+  Widget _startWithOtpLink(BuildContext context, RideBloc bloc) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Center(
+      child: TextButton.icon(
+        key: const Key('start-with-otp'),
+        onPressed: () => _showOtpDialog(context, bloc),
+        icon: Icon(Icons.pin_outlined, size: 18, color: Cap.accent),
+        label: Text(
+          (_isParcel ? 'Sender is with you? Enter pickup PIN' : 'Rider is with you? Start with OTP').tr,
+          textAlign: TextAlign.center,
+          maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Cap.accent),
+        ),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
+    ),
+  );
 
   /// Which stop is next, and whether the rider is there now. Sits with the
   /// details; only its control is pinned with the actions.

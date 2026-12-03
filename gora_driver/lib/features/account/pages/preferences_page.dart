@@ -8,12 +8,15 @@ import '../service_prefs.dart';
 
 /// Ride preferences, full page: a two-per-row grid of the services the
 /// driver's OWN vehicle type offers (VehicleType.services — a Bike shows Taxi
-/// and Parcel only), of which the driver picks ONE (radio style: tapping
-/// another switches to it) — the server then offers only that service. A
-/// service the admin has not allowed is greyed out and locked. Below: the
-/// admin-defined ride preferences, for a higher tier (Prime SUV) a switch to
-/// also take its category's lower-tier rides (Cab, Prime Sedan), and a sticky
-/// Save. Saved with POST /auth/driver/preferences {activeService, …}.
+/// and Parcel only). The driver turns on as many as they want, but never
+/// none: tapping the last one on keeps it, with "Keep at least one service
+/// on". A service the admin has not allowed is greyed out and locked. Below:
+/// the admin-defined ride preferences, for a higher tier (Prime SUV) a switch
+/// to also take its category's lower-tier rides (Cab, Prime Sedan), and a
+/// sticky Save. Saved with POST /auth/driver/preferences — see servicesBody
+/// in service_prefs.dart for exactly what is sent. A driver-only captain
+/// (Hire a Driver account, no vehicle) sees just Hire a Driver, fixed and on,
+/// with one line saying why — no other service, no lower-tier switch.
 class PreferencesPage extends StatefulWidget {
   static const route = '/preferences';
   const PreferencesPage({super.key});
@@ -22,12 +25,12 @@ class PreferencesPage extends StatefulWidget {
 }
 
 class _PreferencesPageState extends State<PreferencesPage> {
-  /// The profile as loaded (allow* flags, accepts*, activeService).
+  /// The profile as loaded (allow* flags, accepts*, activeService(s)).
   Map<String, dynamic> _d = const {};
-  /// The one service picked on screen; null = none can be shown selected.
-  String? _active;
-  /// What the server has (null = no single service yet: an older app saved).
-  String? _savedActive;
+  /// The services on, on screen (Taxi first). Empty only when none can be taken.
+  Set<String> _on = {};
+  /// What the server has, in order (may hold one the driver can no longer take).
+  List<String> _saved = const [];
   /// The services the driver's vehicle type offers; null = not known (all shown).
   Set<String>? _vehicleServices;
   bool _loading = true, _saving = false;
@@ -43,17 +46,20 @@ class _PreferencesPageState extends State<PreferencesPage> {
   String _savedSig = '';
 
   String get _sig => [
-        _active, (_ridePrefs.toList()..sort()).join(','),
+        orderedServices(_on).join(','), (_ridePrefs.toList()..sort()).join(','),
         _lowerTiers.isNotEmpty && _acceptLowerTiers,
       ].join('|');
   String get _serverSig => [
-        _savedActive, _savedPrefs, _lowerTiers.isNotEmpty && _savedLower,
+        _saved.join(','), _savedPrefs, _lowerTiers.isNotEmpty && _savedLower,
       ].join('|');
   String _savedPrefs = '';
   bool _savedLower = false;
   bool get _dirty => !_loading && _sig != _savedSig;
 
-  bool _offered(String key) => _vehicleServices == null || _vehicleServices!.contains(key);
+  /// Hire a Driver account: that one service only ([isDriverOnly]).
+  bool get _driverOnly => isDriverOnly(_d);
+  bool _offered(String key) =>
+      _driverOnly ? key == 'hire_driver' : _vehicleServices == null || _vehicleServices!.contains(key);
   bool _allowed(String key) => serviceAllowedFor(_d, key);
   bool _usable(String key) => _offered(key) && _allowed(key);
 
@@ -73,12 +79,19 @@ class _PreferencesPageState extends State<PreferencesPage> {
         _d = Map<String, dynamic>.from(d);
         _vehicleServices = await loadVehicleServices(vehicleTypeNameOf(_d));
         _ridePrefs = ridePrefKeysOf(d['ridePreferences']);
-        _lowerTiers = lowerTierNames(d['lowerTiers']);
+        // No vehicle, so no lower tiers to take.
+        _lowerTiers = isDriverOnly(_d) ? const [] : lowerTierNames(d['lowerTiers']);
         _acceptLowerTiers = d['acceptLowerTiers'] == true;
-        _savedActive = activeServiceOf(_d);
-        _active = _savedActive != null
-            ? (_usable(_savedActive!) ? _savedActive : null)
-            : defaultSingleService(_d, _usable);
+        _saved = savedServicesOf(_d, usable: _usable) ?? const [];
+        _on = _saved.where(_usable).toSet();
+        // Driver-only: Hire a Driver is their one service, always on.
+        if (_driverOnly && _usable('hire_driver')) _on = {'hire_driver'};
+        // None of the saved ones can be taken: start from the likeliest one
+        // (the driver still has to Save it).
+        if (_on.isEmpty) {
+          final first = defaultSingleService(_d, _usable);
+          if (first != null) _on = {first};
+        }
       }
     } catch (_) {}
     final loadedDefs = await defs;
@@ -94,13 +107,29 @@ class _PreferencesPageState extends State<PreferencesPage> {
     }
   }
 
+  /// Switches [key]; the last service on stays on, with a message.
+  void _toggle(String key) {
+    final next = toggleService(_on, key);
+    if (next == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          key: const ValueKey('prefs_keep_one'),
+          content: Text(kKeepOneServiceText.tr),
+          backgroundColor: AppColors.orange,
+        ));
+      return;
+    }
+    setState(() => _on = next);
+  }
+
   Future<void> _savePrefs() async {
-    final active = _active;
-    if (active == null) return;
+    final sent = orderedServices(_on);
+    if (sent.isEmpty) return;
     setState(() => _saving = true);
     try {
       final res = await DriverApiService.updatePreferences({
-        ...singleServiceBody(active),
+        ...servicesBody(sent),
         // Only sent once the list loaded, so a failed load never clears them.
         if (_prefDefs.isNotEmpty) 'ridePreferences': _ridePrefs.toList(),
         // Only when the switch is on screen.
@@ -109,23 +138,34 @@ class _PreferencesPageState extends State<PreferencesPage> {
       if (!mounted) return;
       if (res['error'] != null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Save failed: {e}'.trf({'e': res['error']})), backgroundColor: AppColors.red));
+            key: const ValueKey('prefs_save_failed'),
+            content: Text('Save failed: {e}'.trf({'e': prefsSaveError(res)})), backgroundColor: AppColors.red));
         return;
       }
       final prefs = res['preferences'] as Map<String, dynamic>?;
+      // What the server kept: its own list, its one service, or (several
+      // services on a server that knows only one) Taxi + the opted-in. A
+      // server from before single choice says nothing: what was sent stands.
+      final kept = savedServicesFromReply(prefs, _d, usable: _usable);
+      final saved = kept == null || kept.isEmpty ? sent : kept;
       setState(() {
-        // A server from before single choice sends no activeService back.
-        _savedActive = activeServiceOf(prefs) ?? active;
-        _active = _savedActive;
+        _saved = saved;
+        _on = saved.where(_usable).toSet();
         if (prefs?['ridePreferences'] is List) _ridePrefs = ridePrefKeysOf(prefs?['ridePreferences']);
-        if (prefs?['lowerTiers'] is List) _lowerTiers = lowerTierNames(prefs?['lowerTiers']);
+        if (prefs?['lowerTiers'] is List && !_driverOnly) _lowerTiers = lowerTierNames(prefs?['lowerTiers']);
         _acceptLowerTiers = (prefs?['acceptLowerTiers'] as bool?) ?? _acceptLowerTiers;
         _savedPrefs = (_ridePrefs.toList()..sort()).join(',');
         _savedLower = _acceptLowerTiers;
         _savedSig = _serverSig;
       });
-      syncSavedService(context, _savedActive!);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Preferences saved'.tr), backgroundColor: AppColors.green));
+      syncSavedServices(context, saved);
+      final same = saved.join(',') == sent.join(',');
+      ScaffoldMessenger.of(context).showSnackBar(same
+          ? SnackBar(content: Text('Preferences saved'.tr), backgroundColor: AppColors.green)
+          : SnackBar(
+              key: const ValueKey('prefs_saved_as'),
+              content: Text('Saved. You get requests for: {services}'.trf({'services': serviceNames(saved)})),
+              backgroundColor: AppColors.orange));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -138,13 +178,13 @@ class _PreferencesPageState extends State<PreferencesPage> {
   @override
   Widget build(BuildContext context) {
     final shown = kAllServiceDefs.where((s) => _offered(s.key)).toList();
-    final current = _active == null ? null : kAllServiceDefs.where((s) => s.key == _active).firstOrNull;
-    // The saved service is no longer offered (vehicle changed / admin turned it off).
-    final lost = _savedActive != null && !_usable(_savedActive!);
-    final (String stateText, Color stateColor, IconData stateIcon) = _active == null
-        ? ('Pick one service to get ride requests'.tr, AppColors.orange, Icons.touch_app_rounded)
-        : _savedActive == null
-            ? ('Choose one service and tap Save'.tr, AppColors.orange, Icons.edit_note_rounded)
+    // A saved service is no longer offered (vehicle changed / admin turned it off).
+    // (A driver-only captain sees why below instead.)
+    final lost = !_driverOnly && _saved.any((k) => !_usable(k));
+    final (String stateText, Color stateColor, IconData stateIcon) = _on.isEmpty
+        ? ('Turn on a service to get ride requests'.tr, AppColors.orange, Icons.touch_app_rounded)
+        : _saved.isEmpty
+            ? ('Choose your services and tap Save'.tr, AppColors.orange, Icons.edit_note_rounded)
             : _dirty
                 ? ('You have unsaved changes'.tr, AppColors.orange, Icons.edit_note_rounded)
                 : ('All changes saved'.tr, AppColors.green, Icons.cloud_done_rounded);
@@ -158,23 +198,34 @@ class _PreferencesPageState extends State<PreferencesPage> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 sliver: SliverToBoxAdapter(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('SERVICE'.tr, style: Cap.caption(size: 11).copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.6)),
+                    // No letter spacing in Hindi: it breaks the Devanagari headline.
+                    Text('SERVICE'.tr,
+                        style: Cap.caption(size: 11).copyWith(fontWeight: FontWeight.w800, letterSpacing: L10n.isHindi ? 0 : 1.6)),
                     const SizedBox(height: 4),
                     Text('Choose the rides you want'.tr, style: Cap.title(size: 24)),
                     const SizedBox(height: 4),
                     Text(
-                        current == null
-                            ? 'Pick one — you get ride requests only for that service'.tr
-                            : 'Pick one — now: {name}'.trf({'name': current.title.tr}),
+                        _on.isEmpty
+                            ? 'Pick one or more — you get ride requests only for these'.tr
+                            : 'On: {names}'.trf({'names': serviceNames(_on)}),
                         key: const ValueKey('prefs_selected_count'),
                         style: Cap.caption(size: 13)),
+                    if (_driverOnly) ...[
+                      const SizedBox(height: 10),
+                      CapBanner(
+                        key: const ValueKey('prefs_driver_only'),
+                        icon: Icons.info_outline_rounded,
+                        tone: CapTone.info,
+                        text: kDriverOnlyText.tr,
+                      ),
+                    ],
                     if (lost) ...[
                       const SizedBox(height: 10),
                       CapBanner(
                         key: const ValueKey('prefs_lost'),
                         icon: Icons.warning_amber_rounded,
                         tone: CapTone.warning,
-                        text: 'Your saved service is not available for your vehicle or account any more. Pick another one.'.tr,
+                        text: 'A saved service is not available for your vehicle or account any more. Check your choice and tap Save.'.tr,
                       ),
                     ],
                     const SizedBox(height: 14),
@@ -193,9 +244,11 @@ class _PreferencesPageState extends State<PreferencesPage> {
                         title: s.title.tr,
                         sub: s.sub.tr,
                         image: s.image,
-                        selected: _active == s.key,
+                        selected: _on.contains(s.key),
                         allowed: _allowed(s.key),
-                        onTap: _saving || !_allowed(s.key) ? null : () => setState(() => _active = s.key),
+                        // Driver-only: their one service, fixed.
+                        alwaysOn: _driverOnly,
+                        onTap: _saving || !_allowed(s.key) || _driverOnly ? null : () => _toggle(s.key),
                       ),
                   ]),
                 ),
@@ -247,7 +300,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
                   const SizedBox(height: 8),
                   PrimaryButton(
                     label: _saving ? 'Saving...'.tr : 'Save Preferences'.tr,
-                    onTap: _saving || _active == null ? null : _savePrefs,
+                    onTap: _saving || _on.isEmpty ? null : _savePrefs,
                   ),
                 ]),
               ),
@@ -314,8 +367,9 @@ class LowerTiersCard extends StatelessWidget {
 }
 
 /// One service in the preferences grid: a big image, the name, and a blue
-/// check when the driver takes these trips. A service the admin has not
-/// enabled for this driver is greyed out and cannot be picked.
+/// check when the driver takes these rides (an empty circle when not). A
+/// service the admin has not enabled for this driver is greyed out and
+/// cannot be picked.
 class ServiceGridCard extends StatelessWidget {
   final String title, sub, image;
   final bool selected, allowed, alwaysOn;

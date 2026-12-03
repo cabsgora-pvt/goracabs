@@ -7,6 +7,11 @@ import '../l10n/l10n.dart';
 class DriverPaymentService {
   /// Adds [amount] rupees to the driver's wallet through Razorpay checkout.
   /// Returns `{success:true, walletBalance, amount}` or `{error: ...}`.
+  ///
+  /// Paid at Razorpay but not confirmed by the server (its check timed out or
+  /// refused for now — the Razorpay webhook still credits it moments later):
+  /// `{error, paidPending: true}`. The sheet then closes (no second payment)
+  /// and the wallet is read again until the money shows.
   static Future<Map<String, dynamic>> rechargeWallet({required int amount, String? contact}) async {
     final order = await DriverApiService.createRechargeOrder(amount);
     if (order['orderId'] == null) {
@@ -30,6 +35,7 @@ class DriverPaymentService {
       } catch (_) {
         res = {'error': 'Payment received but not confirmed yet. It will show in your wallet shortly.'.tr};
       }
+      if (res['success'] != true) res = {...res, 'paidPending': true};
       rzp.clear();
       if (!completer.isCompleted) completer.complete(res);
     });
@@ -66,7 +72,12 @@ class DriverPaymentService {
     final order = await DriverApiService.createSubscriptionOrder(planId);
     if (order['orderId'] == null) {
       // Surfaces "Unauthorized" (session expired) or "Razorpay is not enabled" etc.
-      return {'error': order['error']?.toString() ?? 'Could not start payment'.tr};
+      // The code too: 409 PASS_OFF (Captain Pass switched off by Gora).
+      return {
+        'error': order['error']?.toString() ?? 'Could not start payment'.tr,
+        if (order['code'] != null) 'code': order['code'],
+        if (order['_status'] != null) '_status': order['_status'],
+      };
     }
 
     // An empty key_id is the #1 cause of Razorpay "Authentication failed".

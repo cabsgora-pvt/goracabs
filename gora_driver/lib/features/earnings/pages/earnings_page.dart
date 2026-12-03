@@ -262,7 +262,7 @@ class _EarningsPageState extends State<EarningsPage> {
   InvoiceDriver _driver() {
     try {
       final dp = Provider.of<DriverProvider>(context, listen: false);
-      return InvoiceDriver(name: dp.name, vehicleNumber: dp.vehicleNumber, phone: dp.phone);
+      return InvoiceDriver(name: dp.name, vehicleNumber: dp.vehicleNumber);
     } catch (_) {
       return const InvoiceDriver();
     }

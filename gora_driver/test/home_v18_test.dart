@@ -298,7 +298,7 @@ void main() {
     });
   });
 
-  // ── 2. Ride preferences card shows the one chosen service ────────────────
+  // ── 2. Ride preferences card shows the chosen services ───────────────────
   group('ride preferences card', () {
     String subtitle(WidgetTester t) => t.widget<Text>(find.byKey(const ValueKey('home_prefs_subtitle'))).data!;
 
@@ -312,12 +312,21 @@ void main() {
       });
     });
 
-    testWidgets('no service chosen yet → asks to choose one; Hindi reads right', (tester) async {
+    testWidgets('several services (1.6.5) are all named; Taxi barred and none on → asks to choose; Hindi reads right', (tester) async {
+      profile['activeServices'] = ['taxi', 'rental'];
       await _api(() async {
         await _home(tester);
-        expect(subtitle(tester), 'Choose the one service you take');
+        expect(subtitle(tester), 'Now: Taxi / Cab, Rental');
         await _teardown(tester);
       });
+      profile.remove('activeServices');
+      profile['allowTaxi'] = false;
+      await _api(() async {
+        await _home(tester);
+        expect(subtitle(tester), 'Choose your services');
+        await _teardown(tester);
+      });
+      profile.remove('allowTaxi');
       L10n.debugSet('hi');
       profile['activeService'] = 'taxi';
       await _api(() async {

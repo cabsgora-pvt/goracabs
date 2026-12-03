@@ -27,11 +27,20 @@ const kServiceDefs = <ServiceDef>[
 
 const kTaxiImage = 'assets/images/services/taxi.png';
 
-// ── One service at a time (driver app 1.5.3) ────────────────────────────────
-// Trip preferences is single choice: the driver takes rides of ONE service —
-// Taxi or one of the opt-ins — sent as `activeService` (the server then
-// offers only that service). The accepts* flags go along so a server from
-// before single choice still gets the nearest thing.
+// ── Several services, never none (driver app 1.6.5) ─────────────────────────
+// The driver picks any services they want — Taxi and / or the opt-ins — but
+// at least one: the last one on cannot be turned off ([kKeepOneServiceText]).
+// Saved with POST /auth/driver/preferences ([servicesBody]):
+//   activeServices: [...]   the whole choice (a server that knows the field
+//                           offers exactly these);
+//   activeService: key      also, when exactly one is on — the field the
+//                           current server reads (single choice);
+//   accepts*: bool          every opt-in, on or off — what the current server
+//                           falls back to when activeService is not sent:
+//                           Taxi (unless the admin barred it) + the opted-in.
+// So on the current server one service, or several WITH Taxi, are saved
+// exactly; several WITHOUT Taxi come back with Taxi on as well, and the page
+// shows what the server answered ([savedServicesOf]).
 
 const kTaxiDef = ServiceDef('taxi', 'Taxi / Cab', 'Point-to-point city rides', kTaxiImage);
 
@@ -51,25 +60,105 @@ const _acceptsField = {
 /// missing flag is allowed).
 bool serviceAllowedFor(Map d, String key) => d[_allowField[key]] != false;
 
+/// "Keep at least one service on": shown when the driver taps the last one.
+const kKeepOneServiceText = 'Keep at least one service on';
+
+/// A Hire-a-Driver-only captain (`driverOnly: true` on the profile): no
+/// vehicle of their own — they drive the customer's car — so the server lets
+/// them take Hire a Driver rides only (any other activeService → 400
+/// DRIVER_ONLY). Their preferences show that one service, fixed and on.
+bool isDriverOnly(Map? d) => d?['driverOnly'] == true;
+
+/// The one line a driver-only captain sees instead of the service choice.
+const kDriverOnlyText = 'Your account is for Hire a Driver rides';
+
+/// A failed preferences save in words: the server's DRIVER_ONLY refusal in
+/// the app's language, else the server's own text.
+String prefsSaveError(Map res) =>
+    res['code'] == 'DRIVER_ONLY' ? 'Your account is for Hire a Driver rides only'.tr : '${res['error']}';
+
 /// The driver's saved single service (`activeService`), or null when the
-/// server has none (older app / server: taxi + every opted-in service).
+/// server has none (several services, or an older app / server).
 String? activeServiceOf(Map? d) {
   final v = d?['activeService']?.toString();
   return v != null && _allowField.containsKey(v) ? v : null;
 }
 
+/// [keys] in the app's order (Taxi first), unknown keys dropped.
+List<String> orderedServices(Iterable<String> keys) {
+  final set = keys.toSet();
+  return [for (final s in kAllServiceDefs) if (set.contains(s.key)) s.key];
+}
+
+/// The services the driver takes, as [d] (a profile, or a save reply merged
+/// over one) says, Taxi first:
+///  * `activeServices` — the whole choice, from a server that keeps it;
+///  * else the one `activeService`;
+///  * else the older rule: Taxi (unless the admin barred it — and, with
+///    [usable], only when it can be taken) plus every opted-in service.
+/// With [reply] (a save reply): null when it says nothing about services —
+/// no activeServices and no activeService key at all — then what was sent
+/// stands.
+List<String>? savedServicesOf(Map? d, {bool Function(String key)? usable, bool reply = false}) {
+  if (d == null) return reply ? null : const [];
+  final list = d['activeServices'];
+  if (list is List) {
+    final keys = orderedServices(list.map((e) => '$e'));
+    if (keys.isNotEmpty) return keys;
+  }
+  final one = activeServiceOf(d);
+  if (one != null) return [one];
+  // A reply without activeService at all: a server from before single choice.
+  if (reply && !d.containsKey('activeService') && list is! List) return null;
+  return orderedServices([
+    if (d[_allowField['taxi']] != false && (usable == null || usable('taxi'))) 'taxi',
+    for (final e in _acceptsField.entries)
+      if (d[e.value] == true && d[_allowField[e.key]] != false) e.key,
+  ]);
+}
+
+/// What a save reply ([reply] = its `preferences`) says the driver now takes,
+/// read with the admin's allow* flags from [profile] (the reply has none).
+/// Null when it says nothing about services.
+List<String>? savedServicesFromReply(Map? reply, Map profile, {bool Function(String key)? usable}) {
+  if (reply == null) return null;
+  return savedServicesOf({
+    for (final k in _allowField.values)
+      if (profile.containsKey(k)) k: profile[k],
+    ...reply,
+  }, usable: usable, reply: true);
+}
+
+/// "Taxi / Cab, Rental" in the app's language.
+String serviceNames(Iterable<String> keys) => [
+      for (final k in orderedServices(keys)) kAllServiceDefs.firstWhere((s) => s.key == k).title.tr,
+    ].join(', ');
+
+/// What home's "Ride preferences" card can show under its title: "Now: Taxi
+/// / Cab, Rental", or "Choose your services" when none is known. Reads the
+/// shared profile, which [syncSavedServices] keeps up to date.
+String servicesSummaryOf(Map? d) {
+  final keys = savedServicesOf(d) ?? const [];
+  if (keys.isEmpty) return 'Choose your services'.tr;
+  return 'Now: {service}'.trf({'service': serviceNames(keys)});
+}
+
 /// Tells the shared profile what was just saved, so home's "Ride preferences"
-/// card shows the new service without a reload. A screen built without the
+/// card shows the new services without a reload. A screen built without the
 /// provider above it (some tests) is simply skipped.
-void syncSavedService(BuildContext context, String service) {
+void syncSavedServices(BuildContext context, List<String> services) {
   try {
-    Provider.of<DriverProvider>(context, listen: false).mergeData({'activeService': service});
+    Provider.of<DriverProvider>(context, listen: false).mergeData({
+      'activeServices': orderedServices(services),
+      'activeService': services.length == 1 ? services.single : null,
+      for (final e in _acceptsField.entries) e.value: services.contains(e.key),
+    });
   } on ProviderNotFoundException {
     // No shared profile above this screen — nothing to update.
   }
 }
 
-/// The service to show selected when the server has no single service yet:
+/// The service to show on when the server has none the driver can take:
 /// Taxi when it can be taken, else the first opted-in one, else the first
 /// that can be taken.
 String? defaultSingleService(Map d, bool Function(String key) usable) {
@@ -83,11 +172,28 @@ String? defaultSingleService(Map d, bool Function(String key) usable) {
   return null;
 }
 
-/// The body that saves [key] as the one service.
-Map<String, dynamic> singleServiceBody(String key) => {
-      'activeService': key,
-      for (final e in _acceptsField.entries) e.value: e.key == key,
-    };
+/// The body that saves [services] (one or more) — see the note at the top.
+Map<String, dynamic> servicesBody(Iterable<String> services) {
+  final keys = orderedServices(services);
+  return {
+    'activeServices': keys,
+    if (keys.length == 1) 'activeService': keys.single,
+    for (final e in _acceptsField.entries) e.value: keys.contains(e.key),
+  };
+}
+
+/// The body that saves [key] as the only service.
+Map<String, dynamic> singleServiceBody(String key) => servicesBody([key]);
+
+/// [on] with [key] switched; null — nothing changes — when that would leave
+/// no service on.
+Set<String>? toggleService(Set<String> on, String key) {
+  if (on.contains(key)) {
+    if (on.length <= 1) return null;
+    return {...on}..remove(key);
+  }
+  return {...on, key};
+}
 
 /// The services the driver's own vehicle type offers (GET /vehicles/types →
 /// `services` of the type named [typeName]; 'parcel' is the parcel service).
@@ -334,7 +440,10 @@ class _ServicePrefsSheet extends StatefulWidget {
 
 class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
   Map<String, dynamic> _d = const {};
-  String? _active;
+  /// The services on (shown and saved); never empty once loaded.
+  Set<String> _on = {};
+  /// "Keep at least one service on" under the title, after tapping the last.
+  bool _keepOne = false;
   bool _saving = false, _loaded = false;
   Set<String>? _vehicleServices;
   List<RidePrefDef> _prefDefs = const [];
@@ -346,8 +455,11 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
     _load();
   }
 
+  bool get _driverOnly => isDriverOnly(_d);
+
   bool _usable(String key) =>
-      serviceAllowedFor(_d, key) && (_vehicleServices == null || _vehicleServices!.contains(key));
+      serviceAllowedFor(_d, key) &&
+      (_driverOnly ? key == 'hire_driver' : _vehicleServices == null || _vehicleServices!.contains(key));
 
   Future<void> _load() async {
     final defs = loadRidePrefDefs();
@@ -360,8 +472,9 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
         if (mounted) {
           setState(() {
             _ridePrefs = ridePrefKeysOf(d['ridePreferences']);
-            final saved = activeServiceOf(_d);
-            _active = saved != null && _usable(saved) ? saved : null;
+            _on = (savedServicesOf(_d, usable: _usable) ?? const []).where(_usable).toSet();
+            // Driver-only: Hire a Driver is their one service, always on.
+            if (_driverOnly && _usable('hire_driver')) _on = {'hire_driver'};
           });
         }
       }
@@ -399,14 +512,19 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
     }
   }
 
-  /// Picks [key] as the one service and saves it at once.
-  Future<void> _pick(String key) async {
-    if (key == _active) return;
-    final before = _active;
-    setState(() { _active = key; _saving = true; });
+  /// Switches [key] on or off and saves at once — except the last one on,
+  /// which stays on with "Keep at least one service on".
+  Future<void> _toggle(String key) async {
+    final next = toggleService(_on, key);
+    if (next == null) {
+      setState(() => _keepOne = true);
+      return;
+    }
+    final before = _on;
+    setState(() { _on = next; _keepOne = false; _saving = true; });
     Map<String, dynamic> res = {};
     try {
-      res = await DriverApiService.updatePreferences(singleServiceBody(key));
+      res = await DriverApiService.updatePreferences(servicesBody(next));
     } catch (_) {
       res = {'error': 'Could not reach the server'.tr};
     }
@@ -414,16 +532,18 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
     final p = res['preferences'] as Map?;
     setState(() {
       if (res['error'] != null) {
-        _active = before;
-      } else if (p != null && activeServiceOf(p) != null) {
-        _active = activeServiceOf(p);
+        _on = before;
+      } else {
+        // What the server kept (it may add Taxi — see the note at the top).
+        final saved = savedServicesFromReply(p, _d, usable: _usable);
+        if (saved != null && saved.isNotEmpty) _on = saved.where(_usable).toSet();
       }
       _saving = false;
     });
-    if (res['error'] == null && _active != null) syncSavedService(context, _active!);
+    if (res['error'] == null) syncSavedServices(context, orderedServices(_on));
     if (res['error'] != null) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Not saved: {e}'.trf({'e': res['error']})), backgroundColor: AppColors.red));
+        SnackBar(content: Text('Not saved: {e}'.trf({'e': prefsSaveError(res)})), backgroundColor: AppColors.red));
     }
   }
 
@@ -448,7 +568,8 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Ride preferences'.tr, style: Cap.title(size: 19)),
               const SizedBox(height: 2),
-              Text('Pick one service — you get requests only for it'.tr, style: Cap.caption(size: 12.5)),
+              Text(_driverOnly ? kDriverOnlyText.tr : 'Turn on the services you want — at least one'.tr,
+                  key: const ValueKey('sheet_services_hint'), style: Cap.caption(size: 12.5)),
             ])),
             if (_saving)
               Padding(padding: const EdgeInsets.only(right: 4),
@@ -456,6 +577,15 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
             else
               CapRoundAction(icon: Icons.close_rounded, size: 36, tooltip: 'Close'.tr, onTap: () => Navigator.pop(context)),
           ]),
+          if (_keepOne) ...[
+            const SizedBox(height: 10),
+            CapBanner(
+              key: const ValueKey('sheet_keep_one'),
+              icon: Icons.info_outline_rounded,
+              tone: CapTone.warning,
+              text: kKeepOneServiceText.tr,
+            ),
+          ],
           const SizedBox(height: 16),
           if (!_loaded)
             Padding(padding: const EdgeInsets.all(24), child: CircularProgressIndicator(color: Cap.accent, strokeWidth: 2.6))
@@ -466,9 +596,10 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
                   ...shown.map((s) => ServiceToggleTile(
                         key: ValueKey('sheet_svc_${s.key}'),
                         title: s.title.tr, sub: s.sub.tr, image: s.image,
-                        value: _active == s.key,
-                        single: true,
-                        onChanged: _saving ? null : (_) => _pick(s.key),
+                        value: _on.contains(s.key),
+                        // Driver-only: their one service, fixed.
+                        alwaysOn: _driverOnly,
+                        onChanged: _saving || _driverOnly ? null : (_) => _toggle(s.key),
                       )),
                   RidePrefsSection(
                     defs: _prefDefs,

@@ -2,7 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gora_driver/features/auth/sms_otp.dart';
 import 'package:gora_driver/features/home/widgets/home_popup.dart';
+import 'package:gora_driver/features/ride/logic/dismissed_requests.dart';
+import 'package:gora_driver/features/ride/pages/incoming_requests_page.dart';
+import 'package:gora_driver/features/ride/widgets/arrival_hint.dart';
+import 'package:gora_driver/features/wallet/wallet_sync.dart';
 import 'package:gora_driver/services/map_start.dart';
 import 'package:gora_driver/services/token_store.dart';
 
@@ -27,6 +32,18 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     MapStart.zoneCentre = null;
     // A fresh app start for the app-open popup (one try per start).
     HomePopup.resetForTest();
+    // No request declined / timed out on this phone in an earlier test (a
+    // decline is remembered locally for 45 s), and no admin ringtone cached.
+    DismissedRequests.clear();
+    IncomingRequestsPage.resetRingtoneCache();
+    // A fresh app run for "You have reached …" (once per ride and leg).
+    ArrivalNotices.resetForTest();
+    // No wallet balance remembered (or credit being looked for) from an
+    // earlier test.
+    WalletSync.resetForTest();
+    // The OTP screen's SMS auto-read: no SMS, unless a test injects a source
+    // (the real one would call a plugin that never answers here).
+    SmsOtp.source = const NoSmsSource();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_secureChannel, (c) async {
       final args = (c.arguments as Map?) ?? const {};
       final key = args['key'] as String?;

@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../features/home/logic/screen_awake.dart';
 import '../features/ride/logic/dismissed_requests.dart';
+import '../features/wallet/wallet_sync.dart';
+import '../widgets/online_bubble.dart';
 import 'app_update.dart';
 import 'driver_api_service.dart';
 import 'ride_alert_service.dart';
@@ -30,6 +33,9 @@ DateTime? jwtIssuedAt(String token) {
     return null;
   }
 }
+
+/// Shown on the login screen after "Log out from all devices".
+const loggedOutAllText = 'You are logged out from all devices.';
 
 /// Ends the driver's session — on Logout, and when the server says the session
 /// is no longer valid (401, or a blocked / deleted account) — and keeps it
@@ -166,10 +172,67 @@ class Session {
     await _end(fallback: nav);
   }
 
+  /// "Log out from all devices" (Settings): POST /auth/driver/logout-all ends
+  /// every session of this driver, this phone's included; then this phone
+  /// signs out like [logout]. Offline goes first, while the token still
+  /// works, so dispatch stops offering at once. Returns the server's reply:
+  /// anything but {success: true} (or a thrown network error) leaves the
+  /// driver signed in — and online again on the server if they were.
+  static Future<Map<String, dynamic>> logoutAll({BuildContext? context}) async {
+    final nav = context != null && context.mounted ? Navigator.of(context) : null;
+    var wasOnline = false;
+    try {
+      wasOnline = (await SharedPreferences.getInstance()).getBool('driver_online') == true;
+    } catch (_) {}
+    var wentOffline = false;
+    try {
+      final r = await DriverApiService.setOnline(false).timeout(const Duration(seconds: 6));
+      wentOffline = r['error'] == null;
+    } catch (_) {}
+    Map<String, dynamic> res;
+    try {
+      res = await DriverApiService.logoutAll();
+    } catch (_) {
+      await _backOnline(wasOnline && wentOffline);
+      rethrow;
+    }
+    if (res['success'] != true) {
+      // Refused as a session that had already ended (signed in on another
+      // phone, a blocked account): the API's session hook signs this phone
+      // out — nothing to restore.
+      final status = res['_status'];
+      if (status is int && sessionEndReason(status, res) != null) return res;
+      await _backOnline(wasOnline && wentOffline);
+      return res;
+    }
+    // The token is now refused everywhere: forget it at once, so a late
+    // reply to one of this phone's own requests (the online service's poll)
+    // is not read as "you signed in on another phone".
+    try { await DriverApiService.clearToken(); } catch (_) {}
+    await _end(message: loggedOutAllText, fallback: nav);
+    return res;
+  }
+
+  /// Log out from all devices failed after going offline: an online driver
+  /// is put back online on the server, so they keep getting requests.
+  static Future<void> _backOnline(bool restore) async {
+    if (!restore) return;
+    try {
+      await DriverApiService.setOnline(true).timeout(const Duration(seconds: 6));
+    } catch (_) {}
+  }
+
   /// Stops the online service and clears the signed-in driver's data, without
   /// navigating.
   static Future<void> clearSession() async {
+    // The "You're online" service is what polls for requests and sends the
+    // position in the background: stopped first. The floating bubble and the
+    // screen-on lock go with the home screen when login replaces it; taken
+    // down here too, so they never outlive the session (no navigator yet, a
+    // background end).
     try { await RideAlertService.stop(); } catch (_) {}
+    try { await OnlineBubbleController.hide(); } catch (_) {}
+    try { ScreenAwake.set(false); } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final k in sessionKeys) {
@@ -178,6 +241,8 @@ class Session {
     } catch (_) {}
     try { await DriverApiService.clearToken(); } catch (_) {}
     DismissedRequests.clear();
+    // A paid-but-unconfirmed top-up is no longer looked for.
+    WalletSync.stopWatching();
   }
 
   /// The server refused the session token (401), or the account is blocked /

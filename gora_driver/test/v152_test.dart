@@ -362,7 +362,7 @@ void main() {
 
     setUp(sent.clear);
 
-    testWidgets('cards: one service at a time, disallowed is locked, Save sends and shows saved', (tester) async {
+    testWidgets('cards: several services, never none, disallowed is locked, Save sends and shows saved', (tester) async {
       _phone(tester, const Size(400, 1000));
       await http.runWithClient(() async {
         await tester.pumpWidget(const MaterialApp(home: PreferencesPage()));
@@ -382,13 +382,21 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('svc_card_outstation')));
         await tester.pump();
         expect(check('outstation', Icons.check_circle_rounded), findsOneWidget);
-        expect(check('rental', Icons.radio_button_unchecked_rounded), findsOneWidget, reason: 'single choice');
+        expect(check('rental', Icons.check_circle_rounded), findsOneWidget, reason: 'several can be on');
         expect(find.text('You have unsaved changes'), findsOneWidget);
+        // Rental off: outstation stays; outstation (now the last) cannot go.
+        await tester.tap(find.byKey(const ValueKey('svc_card_rental')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('svc_card_outstation')));
+        await tester.pump();
+        expect(check('outstation', Icons.check_circle_rounded), findsOneWidget);
+        expect(find.text('Keep at least one service on'), findsOneWidget);
 
         await tester.tap(find.text('Save Preferences'));
         await _pumpFor(tester);
         expect(sent, hasLength(1));
         expect(sent.single['activeService'], 'outstation');
+        expect(sent.single['activeServices'], ['outstation']);
         expect(sent.single['acceptsOutstation'], isTrue);
         expect(sent.single['acceptsRental'], isFalse);
         expect(find.text('All changes saved'), findsOneWidget);

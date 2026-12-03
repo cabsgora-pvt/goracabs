@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' hide Cap;
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gm show Cap;
 import 'package:provider/provider.dart';
+import '../../../core/constants/app_colors.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/location_service.dart';
@@ -65,7 +67,15 @@ class MapFollow extends ChangeNotifier {
   }
 }
 
-/// The driver's zone border (strong), the nearby active zones (lighter).
+/// The zone border's colours: the driver's own zone in the brand blue (the
+/// lighter brand blue on the night map), nearby zones in a soft slate — never
+/// a hard black line.
+({Color own, Color other}) zoneColors({required bool dark}) => dark
+    ? (own: AppColors.primaryLight, other: const Color(0xFFCBD5E1))
+    : (own: AppColors.primary, other: const Color(0xFF64748B));
+
+/// The driver's zone border (a smooth brand-blue line over a barely-there
+/// tint), the nearby active zones (thinner and lighter).
 Set<Polygon> zonePolygons(ZoneMapData? map, {required Color own, required Color other}) {
   if (map == null) return const {};
   return {
@@ -73,9 +83,9 @@ Set<Polygon> zonePolygons(ZoneMapData? map, {required Color own, required Color 
       Polygon(
         polygonId: PolygonId('zone_${z.id}'),
         points: z.polygon,
-        strokeColor: other.withValues(alpha: 0.45),
+        strokeColor: other.withValues(alpha: 0.40),
         strokeWidth: 2,
-        fillColor: other.withValues(alpha: 0.04),
+        fillColor: other.withValues(alpha: 0.03),
         zIndex: 1,
       ),
     if (map.zone != null)
@@ -88,6 +98,27 @@ Set<Polygon> zonePolygons(ZoneMapData? map, {required Color own, required Color 
         zIndex: 2,
       ),
   };
+}
+
+/// A soft glow round the driver's own zone: two wider, see-through lines
+/// under its border (outer haze, inner halo), with round joints so the
+/// corners stay smooth. A polygon's own stroke cannot round its corners or
+/// fade, so the glow is drawn as closed polylines.
+Set<Polyline> zoneGlow(ZoneMapData? map, {required Color own}) {
+  final pts = map?.zone?.polygon ?? const <LatLng>[];
+  if (pts.length < 3) return const {};
+  final ring = [...pts, if (pts.first != pts.last) pts.first];
+  Polyline line(String id, int width, double alpha) => Polyline(
+        polylineId: PolylineId(id),
+        points: ring,
+        color: own.withValues(alpha: alpha),
+        width: width,
+        jointType: JointType.round,
+        startCap: gm.Cap.roundCap,
+        endCap: gm.Cap.roundCap,
+        zIndex: 1,
+      );
+  return {line('zone_own_glow_outer', 14, 0.08), line('zone_own_glow', 8, 0.16)};
 }
 
 /// Peak areas as orange, glossy, see-through discs: three nested circles per
@@ -279,6 +310,7 @@ class _MapPlaceholderState extends State<MapPlaceholder> {
     final feed = widget.feed;
     final pos = _pos;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final zone = zoneColors(dark: dark);
     return Listener(
       // Any finger on the map means the driver is looking around: stop
       // following until they leave it alone.
@@ -301,8 +333,8 @@ class _MapPlaceholderState extends State<MapPlaceholder> {
         myLocationButtonEnabled: false,
         zoomControlsEnabled: false,
         mapToolbarEnabled: false,
-        polygons: zonePolygons(feed?.zoneMap,
-            own: dark ? const Color(0xFF7EA6FF) : Cap.navy, other: dark ? Colors.white : const Color(0xFF475569)),
+        polygons: zonePolygons(feed?.zoneMap, own: zone.own, other: zone.other),
+        polylines: zoneGlow(feed?.zoneMap, own: zone.own),
         circles: feed == null ? const {} : peakCircles(feed.peaks),
         markers: {
           if (pos != null)

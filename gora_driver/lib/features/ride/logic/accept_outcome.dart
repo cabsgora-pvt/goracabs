@@ -27,8 +27,20 @@ enum AcceptAction {
 class AcceptOutcome {
   final AcceptAction action;
   final String message;
-  const AcceptOutcome(this.action, [this.message = '']);
+  /// The server's refusal code ('' when none), e.g. LOW_WALLET.
+  final String code;
+  /// LOW_WALLET: the wallet this service needs, and what the driver has.
+  final num? minWallet, walletBalance;
+  const AcceptOutcome(this.action, [this.message = '', this.code = '', this.minWallet, this.walletBalance]);
+
+  /// Below the wallet this service needs: the request page offers "Add balance".
+  bool get lowWallet => code == lowWalletCode;
 }
+
+/// A service needs a minimum wallet balance (403 {code, error, minWallet,
+/// walletBalance}). Only this service's requests are refused: the card stays,
+/// so the driver can add money and slide again.
+const lowWalletCode = 'LOW_WALLET';
 
 /// The driver-facing line for each refusal code (English; shown through
 /// `.tr`). The server's own text is used for a code not listed here.
@@ -62,11 +74,21 @@ AcceptOutcome acceptOutcome(Map<String, dynamic> r) {
   final code = (r['code'] ?? '').toString();
   final server = (r['error'] ?? '').toString();
   final msg = acceptMessages[code]?.tr ?? (server.isNotEmpty ? server : 'Could not accept this ride'.tr);
+  final status = r['_status'];
+  if (code == lowWalletCode) {
+    // The server's own words: it names the service and the amount.
+    num? n(Object? v) => v is num ? v : num.tryParse('${v ?? ''}');
+    return AcceptOutcome(AcceptAction.keepCard,
+        server.isNotEmpty ? server : 'Add money to your wallet to take this ride.'.tr,
+        code, n(r['minWallet']), n(r['walletBalance']));
+  }
+  // The session ended (signed in on another phone …): nothing can be taken
+  // here; the app signs out on its own (DriverApiService.onUnauthorized).
+  if (status == 401) return AcceptOutcome(AcceptAction.closeAll, msg, code);
   if (r['accountHold'] == true || _closeAll.contains(code)) return AcceptOutcome(AcceptAction.closeAll, msg);
   if (_keep.contains(code)) return AcceptOutcome(AcceptAction.keepCard, msg);
   if (_dismiss.contains(code)) return AcceptOutcome(AcceptAction.dismissCard, msg);
   // A 5xx or an unreadable reply is not a refusal of this ride.
-  final status = r['_status'];
   if (code.isEmpty && status is int && status >= 500) {
     return AcceptOutcome(AcceptAction.keepCard, server.isNotEmpty ? server : 'Server error — try again'.tr);
   }

@@ -5,9 +5,11 @@ import 'package:flutter/rendering.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../config/app_config.dart';
 import '../../../l10n/l10n.dart';
+import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/token_store.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
@@ -122,6 +124,14 @@ class _IdCardPageState extends State<IdCardPage> {
     final vehicle = [(_d['vehicleModel'] ?? '').toString(), (_d['vehicleType'] ?? '').toString()]
         .where((s) => s.trim().isNotEmpty).join(' · ');
     final plate = (_d['vehicleNumber'] ?? '').toString();
+    // Hire a Driver (registered without a vehicle): their service instead of
+    // empty vehicle rows.
+    var driverOnly = _d['driverOnly'] == true;
+    if (!driverOnly) {
+      try {
+        driverOnly = Provider.of<DriverProvider>(context, listen: false).driverOnly;
+      } catch (_) {} // no profile provider above (a test)
+    }
     final zone = ((_d['zone'] ?? '').toString().isNotEmpty ? _d['zone'] : _d['city'] ?? '').toString();
     final validTill = idCardValidTill(_d);
     final expired = validTill != null && validTill.isBefore(DateTime.now());
@@ -213,8 +223,12 @@ class _IdCardPageState extends State<IdCardPage> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(child: Column(children: [
-              _row(Icons.directions_car_rounded, 'Vehicle'.tr, vehicle),
-              _row(Icons.pin_rounded, 'Number plate'.tr, plate.toUpperCase(), plate: true),
+              if (driverOnly)
+                _row(Icons.person_pin_rounded, 'Service'.tr, 'Hire a Driver'.tr, key: const ValueKey('id_driver_only'))
+              else ...[
+                _row(Icons.directions_car_rounded, 'Vehicle'.tr, vehicle),
+                _row(Icons.pin_rounded, 'Number plate'.tr, plate.toUpperCase(), plate: true),
+              ],
               _row(Icons.location_on_rounded, 'Zone'.tr, zone),
               _row(Icons.calendar_month_rounded, 'Joined'.tr, _fmtDate(DateTime.tryParse('${_d['joiningDate'] ?? ''}'))),
               _row(Icons.event_available_rounded, 'Valid till'.tr,

@@ -64,7 +64,10 @@ class VehicleTypeImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = (vt['name'] ?? '').toString();
-    final raw = (vt['imageUrl'] as String? ?? '').trim();
+    // The admin's photo (Vehicles → Vehicle Types). Anything but a string
+    // (an older or broken row) counts as none.
+    final img = vt['imageUrl'];
+    final raw = img is String ? img.trim() : '';
     final url = raw.isEmpty ? '' : AppConfig.imageUrl(raw);
     final asset = Image.asset(
       vehicleAssetFor(name),

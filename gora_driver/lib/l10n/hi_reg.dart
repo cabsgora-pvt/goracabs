@@ -344,4 +344,50 @@ const Map<String, String> hiReg = {
   'Share': 'शेयर करें',
   'Drive this car in shifts? Ask its owner to share it with you from their My vehicles, then add it again.':
       'यह गाड़ी शिफ़्ट में चलाते हैं? इसके मालिक से कहें कि "मेरी गाड़ियाँ" से इसे आपके साथ शेयर करें, फिर इसे दोबारा जोड़ें।',
+  // ── Login / OTP redesign, OTP auto-read, searchable state / zone, Hire a
+  // Driver registration, add-vehicle documents (v1.6.5) ──
+  'A Gora cab on a city road': 'शहर की सड़क पर Gora कैब',
+  'Earn on your own time': 'अपने समय पर कमाएँ',
+  'Weekly payouts': 'हर हफ़्ते पेमेंट',
+  '24×7 support': '24×7 सहायता',
+  'Drive with Gora.': 'Gora के साथ गाड़ी चलाएँ।',
+  'Earn every day.': 'हर दिन कमाएँ।',
+  'Rides, rentals and parcels near you. Go online whenever you like.': 'आपके आस-पास राइड, रेंटल और पार्सल। जब चाहें ऑनलाइन हों।',
+  'New to Gora? Your captain account is created when you verify the code.':
+      'Gora पर नए हैं? कोड वेरिफ़ाई करते ही आपका कैप्टन अकाउंट बन जाएगा।',
+  'Waiting for the SMS. We will fill in the code for you.': 'SMS का इंतज़ार है। कोड हम अपने आप भर देंगे।',
+  'Never share this code with anyone. Gora will never call you to ask for it.':
+      'यह कोड किसी को न बताएँ। Gora कभी फ़ोन करके यह कोड नहीं माँगता।',
+  'No match for "{q}"': '"{q}" से कुछ नहीं मिला',
+  'Search state': 'राज्य खोजें',
+  'Search city or zone': 'शहर या ज़ोन खोजें',
+  'No zones available right now. Please try again later.': 'अभी कोई ज़ोन उपलब्ध नहीं है। थोड़ी देर बाद फिर कोशिश करें।',
+  'City not listed? Pick the zone nearest to where you will drive.':
+      'शहर सूची में नहीं है? जहाँ गाड़ी चलाएँगे, उसके सबसे पास का ज़ोन चुनें।',
+  'OR': 'या',
+  "I don't have a vehicle": 'मेरे पास गाड़ी नहीं है',
+  "Drive customers' own cars (Hire a Driver)": 'ग्राहकों की अपनी गाड़ी चलाएँ (ड्राइवर हायर)',
+  'Hire a Driver': 'ड्राइवर हायर',
+  'Hire a Driver: only your own documents, no vehicle papers.': 'ड्राइवर हायर: सिर्फ़ आपके अपने डॉक्यूमेंट, गाड़ी के कागज़ नहीं।',
+  'Vehicle documents': 'गाड़ी के डॉक्यूमेंट',
+  'Needed for your own vehicle. Not needed for a car its owner has shared with you.':
+      'अपनी गाड़ी के लिए ज़रूरी। मालिक की शेयर की हुई गाड़ी के लिए ज़रूरी नहीं।',
+  'No documents are needed for this vehicle type.': 'इस तरह की गाड़ी के लिए कोई डॉक्यूमेंट नहीं चाहिए।',
+  'Missing': 'बाकी है',
+  'Upload these documents to add this vehicle': 'यह गाड़ी जोड़ने के लिए ये डॉक्यूमेंट अपलोड करें',
+  "You drive customers' own cars, so you do not need a vehicle of your own.":
+      'आप ग्राहकों की अपनी गाड़ी चलाते हैं, इसलिए आपको अपनी गाड़ी की ज़रूरत नहीं।',
+  // Settings → Log out from all devices; one phone per account.
+  'Your service': 'आपकी सर्विस',
+  "You drive customers' own cars": 'आप ग्राहकों की अपनी गाड़ी चलाते हैं',
+  'Log out from all devices': 'सभी फ़ोन से लॉग आउट करें',
+  'Log out from all devices?': 'सभी फ़ोन से लॉग आउट करें?',
+  'Sign out on every phone, this one too': 'हर फ़ोन से साइन आउट, इस फ़ोन से भी',
+  'You will be signed out on every phone, this one too. You can sign in again with your mobile number.':
+      'आप हर फ़ोन से साइन आउट हो जाएँगे, इस फ़ोन से भी। अपने मोबाइल नंबर से फिर साइन इन कर सकते हैं।',
+  'Log out': 'लॉग आउट',
+  'Could not log out from all devices. Please try again.': 'सभी फ़ोन से लॉग आउट नहीं हो सका। फिर कोशिश करें।',
+  'Could not log out from all devices. Check your internet and try again.':
+      'सभी फ़ोन से लॉग आउट नहीं हो सका। इंटरनेट देखें और फिर कोशिश करें।',
+  'You are logged out from all devices.': 'आप सभी फ़ोन से लॉग आउट हो गए हैं।',
 };

@@ -119,6 +119,7 @@ Future<List<String>> openScreen(
   Future<http.Response?> Function(http.Request)? override,
   bool scroll = false,
   Map<String, dynamic>? driver,
+  ThemeData? theme,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -150,7 +151,7 @@ Future<List<String>> openScreen(
         child: BlocProvider(
           create: (_) => AuthBloc(),
           child: MaterialApp(
-            theme: AppTheme.light,
+            theme: theme ?? AppTheme.light,
             routes: {
               OnRidePage.route: (_) => const OnRidePage(),
               // Shows the toll the invoice was given, so tests can check it.
@@ -198,11 +199,22 @@ Future<void> showDetails(WidgetTester tester) async {
 
 Future<void> scrollSheet(WidgetTester tester) async {
   await showDetails(tester);
-  final area = find.descendant(of: find.byType(RideShell), matching: find.byType(SingleChildScrollView));
+  // The sheet's own (vertical) scroll area. The first scroll view in the
+  // shell is the status strip's horizontal row of metrics, which a vertical
+  // drag never moved — so this used to scroll nothing at all.
+  final area = find.descendant(of: find.byType(RideShell),
+      matching: find.byWidgetPredicate((w) => w is SingleChildScrollView && w.scrollDirection == Axis.vertical));
   if (area.evaluate().isEmpty) return;
   for (var i = 0; i < 3; i++) {
     await tester.drag(area.first, const Offset(0, -400), warnIfMissed: false);
     await tester.pump(const Duration(milliseconds: 200));
+  }
+  // The last drag runs past the end, and Android's stretch overscroll scales
+  // the content while it springs back (~0.5 s). Until it has, every position
+  // read off the sheet is off by up to the stretch, and a tap aimed near the
+  // top of it lands on the status strip instead.
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
   }
 }
 

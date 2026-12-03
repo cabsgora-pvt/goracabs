@@ -5,18 +5,22 @@ import '../../../services/driver_api_service.dart';
 import '../../../services/driver_payment_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../l10n/l10n.dart';
+import '../wallet_sync.dart';
 
-/// "Add balance" sheet on the wallet page: pick or type an amount, pay with
-/// Razorpay, and the server adds what was actually paid.
+/// "Add balance" sheet (wallet page, home, the low-wallet notice): pick or
+/// type an amount, pay with Razorpay, and the server adds what was actually
+/// paid. [initialAmount] starts it with that amount filled in.
 ///
-/// Returns the new wallet balance when money was added, otherwise null.
-Future<double?> showAddBalanceSheet(BuildContext context, {String? phone}) {
+/// Returns the new wallet balance when money was added, otherwise null. The
+/// new balance is also published to [WalletSync], so home, Account and an
+/// open wallet page all show it at once — whoever opened the sheet.
+Future<double?> showAddBalanceSheet(BuildContext context, {String? phone, int? initialAmount, double? balanceBefore}) {
   return showModalBottomSheet<double>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Cap.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-    builder: (_) => AddBalanceSheet(phone: phone),
+    builder: (_) => AddBalanceSheet(phone: phone, initialAmount: initialAmount, balanceBefore: balanceBefore),
   );
 }
 
@@ -24,7 +28,17 @@ class AddBalanceSheet extends StatefulWidget {
   final String? phone;
   /// Test hook: replaces Razorpay checkout.
   final Future<Map<String, dynamic>> Function(int amount)? payOverride;
-  const AddBalanceSheet({super.key, this.phone, this.payOverride});
+  /// The amount filled in when the sheet opens (a quick amount, a shortfall).
+  final int? initialAmount;
+  /// The balance before paying, when known: a payment the server has not
+  /// confirmed yet is looked for until the balance goes above it.
+  final double? balanceBefore;
+  const AddBalanceSheet({super.key, this.phone, this.payOverride, this.initialAmount, this.balanceBefore});
+
+  /// Test hook for sheets opened by a screen (wallet, home, the low-wallet
+  /// notice): replaces Razorpay checkout when [payOverride] is not given.
+  @visibleForTesting
+  static Future<Map<String, dynamic>> Function(int amount)? payForTest;
 
   @override
   State<AddBalanceSheet> createState() => _AddBalanceSheetState();
@@ -42,6 +56,8 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
   @override
   void initState() {
     super.initState();
+    final a = widget.initialAmount;
+    if (a != null && a > 0) _amount.text = '$a';
     _loadConfig();
   }
 
@@ -61,6 +77,12 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
         _max = (c['max'] as num?)?.toInt() ?? _max;
         final p = (c['presets'] as List?)?.map((e) => (e as num).toInt()).toList();
         if (p != null && p.isNotEmpty) _presets = p;
+        // A filled-in amount (a shortfall of ₹30, say) brought within the limits.
+        final v = _value;
+        if (widget.initialAmount != null && v != null) {
+          if (v < _min) _amount.text = '$_min';
+          if (v > _max) _amount.text = '$_max';
+        }
         _loading = false;
       });
     } catch (_) {
@@ -89,19 +111,51 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
     final amount = _value!;
     Map<String, dynamic> res;
     try {
-      res = widget.payOverride != null
-          ? await widget.payOverride!(amount)
+      final pay = widget.payOverride ?? AddBalanceSheet.payForTest;
+      res = pay != null
+          ? await pay(amount)
           : await DriverPaymentService.rechargeWallet(amount: amount, contact: widget.phone);
     } catch (_) {
       res = {'error': 'Something went wrong. Please try again.'.tr};
     }
     if (!mounted) return;
-    setState(() => _paying = false);
     if (res['success'] == true) {
-      Navigator.of(context).pop((res['walletBalance'] as num?)?.toDouble());
-    } else {
-      setState(() => _error = res['error']?.toString() ?? 'Payment failed'.tr);
+      var bal = (res['walletBalance'] as num?)?.toDouble();
+      // Credited, but the reply did not say the balance: read it.
+      if (bal == null) {
+        try {
+          final w = await DriverApiService.getWallet();
+          if (w['error'] == null && w['balance'] is num) bal = (w['balance'] as num).toDouble();
+        } catch (_) {}
+        if (!mounted) return;
+      }
+      setState(() => _paying = false);
+      if (bal != null) WalletSync.confirmed(bal);
+      Navigator.of(context).pop(bal);
+      return;
     }
+    setState(() => _paying = false);
+    if (res['paidPending'] == true) {
+      // Razorpay took the money but the server has not confirmed it yet. Do
+      // not leave the driver on a sheet that invites a second payment: close
+      // it and keep reading the wallet until the credit shows everywhere.
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      WalletSync.watchForCredit(
+        before: widget.balanceBefore ?? WalletSync.lastConfirmed,
+        onCredited: (b) => messenger?.showSnackBar(SnackBar(
+          content: Text('Money added. Wallet balance ₹{b}'.trf({'b': b.toStringAsFixed(2)})),
+          backgroundColor: AppColors.green,
+        )),
+      );
+      messenger?.showSnackBar(SnackBar(
+        key: const ValueKey('add_balance_pending'),
+        content: Text('Payment received. Your wallet will update in a moment.'.tr),
+        duration: const Duration(seconds: 5),
+      ));
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _error = res['error']?.toString() ?? 'Payment failed'.tr);
   }
 
   @override
@@ -194,7 +248,7 @@ class _AddBalanceSheetState extends State<AddBalanceSheet> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(Icons.info_outline_rounded, size: 18, color: AppColors.orange),
+                  const Icon(Icons.info_outline_rounded, size: 18, color: AppColors.orange),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text('Online recharge is not available yet. Please contact support to add balance.'.tr,

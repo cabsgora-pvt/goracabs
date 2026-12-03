@@ -664,14 +664,18 @@ void main() {
       const c = RateCard(vehicleType: 'Cab', baseFare: 40, perKm: 12, perMin: 1, minFare: 80);
       expect(c.fareFor(5, 15), 40 + 3 * 12 + 15);
       expect(c.fareFor(1, 2), 80, reason: 'raised to the minimum');
-      expect(earningAfter(91, 20), 91 - 18);
+      // One "Base fare" figure: the higher of base and minimum.
+      expect(c.baseFareShownTaxi, 80);
     });
 
-    testWidgets('cards per vehicle: rates, waiting, commission, own vehicle, other services, worked example, pass note', (tester) async {
+    // v1.6.5 (client #29 / #22): the rate card shows fares only — no
+    // commission anywhere — and one "Base fare" per service. The full cover
+    // is in wallet_pass_ratecard_test.dart.
+    testWidgets('own vehicle first, one card per service, a single base fare, no commission', (tester) async {
       _phone(tester);
       await _withApi((r) {
         if (r.url.path.endsWith('/auth/driver/ratecard')) {
-          return _json({'zone': 'Jodhpur', 'myVehicleType': 'Cab', 'pass': {'active': false}, 'cards': [
+          return _json({'zone': 'Jodhpur', 'myVehicleType': 'Cab', 'pass': {'active': true, 'commissionPercent': 0}, 'cards': [
             {'vehicleType': 'Cab', 'baseFare': 40, 'perKm': 12, 'perMin': 1, 'minFare': 80, 'baseKm': 2, 'waitingPerMin': 2, 'freeWaitMin': 5,
               'commissionPercent': 20, 'isMine': true, 'other': {'rental': [{'hours': 4, 'km': 40, 'price': 899, 'nightCharge': 150}], 'outstation': {'perKm': 11, 'nightHaltCharge': 300}}},
             {'vehicleType': 'Bike', 'baseFare': 20, 'perKm': 6, 'perMin': 0.5, 'minFare': 30},
@@ -684,41 +688,19 @@ void main() {
         expect(find.text('Rate card'), findsOneWidget);
         expect(find.text('Fares in Jodhpur'), findsOneWidget);
         expect(find.text('Your vehicle'), findsOneWidget);
-        expect(find.text('Base fare (first 2 km)'), findsNWidgets(2));
-        expect(find.text('Waiting / min (after 5 min free)'), findsOneWidget);
-        expect(find.text('20%'), findsOneWidget);
-        expect(find.text('Rental 4 h / 40 km'), findsOneWidget);
-        expect(find.text('₹899 · night +₹150'), findsOneWidget);
-        expect(find.text('How your fare is calculated'), findsNWidgets(2));
+        expect(find.text('Cab fares'), findsOneWidget);
+        expect(find.text('Base fare'), findsOneWidget, reason: 'taxi only: one base fare, never a minimum fare too');
+        expect(find.text('Minimum fare'), findsNothing);
+        expect(find.descendant(of: find.byKey(const ValueKey('rate_taxi_base')), matching: find.text('₹80')), findsOneWidget);
+        expect(find.text('After 5 min free'), findsOneWidget);
+        expect(find.text('4 h / 40 km'), findsOneWidget);
+        expect(find.text('Night +₹150'), findsOneWidget);
+        expect(find.byKey(const ValueKey('rate_service_outstation')), findsOneWidget);
         final ex = find.byKey(const ValueKey('rate_example_Cab'));
         expect(find.descendant(of: ex, matching: find.text('₹91')), findsOneWidget, reason: 'rider pays 40 + 3×12 + 15');
-        expect(find.descendant(of: ex, matching: find.text('₹73')), findsOneWidget, reason: 'you get 91 − 18');
+        expect(find.textContaining('%'), findsNothing);
+        expect(find.textContaining('ommission'), findsNothing);
         expect(find.byIcon(Icons.two_wheeler), findsOneWidget);
-        await _teardown(tester);
-      });
-      // With a pass the commission shown is the pass's.
-      await _withApi((r) => r.url.path.endsWith('/auth/driver/ratecard')
-          ? _json({'zone': 'Jodhpur', 'pass': {'active': true, 'commissionPercent': 0}, 'cards': [{'vehicleType': 'Cab', 'baseFare': 40, 'perKm': 12, 'perMin': 1, 'minFare': 80, 'commissionPercent': 20}]})
-          : null, () async {
-        await tester.pumpWidget(_app(const RateCardPage()));
-        await _pumpFor(tester);
-        expect(find.byKey(const ValueKey('rate_pass_note')), findsOneWidget);
-        expect(find.text('0%'), findsOneWidget);
-        expect(find.text('Commission (Captain Pass)'), findsOneWidget);
-        await _teardown(tester);
-      });
-      // A pass for Outstation only: taxi cards keep the normal commission and
-      // the note names the service it is for.
-      await _withApi((r) => r.url.path.endsWith('/auth/driver/ratecard')
-          ? _json({'zone': 'Jodhpur', 'pass': {'active': true, 'commissionPercent': 0, 'services': ['outstation']},
-              'cards': [{'vehicleType': 'Cab', 'baseFare': 40, 'perKm': 12, 'perMin': 1, 'minFare': 80, 'commissionPercent': 20}]})
-          : null, () async {
-        await tester.pumpWidget(_app(const RateCardPage()));
-        await _pumpFor(tester);
-        expect(find.text('Your Captain Pass is active: you pay 0% commission on Outstation rides.'), findsOneWidget);
-        expect(find.text('20%'), findsOneWidget, reason: 'taxi fares: the pass does not cover taxi');
-        expect(find.text('Gora commission'), findsOneWidget);
-        expect(find.text('Commission (Captain Pass)'), findsNothing);
         await _teardown(tester);
       });
     });
@@ -782,6 +764,7 @@ void main() {
       expect(defaultSingleService({'acceptsDelivery': true, 'allowTaxi': false}, (k) => k != 'taxi'), 'delivery');
       final b = singleServiceBody('delivery');
       expect(b['activeService'], 'delivery');
+      expect(b['activeServices'], ['delivery']);
       expect([b['acceptsRental'], b['acceptsOutstation'], b['acceptsHireDriver'], b['acceptsDelivery']], [false, false, false, true]);
       expect(activeServiceOf({'activeService': 'bus'}), isNull);
     });
@@ -799,7 +782,7 @@ void main() {
     Finder card(String k) => find.byKey(ValueKey('svc_card_$k'));
     Finder mark(String k, IconData i) => find.descendant(of: card(k), matching: find.byIcon(i));
 
-    testWidgets('a Bike sees Taxi + Parcel only; one pick at a time; Save sends exactly one', (tester) async {
+    testWidgets('a Bike sees Taxi + Parcel only; both can be on; Save sends both', (tester) async {
       _phone(tester, const Size(420, 1400));
       // The shared profile home's "Ride preferences" card reads.
       final dp = DriverProvider()..setData({'_id': 'd1', 'activeService': 'taxi'});
@@ -817,21 +800,22 @@ void main() {
         await tester.tap(card('delivery'));
         await tester.pump();
         expect(mark('delivery', Icons.check_circle_rounded), findsOneWidget);
-        expect(mark('taxi', Icons.radio_button_unchecked_rounded), findsOneWidget, reason: 'radio: the other one turns off');
+        expect(mark('taxi', Icons.check_circle_rounded), findsOneWidget, reason: 'several: taxi stays on');
         expect(find.text('You have unsaved changes'), findsOneWidget);
         await tester.tap(find.text('Save Preferences'));
         await _pumpFor(tester);
         final b = _body(_calls('POST', '/auth/driver/preferences').single);
-        expect(b['activeService'], 'delivery');
+        expect(b['activeServices'], ['taxi', 'delivery']);
+        expect(b.containsKey('activeService'), isFalse, reason: 'only when exactly one is on');
         expect(b['acceptsDelivery'], isTrue);
         expect([b['acceptsRental'], b['acceptsOutstation'], b['acceptsHireDriver']], [false, false, false]);
         expect(find.text('All changes saved'), findsOneWidget);
-        expect(dp.data!['activeService'], 'delivery', reason: 'home card updates without a reload');
+        expect(dp.data!['activeServices'], ['taxi', 'delivery'], reason: 'home card updates without a reload');
         await _teardown(tester);
       });
     });
 
-    testWidgets('a Cab: its four services; admin-disallowed is locked; an older save asks to pick one', (tester) async {
+    testWidgets('a Cab: its four services; admin-disallowed is locked; an older save shows Taxi + its opt-ins', (tester) async {
       _phone(tester, const Size(420, 1400));
       await _withApi(api({'_id': 'd1', 'selectedVehicleTypeName': 'Cab', 'acceptsRental': true, 'allowHireDriver': false}), () async {
         await tester.pumpWidget(_app(const PreferencesPage()));
@@ -844,27 +828,33 @@ void main() {
         await tester.tap(card('hire_driver'));
         await tester.pump();
         expect(mark('hire_driver', Icons.check_circle_rounded), findsNothing);
-        expect(find.text('Choose one service and tap Save'), findsOneWidget, reason: 'the server has no single service yet');
-        expect(mark('taxi', Icons.check_circle_rounded), findsOneWidget, reason: 'taxi pre-picked');
+        // No activeService: the server's older rule — Taxi plus the opted-in rental.
+        expect(mark('taxi', Icons.check_circle_rounded), findsOneWidget);
+        expect(mark('rental', Icons.check_circle_rounded), findsOneWidget);
+        expect(mark('outstation', Icons.radio_button_unchecked_rounded), findsOneWidget);
+        expect(find.text('All changes saved'), findsOneWidget);
         await _teardown(tester);
       });
     });
 
-    testWidgets('the saved service no longer offered (vehicle changed) → a warning, nothing picked, no Save', (tester) async {
+    testWidgets('the saved service no longer offered (vehicle changed) → a warning, Taxi put on, Save to keep it', (tester) async {
       _phone(tester, const Size(420, 1400));
       await _withApi(api({'_id': 'd1', 'selectedVehicleTypeName': 'Bike', 'activeService': 'rental'}), () async {
         await tester.pumpWidget(_app(const PreferencesPage()));
         await _pumpFor(tester);
         expect(find.byKey(const ValueKey('prefs_lost')), findsOneWidget);
-        expect(find.text('Pick one service to get ride requests'), findsOneWidget);
+        expect(mark('taxi', Icons.check_circle_rounded), findsOneWidget, reason: 'never none on');
+        expect(find.text('You have unsaved changes'), findsOneWidget);
+        expect(_calls('POST', '/auth/driver/preferences'), isEmpty, reason: 'nothing saved until Save');
         await tester.tap(find.text('Save Preferences'));
         await _pumpFor(tester);
-        expect(_calls('POST', '/auth/driver/preferences'), isEmpty);
+        expect(_body(_calls('POST', '/auth/driver/preferences').single)['activeService'], 'taxi');
+        expect(find.byKey(const ValueKey('prefs_lost')), findsNothing);
         await _teardown(tester);
       });
     });
 
-    testWidgets('the home sheet: one tap saves that one service', (tester) async {
+    testWidgets('the home sheet: each switch saves at once; the last one stays on', (tester) async {
       _phone(tester, const Size(420, 1400));
       final dp = DriverProvider()..setData({'_id': 'd1', 'activeService': 'taxi'});
       await _withApi(api({'_id': 'd1', 'selectedVehicleTypeName': 'Bike', 'activeService': 'taxi'}), () async {
@@ -875,11 +865,24 @@ void main() {
         await _pumpFor(tester);
         expect(find.byKey(const ValueKey('sheet_svc_taxi')), findsOneWidget);
         expect(find.byKey(const ValueKey('sheet_svc_rental')), findsNothing);
-        await tester.tap(find.byKey(const ValueKey('sheet_svc_delivery')));
+        Switch sw(String k) => tester.widget<Switch>(find.descendant(of: find.byKey(ValueKey('sheet_svc_$k')), matching: find.byType(Switch)));
+        expect(sw('taxi').value, isTrue);
+        await tester.tap(find.descendant(of: find.byKey(const ValueKey('sheet_svc_delivery')), matching: find.byType(Switch)));
         await _pumpFor(tester);
-        expect(_body(_calls('POST', '/auth/driver/preferences').single)['activeService'], 'delivery');
-        expect(find.descendant(of: find.byKey(const ValueKey('sheet_svc_delivery')), matching: find.byIcon(Icons.radio_button_checked_rounded)), findsOneWidget);
-        expect(dp.data!['activeService'], 'delivery', reason: 'home card updates without a reload');
+        expect(_body(_calls('POST', '/auth/driver/preferences').single)['activeServices'], ['taxi', 'delivery']);
+        expect((sw('taxi').value, sw('delivery').value), (true, true));
+        expect(dp.data!['activeServices'], ['taxi', 'delivery'], reason: 'home card updates without a reload');
+        // Taxi off → Parcel alone (sent as the one service too).
+        await tester.tap(find.descendant(of: find.byKey(const ValueKey('sheet_svc_taxi')), matching: find.byType(Switch)));
+        await _pumpFor(tester);
+        expect(_body(_calls('POST', '/auth/driver/preferences').last)['activeService'], 'delivery');
+        expect(dp.data!['activeService'], 'delivery');
+        // The last one on: stays on, a message, nothing sent.
+        await tester.tap(find.descendant(of: find.byKey(const ValueKey('sheet_svc_delivery')), matching: find.byType(Switch)));
+        await _pumpFor(tester);
+        expect(_calls('POST', '/auth/driver/preferences'), hasLength(2));
+        expect(sw('delivery').value, isTrue);
+        expect(find.text('Keep at least one service on'), findsOneWidget);
         await _teardown(tester);
       });
     });

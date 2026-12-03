@@ -34,6 +34,25 @@ class DriverModel {
   );
 }
 
+/// What a request shows as money: the driver's own part (never the rider's
+/// price), with the tip and the toll on top of it. Shared by the request card
+/// and the background heads-up alert so both say the same figure.
+///
+/// With the server's estimate (fare - commission + tip + toll) the tip and the
+/// toll are taken out of it and shown beside it; from a server without an
+/// estimate: the ride fare, with the same extras.
+({num headline, bool estimated, num tip, num toll}) requestMoneyOf(RideRequestModel r) {
+  final tip = r.tipAmount > 0 ? r.tipAmount : 0;
+  final toll = r.autoToll > 0 ? r.autoToll : 0;
+  final est = r.estDriverEarning;
+  if (est != null) {
+    final own = est - tip - toll;
+    return (headline: own > 0 ? own : 0, estimated: true, tip: tip, toll: toll);
+  }
+  final fare = r.baseFare > 0 ? r.baseFare : (r.totalFareValue - tip - toll);
+  return (headline: fare > 0 ? fare : 0, estimated: false, tip: tip, toll: toll);
+}
+
 class RideRequestModel {
   final String id, userName, userPhone, userRating, pickupAddress, dropAddress, distance, fare, eta, rideType;
   /// Where the pickup and the drop are; null when the server sent none (or
@@ -125,6 +144,12 @@ class RideRequestModel {
   /// What the rider asked for, by name ("Pet friendly", "Extra luggage") —
   /// /rides/driver/active `preferences` (v1.8). Empty when none / older server.
   final List<String> preferences;
+  /// An outstation two-way booking: how many days, and the least km billed
+  /// (feed rtDays / rtMinKm); 0 when the server sent none.
+  final num rtDays, rtMinKm;
+  /// When the request was made (feed createdAt); the request list shows the
+  /// newest on top. Null when the server sent none.
+  final DateTime? createdAt;
 
   /// The rider booked this trip for someone else and named them.
   bool get isForOther => bookingFor == 'other' && passengerName.trim().isNotEmpty;
@@ -184,6 +209,9 @@ class RideRequestModel {
     this.passengerPhone = '',
     this.vehicleTypeName = '',
     this.preferences = const [],
+    this.rtDays = 0,
+    this.rtMinKm = 0,
+    this.createdAt,
   });
 
   // Build a request model from a pending-request JSON row (backend /rides/driver/pending)
@@ -252,12 +280,17 @@ class RideRequestModel {
       dropOtpLocked: r['dropOtpLocked'] == true,
       progress: RideProgress.fromJson(r),
       riderRating: ratingNum is num && ratingNum > 0 ? ratingNum.toDouble() : 0,
-      estDriverEarning: r['estDriverEarning'] is num ? r['estDriverEarning'] as num : null,
+      estDriverEarning: r['estDriverEarning'] is num
+          ? r['estDriverEarning'] as num
+          : (r['estEarning'] is num ? r['estEarning'] as num : null),
       bookingFor: r['bookingFor'] == 'other' ? 'other' : 'self',
       passengerName: r['bookingFor'] == 'other' ? (r['passengerName'] ?? '').toString() : '',
       passengerPhone: r['bookingFor'] == 'other' ? (r['passengerPhone'] ?? '').toString() : '',
       vehicleTypeName: (r['vehicleType'] ?? '').toString().trim(),
       preferences: preferenceNamesOf(r['preferences']),
+      rtDays: r['rtDays'] is num ? r['rtDays'] as num : 0,
+      rtMinKm: r['rtMinKm'] is num ? r['rtMinKm'] as num : 0,
+      createdAt: DateTime.tryParse((r['createdAt'] ?? '').toString())?.toLocal(),
     );
   }
 
@@ -485,7 +518,10 @@ class EarningsModel {
 class WalletTransaction {
   final String id, type, description, amount, date;
   final bool isCredit;
-  const WalletTransaction({required this.id, required this.type, required this.description, required this.amount, required this.date, required this.isCredit});
+  /// The server's own type ('recharge', 'ride_earning', 'commission' …):
+  /// [type] is its label in the app's language. Drives the filters and icons.
+  final String kind;
+  const WalletTransaction({required this.id, required this.type, required this.description, required this.amount, required this.date, required this.isCredit, this.kind = ''});
 }
 
 class NotificationModel {

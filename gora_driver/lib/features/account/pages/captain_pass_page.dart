@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
@@ -7,6 +9,9 @@ import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/driver_payment_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../wallet/plan_rules.dart';
+import '../../wallet/wallet_sync.dart';
+import '../../wallet/widgets/plan_rules_notice.dart';
 
 /// The driver's Captain Pass (the server calls it a subscription): plans,
 /// the active pass with its expiry and commission, renewal, the expired
@@ -64,6 +69,34 @@ String passServiceName(String s) => switch (s) {
 /// "Taxi, Outstation" for the services a pass applies to.
 String passServicesLabel(List<String> services) => services.map(passServiceName).join(', ');
 
+List<String> _strings(Object? v) =>
+    ((v as List?) ?? const []).map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList();
+
+/// The benefits listed on a plan: the admin's own `benefits`, or — when the
+/// plan has none — ones made from its fields:
+///   "0% commission on Taxi rides" (or "{p}% …"; "all rides" when the plan
+///   is for every service), "Valid 7 days", "Keep 100% of your fare" when the
+///   commission while active is 0, and "Works on Cab, Prime Sedan" (or every
+///   vehicle type).
+List<String> passBenefits(Map<String, dynamic> plan) {
+  final own = _strings(plan['benefits']);
+  if (own.isNotEmpty) return own;
+  final comm = (plan['commissionPercentWhileActive'] as num?) ?? 0;
+  final days = (plan['durationDays'] as num?)?.toInt() ?? 0;
+  final services = _strings(plan['services']);
+  final vehicles = _strings(plan['vehicleTypes']);
+  final on = services.isEmpty ? 'all rides'.tr : '{list} rides'.trf({'list': passServicesLabel(services)});
+  final pct = comm == comm.roundToDouble() ? comm.toStringAsFixed(0) : comm.toString();
+  return [
+    comm <= 0
+        ? '0% commission on {services}'.trf({'services': on})
+        : '{p}% commission on {services}'.trf({'p': pct, 'services': on}),
+    if (days > 0) days == 1 ? 'Valid 1 day'.tr : 'Valid {n} days'.trf({'n': days}),
+    if (comm <= 0) 'Keep 100% of your fare'.tr,
+    vehicles.isEmpty ? 'Works on every vehicle type'.tr : 'Works on {list}'.trf({'list': vehicles.join(', ')}),
+  ];
+}
+
 class _SubscriptionPageState extends State<SubscriptionPage> {
   bool _loading = true;
   String? _loadError;
@@ -73,12 +106,46 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   List<Map<String, dynamic>> _plans = [];
   List<Map<String, dynamic>> _history = [];
   num _wallet = 0;
+  StreamSubscription<double>? _walletSub;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    // Money added elsewhere (or a withdrawal) shows on the card at once.
+    _walletSub = WalletSync.changes.listen((b) {
+      if (mounted) setState(() => _wallet = b);
+    });
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _walletSub?.cancel();
+    super.dispose();
+  }
+
+  DriverProvider? get _dp {
+    try {
+      return Provider.of<DriverProvider>(context, listen: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The admin's Captain Pass / commission modes (both on when unknown).
+  PlanRules get _rules {
+    try {
+      return Provider.of<DriverProvider>(context).planRules;
+    } catch (_) {
+      return PlanRules.both;
+    }
+  }
 
   Future<void> _load() async {
     setState(() { _loading = true; _loadError = null; });
+    // The modes may have changed since the profile was read.
+    final dp = _dp;
+    if (dp != null) unawaited(dp.refreshProfile());
     try {
       final r = await DriverApiService.getSubscription();
       Map<String, dynamic> cfg = {};
@@ -180,7 +247,19 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             : 'Captain Pass activated!'.tr),
         backgroundColor: AppColors.green,
       ));
+      // Paid from the wallet: the new balance everywhere at once.
+      final bal = r['walletBalance'];
+      if (bal is num) WalletSync.confirmed(bal);
       try { Provider.of<DriverProvider>(context, listen: false).refreshBalance(); } catch (_) {}
+      _load();
+    } else if (r['code'] == 'PASS_OFF') {
+      // Switched off by Gora since the page was opened: say so, and show the
+      // plans as unavailable.
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('pass_off_snack'),
+        content: Text('Captain Pass is not available right now.'.tr),
+        backgroundColor: AppColors.orange,
+      ));
       _load();
     } else {
       final insufficient = r['_status'] == 402;
@@ -231,7 +310,15 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(padding: const EdgeInsets.all(16), children: [
+                // The admin's modes: a pass needed to go online (A), or the
+                // driver's pass paused by Gora (C). The plans are right below,
+                // so no buy button here.
+                PlanRulesNotice(rules: _rules, passActive: _active, showBuy: false, padding: const EdgeInsets.only(bottom: 14)),
                 _hero(),
+                if (!_rules.passOff) ...[
+                  const SizedBox(height: 14),
+                  _why(),
+                ],
                 const SizedBox(height: 14),
                 _statusCard(),
                 const SizedBox(height: 18),
@@ -242,6 +329,15 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                         : 'Pay once, pay less commission on every ride while it lasts.'.tr,
                     style: Cap.caption(size: 12.5)),
                 const SizedBox(height: 12),
+                if (_rules.passOff && _plans.isNotEmpty) ...[
+                  _notice(
+                    key: 'pass_unavailable',
+                    color: Cap.muted,
+                    icon: Icons.block_rounded,
+                    text: 'Captain Pass is not available right now.'.tr,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (_plans.isEmpty)
                   Padding(padding: const EdgeInsets.all(20), child: Center(child: Text('No passes available right now'.tr, style: Cap.caption(size: 13))))
                 else
@@ -282,14 +378,53 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             child: Row(children: [
               const Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: 18),
               const SizedBox(width: 8),
-              Text('Wallet balance'.tr, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-              const Spacer(),
+              // The label gives way on a narrow phone (320 px, Hindi); the figure never does.
+              Expanded(
+                child: Text('Wallet balance'.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13)),
+              ),
+              const SizedBox(width: 8),
               Text('₹${_wallet.toStringAsFixed(0)}', key: const ValueKey('pass_wallet'),
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
             ]),
           ),
         ]),
       );
+
+  /// "Why Captain Pass?": three short reasons under the hero.
+  Widget _why() {
+    Widget row(IconData icon, String text) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(color: Cap.accent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(9)),
+              child: Icon(icon, size: 16, color: Cap.accent),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(text, style: Cap.body(size: 13, weight: FontWeight.w600)),
+            )),
+          ]),
+        );
+    return Container(
+      key: const ValueKey('pass_why'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: Cap.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Cap.divider.withValues(alpha: 0.7)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Why Captain Pass?'.tr, style: Cap.body(size: 14.5, weight: FontWeight.w900)),
+        row(Icons.savings_rounded, 'Pay less — or no — commission on every ride'.tr),
+        row(Icons.event_available_rounded, 'One fixed price for the days you choose'.tr),
+        row(Icons.autorenew_rounded, 'Renew any time: new days start after your current pass'.tr),
+      ]),
+    );
+  }
 
   /// Active (with expiry, days left and commission), expiring soon, expired,
   /// or never bought.
@@ -318,7 +453,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             const SizedBox(height: 12),
             Row(children: [
               Expanded(child: _activeStat('Valid till'.tr, _fmtDate(_current['expiresAt'], time: true))),
-              Expanded(child: _activeStat('Your commission'.tr, '${_current['commissionPercent'] ?? 0}%')),
+              // Mode C: the pass's rate does not apply while Gora has passes paused.
+              Expanded(child: _activeStat('Your commission'.tr,
+                  _rules.passOff ? 'Paused (normal rate)'.tr : '${_current['commissionPercent'] ?? 0}%')),
             ]),
             // A pass limited to some services: say so, or a driver on another
             // service would expect the pass rate and get the normal one.
@@ -398,7 +535,8 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   ]);
 
   Widget _planCard(Map<String, dynamic> plan, {bool isActivePlan = false}) {
-    final benefits = ((plan['benefits'] as List?) ?? []).map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList();
+    final benefits = passBenefits(plan);
+    final off = _rules.passOff;
     final price = (plan['price'] as num?) ?? 0;
     final days = (plan['durationDays'] as num?)?.toInt() ?? 0;
     final comm = (plan['commissionPercentWhileActive'] as num?) ?? 0;
@@ -462,20 +600,32 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
               Text(plan['description'].toString(), style: Cap.caption(size: 12.5)),
             ],
             if (benefits.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              ...benefits.map((f) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Icon(Icons.check_circle_rounded, color: AppColors.green, size: 17),
-                const SizedBox(width: 8),
-                Expanded(child: Text(f, style: Cap.body(size: 13, weight: FontWeight.w500))),
-              ]))),
+              const SizedBox(height: 14),
+              Container(
+                key: ValueKey('pass_benefits_${plan['_id']}'),
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                decoration: BoxDecoration(color: Cap.tile, borderRadius: BorderRadius.circular(12)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('BENEFITS'.tr, style: Cap.overline(size: 10.5)),
+                  const SizedBox(height: 8),
+                  ...benefits.map((f) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Icon(Icons.check_circle_rounded, color: AppColors.green, size: 17),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(f, style: Cap.body(size: 13, weight: FontWeight.w600))),
+                  ]))),
+                ]),
+              ),
             ],
             const SizedBox(height: 14),
             CapButton(
               key: ValueKey('pass_buy_${plan['_id']}'),
-              label: busy ? 'Please wait...'.tr : (isActivePlan ? (days == 1 ? 'Renew — add 1 day'.tr : 'Renew — add {d} days'.trf({'d': days})) : (_active ? 'Buy — starts after current pass'.tr : 'Buy pass'.tr)),
-              icon: isActivePlan ? Icons.autorenew_rounded : Icons.workspace_premium_rounded,
+              label: off
+                  ? 'Not available right now'.tr
+                  : busy ? 'Please wait...'.tr : (isActivePlan ? (days == 1 ? 'Renew — add 1 day'.tr : 'Renew — add {d} days'.trf({'d': days})) : (_active ? 'Buy — starts after current pass'.tr : 'Buy pass'.tr)),
+              icon: off ? Icons.block_rounded : (isActivePlan ? Icons.autorenew_rounded : Icons.workspace_premium_rounded),
               height: 50,
-              onPressed: _busyPlan != null ? null : () => _buy(plan),
+              onPressed: off || _busyPlan != null ? null : () => _buy(plan),
             ),
           ]),
         ),

@@ -161,6 +161,20 @@ const Map<String, String> hiAccount = {
   'Not saved: {e}': 'सेव नहीं हुआ: {e}',
   'Pick one service — you get requests only for it': 'एक सर्विस चुनें — सिर्फ़ उसी की रिक्वेस्ट आएंगी',
   'Close': 'बंद करें',
+  // Several services, at least one (v1.6.5)
+  'Keep at least one service on': 'कम से कम एक सर्विस चालू रखें',
+  // Driver-only (Hire a Driver account, no vehicle)
+  'Your account is for Hire a Driver rides': 'आपका अकाउंट सिर्फ़ ड्राइवर हायर राइड्स के लिए है',
+  'Your account is for Hire a Driver rides only': 'आपका अकाउंट सिर्फ़ ड्राइवर हायर राइड्स के लिए है',
+  'Turn on the services you want — at least one': 'जो सर्विस चाहिए, उन्हें चालू करें — कम से कम एक',
+  'Choose your services': 'अपनी सर्विस चुनें',
+  'Turn on a service to get ride requests': 'राइड रिक्वेस्ट पाने के लिए कोई सर्विस चालू करें',
+  'Choose your services and tap Save': 'अपनी सर्विस चुनें और सेव दबाएं',
+  'Pick one or more — you get ride requests only for these': 'एक या ज़्यादा चुनें — सिर्फ़ इन्हीं की राइड रिक्वेस्ट आएंगी',
+  'On: {names}': 'चालू: {names}',
+  'A saved service is not available for your vehicle or account any more. Check your choice and tap Save.':
+      'आपकी सेव की हुई एक सर्विस अब आपकी गाड़ी या अकाउंट के लिए नहीं है। अपनी पसंद देखें और सेव दबाएं।',
+  'Saved. You get requests for: {services}': 'सेव हो गया। आपको इनकी रिक्वेस्ट आएंगी: {services}',
 
   // ── Rate card ──
   'Could not load the rate card. Check your internet and try again.': 'रेट कार्ड लोड नहीं हुआ। इंटरनेट चेक करके फिर कोशिश करें।',
@@ -188,6 +202,8 @@ const Map<String, String> hiAccount = {
   'Gora commission ({p}%)': 'Gora कमीशन ({p}%)',
   'You get': 'आपको मिलते हैं',
   'Tips are 100% yours. Tolls are paid by the rider.': 'टिप पूरी आपकी है। टोल राइडर देता है।',
+  'Tips are fully yours. Tolls are paid by the rider.': 'टिप पूरी आपकी है। टोल राइडर देता है।',
+  'Paused (normal rate)': 'रुका है (सामान्य दर)',
   'Rental {h} h / {km} km': 'रेंटल {h} घंटे / {km} km',
   'night': 'रात',
   'night halt': 'रात रुकना',
@@ -322,6 +338,8 @@ const Map<String, String> hiAccount = {
   'Invoice saved: {name}': 'इनवॉइस सेव हुआ: {name}',
   'Could not make the invoice. Please try again.': 'इनवॉइस नहीं बन पाया। फिर कोशिश करें।',
   'Download invoice': 'इनवॉइस डाउनलोड करें',
+  'Invoice issued by': 'इनवॉइस जारी करने वाला',
+  'GSTIN: {gstin}': 'GSTIN: {gstin}',
 
   // ── Wallet ──
   'Could not load your wallet: {e}': 'आपका वॉलेट लोड नहीं हुआ: {e}',
@@ -403,4 +421,98 @@ const Map<String, String> hiAccount = {
       'कोई सवाल? ऐप में सपोर्ट से बात करें या support@goracabs.com पर ईमेल करें।',
   'Renew — add 1 day': 'रिन्यू करें — 1 दिन जोड़ें',
   'Starts now and is valid for 1 day.': 'अभी शुरू होगा और 1 दिन चलेगा।',
+
+  // ── Wallet hub (v1.6.5): history filters, empty states, FAQ ──
+  'Transactions': 'लेन-देन',
+  '1 entry': '1 एंट्री',
+  '{n} entries': '{n} एंट्री',
+  'Added': 'जोड़े गए',
+  'Withdrawals': 'निकासी',
+  'No money added yet': 'अभी तक कोई पैसे नहीं जोड़े गए',
+  'No ride earnings yet': 'अभी तक राइड की कोई कमाई नहीं',
+  'No commission yet': 'अभी तक कोई कमीशन नहीं',
+  'No withdrawals yet': 'अभी तक कोई निकासी नहीं',
+  'Money you add, ride earnings and withdrawals show here.': 'आपके जोड़े पैसे, राइड की कमाई और निकासी यहाँ दिखेंगे।',
+  'How the wallet works': 'वॉलेट कैसे काम करता है',
+  'How do I add money?': 'पैसे कैसे जोड़ें?',
+  'Tap Add balance or a quick amount and pay with UPI, card or net banking. The money shows here, on home and in Account as soon as the payment is confirmed.':
+      '"बैलेंस जोड़ें" या कोई तय रकम दबाएं और UPI, कार्ड या नेट बैंकिंग से पेमेंट करें। पेमेंट पक्का होते ही पैसे यहाँ, होम पर और अकाउंट में दिख जाते हैं।',
+  'Why keep money in the wallet?': 'वॉलेट में पैसे क्यों रखें?',
+  "Gora's charges on cash rides are taken from your wallet, and some services need a minimum balance before you can go online for them.":
+      'कैश राइड पर Gora का चार्ज आपके वॉलेट से कटता है, और कुछ सर्विस में ऑनलाइन होने के लिए वॉलेट में कम से कम बैलेंस चाहिए।',
+  'How do I withdraw?': 'पैसे कैसे निकालें?',
+  'Tap Withdraw, enter the amount and choose your bank account or UPI QR. The amount is held at once and paid out after Gora approves it.':
+      '"पैसे निकालें" दबाएं, रकम डालें और अपना बैंक खाता या UPI QR चुनें। रकम तुरंत होल्ड हो जाती है और Gora की मंज़ूरी के बाद भेज दी जाती है।',
+  'Paid, but the balance did not change?': 'पेमेंट किया, पर बैलेंस नहीं बदला?',
+  'It updates by itself within a minute. Pull down to refresh. If it is still missing, contact Support with the payment details.':
+      'यह एक मिनट के अंदर अपने आप अपडेट हो जाता है। रिफ़्रेश के लिए नीचे खींचें। फिर भी न दिखे तो पेमेंट की जानकारी के साथ सपोर्ट से बात करें।',
+  'Payment received. Your wallet will update in a moment.': 'पेमेंट मिल गया। आपका वॉलेट थोड़ी देर में अपडेट हो जाएगा।',
+
+  // ── Withdraw to a UPI QR ──
+  'UPI QR': 'UPI QR',
+  'Add UPI QR': 'UPI QR जोड़ें',
+  'Add your UPI QR first': 'पहले अपना UPI QR जोड़ें',
+  'A clear photo of the UPI QR code your withdrawals should be paid to.': 'उस UPI QR कोड की साफ़ फ़ोटो, जिस पर निकासी के पैसे भेजे जाएं।',
+  'Could not open the camera or gallery. Allow access in Settings and try again.': 'कैमरा या गैलरी नहीं खुली। सेटिंग्स में इजाज़त दें और फिर कोशिश करें।',
+  'Could not save the UPI QR. Check your internet and try again.': 'UPI QR सेव नहीं हुआ। इंटरनेट चेक करके फिर कोशिश करें।',
+  'UPI QR saved': 'UPI QR सेव हो गया',
+  'Remove UPI QR?': 'UPI QR हटाएं?',
+  'Withdrawals can then only be paid to a bank account.': 'तब निकासी के पैसे सिर्फ़ बैंक खाते में भेजे जा सकेंगे।',
+  'Could not remove the UPI QR. Check your internet and try again.': 'UPI QR नहीं हटा। इंटरनेट चेक करके फिर कोशिश करें।',
+  'UPI QR removed': 'UPI QR हटा दिया गया',
+  'Saving your UPI QR…': 'आपका UPI QR सेव हो रहा है…',
+  'Add your UPI QR to get withdrawals on UPI': 'निकासी UPI पर पाने के लिए अपना UPI QR जोड़ें',
+  'Paid to the UPI ID in this QR code': 'इस QR कोड वाली UPI ID पर पैसे भेजे जाएंगे',
+  'No bank account saved yet': 'अभी कोई बैंक खाता सेव नहीं है',
+
+  // ── Captain Pass / commission modes, online refusals ──
+  'Captain Pass needed to go online': 'ऑनलाइन होने के लिए कैप्टन पास चाहिए',
+  'Gora is giving rides only to Captain Pass drivers right now. Get a pass to go online.':
+      'Gora अभी सिर्फ़ कैप्टन पास वाले ड्राइवरों को राइड दे रहा है। ऑनलाइन होने के लिए पास लें।',
+  'Get Captain Pass': 'कैप्टन पास लें',
+  'Captain Pass is paused': 'कैप्टन पास रुका हुआ है',
+  'Captain Pass is paused by Gora — commission will be counted on your rides until it is back.':
+      'Gora ने कैप्टन पास रोक दिया है — इसके वापस चालू होने तक आपकी राइड पर कमीशन लगेगा।',
+  'Keep at least ₹{min} in your wallet for {service} rides. Your balance: ₹{bal}':
+      '{service} राइड के लिए वॉलेट में कम से कम ₹{min} रखें। आपका बैलेंस: ₹{bal}',
+  'Add balance to go online': 'ऑनलाइन होने के लिए बैलेंस जोड़ें',
+  'Only Captain Pass drivers can take rides now': 'अभी सिर्फ़ कैप्टन पास वाले ड्राइवर राइड ले सकते हैं',
+  'Get a Captain Pass to go online and start getting rides.': 'ऑनलाइन होकर राइड पाने के लिए कैप्टन पास लें।',
+  'Captain Pass is not available right now.': 'कैप्टन पास अभी उपलब्ध नहीं है।',
+  'Not available right now': 'अभी उपलब्ध नहीं',
+
+  // ── Captain Pass benefits ──
+  'Why Captain Pass?': 'कैप्टन पास क्यों?',
+  'Pay less — or no — commission on every ride': 'हर राइड पर कम — या ज़ीरो — कमीशन',
+  'One fixed price for the days you choose': 'आपके चुने दिनों के लिए एक तय कीमत',
+  'Renew any time: new days start after your current pass': 'कभी भी रिन्यू करें: नए दिन अभी के पास के बाद शुरू होंगे',
+  'BENEFITS': 'फ़ायदे',
+  'all rides': 'सभी राइड',
+  '{list} rides': '{list} राइड',
+  '0% commission on {services}': '{services} पर 0% कमीशन',
+  '{p}% commission on {services}': '{services} पर {p}% कमीशन',
+  'Valid 1 day': '1 दिन मान्य',
+  'Valid {n} days': '{n} दिन मान्य',
+  'Keep 100% of your fare': 'पूरा किराया आपका',
+  'Works on every vehicle type': 'हर तरह की गाड़ी पर मान्य',
+  'Works on {list}': '{list} पर मान्य',
+
+  // ── Rate card (fares only) ──
+  '{vehicle} fares': '{vehicle} का किराया',
+  'Includes the first {km} km': 'पहले {km} km शामिल',
+  'The least any ride costs': 'किसी भी राइड का सबसे कम किराया',
+  'Per km': 'हर km',
+  'After the first {km} km': 'पहले {km} km के बाद',
+  'min': 'मिनट',
+  'After {m} min free': '{m} मिनट फ़्री के बाद',
+  'Example: {km} km, {min} min': 'उदाहरण: {km} km, {min} मिनट',
+  'What the rider pays for this ride': 'इस राइड के लिए राइडर इतना देगा',
+  '{h} h / {km} km': '{h} घंटे / {km} km',
+  'Extra hour': 'ज़्यादा घंटा',
+  'Night': 'रात',
+  'Night halt': 'नाइट हॉल्ट',
+  'Driver allowance': 'ड्राइवर भत्ता',
+  'Per kg': 'हर kg',
+  // Hire a Driver (registered without a vehicle): Account and Profile.
+  "Hire a Driver · You drive customers' cars": 'ड्राइवर हायर · आप ग्राहकों की गाड़ी चलाते हैं',
 };

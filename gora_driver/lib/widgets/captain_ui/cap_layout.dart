@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_theme.dart';
 import 'cap_tokens.dart';
 import '../../l10n/l10n.dart';
 
@@ -23,7 +24,8 @@ PreferredSizeWidget capAppBar(
     // Earnings), the standard gap after one. A fixed 0 here put a tab's title
     // flush against the screen edge.
     titleSpacing: null,
-    titleTextStyle: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Cap.ink, letterSpacing: -0.2),
+    // The rider app's app-bar title: 18 / semi-bold, Baloo 2 with fonts on.
+    titleTextStyle: AppTheme.display(TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: Cap.ink)),
     iconTheme: IconThemeData(color: Cap.ink),
     actionsIconTheme: IconThemeData(color: Cap.ink),
     automaticallyImplyLeading: showBack,

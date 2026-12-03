@@ -94,6 +94,18 @@ class VehicleCategory {
 
   /// The basic (rank 1, or lowest) type — its photo stands for the category.
   Map<String, dynamic> get representative => types.first;
+
+  /// The type whose photo the category card shows: the basic type when the
+  /// admin uploaded a photo for it, else the first type in the category that
+  /// has one, else the basic type (its bundled photo).
+  Map<String, dynamic> get photoType {
+    bool hasImage(Map t) => (t['imageUrl'] ?? '').toString().trim().isNotEmpty;
+    if (hasImage(representative)) return representative;
+    for (final t in types) {
+      if (hasImage(t)) return {...t, 'name': representative['name']};
+    }
+    return representative;
+  }
   int get count => types.length;
   bool get isSingle => types.length == 1;
 

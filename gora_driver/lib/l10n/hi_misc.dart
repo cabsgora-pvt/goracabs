@@ -199,6 +199,20 @@ const Map<String, String> hiMisc = {
   'This ticket is closed.': 'यह टिकट बंद है।',
   'This ticket is resolved.': 'यह टिकट सुलझ गया है।',
   'Type a reply...': 'जवाब लिखें...',
+  // Ticket screenshots (gallery / camera, up to 3)
+  'Screenshots (optional)': 'स्क्रीनशॉट (ज़रूरी नहीं)',
+  'Add up to 3 screenshots of the problem': 'समस्या के 3 तक स्क्रीनशॉट जोड़ें',
+  'Add screenshot': 'स्क्रीनशॉट जोड़ें',
+  'You can attach up to 3 screenshots': 'आप 3 तक स्क्रीनशॉट जोड़ सकते हैं',
+  'Could not reach Gora. Check your connection.': 'Gora से कनेक्ट नहीं हो पाया। अपना इंटरनेट चेक करें।',
+  'Could not upload the screenshot': 'स्क्रीनशॉट अपलोड नहीं हुआ',
+  'Screenshot {n}: {error}': 'स्क्रीनशॉट {n}: {error}',
+  'Remove screenshot': 'स्क्रीनशॉट हटाएँ',
+  'Please wait for the screenshots to upload': 'स्क्रीनशॉट अपलोड होने तक रुकें',
+  'A screenshot did not upload. Retry it or remove it.': 'एक स्क्रीनशॉट अपलोड नहीं हुआ। फिर कोशिश करें या उसे हटा दें।',
+  'Uploading screenshots…': 'स्क्रीनशॉट अपलोड हो रहे हैं…',
+  'Your screenshots ({n})': 'आपके स्क्रीनशॉट ({n})',
+  'Screenshot {n} of {total}': 'स्क्रीनशॉट {n} / {total}',
   // ── Incentives + leaderboard ──
   '{n} min left': '{n} मिनट बाकी',
   '{n}h left': '{n} घंटे बाकी',
@@ -284,6 +298,7 @@ const Map<String, String> hiMisc = {
   // ── API + session messages ──
   'Your session has expired. Please log in again.': 'आपका सेशन खत्म हो गया। कृपया फिर से लॉग इन करें।',
   'Your session has ended. Please sign in again.': 'आपका सेशन बंद हो गया। कृपया फिर से साइन इन करें।',
+  'You signed in on another phone. Please sign in again.': 'आपने दूसरे फ़ोन पर साइन इन किया है। कृपया फिर से साइन इन करें।',
   'Your account is blocked. Please contact support.': 'आपका अकाउंट ब्लॉक है। कृपया सपोर्ट से बात करें।',
   'This account has been deleted.': 'यह अकाउंट डिलीट हो चुका है।',
   'No response from server (HTTP {code})': 'सर्वर से जवाब नहीं आया (HTTP {code})',

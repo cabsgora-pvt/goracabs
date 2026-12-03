@@ -23,6 +23,13 @@ const Map<String, String> hiRide = {
   'For: {name} (booked by {booker})': 'किसके लिए: {name} ({booker} ने बुक किया)',
   'Two-way': 'आना-जाना',
   'Two-way · back {when}': 'आना-जाना · वापसी {when}',
+  'Two-way · 1 day': 'आना-जाना · 1 दिन',
+  'Two-way · {n} days': 'आना-जाना · {n} दिन',
+  'Min {n} km': 'कम से कम {n} km',
+  '+ ₹{n} tip': '+ ₹{n} टिप',
+  '+ ₹{n} toll': '+ ₹{n} टोल',
+  'Needs ₹{min} · your wallet has ₹{bal}': 'ज़रूरी ₹{min} · आपके वॉलेट में ₹{bal}',
+  'Add money to your wallet to take this ride.': 'यह राइड लेने के लिए वॉलेट में पैसे जोड़ें।',
   '1 stop': '1 स्टॉप',
   '{n} stops': '{n} स्टॉप',
   '1 passenger': '1 सवारी',
@@ -550,4 +557,10 @@ const Map<String, String> hiRide = {
   'No camera found on this device.': 'इस फ़ोन में कैमरा नहीं मिला।',
   'Could not open the camera. Check camera permission in Settings.': 'कैमरा नहीं खुल सका। सेटिंग्स में कैमरा की अनुमति देखें।',
   'extra': 'ज़्यादा',
+
+  // ── On-ride screen v1.9: start with OTP before arriving ──
+  'Rider is with you? Start with OTP': 'राइडर आपके साथ है? OTP से शुरू करें',
+  'Sender is with you? Enter pickup PIN': 'भेजने वाला आपके साथ है? पिकअप PIN डालें',
+  'Start with OTP': 'OTP से शुरू करें',
+  'Enter PIN': 'PIN डालें',
 };

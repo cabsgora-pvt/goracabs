@@ -53,6 +53,8 @@ class _NotifCard extends StatelessWidget {
       case 'payment': return AppColors.green;
       case 'incentive': return AppColors.orange;
       case 'document': return AppColors.red;
+      // The admin changed the Captain Pass / commission modes.
+      case 'plan_rules': return AppColors.orange;
       default: return AppColors.accent;
     }
   }
@@ -63,6 +65,7 @@ class _NotifCard extends StatelessWidget {
       case 'payment': return Icons.payment;
       case 'incentive': return Icons.celebration;
       case 'document': return Icons.folder;
+      case 'plan_rules': return Icons.workspace_premium_rounded;
       default: return Icons.notifications;
     }
   }

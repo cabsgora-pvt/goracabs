@@ -1,10 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../../config/app_config.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/token_store.dart';
 import '../../../l10n/l10n.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../wallet_sync.dart';
+
+/// The body of a withdrawal paid to the driver's saved UPI QR.
+Map<String, dynamic> upiQrWithdrawalBody(num amount) => {
+      'amount': amount == amount.roundToDouble() ? amount.round() : amount,
+      'method': 'upi_qr',
+    };
+
+/// The saved UPI QR as GET /auth/driver/banks returns it ('' when none, or
+/// on an older server that does not send it).
+String upiQrUrlOf(Map<String, dynamic> banksReply) {
+  final v = banksReply['upiQrUrl'];
+  return v is String ? v.trim() : '';
+}
 
 /// The body of a withdrawal: {amount, accountId?}. The payout account is one
 /// of the driver's SAVED accounts — the server takes the bank details from
@@ -32,6 +49,8 @@ String? withdrawalRefusal(Map<String, dynamic> res) {
       return 'Add a bank account to withdraw to.'.tr;
     case 'bankAccountNotFound':
       return 'That bank account is no longer saved. Pick one of your accounts, or add it again.'.tr;
+    case 'upiQrRequired':
+      return 'Add your UPI QR first'.tr;
     case 'notApproved':
       return 'Withdrawals are available once your account is approved.'.tr;
     case 'accountHold':
@@ -56,9 +75,12 @@ class WithdrawalItem {
   final String payoutRef;
   /// The amount left the wallet when it was requested (held until paid out).
   final bool held;
+  /// 'upi_qr' when paid to the driver's UPI QR; '' (bank) otherwise.
+  final String method;
   const WithdrawalItem({
     required this.id, required this.amount, required this.status, this.createdAt, this.processedAt,
     this.bankName = '', this.accountLast4 = '', this.note = '', this.payoutRef = '', this.held = false,
+    this.method = '',
   });
 
   factory WithdrawalItem.fromJson(Map<String, dynamic> j) {
@@ -74,6 +96,7 @@ class WithdrawalItem {
       note: (j['note'] ?? '').toString(),
       payoutRef: (j['payoutRef'] ?? '').toString(),
       held: j['holdPlaced'] == true && j['holdReleased'] != true,
+      method: (j['method'] ?? '').toString(),
     );
   }
 
@@ -122,6 +145,11 @@ String? withdrawalAmountProblem(double amount, {required double balance, int? mi
 class WithdrawPage extends StatefulWidget {
   final double balance;
   const WithdrawPage({super.key, required this.balance});
+
+  /// Test hook: replaces the camera / gallery picker for the UPI QR.
+  @visibleForTesting
+  static Future<XFile?> Function(ImageSource source)? pickImageForTest;
+
   @override State<WithdrawPage> createState() => _WithdrawPageState();
 }
 
@@ -133,6 +161,12 @@ class _WithdrawPageState extends State<WithdrawPage> {
   List<Map<String, dynamic>> _banks = [];
   int _selectedIndex = -1;
   WithdrawalsInfo _history = const WithdrawalsInfo();
+  /// The saved UPI QR (the server's url, '' when none).
+  String _upiQrUrl = '';
+  /// The UPI QR is the chosen payout method (instead of a bank account).
+  bool _qrSelected = false;
+  /// Picking / uploading / saving / removing the QR.
+  bool _qrBusy = false;
 
   @override
   void initState() {
@@ -165,10 +199,15 @@ class _WithdrawPageState extends State<WithdrawPage> {
         final found = banks.indexWhere((b) => '${b['accountNumber']}' == selectAccountNumber);
         if (found >= 0) idx = found;
       }
+      final qr = upiQrUrlOf(res);
       setState(() {
         _driverName = '${res['driverName'] ?? ''}';
         _banks = banks;
         _selectedIndex = idx;
+        _upiQrUrl = qr;
+        // The QR stays chosen if it was; it is the only way when no bank is
+        // saved; a bank account just added is chosen over it.
+        _qrSelected = qr.isNotEmpty && selectAccountNumber == null && (_qrSelected || banks.isEmpty);
         _fetching = false;
       });
     } catch (_) {
@@ -191,7 +230,8 @@ class _WithdrawPageState extends State<WithdrawPage> {
     }
     final details = [
       date(w.createdAt),
-      if (w.bankName.isNotEmpty || w.accountLast4.isNotEmpty) '${w.bankName} •••• ${w.accountLast4}'.trim(),
+      if (w.method == 'upi_qr') 'UPI QR'.tr
+      else if (w.bankName.isNotEmpty || w.accountLast4.isNotEmpty) '${w.bankName} •••• ${w.accountLast4}'.trim(),
       if (w.status == 'approved' && w.payoutRef.isNotEmpty) 'Ref {r}'.trf({'r': w.payoutRef}),
     ].where((x) => x.isNotEmpty).join(' · ');
     return Container(
@@ -327,6 +367,139 @@ class _WithdrawPageState extends State<WithdrawPage> {
     ifscCtrl.dispose();
   }
 
+  /// "Add UPI QR" / "Change": camera or gallery, upload it as a private file,
+  /// then save it as the payout QR.
+  Future<void> _addUpiQr() async {
+    if (_qrBusy) return;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Cap.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const CapSheetHandle(),
+            const SizedBox(height: 14),
+            Text('Add UPI QR'.tr, style: Cap.title(size: 19)),
+            const SizedBox(height: 4),
+            Text('A clear photo of the UPI QR code your withdrawals should be paid to.'.tr, style: Cap.caption(size: 13)),
+            const SizedBox(height: 14),
+            CapTile(
+              key: const ValueKey('upi_qr_camera'),
+              onTap: () => Navigator.pop(c, ImageSource.camera),
+              child: Row(children: [
+                Icon(Icons.photo_camera_rounded, color: Cap.accent),
+                const SizedBox(width: 12),
+                Expanded(child: Text('Take a photo'.tr, style: Cap.body(size: 15, weight: FontWeight.w800))),
+              ]),
+            ),
+            const SizedBox(height: 10),
+            CapTile(
+              key: const ValueKey('upi_qr_gallery'),
+              onTap: () => Navigator.pop(c, ImageSource.gallery),
+              child: Row(children: [
+                Icon(Icons.photo_library_rounded, color: Cap.accent),
+                const SizedBox(width: 12),
+                Expanded(child: Text('Choose from gallery'.tr, style: Cap.body(size: 15, weight: FontWeight.w800))),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    XFile? file;
+    try {
+      final hook = WithdrawPage.pickImageForTest;
+      file = hook != null
+          ? await hook(source)
+          : await ImagePicker().pickImage(
+              source: source,
+              maxWidth: DriverApiService.maxImageSide,
+              maxHeight: DriverApiService.maxImageSide,
+              imageQuality: 90,
+            );
+    } catch (_) {
+      file = null;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Could not open the camera or gallery. Allow access in Settings and try again.'.tr),
+          backgroundColor: AppColors.red,
+        ));
+      }
+    }
+    if (file == null || !mounted) return;
+    setState(() => _qrBusy = true);
+    String? error;
+    try {
+      final bytes = await file.readAsBytes();
+      final url = await DriverApiService.uploadUpiQr(bytes, file.name.isNotEmpty ? file.name : 'upi_qr.jpg');
+      if (url == null) {
+        error = DriverApiService.lastUploadError ?? 'Upload failed'.tr;
+      } else {
+        final res = await DriverApiService.saveUpiQr(url);
+        if (res['error'] != null) {
+          error = res['error'].toString();
+        } else {
+          final saved = res['upiQrUrl'];
+          _upiQrUrl = saved is String && saved.isNotEmpty ? saved : url;
+          _qrSelected = true;
+        }
+      }
+    } catch (_) {
+      error = 'Could not save the UPI QR. Check your internet and try again.'.tr;
+    }
+    if (!mounted) return;
+    setState(() => _qrBusy = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(error ?? 'UPI QR saved'.tr),
+      backgroundColor: error == null ? AppColors.green : AppColors.red,
+    ));
+  }
+
+  Future<void> _removeUpiQr() async {
+    if (_qrBusy) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        key: const ValueKey('upi_qr_remove_confirm'),
+        title: Text('Remove UPI QR?'.tr),
+        content: Text('Withdrawals can then only be paid to a bank account.'.tr),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Cancel'.tr)),
+          FilledButton(
+            key: const ValueKey('upi_qr_remove_yes'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text('Remove'.tr),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _qrBusy = true);
+    String? error;
+    try {
+      final res = await DriverApiService.saveUpiQr('');
+      if (res['error'] != null) error = res['error'].toString();
+    } catch (_) {
+      error = 'Could not remove the UPI QR. Check your internet and try again.'.tr;
+    }
+    if (!mounted) return;
+    setState(() {
+      _qrBusy = false;
+      if (error == null) {
+        _upiQrUrl = '';
+        _qrSelected = false;
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(error ?? 'UPI QR removed'.tr),
+      backgroundColor: error == null ? AppColors.green : AppColors.red,
+    ));
+  }
+
   Future<void> _withdraw() async {
     final amt = double.tryParse(_ctrl.text.trim()) ?? 0;
     final problem = withdrawalAmountProblem(amt, balance: widget.balance, min: _history.minWithdrawal);
@@ -336,25 +509,38 @@ class _WithdrawPageState extends State<WithdrawPage> {
       );
       return;
     }
-    if (_selectedIndex < 0 || _selectedIndex >= _banks.length) {
+    final toQr = _qrSelected && _upiQrUrl.isNotEmpty;
+    if (!toQr && (_selectedIndex < 0 || _selectedIndex >= _banks.length)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Select a bank account'.tr), backgroundColor: AppColors.red),
       );
       return;
     }
-    final bank = _banks[_selectedIndex];
+    final body = toQr ? upiQrWithdrawalBody(amt) : withdrawalBody(amt, _banks[_selectedIndex]);
     setState(() => _loading = true);
     try {
-      final res = await DriverApiService.requestWithdrawal(withdrawalBody(amt, bank));
+      final res = await DriverApiService.requestWithdrawal(body);
       if (!mounted) return;
       setState(() => _loading = false);
       if (res['success'] == true) {
         // The amount is held from the wallet straight away, until it is paid
         // out (or returned if the request is rejected).
+        final bal = res['walletBalance'];
+        if (bal is num) WalletSync.confirmed(bal);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(withdrawalHeldText(amt, res['walletBalance'])), backgroundColor: AppColors.green),
         );
         Navigator.pop(context, true);
+      } else if (res['code'] == 'upiQrRequired') {
+        // The QR is gone on the server: read again and offer to add one.
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('withdraw_upi_qr_required'),
+          content: Text(withdrawalRefusal(res)!),
+          backgroundColor: AppColors.orange,
+          duration: const Duration(seconds: 6),
+          action: SnackBarAction(label: 'Add UPI QR'.tr, onPressed: _addUpiQr),
+        ));
+        await _loadBanks();
       } else if (res['code'] == 'bankAccountRequired' || res['code'] == 'bankAccountNotFound') {
         // The saved accounts changed: reload them and offer to add one.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -392,9 +578,123 @@ class _WithdrawPageState extends State<WithdrawPage> {
     }
   }
 
+  /// UPI QR as a payout method: the saved QR (thumbnail, choose it, change,
+  /// remove), or a way to add one.
+  Widget _upiQrSection() {
+    final has = _upiQrUrl.isNotEmpty;
+    final full = has ? AppConfig.imageUrl(_upiQrUrl) : '';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Flexible(child: Text('UPI QR'.tr, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textDark))),
+        if (!has)
+          TextButton.icon(
+            key: const ValueKey('upi_qr_add'),
+            onPressed: _qrBusy ? null : _addUpiQr,
+            icon: Icon(Icons.qr_code_2_rounded, size: 18, color: Cap.accent),
+            label: Text('Add UPI QR'.tr, style: TextStyle(color: Cap.accent, fontWeight: FontWeight.w700, fontSize: 13)),
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+          ),
+      ]),
+      const SizedBox(height: 8),
+      if (_qrBusy)
+        Container(
+          key: const ValueKey('upi_qr_busy'),
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(12)),
+          child: Row(children: [
+            SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Cap.accent)),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Saving your UPI QR…'.tr, style: TextStyle(color: AppColors.textGrey, fontSize: 13, fontWeight: FontWeight.w600))),
+          ]),
+        )
+      else if (!has)
+        Container(
+          key: const ValueKey('upi_qr_none'),
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: AppColors.cardBg, borderRadius: BorderRadius.circular(12)),
+          child: Row(children: [
+            Icon(Icons.qr_code_2_rounded, color: AppColors.textGrey, size: 20),
+            const SizedBox(width: 10),
+            Expanded(child: Text('Add your UPI QR to get withdrawals on UPI'.tr,
+                style: TextStyle(color: AppColors.textGrey, fontSize: 13, fontWeight: FontWeight.w600))),
+          ]),
+        )
+      else
+        Container(
+          key: const ValueKey('upi_qr_saved'),
+          decoration: BoxDecoration(
+            color: _qrSelected ? AppColors.primary.withValues(alpha: 0.05) : AppColors.cardBg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _qrSelected ? AppColors.primary : Colors.transparent, width: 2),
+          ),
+          child: Column(children: [
+            InkWell(
+              key: const ValueKey('upi_qr_choose'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setState(() => _qrSelected = true),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 10, 12, 4),
+                child: Row(children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Icon(
+                      _qrSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                      key: const ValueKey('upi_qr_radio'),
+                      color: _qrSelected ? AppColors.primary : AppColors.textGrey,
+                      size: 22,
+                    ),
+                  ),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: 56, height: 56,
+                      color: Colors.white,
+                      child: Image.network(
+                        full,
+                        key: const ValueKey('upi_qr_thumb'),
+                        headers: imageHeadersFor(full),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2_rounded, color: Colors.black54, size: 32),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('UPI QR'.tr, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textDark)),
+                      Text('Paid to the UPI ID in this QR code'.tr,
+                          style: TextStyle(color: AppColors.textGrey, fontSize: 12)),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(
+                  key: const ValueKey('upi_qr_change'),
+                  onPressed: _addUpiQr,
+                  child: Text('Change'.tr, style: TextStyle(color: Cap.accent, fontWeight: FontWeight.w700)),
+                ),
+                TextButton(
+                  key: const ValueKey('upi_qr_remove'),
+                  onPressed: _removeUpiQr,
+                  child: Text('Remove'.tr, style: const TextStyle(color: AppColors.red, fontWeight: FontWeight.w700)),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasBanks = _banks.isNotEmpty;
+    final hasQr = _upiQrUrl.isNotEmpty;
     return Scaffold(
       appBar: blueAppBar('Withdraw Earnings'.tr),
       body: _fetching
@@ -506,14 +806,14 @@ class _WithdrawPageState extends State<WithdrawPage> {
                     child: Row(children: [
                       Icon(Icons.info_outline, color: AppColors.textGrey, size: 20),
                       const SizedBox(width: 10),
-                      Expanded(child: Text('Add a bank account to withdraw'.tr,
+                      Expanded(child: Text(hasQr ? 'No bank account saved yet'.tr : 'Add a bank account to withdraw'.tr,
                           style: TextStyle(color: AppColors.textGrey, fontSize: 13, fontWeight: FontWeight.w600))),
                     ]),
                   )
                 else
                   ...List.generate(_banks.length, (i) {
                     final b = _banks[i];
-                    final selected = i == _selectedIndex;
+                    final selected = !_qrSelected && i == _selectedIndex;
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       decoration: BoxDecoration(
@@ -525,9 +825,13 @@ class _WithdrawPageState extends State<WithdrawPage> {
                         ),
                       ),
                       child: RadioListTile<int>(
+                        key: ValueKey('withdraw_bank_$i'),
                         value: i,
-                        groupValue: _selectedIndex,
-                        onChanged: (v) => setState(() => _selectedIndex = v ?? _selectedIndex),
+                        groupValue: _qrSelected ? -1 : _selectedIndex,
+                        onChanged: (v) => setState(() {
+                          _selectedIndex = v ?? _selectedIndex;
+                          _qrSelected = false;
+                        }),
                         activeColor: AppColors.primary,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                         title: Text('${b['bankName'] ?? ''}',
@@ -541,11 +845,13 @@ class _WithdrawPageState extends State<WithdrawPage> {
                       ),
                     );
                   }),
+                const SizedBox(height: 18),
+                _upiQrSection(),
                 const SizedBox(height: 28),
                 PrimaryButton(
                   label: 'Withdraw now'.tr,
                   loading: _loading,
-                  onTap: hasBanks ? _withdraw : null,
+                  onTap: hasBanks || hasQr ? _withdraw : null,
                 ),
                 if (_history.items.isNotEmpty) ...[
                   const SizedBox(height: 28),

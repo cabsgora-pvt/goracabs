@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../core/constants/app_colors.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_step_scaffold.dart';
 import 'widgets/reg_ui.dart';
 import 'widgets/vehicle_visuals.dart';
 import '../../services/driver_api_service.dart';
+import 'document_upload_page.dart';
 import 'vehicle_categories.dart';
 import 'vehicle_details_page.dart';
 import '../../l10n/l10n.dart';
@@ -32,6 +34,11 @@ bool isAddVehicleFlow(Object? args) => args is Map && args['mode'] == VehicleFlo
 ///      vehicle needs to qualify ("Needs: 2019 or newer · Dzire, Aura").
 /// Back (the hero arrow, the system back, or "All vehicle types") returns
 /// from 2 to 1. Continue opens the vehicle details with the chosen type.
+///
+/// Registration also offers "I don't have a vehicle" (Hire a Driver: drive
+/// customers' own cars): Continue then sends {driverOnly: true} to the
+/// vehicle step and goes straight to the documents — no vehicle details, and
+/// only the driver's own documents.
 class VehicleSelectionPage extends StatefulWidget {
   static const route = '/registration/vehicle-selection';
   const VehicleSelectionPage({super.key});
@@ -45,6 +52,10 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
   Map<String, dynamic>? _selected;
   /// The category whose tiers are listed (level 2), or null for the grid.
   String? _openKey;
+  /// "I don't have a vehicle" (Hire a Driver) is picked instead of a type.
+  bool _driverOnly = false;
+  /// The driver-only choice is being saved.
+  bool _saving = false;
 
   VehicleCategory? get _open {
     for (final c in _categories) {
@@ -76,10 +87,11 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
 
   void _tapCategory(VehicleCategory c) {
     if (c.isSingle) {
-      setState(() => _selected = c.types.single);
+      setState(() { _selected = c.types.single; _driverOnly = false; });
       return;
     }
     setState(() {
+      _driverOnly = false;
       // A type picked in another category does not carry into this list.
       if (!c.contains(_selected)) _selected = null;
       _openKey = c.key;
@@ -90,7 +102,40 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
 
   bool get _addMode => isAddVehicleFlow(ModalRoute.of(context)?.settings.arguments);
 
+  void _tapDriverOnly() => setState(() {
+        _driverOnly = true;
+        _selected = null;
+      });
+
+  /// Hire a Driver: the vehicle step with {driverOnly: true}, then the
+  /// documents (the driver's own only). The vehicle details step is skipped.
+  Future<void> _saveDriverOnly() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final res = await DriverApiService.saveDriverOnly();
+      if (!mounted) return;
+      if (res['error'] != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(res['error'].toString()), backgroundColor: AppColors.red));
+        return;
+      }
+      Navigator.pushNamed(context, DocumentUploadPage.route, arguments: {'driverOnly': true});
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Cannot connect to server'.tr), backgroundColor: AppColors.red));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _next() async {
+    if (_driverOnly && !_addMode) {
+      await _saveDriverOnly();
+      return;
+    }
     if (_selected == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_open == null
@@ -138,7 +183,13 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
         onBack: open == null ? null : _backToCategories,
         // Grey until a type is picked, but still tappable: it then says what
         // is missing.
-        bottom: RegCta(label: 'Continue'.tr, dimmed: _selected == null, onPressed: _next),
+        bottom: RegCta(
+          key: const ValueKey('vehicle_continue'),
+          label: 'Continue'.tr,
+          dimmed: _selected == null && !_driverOnly,
+          loading: _saving,
+          onPressed: _next,
+        ),
         children: open == null ? _categoryGrid() : _typeList(open),
       ),
     );
@@ -188,7 +239,7 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
                       ? VehicleCategoryCard(
                           key: ValueKey('vehicle_category_${row[j].key}'),
                           category: row[j],
-                          selectedType: row[j].contains(_selected) ? _selected : null,
+                          selectedType: !_driverOnly && row[j].contains(_selected) ? _selected : null,
                           onTap: () => _tapCategory(row[j]),
                         )
                       : const SizedBox.shrink(),
@@ -199,6 +250,21 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
       }),
+      // Registration only: no vehicle of one's own (Hire a Driver).
+      if (!_addMode) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
+          child: Row(children: [
+            Expanded(child: Divider(color: RegPalette.hairline)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Text('OR'.tr, style: Cap.caption(size: 12, color: Cap.muted).copyWith(fontWeight: FontWeight.w800)),
+            ),
+            Expanded(child: Divider(color: RegPalette.hairline)),
+          ]),
+        ),
+        HireDriverCard(selected: _driverOnly, onTap: _tapDriverOnly),
+      ],
     ];
   }
 
@@ -345,7 +411,9 @@ class VehicleCategoryCard extends StatelessWidget {
               scale: selected ? 1.08 : 1,
               duration: dur,
               curve: Curves.easeOutBack,
-              child: VehicleTypeImage(vt: category.representative, width: double.infinity, height: 76),
+              // The admin's photo for the category (any of its types), else
+              // the bundled one, else an icon.
+              child: VehicleTypeImage(vt: category.photoType, width: double.infinity, height: 76),
             ),
           ),
           if (selected)
@@ -571,4 +639,95 @@ class _RadioMark extends StatelessWidget {
         ),
         child: selected ? const RegPopIn(child: Icon(Icons.check_rounded, size: 16, color: Colors.white)) : null,
       );
+}
+
+/// "I don't have a vehicle — Drive customers' own cars (Hire a Driver)": the
+/// registration choice for a driver without a vehicle of their own. Looks
+/// apart from the vehicle types (full width, its own colour) so it is not
+/// taken for one.
+class HireDriverCard extends StatelessWidget {
+  final bool selected;
+  final VoidCallback onTap;
+  const HireDriverCard({super.key, required this.selected, required this.onTap});
+
+  static const color = RegPalette.pink;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(20);
+    final dur = regDuration(context, const Duration(milliseconds: 260));
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: RegPressScale(
+        pressed: 0.97,
+        child: AnimatedContainer(
+          key: const ValueKey('vehicle_driver_only'),
+          duration: dur,
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                color.withValues(alpha: selected ? 0.16 : 0.08),
+                color.withValues(alpha: selected ? 0.06 : 0.02),
+              ],
+            ),
+            border: Border.all(color: selected ? color : color.withValues(alpha: 0.30), width: selected ? 2 : 1.2),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(children: [
+                  Container(
+                    width: 64,
+                    height: 64,
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(color: Cap.surface, borderRadius: BorderRadius.circular(16)),
+                    child: Image.asset(
+                      'assets/images/services/hire_driver.png',
+                      key: const ValueKey('hire_driver_art'),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(Icons.person_pin_rounded, size: 34, color: color),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text("I don't have a vehicle".tr,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Cap.body(size: 15.5, weight: FontWeight.w800).copyWith(height: 1.2)),
+                      const SizedBox(height: 3),
+                      Text("Drive customers' own cars (Hire a Driver)".tr,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: Cap.caption(size: 12.5).copyWith(height: 1.3)),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                        child: Text('Hire a Driver'.tr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: color)),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  _RadioMark(selected: selected),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import '../../l10n/l10n.dart';
 import '../constants/app_colors.dart';
 
 // Uber-Driver / Rapido-Captain look: white surfaces, white app bars with a
@@ -13,7 +15,122 @@ class AppTheme {
   static OutlineInputBorder _border(Color c, [double w = 1]) =>
       OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c, width: w));
 
-  static ThemeData light = ThemeData(
+  // ── Fonts: the rider app's (gora_user lib/theme/app_theme.dart) ──────────
+
+  /// Headings in **Baloo 2**, everything else in **Poppins** — the rider
+  /// app's two fonts; both have Devanagari, so Hindi matches. google_fonts
+  /// fetches each once and keeps it on the phone; until then (or offline)
+  /// text shows in the platform font. Off by default — tests and previews
+  /// must never fetch fonts — and switched on in main(), as in the rider app.
+  static bool useAppFonts = false;
+
+  static const headingFont = 'Baloo 2';
+  static const textFont = 'Poppins';
+
+  /// Puts the Google font [family] on [base]. Tests swap it for one that only
+  /// names the family (no font is fetched).
+  @visibleForTesting
+  static TextStyle Function(String family, TextStyle base) fontFor = _googleFont;
+  static TextStyle _googleFont(String family, TextStyle base) => GoogleFonts.getFont(family, textStyle: base);
+
+  /// [base] in the heading font (Baloo 2) when fonts are on. As in the rider
+  /// app: 6 % larger (Baloo 2 sits smaller than Poppins at the same size), a
+  /// tight line height when none is set (Baloo 2's own is tall), and no
+  /// letter spacing — it crowds Baloo 2 and breaks the Devanagari headline.
+  static TextStyle display(TextStyle base) {
+    if (!useAppFonts) return base;
+    try {
+      return fontFor(headingFont, base.copyWith(
+        fontSize: base.fontSize == null ? null : base.fontSize! * 1.06,
+        height: base.height ?? 1.15,
+        letterSpacing: 0,
+      ));
+    } catch (_) {
+      return base;
+    }
+  }
+
+  /// [base] in the text font (Poppins) when fonts are on; in Hindi with no
+  /// letter spacing (any spacing cuts gaps into the Devanagari headline).
+  static TextStyle text(TextStyle base) {
+    if (!useAppFonts) return base;
+    try {
+      return fontFor(textFont, L10n.isHindi ? base.copyWith(letterSpacing: 0) : base);
+    } catch (_) {
+      return base;
+    }
+  }
+
+  /// The rider app's text sizes and weights (its light theme) without its
+  /// colours — the driver app's come from its colour scheme. Material fills
+  /// in the rest (labels, display sizes).
+  static const TextTheme _scale = TextTheme(
+    headlineLarge: TextStyle(fontWeight: FontWeight.bold, fontSize: 32, letterSpacing: -0.5),
+    headlineMedium: TextStyle(fontWeight: FontWeight.bold, fontSize: 24, letterSpacing: -0.25),
+    headlineSmall: TextStyle(fontWeight: FontWeight.w600, fontSize: 20),
+    titleLarge: TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
+    titleMedium: TextStyle(fontWeight: FontWeight.w500, fontSize: 16),
+    bodyLarge: TextStyle(fontSize: 16, height: 1.5),
+    bodyMedium: TextStyle(fontSize: 14, height: 1.4),
+    bodySmall: TextStyle(fontSize: 12, height: 1.3),
+  );
+
+  static ThemeData get light => _withFonts(_light);
+  static ThemeData get dark => _withFonts(_dark);
+
+  /// [t] with the app fonts on every text style it sets: the text themes
+  /// (display / headline / titleLarge in Baloo 2, the rest Poppins) and the
+  /// component themes that carry their own style — those would otherwise
+  /// fall back to the platform font. [t] itself when fonts are off.
+  static ThemeData _withFonts(ThemeData t) {
+    if (!useAppFonts) return t;
+    // The weights Material gives the styles [t] leaves open (labels w500 …),
+    // so each gets its own font file rather than a synthesised weight.
+    final geometry = L10n.isHindi ? t.typography.dense : t.typography.englishLike;
+    TextStyle? d(TextStyle? s) => s == null ? null : display(s);
+    TextStyle? b(TextStyle? s) => s == null ? null : text(s);
+    TextStyle? w(TextStyle? s, TextStyle? g) =>
+        s == null || s.fontWeight != null || g?.fontWeight == null ? s : s.copyWith(fontWeight: g!.fontWeight);
+    TextTheme fonted(TextTheme tt) => tt.copyWith(
+          displayLarge: d(w(tt.displayLarge, geometry.displayLarge)),
+          displayMedium: d(w(tt.displayMedium, geometry.displayMedium)),
+          displaySmall: d(w(tt.displaySmall, geometry.displaySmall)),
+          headlineLarge: d(w(tt.headlineLarge, geometry.headlineLarge)),
+          headlineMedium: d(w(tt.headlineMedium, geometry.headlineMedium)),
+          headlineSmall: d(w(tt.headlineSmall, geometry.headlineSmall)),
+          titleLarge: d(w(tt.titleLarge, geometry.titleLarge)),
+          titleMedium: b(w(tt.titleMedium, geometry.titleMedium)),
+          titleSmall: b(w(tt.titleSmall, geometry.titleSmall)),
+          bodyLarge: b(w(tt.bodyLarge, geometry.bodyLarge)),
+          bodyMedium: b(w(tt.bodyMedium, geometry.bodyMedium)),
+          bodySmall: b(w(tt.bodySmall, geometry.bodySmall)),
+          labelLarge: b(w(tt.labelLarge, geometry.labelLarge)),
+          labelMedium: b(w(tt.labelMedium, geometry.labelMedium)),
+          labelSmall: b(w(tt.labelSmall, geometry.labelSmall)),
+        );
+    WidgetStateProperty<TextStyle?>? btn(WidgetStateProperty<TextStyle?>? p) =>
+        p == null ? null : WidgetStateProperty.resolveWith((states) => b(p.resolve(states)));
+    return t.copyWith(
+      textTheme: fonted(t.textTheme),
+      primaryTextTheme: fonted(t.primaryTextTheme),
+      appBarTheme: t.appBarTheme.copyWith(titleTextStyle: d(t.appBarTheme.titleTextStyle)),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+          style: t.elevatedButtonTheme.style?.copyWith(textStyle: btn(t.elevatedButtonTheme.style?.textStyle))),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+          style: t.outlinedButtonTheme.style?.copyWith(textStyle: btn(t.outlinedButtonTheme.style?.textStyle))),
+      textButtonTheme: TextButtonThemeData(
+          style: t.textButtonTheme.style?.copyWith(textStyle: btn(t.textButtonTheme.style?.textStyle))),
+      inputDecorationTheme: t.inputDecorationTheme.copyWith(
+        hintStyle: b(t.inputDecorationTheme.hintStyle),
+        labelStyle: b(t.inputDecorationTheme.labelStyle),
+        floatingLabelStyle: b(t.inputDecorationTheme.floatingLabelStyle),
+      ),
+      dialogTheme: t.dialogTheme.copyWith(titleTextStyle: d(t.dialogTheme.titleTextStyle)),
+      snackBarTheme: t.snackBarTheme.copyWith(contentTextStyle: b(t.snackBarTheme.contentTextStyle)),
+    );
+  }
+
+  static final ThemeData _light = ThemeData(
     useMaterial3: true,
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,
@@ -33,7 +150,8 @@ class AppTheme {
       scrolledUnderElevation: 0,
       centerTitle: false,
       iconTheme: IconThemeData(color: _lightInk),
-      titleTextStyle: TextStyle(color: _lightInk, fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+      // The rider app's app-bar title (Baloo 2 with fonts on).
+      titleTextStyle: TextStyle(color: _lightInk, fontSize: 18, fontWeight: FontWeight.w600),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -104,6 +222,7 @@ class AppTheme {
       contentTextStyle: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
       actionTextColor: Color(0xFF9DB8FF),
     ),
+    textTheme: _scale,
     fontFamily: 'Roboto',
   );
 
@@ -112,7 +231,7 @@ class AppTheme {
   static const Color darkSurface = Color(0xFF111A3A);
   static const Color _darkTile = Color(0xFF232B45);
   static const Color _darkLine = Color(0xFF2A3350);
-  static ThemeData dark = ThemeData(
+  static final ThemeData _dark = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: ColorScheme.fromSeed(
@@ -133,7 +252,7 @@ class AppTheme {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+      titleTextStyle: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -197,6 +316,7 @@ class AppTheme {
       contentTextStyle: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
       actionTextColor: AppColors.primaryLight,
     ),
+    textTheme: _scale,
     fontFamily: 'Roboto',
   );
 }

@@ -2,15 +2,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../config/app_config.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
+import '../../../providers/driver_provider.dart';
 import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/ride_alert_service.dart';
 import '../../home/logic/feed_status.dart';
+import '../../wallet/widgets/add_balance_sheet.dart';
 import '../logic/accept_outcome.dart';
 import '../logic/dismissed_requests.dart';
 import '../logic/parcel_size.dart';
@@ -23,13 +26,25 @@ import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../services/session.dart';
 import 'on_ride_page.dart';
 
-// Shows up to 5 pending ride requests at once (taxi / rental / outstation / etc.).
-// The driver can Accept or Reject any of them; rejected/taken ones drop off and
-// fresh requests fill in. A card whose countdown runs out is only dismissed
-// locally (DismissedRequests) — it is NOT rejected on the server. Accepting one navigates to the on-ride screen.
+// Shows up to 5 pending ride requests at once (taxi / rental / outstation /
+// parcel / hire), the newest on top, each with its own slide-to-accept and
+// decline. Rejected / taken ones drop off and fresh requests fill in. A card
+// whose countdown runs out is only dismissed locally (DismissedRequests) — it
+// is NOT rejected on the server. Accepting one navigates to the on-ride screen
+// (an advance booking for later stays off it: the other requests stay up).
+//
+// The home poller opens it with the feed rows it just read as the route's
+// arguments, so the cards (and the ringtone) are there at once, before this
+// page's own first read of the feed comes back.
 class IncomingRequestsPage extends StatefulWidget {
   static const route = '/incoming-requests';
   const IncomingRequestsPage({super.key});
+
+  /// The admin's ringtone per service, from the last driver-config read: a
+  /// page opened later rings with it at once instead of waiting for the read.
+  static Map<String, String> _ringtoneCache = const {};
+  @visibleForTesting
+  static void resetRingtoneCache() => _ringtoneCache = const {};
 
   /// How many request pages are open right now. The home popup is never shown
   /// while one is, and closes itself when one opens (a request must never be
@@ -37,6 +52,11 @@ class IncomingRequestsPage extends StatefulWidget {
   static int _open = 0;
   static bool get isOpen => _open > 0;
   static final ValueNotifier<bool> openNotifier = ValueNotifier(false);
+
+  /// The service whose ringtone (and buzz) is going now; null when quiet.
+  static String? _ringing;
+  @visibleForTesting
+  static String? get ringingFor => _ringing;
 
   /// Tests: pretend [n] request pages are open.
   @visibleForTesting
@@ -81,12 +101,25 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   /// open pool is still listed.
   DateTime? _cooldownUntil;
 
+  bool _seeded = false;
+
   @override
   void initState() {
     super.initState();
     IncomingRequestsPage._open++;
     IncomingRequestsPage.openNotifier.value = true;
+    _ringtones = IncomingRequestsPage._ringtoneCache;
     _init();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_seeded) return;
+    _seeded = true;
+    // The rows the home poller just read: shown (and rung) at once.
+    final args = ModalRoute.of(context)?.settings.arguments;
+    if (args is List && args.isNotEmpty) _show(args, initial: true);
   }
 
   Future<void> _init() async {
@@ -100,13 +133,31 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
     // its media volume down still rings for a request.
     unawaited(_setRingContext());
     unawaited(_initVoice());
+    // Not waited for: on a slow network this read took up to 20 s, and the
+    // page sat on a spinner with no sound while the offer ran out. The
+    // bundled tone (or the cached admin one) rings meanwhile.
+    unawaited(_loadRingtones());
+    await _refresh();
+    // Not after the page has gone (a slow first read can outlive it).
+    if (mounted && !_closed && !_accepting) _timer ??= Timer.periodic(requestRefreshEvery, (_) => _refresh());
+  }
+
+  Future<void> _loadRingtones() async {
     try {
       final cfg = await DriverApiService.getDriverConfig();
-      final r = (cfg['ringtones'] as Map?) ?? {};
-      _ringtones = r.map((k, v) => MapEntry(k.toString(), v.toString()));
+      final r = cfg['ringtones'];
+      if (r is! Map) return;
+      final tones = r.map((k, v) => MapEntry(k.toString(), v.toString()));
+      IncomingRequestsPage._ringtoneCache = tones;
+      final playing = _playingService;
+      final changed = playing != null && (tones[playing] ?? '') != (_ringtones[playing] ?? '');
+      _ringtones = tones;
+      // Already ringing with another tone: switch to the admin's.
+      if (changed && !_closed && !_accepting && mounted) {
+        _playingService = null;
+        _updateRing();
+      }
     } catch (_) {}
-    await _refresh();
-    _timer = Timer.periodic(requestRefreshEvery, (_) => _refresh());
   }
 
   Future<void> _setRingContext() async {
@@ -152,6 +203,7 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
     if (IncomingRequestsPage._open > 0) IncomingRequestsPage._open--;
     IncomingRequestsPage.openNotifier.value = IncomingRequestsPage.isOpen;
     _timer?.cancel();
+    if (_playingService != null) IncomingRequestsPage._ringing = null;
     _player.stop();
     _player.dispose();
     if (_vibrating) unawaited(DeviceChannel.stopVibration());
@@ -163,38 +215,54 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
     if (_accepting || _closed || !mounted) return;
     try {
       final res = await DriverApiService.getPendingRequests();
-      final rides = (res['rides'] as List?) ?? [];
-      if (res['error'] == null) {
-        final until = offerCooldownUntilOf(res);
-        if (mounted && until != _cooldownUntil) setState(() => _cooldownUntil = until);
+      // A refusal or an outage (401, 5xx, no network) is not an empty feed:
+      // cards already up stay until the feed is read again (their countdowns
+      // still run). With nothing on screen yet there is nothing to keep.
+      if (res['error'] != null) {
+        if (!_firstLoaded && mounted && !_closed && !_accepting) _close();
+        return;
       }
-      for (final e in rides) {
-        if (e is Map && e['id'] != null) _raw[e['id'].toString()] = Map<String, dynamic>.from(e);
-      }
-      final models = rides
-          .map((e) => RideRequestModel.fromJson(Map<String, dynamic>.from(e as Map)))
-          .where((m) => !_rejectedIds.contains(m.id))
-          .where((m) => !DismissedRequests.isSuppressed(m.id,
-              offeredToMe: m.offeredToMe, offerExpiresAt: m.offerExpiresAt))
-          .take(_maxRequests)
-          .toList();
+      final until = offerCooldownUntilOf(res);
+      if (mounted && until != _cooldownUntil) setState(() => _cooldownUntil = until);
       // Re-checked after the await. A refresh already in flight when Accept was
       // pressed comes back after the server has moved the ride out of
       // 'pending' — it used to see an empty feed and close this page under the
       // accept, leaving the driver on a half-closed "New ride request" screen
       // (or back home) with the ride accepted on the server.
       if (!mounted || _closed || _accepting) return;
-      _firstLoaded = true;
-      if (models.isEmpty) { _close(); return; }
-      setState(() => _requests = models);
-      _updateRing();
-      _announce(models.first);
+      _show(res['rides']);
     } catch (_) {}
   }
 
-  // Play the ringtone of the top (nearest) request's service; loop until handled.
+  /// Puts the feed's [rides] on screen (newest on top) and rings for the top
+  /// one; closes the page when none is left. [initial]: the rows the home
+  /// poller handed over, before the first frame (no setState yet).
+  void _show(Object? rides, {bool initial = false}) {
+    final list = pendingRequestsOf(rides, skip: _rejectedIds);
+    for (final p in list) {
+      _raw[p.model.id] = p.raw;
+    }
+    final models = [for (final p in list.take(_maxRequests)) p.model];
+    if (initial) {
+      if (models.isEmpty) return; // the page's own read decides
+      _firstLoaded = true;
+      _requests = models;
+    } else {
+      _firstLoaded = true;
+      if (models.isEmpty) { _close(); return; }
+      setState(() => _requests = models);
+    }
+    _updateRing();
+    _announce(models.first);
+  }
+
+  /// The low-wallet dialog (or its add-money sheet) is open: no ringtone.
+  bool _holdRing = false;
+
+  // Play the ringtone of the top (newest) request's service; loop until handled.
   void _updateRing() {
     if (_requests.isEmpty) { _stopRing(); return; }
+    if (_holdRing) return;
     final svc = _requests.first.service;
     if (_playingService == svc) return;
     _playRing(svc);
@@ -203,6 +271,7 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   Future<void> _playRing(String svc) async {
     final rel = _ringtones[svc] ?? '';
     _playingService = svc;
+    IncomingRequestsPage._ringing = svc;
     // Buzzes too, for as long as a request is up: a phone on silent, or in a
     // pocket on a loud road, still gets the driver's attention.
     if (!_vibrating) {
@@ -228,6 +297,7 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
 
   Future<void> _stopRing() async {
     _playingService = null;
+    IncomingRequestsPage._ringing = null;
     if (_vibrating) {
       _vibrating = false;
       unawaited(DeviceChannel.stopVibration());
@@ -321,28 +391,23 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   };
 
   void _open(RideRequestModel m, Map<String, dynamic> extra) {
-    // Nothing may close or refresh this page any more: it is being replaced.
-    _closed = true;
-    unawaited(DeviceChannel.releaseLockScreen());
     final raw = _raw[m.id];
     final model = raw == null && extra.isEmpty
         ? m
         : RideRequestModel.fromJson({...?raw, ...extra, 'id': m.id});
     // An advance booking (outstation / rental / hire up to 48 h ahead) is not
     // a trip to drive to now: the server keeps offering this driver other
-    // requests until an hour before it. Confirm it and go back home, where it
-    // is listed as an upcoming trip; the trip screen opens once it is due.
+    // requests until an hour before it. Confirm it; the other requests on
+    // screen stay up (it used to close them all). With none left, back home,
+    // where it is listed as an upcoming trip; the trip screen opens once due.
     final due = model.dueAt;
     if (isUpcomingTrip(due)) {
-      final nav = Navigator.of(context);
-      final messenger = ScaffoldMessenger.of(context);
-      nav.popUntil((r) => r.isFirst);
-      messenger.showSnackBar(SnackBar(
-        content: Text(upcomingAcceptedText(due!)),
-        duration: const Duration(seconds: 8),
-      ));
+      _acceptedForLater(m, due!);
       return;
     }
+    // Nothing may close or refresh this page any more: it is being replaced.
+    _closed = true;
+    unawaited(DeviceChannel.releaseLockScreen());
     // A clean stack under the new trip: only home below it. This page could
     // open over the last trip's Order Complete (or any other screen), and a
     // plain replace left that screen underneath — Back from the new trip
@@ -350,12 +415,52 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
     Navigator.pushNamedAndRemoveUntil(context, OnRidePage.route, (r) => r.isFirst, arguments: model);
   }
 
+  /// [m] was accepted for later ([due]): its card goes, the rest stay.
+  void _acceptedForLater(RideRequestModel m, DateTime due) {
+    final messenger = ScaffoldMessenger.of(context);
+    void say() => messenger.showSnackBar(SnackBar(
+          content: Text(upcomingAcceptedText(due)),
+          duration: const Duration(seconds: 8),
+        ));
+    // Ours now: never listed here again, even if a late feed still has it.
+    _rejectedIds.add(m.id);
+    unawaited(RideAlertService.clearIncomingAlert());
+    final others = _requests.where((x) => x.id != m.id).toList();
+    if (others.isEmpty) {
+      _closed = true;
+      _timer?.cancel();
+      unawaited(DeviceChannel.releaseLockScreen());
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      say();
+      return;
+    }
+    say();
+    setState(() {
+      _requests = others;
+      _accepting = false;
+    });
+    _timer?.cancel();
+    _timer = Timer.periodic(requestRefreshEvery, (_) => _refresh());
+    _updateRing();
+  }
+
   /// The accept was refused (or did not get through): say why, then carry on
   /// with whatever requests are still up — or close if none can be taken.
   void _resume(RideRequestModel m, AcceptOutcome outcome) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(outcome.message), duration: const Duration(seconds: 5)),
-    );
+    if (outcome.lowWallet) {
+      // Below this service's minimum wallet: the server's words and a way to
+      // add money; the card stays, to slide again once it is in. No ringing
+      // over the dialog and the payment sheet.
+      _holdRing = true;
+      unawaited(showLowWalletDialog(context, outcome).whenComplete(() {
+        _holdRing = false;
+        if (mounted && !_closed && !_accepting) _updateRing();
+      }));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(outcome.message), duration: const Duration(seconds: 5)),
+      );
+    }
     if (outcome.action == AcceptAction.closeAll) {
       setState(() { _requests = []; _accepting = false; });
       _close();
@@ -379,6 +484,9 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   // this ride is not offered to this driver again.
   void _reject(RideRequestModel m) {
     _rejectedIds.add(m.id);
+    // Kept off this phone too: if the reject call is slow or fails, the home
+    // poller must not reopen the page for it a few seconds later.
+    DismissedRequests.dismiss(m.id, offerExpiresAt: m.offerExpiresAt);
     // Not waited for; the server records rejectedBy. Too many rejections pause
     // this driver's offers (offerCooldownUntil): say so, wherever they are.
     final here = ScaffoldMessenger.maybeOf(context);
@@ -442,15 +550,17 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
                 ? Center(child: CircularProgressIndicator(color: Cap.accent, strokeWidth: 2.6))
                 : _requests.isEmpty
                     ? const SizedBox()
-                    : single
-                        // 1 request → full-page single view
-                        ? SingleChildScrollView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 16), child: _requestCard(_requests.first, big: true))
-                        // multiple → scrollable list
-                        : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                            itemCount: _requests.length,
-                            itemBuilder: (_, i) => _requestCard(_requests[i]),
-                          ),
+                    // One list for one request or several, the newest on top.
+                    // Its children are keyed by ride: a new request arriving
+                    // above keeps every card below it as it was — countdown,
+                    // and a slide the driver has started. (A builder list
+                    // matched cards by position, so each one shifted down was
+                    // rebuilt from scratch.)
+                    : ListView(
+                        key: const ValueKey('request_list'),
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                        children: [for (final r in _requests) _requestCard(r)],
+                      ),
           ),
         ]),
       ),
@@ -467,7 +577,7 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
     }
   }
 
-  Widget _requestCard(RideRequestModel r, {bool big = false}) {
+  Widget _requestCard(RideRequestModel r) {
     final meta = _serviceMeta(r.service);
     return _RequestCard(
       key: ValueKey(r.id),
@@ -484,26 +594,62 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   }
 }
 
+/// What a request card's money line shows: the headline figure, and the tip
+/// and toll on top of it as "+ ₹20 tip" / "+ ₹35 toll" (each 0 when none).
+///
+/// The headline is the driver's own part — never the rider's price. With the
+/// server's estimate (fare − commission + tip + toll) the tip and the toll are
+/// taken out of it and shown beside it, so "₹180 + ₹20 tip" adds up to what
+/// the driver keeps. From a server without an estimate: the ride fare, named
+/// as such, with the same extras.
+({num headline, bool estimated, num tip, num toll}) requestMoney(RideRequestModel r) => requestMoneyOf(r);
+
+/// "+ ₹20 tip" — the rider's tip, all the driver's.
+String plusTipText(num tip) => '+ ₹{n} tip'.trf({'n': tip.round()});
+
+/// "+ ₹35 toll" — the admin's toll per km, in the price and all the driver's.
+String plusTollText(num toll) => '+ ₹{n} toll'.trf({'n': toll.round()});
+
 // The card's headline: what the DRIVER gets — never the rider's fare. Two big
 // figures (the rider's "₹142 + ₹55 tip" above a small "You get ≈ ₹118") had
-// drivers reading the rider's price as their own. The tip is the driver's, so
-// it is named under the figure when there is one.
+// drivers reading the rider's price as their own. A tip, and the toll per km,
+// are the driver's too: each shows as a "+ ₹…" chip right under the figure.
 Widget _earningHeadline(RideRequestModel r) {
-  final est = r.estDriverEarning;
-  final big = est != null ? youGetText(est) : rideFareOnlyText(r.baseFare > 0 ? r.baseFare : r.totalFareValue);
+  final m = requestMoney(r);
+  final big = m.estimated ? youGetText(m.headline) : rideFareOnlyText(m.headline);
+  Widget plus(String key, String text, Color color, IconData icon) => Container(
+        key: ValueKey(key),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withValues(alpha: 0.35)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: color)),
+          ),
+        ]),
+      );
   return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
     FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
       child: Text(big,
-          key: ValueKey(est != null ? 'you_get_${r.id}' : 'fare_only_${r.id}'),
+          key: ValueKey(m.estimated ? 'you_get_${r.id}' : 'fare_only_${r.id}'),
           style: TextStyle(fontWeight: FontWeight.w900, fontSize: 34, letterSpacing: -0.5,
-              color: est != null ? AppColors.green : Cap.ink)),
+              color: m.estimated ? AppColors.green : Cap.ink)),
     ),
-    if (est != null && r.tipAmount > 0)
-      Text(includesTipText(r.tipAmount),
-          key: ValueKey('tip_${r.id}'),
-          style: Cap.body(size: 13, weight: FontWeight.w800, color: AppColors.green)),
+    if (m.tip > 0 || m.toll > 0) ...[
+      const SizedBox(height: 6),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        if (m.tip > 0) plus('tip_${r.id}', plusTipText(m.tip), AppColors.green, Icons.volunteer_activism_rounded),
+        if (m.toll > 0) plus('toll_${r.id}', plusTollText(m.toll), Cap.accent, Icons.toll_rounded),
+      ]),
+    ],
   ]);
 }
 
@@ -1012,9 +1158,6 @@ final requestRingContext = AudioContext(
 /// − commission). The request card's headline.
 String youGetText(num est) => 'You get ≈ ₹{n}'.trf({'n': est.round()});
 
-/// "incl. ₹55 tip", under the earning when the rider added a tip.
-String includesTipText(num tip) => 'incl. ₹{n} tip'.trf({'n': tip.round()});
-
 /// From a server too old to send estDriverEarning: the fare, named as such.
 String rideFareOnlyText(num fare) => 'Ride fare ₹{n}'.trf({'n': fare.round()});
 
@@ -1039,6 +1182,9 @@ class RequestFact {
 
 String _plural(int n, String one, String many) => n == 1 ? one.tr : many.trf({'n': n});
 
+/// 2 → "2", 2.5 → "2.5".
+String _num(num v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+
 /// The extra facts a request card shows, in order.
 List<RequestFact> requestFacts(RideRequestModel r, {DateTime? now}) {
   String when(String iso) {
@@ -1051,8 +1197,15 @@ List<RequestFact> requestFacts(RideRequestModel r, {DateTime? now}) {
     facts.add(RequestFact(Icons.alt_route_rounded, '${r.cityFrom.trim()} → ${r.cityTo.trim()}'));
   }
   if (r.tripType == 'round_trip') {
+    // How many days the booking runs (feed rtDays), when the server says;
+    // else when the rider comes back.
     final back = when(r.returnAt);
-    facts.add(RequestFact(Icons.sync_alt_rounded, back.isEmpty ? 'Two-way'.tr : 'Two-way · back {when}'.trf({'when': back})));
+    final days = r.rtDays;
+    facts.add(RequestFact(Icons.sync_alt_rounded, days > 0
+        ? (days == 1 ? 'Two-way · 1 day'.tr : 'Two-way · {n} days'.trf({'n': _num(days)}))
+        : back.isEmpty ? 'Two-way'.tr : 'Two-way · back {when}'.trf({'when': back})));
+    // The least distance it is billed for (feed rtMinKm).
+    if (r.rtMinKm > 0) facts.add(RequestFact(Icons.route_rounded, 'Min {n} km'.trf({'n': _num(r.rtMinKm)})));
   }
   if (r.stops.isNotEmpty) facts.add(RequestFact(Icons.more_horiz_rounded, _plural(r.stops.length, '1 stop', '{n} stops')));
   if (r.numPassengers > 0) {
@@ -1073,6 +1226,91 @@ List<RequestFact> requestFacts(RideRequestModel r, {DateTime? now}) {
     }
   }
   return facts;
+}
+
+/// One pending request: its card's model and the feed row it was read from.
+typedef PendingRequest = ({RideRequestModel model, Map<String, dynamic> raw});
+
+/// The pending feed's [rides] as the requests to put on screen — the one rule
+/// the home poller (open the page or not) and the page (which cards) share:
+///
+/// * a row the app cannot read is left out, never the whole feed (one odd
+///   value used to throw, and the page sat on a spinner with no card and no
+///   ringtone for every service);
+/// * a row with no id, one in [skip] (declined here) or one whose countdown
+///   already ran out on this phone (DismissedRequests) is left out;
+/// * the newest request first (feed createdAt); rows without one keep the
+///   feed's order, after the dated ones.
+List<PendingRequest> pendingRequestsOf(Object? rides, {Set<String> skip = const {}}) {
+  if (rides is! List) return const [];
+  final out = <({int i, PendingRequest p})>[];
+  final seen = <String>{};
+  for (final e in rides) {
+    if (e is! Map) continue;
+    try {
+      final raw = Map<String, dynamic>.from(e);
+      final m = RideRequestModel.fromJson(raw);
+      if (m.id.isEmpty || skip.contains(m.id) || !seen.add(m.id)) continue;
+      if (DismissedRequests.isSuppressed(m.id, offeredToMe: m.offeredToMe, offerExpiresAt: m.offerExpiresAt)) continue;
+      out.add((i: out.length, p: (model: m, raw: raw)));
+    } catch (_) {/* this row only */}
+  }
+  out.sort((a, b) {
+    final ta = a.p.model.createdAt, tb = b.p.model.createdAt;
+    if (ta != null && tb != null && ta != tb) return tb.compareTo(ta);
+    if (ta != null && tb == null) return -1;
+    if (ta == null && tb != null) return 1;
+    return a.i.compareTo(b.i);
+  });
+  return [for (final x in out) x.p];
+}
+
+/// "Needs ₹300 · your wallet has ₹120" under a LOW_WALLET refusal.
+String lowWalletAmountsText(num min, num balance) =>
+    'Needs ₹{min} · your wallet has ₹{bal}'.trf({'min': min.round(), 'bal': balance.round()});
+
+/// An accept refused because this service needs more in the wallet (403
+/// LOW_WALLET): the server's own words, the amounts when it sent them, and
+/// "Add balance" — the wallet's own top-up sheet. The request stays up: once
+/// the money is in, the driver slides again.
+Future<void> showLowWalletDialog(BuildContext context, AcceptOutcome o) async {
+  final add = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      key: const ValueKey('low_wallet_dialog'),
+      icon: const Icon(Icons.account_balance_wallet_rounded, color: AppColors.orange, size: 34),
+      title: Text('Low wallet balance'.tr),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(o.message, style: Cap.body(size: 14, weight: FontWeight.w500)),
+        if (o.minWallet != null && o.walletBalance != null) ...[
+          const SizedBox(height: 10),
+          Text(lowWalletAmountsText(o.minWallet!, o.walletBalance!),
+              key: const ValueKey('low_wallet_amounts'),
+              style: Cap.body(size: 13.5, weight: FontWeight.w800, color: AppColors.orange)),
+        ],
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Not now'.tr)),
+        FilledButton(
+          key: const ValueKey('low_wallet_add'),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text('Add balance'.tr),
+        ),
+      ],
+    ),
+  );
+  if (add != true || !context.mounted) return;
+  DriverProvider? dp;
+  try {
+    dp = Provider.of<DriverProvider>(context, listen: false);
+  } catch (_) {/* no provider above (a bare test host) */}
+  final balance = await showAddBalanceSheet(context, phone: dp?.phone);
+  if (balance == null || !context.mounted) return;
+  unawaited(dp?.loadProfile());
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text('Money added. Wallet balance ₹{amount}'.trf({'amount': balance.toStringAsFixed(2)})),
+    backgroundColor: Cap.green,
+  ));
 }
 
 /// Bundled request ringtone, played when no admin ringtone is set.

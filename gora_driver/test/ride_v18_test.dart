@@ -107,13 +107,15 @@ void main() {
       while (tester.takeException() != null) {}
     }
 
-    testWidgets('"You get ≈ ₹118" is the headline; the rider\'s ₹142 / ₹162 is nowhere', (tester) async {
+    // v2.1 (item 33): the tip shows beside the driver's part as "+ ₹20 tip",
+    // so the headline is the estimate without it (₹118 − ₹20 tip = ₹98).
+    testWidgets('"You get ≈ ₹98 + ₹20 tip" is the headline; the rider\'s ₹142 / ₹162 is nowhere', (tester) async {
       await show(tester, [_feed('r1')]);
       final big = find.byKey(const ValueKey('you_get_r1'));
       expect(big, findsOneWidget);
-      expect(tester.widget<Text>(big).data, 'You get ≈ ₹118');
+      expect(tester.widget<Text>(big).data, 'You get ≈ ₹98');
       expect(tester.widget<Text>(big).style!.fontSize, greaterThanOrEqualTo(30), reason: 'big, not a footnote');
-      expect(find.text('incl. ₹20 tip'), findsOneWidget, reason: 'the tip is the driver\'s');
+      expect(find.text('+ ₹20 tip'), findsOneWidget, reason: 'the tip is the driver\'s');
       expect(find.textContaining('₹142'), findsNothing);
       expect(find.textContaining('₹162'), findsNothing);
       expect(find.text('New ride request'), findsOneWidget);
@@ -253,10 +255,17 @@ void main() {
       await shell.teardown(tester);
     });
 
-    testWidgets('once the ride has started there is no cancel (and no extra buttons)', (tester) async {
+    // v1.9 (#10): the bar keeps its shape once the ride starts — "Go to Drop"
+    // and "Ride details" stay; only the cancel goes.
+    testWidgets('once the ride has started there is no cancel; the details and "Go to Drop" stay', (tester) async {
       await shell.openScreen(tester, onRide: _rideFor(status: 'ongoing'));
       expect(find.byKey(const Key('trip-cancel-ride')), findsNothing);
-      expect(find.byKey(const Key('trip-ride-details')), findsNothing);
+      expect(find.byKey(const Key('trip-ride-details')), findsOneWidget);
+      expect(find.text('Go to Drop'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('trip-ride-details')));
+      await tester.pumpAndSettle();
+      expect(find.byType(RideDetailsSheet), findsOneWidget);
+      expect(find.byKey(const Key('details-cancel-ride')), findsNothing, reason: 'no cancel inside the sheet either');
       await shell.teardown(tester);
     });
   });

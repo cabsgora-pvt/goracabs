@@ -30,7 +30,7 @@ class TripDetailPage extends StatelessWidget {
   static InvoiceDriver _driverOf(BuildContext context) {
     try {
       final dp = Provider.of<DriverProvider>(context, listen: false);
-      return InvoiceDriver(name: dp.name, vehicleNumber: dp.vehicleNumber, phone: dp.phone);
+      return InvoiceDriver(name: dp.name, vehicleNumber: dp.vehicleNumber);
     } catch (_) {
       return const InvoiceDriver();
     }
@@ -126,6 +126,9 @@ class TripDetailPage extends StatelessWidget {
           if (invoiceAvailableFor(r)) ...[
             const SizedBox(height: 16),
             InvoiceButton(ride: r, driver: _driverOf(context)),
+            const SizedBox(height: 12),
+            // Who issues the invoice: legal name, address, GSTIN (no phones).
+            const InvoiceCompanyNote(),
           ],
           const SizedBox(height: 12),
         ],

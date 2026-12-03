@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/l10n.dart';
+import '../models/models.dart' show RideRequestModel, requestMoneyOf;
 import 'driver_api_service.dart';
 import 'location_ping.dart';
 
@@ -48,7 +49,7 @@ int incomingTimeoutMs(DateTime? offerExpiresAt, {DateTime? now}) {
 /// first): one request, or "3 new ride requests" with the nearest one's fare.
 ({String title, String body}) incomingAlertText(List<Map<String, dynamic>> rides) {
   final first = rides.first;
-  final fare = '₹${first['totalFare'] ?? first['fare'] ?? ''}';
+  final fare = alertMoneyText(first);
   final pickup = (first['pickupAddress'] ?? '').toString();
   final drop = (first['dropAddress'] ?? '').toString();
   final route = pickup.isEmpty ? '' : (drop.isEmpty ? pickup : '$pickup → $drop');
@@ -65,6 +66,19 @@ int incomingTimeoutMs(DateTime? offerExpiresAt, {DateTime? now}) {
     body: route.isEmpty ? 'Tap to view and accept'.tr : route,
   );
 }
+/// The money on the heads-up alert: what the request card shows - the
+/// driver's own part, "+ ₹20 tip" when the rider tipped - never the rider's
+/// total price.
+String alertMoneyText(Map<String, dynamic> ride) {
+  try {
+    final m = requestMoneyOf(RideRequestModel.fromJson(ride));
+    final own = '₹${m.headline.round()}';
+    return m.tip > 0 ? '$own + ₹${m.tip.round()} tip' : own;
+  } catch (_) {
+    return '₹${ride['fare'] ?? ride['totalFare'] ?? ''}';
+  }
+}
+
 /// The persistent notification while online and waiting: it says plainly
 /// that the driver is online and that a tap opens the app (tapping it calls
 /// [RideAlertTaskHandler.onNotificationPressed] → launchApp).
@@ -347,7 +361,7 @@ class RideAlertTaskHandler extends TaskHandler {
         await _showIncoming(text.title, text.body,
             timeoutMs: incomingTimeoutMs(expires), count: list.length, quiet: quiet);
       } catch (_) {}
-      final fare = '₹${first['totalFare'] ?? first['fare'] ?? ''}';
+      final fare = alertMoneyText(first);
       FlutterForegroundTask.updateService(
         notificationTitle: list.length > 1 ? '{n} new ride requests'.trf({'n': list.length}) : 'New ride request!'.tr,
         notificationText: '{fare} — tap to open'.trf({'fare': fare}),

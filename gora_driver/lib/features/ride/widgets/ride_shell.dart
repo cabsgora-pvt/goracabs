@@ -2,13 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import '../../../core/constants/app_colors.dart';
 import '../../../l10n/l10n.dart';
 import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../utils/call_util.dart';
 import '../../../models/models.dart';
+import '../../../widgets/captain_ui/cap_tokens.dart';
 import '../pages/emergency_actions_page.dart';
 import '../pages/ride_chat_page.dart';
 import 'lower_tier_chip.dart';
@@ -26,20 +27,24 @@ import 'nav_map.dart';
 // what is the same job: drive there, deal with this person, do the next thing.
 //
 //   ┌──────────────────────────────┐
-//   │ PHASE                        │  top bar
-//   │     turn-by-turn map    SOS  │  SOS heads the right-hand button
-//   │                          ⌖   │  column, above Recenter
+//   │ PHASE                   SOS  │  top bar
+//   │     turn-by-turn map     ⌖   │  three map buttons, bottom right:
+//   │                          ⤢   │  recenter, overview, voice
+//   │                          🔊  │
 //   ├──────────────────────────────┤
 //   │ ═══  status strip            │  always visible
-//   │ (o) Contact ★4.8   ☎  💬     │  ┐ scroll together; tap the handle
-//   │ [Ride details] [Cancel ride] │  │ to fold the details away
+//   │ (o) Contact name, in full    │  ┐ scroll together; tap the handle
+//   │     ★4.8 · Rider ₹250  ☎ 💬  │  │ to fold the details away
+//   │ [▶ Go to Pickup][≡][✕]       │  │ Go to · Ride details · Cancel
 //   │ … service details …          │  ┘
 //   │ [ primary action ]           │  always visible
 //   └──────────────────────────────┘
 //
-// The sheet is measured, and the map is told its height, so the recenter
-// controls, the "Navigate to" button and the camera's centre all sit in the
-// part of the map the driver can actually see.
+// The same structure before and after the ride starts: only the content
+// changes (the drop for the pickup, the end swipe for the OTP, no cancel).
+//
+// The sheet is measured, and the map is told its height, so the map buttons
+// and the camera's centre sit in the part of the map the driver can see.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// How often an open ride screen checks for new rider messages (the chat
@@ -175,6 +180,9 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
   Timer? _chatPoll;
   bool _chatOpen = false;
   int _riderMessages = 0;
+  // "Go to Pickup" in the sheet hands navigation over through the map, which
+  // silences its own voice while Google Maps speaks.
+  final NavMapController _nav = NavMapController();
 
   int get _unread => (_riderMessages - (_seenByRide[widget.rideId] ?? 0)).clamp(0, 999);
 
@@ -288,6 +296,10 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
             onArrived: widget.hasDestination ? widget.onArrived : null,
             onTollRoad: widget.onTollRoad,
             onPosition: widget.onPosition,
+            controller: _nav,
+            // "You have reached …" once per ride and leg, however often the
+            // ride screen is opened again.
+            noticeScope: widget.rideId,
           ),
         ),
         Positioned(top: 0, left: 0, right: 0, child: _topBar(media.padding.top)),
@@ -398,9 +410,9 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
           padding: const EdgeInsets.only(top: 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _contactRow(),
-            if (widget.onRideDetails != null || widget.onCancelRide != null) ...[
-              const SizedBox(height: 10),
-              _rideButtons(),
+            if (_canNavigate || widget.onRideDetails != null || widget.onCancelRide != null) ...[
+              const SizedBox(height: 12),
+              _actionBar(),
             ],
             if (lowerTierRideLabel(widget.rideVehicleType, ownVehicleTypeOf(context)) case final tier?) ...[
               const SizedBox(height: 10),
@@ -423,116 +435,215 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     ]),
   );
 
+  /// The rider (or sender, receiver, customer): the name in full, up to two
+  /// lines, with the rating, role and fare under it and call / chat beside
+  /// that second line.
+  ///
+  /// Call and chat used to share the name's row with the fare: at 320 pt the
+  /// name had about 60 pt left, so "Chandrashekhar Balasubramanian" read as
+  /// "Chandr…". Under the name they take no width from it.
   Widget _contactRow() {
     final c = widget.contact;
     final initial = c.name.trim().isNotEmpty ? c.name.trim()[0].toUpperCase() : '?';
-    return Row(children: [
-      CircleAvatar(
-        radius: 22,
-        backgroundColor: AppColors.cardBg,
-        backgroundImage: c.picUrl.isNotEmpty ? NetworkImage(c.picUrl) : null,
-        child: c.picUrl.isEmpty
-            ? Text(initial, style: TextStyle(color: AppColors.textDark, fontWeight: FontWeight.w800, fontSize: 17))
-            : null,
+    return Row(key: const Key('trip-contact'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: CircleAvatar(
+          radius: 22,
+          backgroundColor: AppColors.cardBg,
+          backgroundImage: c.picUrl.isNotEmpty ? NetworkImage(c.picUrl) : null,
+          child: c.picUrl.isEmpty
+              ? Text(initial, style: TextStyle(color: AppColors.textDark, fontWeight: FontWeight.w800, fontSize: 17))
+              : null,
+        ),
       ),
       const SizedBox(width: 12),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(c.name,
-            maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textDark)),
-          if (c.role.isNotEmpty || c.rating > 0)
-            Row(children: [
-              if (c.rating > 0) ...[
-                const Icon(Icons.star_rounded, size: 15, color: Color(0xFFFFB300)),
-                const SizedBox(width: 2),
-                Text(c.rating.toStringAsFixed(1),
-                  key: const Key('contact-rating'),
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textDark)),
-                if (c.role.isNotEmpty)
-                  Text('  ·  ', style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
-              ],
-              if (c.role.isNotEmpty)
-                Flexible(
-                  child: Text(c.role.tr,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textGrey)),
-                ),
-            ]),
+            key: const Key('trip-contact-name'),
+            maxLines: 2, softWrap: true, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, height: 1.2, color: AppColors.textDark)),
+          const SizedBox(height: 4),
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Expanded(
+              child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                if (c.role.isNotEmpty || c.rating > 0) _contactMeta(c),
+                // A six-figure fare shrinks rather than pushing anything off a
+                // 320 pt screen.
+                if (widget.contactTrailing != null)
+                  FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: widget.contactTrailing!),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            if (c.phone.trim().isNotEmpty) ...[
+              _roundAction(
+                key: const Key('trip-call'),
+                icon: Icons.call_rounded,
+                color: AppColors.green,
+                tooltip: c.role.isEmpty ? 'Call'.tr : 'Call {who}'.trf({'who': c.role.tr.toLowerCase()}),
+                onTap: () => dialPhone(c.phone, context: context),
+              ),
+              const SizedBox(width: 8),
+            ],
+            _roundAction(
+              key: const Key('trip-chat'),
+              icon: Icons.chat_bubble_outline_rounded,
+              color: AppColors.textDark,
+              tooltip: 'Message rider'.tr,
+              onTap: _openChat,
+              badge: _unread,
+            ),
+          ]),
           if (c.bookedBy.trim().isNotEmpty)
-            Text('Booked by {name}'.trf({'name': c.bookedBy.trim()}),
-              key: const Key('contact-booked-by'),
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.primaryInk)),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text('Booked by {name}'.trf({'name': c.bookedBy.trim()}),
+                key: const Key('contact-booked-by'),
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.primaryInk)),
+            ),
         ]),
-      ),
-      if (widget.contactTrailing != null) ...[
-        const SizedBox(width: 6),
-        // Shares the row with the name rather than taking a fixed width: a
-        // six-figure fare beside two 44pt buttons overflowed a 320pt screen.
-        Flexible(
-          child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight,
-            child: widget.contactTrailing!),
-        ),
-      ],
-      const SizedBox(width: 6),
-      if (c.phone.trim().isNotEmpty) ...[
-        _roundAction(
-          icon: Icons.call_rounded,
-          color: AppColors.green,
-          tooltip: c.role.isEmpty ? 'Call'.tr : 'Call {who}'.trf({'who': c.role.tr.toLowerCase()}),
-          onTap: () => dialPhone(c.phone, context: context),
-        ),
-        const SizedBox(width: 8),
-      ],
-      _roundAction(
-        icon: Icons.chat_bubble_outline_rounded,
-        color: AppColors.textDark,
-        tooltip: 'Message rider'.tr,
-        onTap: _openChat,
-        badge: _unread,
       ),
     ]);
   }
 
-  /// "Ride details" and, before the ride starts, "Cancel ride".
-  Widget _rideButtons() {
-    Widget btn({required Key key, required IconData icon, required String label, required Color color,
-        required VoidCallback onTap}) => Expanded(
-      child: OutlinedButton.icon(
-        key: key,
-        onPressed: onTap,
-        icon: Icon(icon, size: 18, color: color),
-        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13.5)),
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 42),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          side: BorderSide(color: color.withValues(alpha: 0.45)),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  /// "★ 4.8 · Rider".
+  Widget _contactMeta(RideContact c) => Row(mainAxisSize: MainAxisSize.min, children: [
+    if (c.rating > 0) ...[
+      const Icon(Icons.star_rounded, size: 15, color: Color(0xFFFFB300)),
+      const SizedBox(width: 2),
+      Text(c.rating.toStringAsFixed(1),
+        key: const Key('contact-rating'),
+        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textDark)),
+      if (c.role.isNotEmpty)
+        Text('  ·  ', style: TextStyle(fontSize: 12.5, color: AppColors.textGrey)),
+    ],
+    if (c.role.isNotEmpty)
+      Flexible(
+        child: Text(c.role.tr,
+          maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textGrey)),
+      ),
+  ]);
+
+  /// Somewhere to drive to right now, so "Go to …" has a target.
+  bool get _canNavigate => widget.hasDestination && widget.leg.isValid;
+
+  /// One bar under the contact: "Go to Pickup" (Google Maps turn-by-turn to
+  /// the current leg) leads; "Ride details" and, before the ride starts,
+  /// "Cancel ride" sit beside it as compact buttons. The same bar after the
+  /// start — "Go to Drop", details, no cancel — so the screen keeps its shape.
+  ///
+  /// "Go to Pickup" was a full-width bar floating over the bottom of the map,
+  /// apart from the other two and on top of the road the driver was watching.
+  Widget _actionBar() {
+    final go = _canNavigate;
+    final details = widget.onRideDetails;
+    final cancel = widget.onCancelRide;
+    // Without "Go to …" the other two share the bar instead of sitting small
+    // at one end of it.
+    final expand = !go;
+    return Row(key: const Key('trip-action-bar'), children: [
+      if (go) Expanded(child: _goButton()),
+      if (details != null) ...[
+        if (go) const SizedBox(width: 8),
+        _barTile(key: const Key('trip-ride-details'), icon: Icons.receipt_long_rounded, label: 'Ride details'.tr,
+            color: Cap.accent, onTap: details, expand: expand),
+      ],
+      if (cancel != null) ...[
+        if (go || details != null) const SizedBox(width: 8),
+        _barTile(key: const Key('trip-cancel-ride'), icon: Icons.close_rounded, label: 'Cancel ride'.tr,
+            color: AppColors.red, onTap: cancel, expand: expand),
+      ],
+    ]);
+  }
+
+  static const double _barHeight = 52;
+
+  Widget _goButton() {
+    final label = 'Go to {place}'.trf({'place': navLegLabel(widget.leg.label)});
+    return SizedBox(
+      height: _barHeight,
+      child: ElevatedButton(
+        key: const Key('trip-go-to'),
+        onPressed: () => _nav.openExternal(),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Cap.navy,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          minimumSize: const Size(0, _barHeight),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        // Shrinks to fit rather than cutting "Go to Start point" short.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.assistant_direction_rounded, size: 21, color: Colors.white),
+            const SizedBox(width: 8),
+            Text(label, maxLines: 1,
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Colors.white)),
+          ]),
         ),
       ),
     );
-    final accent = AppColors.dark ? AppColors.primaryLight : AppColors.primary;
-    return Row(children: [
-      if (widget.onRideDetails != null)
-        btn(key: const Key('trip-ride-details'), icon: Icons.receipt_long_outlined, label: 'Ride details'.tr,
-            color: accent, onTap: widget.onRideDetails!),
-      if (widget.onRideDetails != null && widget.onCancelRide != null) const SizedBox(width: 10),
-      if (widget.onCancelRide != null)
-        btn(key: const Key('trip-cancel-ride'), icon: Icons.close_rounded, label: 'Cancel ride'.tr,
-            color: AppColors.red, onTap: widget.onCancelRide!),
-    ]);
   }
 
-  /// A 44pt grey circle — the minimum a driver can hit reliably in a mount.
+  /// A compact secondary button for the bar: an icon over a short label.
+  Widget _barTile({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+    bool expand = false,
+  }) {
+    final tile = Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        key: key,
+        color: color.withValues(alpha: AppColors.dark ? 0.16 : 0.08),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: color.withValues(alpha: 0.35)),
+        ),
+        child: InkWell(
+          customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          onTap: onTap,
+          child: SizedBox(
+            width: expand ? null : 72,
+            height: _barHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 20, color: color),
+                const SizedBox(height: 2),
+                Text(label,
+                    maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                    style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 10.5, height: 1.15)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+    return expand ? Expanded(child: tile) : tile;
+  }
+
+  /// A 40 pt round button beside the rider's details (call, chat).
   Widget _roundAction({
+    required Key key,
     required IconData icon,
     required Color color,
     required String tooltip,
     required VoidCallback onTap,
     int badge = 0,
   }) => Tooltip(
+    key: key,
     message: tooltip,
     child: Stack(clipBehavior: Clip.none, children: [
       Material(
@@ -541,7 +652,7 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
-          child: SizedBox(width: 44, height: 44, child: Icon(icon, color: color, size: 21)),
+          child: SizedBox(width: 40, height: 40, child: Icon(icon, color: color, size: 20)),
         ),
       ),
       if (badge > 0)

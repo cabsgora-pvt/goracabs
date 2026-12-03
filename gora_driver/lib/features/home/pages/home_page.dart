@@ -8,7 +8,7 @@ import '../../../l10n/l10n.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../widgets/online_bubble.dart';
 import '../../../providers/driver_provider.dart';
-import '../../account/service_prefs.dart' show activeServiceOf, kAllServiceDefs;
+import '../../account/service_prefs.dart' show servicesSummaryOf;
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/ride_alert_service.dart';
@@ -18,7 +18,6 @@ import '../../history/pages/trip_detail_page.dart';
 import '../../history/ride_record.dart';
 import '../../ride/pages/emergency_actions_page.dart';
 import '../../ride/pages/incoming_requests_page.dart';
-import '../../ride/logic/dismissed_requests.dart';
 import '../../ride/pages/on_ride_page.dart';
 import '../../ride/pages/rental_progress_page.dart';
 import '../../ride/pages/hire_progress_page.dart';
@@ -27,6 +26,7 @@ import '../../ride/widgets/ride_shell.dart';
 import '../../../models/models.dart';
 import '../../wallet/pages/wallet_page.dart';
 import '../../wallet/widgets/add_balance_sheet.dart';
+import '../../wallet/online_gate.dart';
 import '../widgets/driver_island.dart';
 import '../widgets/home_overlays.dart';
 import '../widgets/home_popup.dart';
@@ -236,6 +236,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // Refresh so the red hold banner shows on the map too.
       context.read<DriverProvider>().loadProfile();
       showAccountHoldDialog(context, state.message);
+    } else if (state is OnlineGateRefusedState) {
+      // Low wallet / Captain Pass only: add balance (then GO again) or get a pass.
+      showOnlineGateSheet(context, state.gate,
+          phone: context.read<DriverProvider>().phone, goOnline: () => _toggleOnline(true));
     } else if (state is GoOnlineFailedState && state.code != null) {
       // About the vehicle (shared with another driver who is online with it,
       // or taken back by its owner): the server's own words, and the way out.
@@ -741,12 +745,9 @@ class _StatusSheet extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Ride preferences'.tr, style: Cap.body(size: 14, weight: FontWeight.w800)),
-                // The one service this driver takes now (single choice).
+                // Every service this driver takes now (several, at least one).
                 Builder(builder: (context) {
-                  final key = activeServiceOf(context.watch<DriverProvider>().data);
-                  final def = kAllServiceDefs.where((s) => s.key == key).firstOrNull;
-                  return Text(
-                      def == null ? 'Choose the one service you take'.tr : 'Now: {service}'.trf({'service': def.title.tr}),
+                  return Text(servicesSummaryOf(context.watch<DriverProvider>().data),
                       key: const ValueKey('home_prefs_subtitle'),
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 12));
                 }),
@@ -1003,7 +1004,9 @@ class _RidePollerState extends State<_RidePoller> {
       // A shared vehicle another driver went online with meanwhile (or one
       // its owner took back): retrying every minute cannot help — offline,
       // and the driver is told why.
-      if (mounted && vehicleOnlineRefusal(res) != null) context.read<HomeBloc>().add(OnlineRefusedEvent(res));
+      if (mounted && (vehicleOnlineRefusal(res) != null || OnlineGate.fromResponse(res) != null)) {
+        context.read<HomeBloc>().add(OnlineRefusedEvent(res));
+      }
     } catch (_) {}
   }
 
@@ -1031,11 +1034,12 @@ class _RidePollerState extends State<_RidePoller> {
         if (feedBlock.value != block) feedBlock.value = block;
         if (block?.kind == 'offline') unawaited(_reonline());
       }
-      // Requests whose countdown just ran out on this phone are skipped, or a
-      // lapsed offer still in the feed would reopen the screen in a loop.
-      final rides = ((res['rides'] as List?) ?? [])
-          .where((r) => r is Map && !DismissedRequests.isSuppressedJson(r))
-          .toList();
+      // Every service alike (taxi, rental, outstation, parcel, hire): the same
+      // rule as the page's cards. Requests whose countdown just ran out on
+      // this phone are skipped, or a lapsed offer still in the feed would
+      // reopen the screen in a loop; a row the app cannot read is skipped
+      // without hiding the others.
+      final rides = pendingRequestsOf(res['rides']);
       if (rides.isEmpty) return;
       // Open the multi-request screen (shows up to 5 pending requests at once).
       if (!mounted) return;
@@ -1044,8 +1048,10 @@ class _RidePollerState extends State<_RidePoller> {
       // popup.
       HomePopup.close();
       // Not awaited: polling (and with it the foreground heartbeat that keeps
-      // the background service quiet) carries on while the page is open.
-      unawaited(Navigator.pushNamed(context, IncomingRequestsPage.route)
+      // the background service quiet) carries on while the page is open. The
+      // rows just read go with it: its cards and ringtone are up at once.
+      unawaited(Navigator.pushNamed(context, IncomingRequestsPage.route,
+              arguments: [for (final r in rides) r.raw])
           .whenComplete(() => _navigating = false));
     } catch (_) {
       _failures++;

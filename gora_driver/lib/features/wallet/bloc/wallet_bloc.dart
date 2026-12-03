@@ -1,13 +1,33 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../l10n/l10n.dart';
+import '../wallet_sync.dart';
 
 abstract class WalletEvent extends Equatable {
   @override List<Object?> get props => [];
 }
-class LoadWalletEvent extends WalletEvent {}
+
+/// Reads the balance and history. [silent]: keep showing what is on screen
+/// while reading (pull to refresh, after a top-up) instead of a spinner, and
+/// keep it if the read fails. [done] completes when the read is over.
+class LoadWalletEvent extends WalletEvent {
+  final bool silent;
+  final Completer<void>? done;
+  LoadWalletEvent({this.silent = false, this.done});
+  @override List<Object?> get props => [silent, done];
+}
+
+/// The server confirmed a new balance somewhere (a top-up, a withdrawal …):
+/// show it at once, then read the history again for the new row.
+class WalletBalanceConfirmed extends WalletEvent {
+  final double balance;
+  WalletBalanceConfirmed(this.balance);
+  @override List<Object?> get props => [balance];
+}
 
 abstract class WalletState extends Equatable {
   @override List<Object?> get props => [];
@@ -29,37 +49,69 @@ class WalletError extends WalletState {
 }
 
 class WalletBloc extends Bloc<WalletEvent, WalletState> {
+  StreamSubscription<double>? _sync;
+
   WalletBloc() : super(WalletInitial()) {
     on<LoadWalletEvent>(_onLoad);
+    on<WalletBalanceConfirmed>(_onConfirmed);
+    _sync = WalletSync.changes.listen((b) {
+      if (!isClosed) add(WalletBalanceConfirmed(b));
+    });
   }
-  Future<void> _onLoad(LoadWalletEvent e, Emitter emit) async {
-    emit(WalletLoading());
+
+  @override
+  Future<void> close() async {
+    await _sync?.cancel();
+    return super.close();
+  }
+
+  Future<void> _onConfirmed(WalletBalanceConfirmed e, Emitter<WalletState> emit) async {
+    final s = state;
+    // A read already under way will bring it.
+    if (s is WalletLoading || s is WalletInitial) return;
+    // Our own load published it.
+    if (s is WalletLoaded && (s.balance - e.balance).abs() < 0.001) return;
+    if (s is WalletLoaded) emit(WalletLoaded(e.balance, s.transactions));
+    await _onLoad(LoadWalletEvent(silent: true), emit);
+  }
+
+  Future<void> _onLoad(LoadWalletEvent e, Emitter<WalletState> emit) async {
+    final keep = e.silent && state is WalletLoaded;
+    if (!keep) emit(WalletLoading());
     try {
       final res = await DriverApiService.getWallet();
       final bal = res['balance'];
       if (res['error'] != null || bal is! num) {
-        emit(WalletError(res['error'] != null
-            ? 'Could not load your wallet: {e}'.trf({'e': res['error']})
-            : 'Could not load your wallet. Please try again.'.tr));
+        if (!keep) {
+          emit(WalletError(res['error'] != null
+              ? 'Could not load your wallet: {e}'.trf({'e': res['error']})
+              : 'Could not load your wallet. Please try again.'.tr));
+        }
         return;
       }
       final balance = bal.toDouble();
-      final txns = ((res['transactions'] as List?) ?? []).map((raw) {
-        final t = Map<String, dynamic>.from(raw as Map);
+      final txns = ((res['transactions'] as List?) ?? []).whereType<Map>().map((raw) {
+        final t = Map<String, dynamic>.from(raw);
         final amt = (t['amount'] as num?) ?? 0;
         final credit = amt >= 0;
+        final kind = t['type']?.toString() ?? '';
         return WalletTransaction(
           id: t['_id']?.toString() ?? '',
-          type: _prettyType(t['type']?.toString() ?? ''),
+          type: _prettyType(kind),
           description: walletDescription((t['description'] ?? '').toString()),
           amount: '${credit ? '+' : '-'}₹${amt.abs().toStringAsFixed(0)}',
           date: _fmtDate(t['createdAt']?.toString()),
           isCredit: credit,
+          kind: kind,
         );
       }).toList();
       emit(WalletLoaded(balance, txns));
+      // Home, the banners and Account show the same figure.
+      WalletSync.confirmed(balance);
     } catch (_) {
-      emit(WalletError('Could not load your wallet. Check your internet and try again.'.tr));
+      if (!keep) emit(WalletError('Could not load your wallet. Check your internet and try again.'.tr));
+    } finally {
+      if (e.done != null && !e.done!.isCompleted) e.done!.complete();
     }
   }
 
@@ -105,3 +157,32 @@ String _walletTypeLabelEn(String t) {
     default: return t.isEmpty ? 'Transaction' : t;
   }
 }
+
+/// The history tabs on the wallet page.
+enum WalletFilter { all, added, earnings, commission, withdrawals }
+
+/// Which tab a server transaction type belongs to (besides All).
+///   Added       — money the driver put in, or Gora added
+///   Earnings    — ride earnings, cancellation fees, incentives, fleet shares
+///   Commission  — Gora's commission and Captain Pass purchases
+///   Withdrawals — requests, holds, payouts and returned holds
+/// Anything else (a deduction by Gora, a type this app does not know) is in
+/// All only.
+WalletFilter? walletFilterOf(String kind) => switch (kind) {
+      'recharge' || 'admin_credit' => WalletFilter.added,
+      'ride_earning' || 'cancellation_fee' || 'incentive' || 'fleet_share' => WalletFilter.earnings,
+      'commission' || 'subscription' => WalletFilter.commission,
+      'withdrawal' || 'withdrawal_hold' || 'withdrawal_released' => WalletFilter.withdrawals,
+      _ => null,
+    };
+
+bool walletRowShown(WalletFilter f, WalletTransaction t) => f == WalletFilter.all || walletFilterOf(t.kind) == f;
+
+/// A tab's label.
+String walletFilterLabel(WalletFilter f) => switch (f) {
+      WalletFilter.all => 'All'.tr,
+      WalletFilter.added => 'Added'.tr,
+      WalletFilter.earnings => 'Earnings'.tr,
+      WalletFilter.commission => 'Commission'.tr,
+      WalletFilter.withdrawals => 'Withdrawals'.tr,
+    };

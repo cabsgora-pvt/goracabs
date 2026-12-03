@@ -9,11 +9,13 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/constants/app_colors.dart';
 import '../../l10n/l10n.dart';
 import '../../services/driver_api_service.dart';
+import '../../widgets/captain_ui/captain_ui.dart';
 import 'ride_fare_lines.dart';
 import 'ride_record.dart';
 
 /// Gora's details for the invoice header — GET /app-config?app=driver →
-/// `company` {name, gstin, address, sac, gstPercent} (Settings → General).
+/// `company` {name (or legalName), gstin, address, sac, gstPercent} (admin
+/// Settings → General). No GSTIN set → none is printed, never a made-up one.
 class InvoiceCompany {
   final String name, gstin, address, sac;
   final num gstPercent;
@@ -27,7 +29,8 @@ class InvoiceCompany {
     String s(String k) => (j[k] ?? '').toString().trim();
     final g = j['gstPercent'];
     return InvoiceCompany(
-      name: s('name'), gstin: s('gstin'), address: s('address'), sac: s('sac'),
+      name: s('name').isNotEmpty ? s('name') : s('legalName'),
+      gstin: s('gstin').toUpperCase(), address: s('address'), sac: s('sac'),
       gstPercent: g is num ? g : num.tryParse('${g ?? ''}') ?? 0,
     );
   }
@@ -51,10 +54,11 @@ class InvoiceCompany {
   static void resetCache() => _cached = null;
 }
 
-/// Who the invoice is for (the driver's own copy).
+/// Who the invoice is for (the driver's own copy). Deliberately no phone
+/// number: an invoice shows neither the driver's nor the rider's.
 class InvoiceDriver {
-  final String name, vehicleNumber, phone;
-  const InvoiceDriver({this.name = '', this.vehicleNumber = '', this.phone = ''});
+  final String name, vehicleNumber;
+  const InvoiceDriver({this.name = '', this.vehicleNumber = ''});
 }
 
 /// "GC-1A2B3C4D": the ride's id, short and upper-case.
@@ -83,7 +87,7 @@ Future<pw.ThemeData> _pdfTheme() async {
 
 /// The rows of the invoice's ride section (label, value), in order.
 /// In English: the PDF's font (Roboto, for the ₹ sign) has no Devanagari, and
-/// a tax invoice is read by others too.
+/// a tax invoice is read by others too. Names only — no phone numbers.
 List<(String, String)> invoiceRideRows(RideRecord r, InvoiceDriver d) => [
       ('Invoice no.', invoiceNumberOf(r)),
       ('Date', fmtDateTime(r.when, english: true)),
@@ -201,6 +205,50 @@ Future<String?> downloadRideInvoice(BuildContext context, RideRecord r, {Invoice
     messenger?.showSnackBar(SnackBar(
         content: Text('Could not make the invoice. Please try again.'.tr), backgroundColor: AppColors.red));
     return null;
+  }
+}
+
+/// Under a completed ride's details: who issues its invoice — Gora's legal
+/// name, address and GSTIN, as the PDF prints them. Nothing until /app-config
+/// answers with a company; no GSTIN line when the admin has not set one.
+/// Never a phone number.
+class InvoiceCompanyNote extends StatefulWidget {
+  const InvoiceCompanyNote({super.key});
+  @override
+  State<InvoiceCompanyNote> createState() => _InvoiceCompanyNoteState();
+}
+
+class _InvoiceCompanyNoteState extends State<InvoiceCompanyNote> {
+  InvoiceCompany? _c;
+
+  @override
+  void initState() {
+    super.initState();
+    InvoiceCompany.load().then((c) {
+      if (mounted) setState(() => _c = c);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (c == null || (c.name.isEmpty && c.gstin.isEmpty && c.address.isEmpty)) return const SizedBox.shrink();
+    return Padding(
+      key: const ValueKey('invoice_company'),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Column(children: [
+        Text('Invoice issued by'.tr, textAlign: TextAlign.center, style: Cap.caption(size: 11.5)),
+        const SizedBox(height: 2),
+        Text(c.displayName, textAlign: TextAlign.center, style: Cap.body(size: 12.5, weight: FontWeight.w700)),
+        if (c.address.isNotEmpty)
+          Text(c.address, textAlign: TextAlign.center, style: Cap.caption(size: 11.5)),
+        if (c.gstin.isNotEmpty)
+          Text('GSTIN: {gstin}'.trf({'gstin': c.gstin}),
+              key: const ValueKey('invoice_gstin'),
+              textAlign: TextAlign.center,
+              style: Cap.body(size: 12, weight: FontWeight.w700)),
+      ]),
+    );
   }
 }
 

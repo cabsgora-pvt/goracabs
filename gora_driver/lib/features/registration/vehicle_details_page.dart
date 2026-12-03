@@ -5,12 +5,14 @@ import '../../widgets/captain_ui/captain_ui.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_step_scaffold.dart';
 import '../../services/driver_api_service.dart';
+import 'document_detail_page.dart';
 import 'document_upload_page.dart';
 import 'widgets/reg_ui.dart';
 import 'widgets/vehicle_visuals.dart';
 import 'registration_draft.dart';
 import 'vehicle_categories.dart';
 import 'vehicle_selection_page.dart' show VehicleSelectionPage, isAddVehicleFlow;
+import '../vehicles/vehicle_docs.dart';
 import '../vehicles/vehicles_api.dart';
 import '../../l10n/l10n.dart';
 
@@ -66,6 +68,14 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
   /// The server said the plate is on another account.
   bool _otherAccount = false;
 
+  /// Add vehicle: the vehicle's documents (category 'vehicle' for this type)
+  /// and what is filled in for each.
+  List<DocSpec> _docSpecs = const [];
+  final Map<String, DocData> _docs = {};
+  bool _docsLoading = false;
+  /// The server's DOCS_REQUIRED list (an own vehicle without them).
+  List<MissingDoc> _missingDocs = const [];
+
   /// Registration only: what is typed is kept as a draft.
   void _scheduleDraft() {
     if (!_addMode) _draft.schedule();
@@ -79,7 +89,10 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
     if (_restored) return;
     _restored = true;
     _addMode = isAddVehicleFlow(args);
-    if (_addMode) return;
+    if (_addMode) {
+      _loadVehicleDocs();
+      return;
+    }
     RegistrationDraft.sealed = false; // filling in (again): drafts are kept
     _regNumber.addListener(_draft.schedule);
     _vehicleModel.addListener(_draft.schedule);
@@ -90,6 +103,41 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
       final y = int.tryParse(d['year'] ?? '');
       if (_year == null && y != null && modelYearOptions().contains(y)) {
         setState(() { _year = y; _yearGen++; });
+      }
+    });
+  }
+
+  /// Add vehicle: the documents this vehicle type needs
+  /// (GET /document-types?vehicleType=…, category 'vehicle').
+  Future<void> _loadVehicleDocs() async {
+    final type = (_vehicle['name'] ?? '').toString().trim();
+    // Called before the first build: no setState needed.
+    _docsLoading = true;
+    var specs = vehicleDocSpecsFromApi(const {});
+    try {
+      specs = vehicleDocSpecsFromApi(await DriverApiService.getDocumentTypes(vehicleType: type), vehicleType: type);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _docSpecs = specs;
+      _docsLoading = false;
+    });
+  }
+
+  /// One vehicle document: number, expiry, front (+ back) photo — the
+  /// registration's document page and its private uploads.
+  Future<void> _openDoc(DocSpec spec) async {
+    final result = await Navigator.push<DocData>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DocumentDetailPage(spec: spec, initial: (_docs[spec.key] ?? DocData()).copy(), showSteps: false),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _docs[spec.key] = result;
+      if (result.isComplete(spec)) {
+        _missingDocs = _missingDocs.where((m) => m.type != spec.key).toList();
       }
     });
   }
@@ -107,7 +155,7 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
-    setState(() { _loading = true; _problems = const []; _yearError = null; _otherAccount = false; });
+    setState(() { _loading = true; _problems = const []; _yearError = null; _otherAccount = false; _missingDocs = const []; });
     try {
       final res = _addMode
           ? await VehiclesApi.add(
@@ -115,6 +163,9 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
               model: _vehicleModel.text.trim(),
               year: _year,
               registrationNumber: _regNumber.text.trim().toUpperCase(),
+              // Not required here: a car shared with this driver needs none,
+              // and only the server knows whose the plate is.
+              documents: vehicleDocsBody(_docSpecs, _docs),
             )
           : await DriverApiService.saveVehicle({
               'selectedVehicleTypeId': _vehicle['_id'] ?? _vehicle['id'],
@@ -125,7 +176,13 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
             });
       if (!mounted) return;
       final problems = vehicleEligibilityProblems(res);
-      if (problems.isNotEmpty) {
+      final missingDocs = missingVehicleDocs(res);
+      if (missingDocs.isNotEmpty) {
+        // An own vehicle: the server needs these before adding it. Named on
+        // the page (a card on top, each tile marked) — no snackbar, which
+        // would sit over the document page's Save button.
+        setState(() => _missingDocs = missingDocs);
+      } else if (problems.isNotEmpty) {
         // Shown as a list at the top, with a way to pick another type.
         setState(() => _problems = problems);
       } else if (vehicleOnOtherAccount(res)) {
@@ -196,6 +253,11 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
                 child: _NotEligibleCard(typeName: typeName, problems: _problems, onChangeType: _changeType),
+              ),
+            if (_missingDocs.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: MissingDocsCard(missing: _missingDocs),
               ),
             RegEntrance(
               index: RegStepScaffold.firstChildIndex + 1,
@@ -268,6 +330,18 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
               index: RegStepScaffold.firstChildIndex + 2,
               child: _PlatePreview(controller: _regNumber),
             ),
+            // Add vehicle: the vehicle's own documents (RC book, insurance …).
+            if (_addMode)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: VehicleDocsSection(
+                  specs: _docSpecs,
+                  data: _docs,
+                  loading: _docsLoading,
+                  missing: {for (final m in _missingDocs) m.type},
+                  onOpen: _openDoc,
+                ),
+              ),
           ]),
         ),
       ],

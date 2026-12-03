@@ -1,7 +1,7 @@
 name: gora_driver
 description: Gora Driver App
 publish_to: 'none'
-version: 1.6.4+17
+version: 1.6.5+18
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -45,6 +45,12 @@ dependencies:
   flutter_overlay_window: ^1.0.2
   # Earnings / ride invoices as PDF.
   pdf: ^3.12.0
+  # The rider app's fonts (Baloo 2 headings, Poppins text), see
+  # core/theme/app_theme.dart — same version as the rider app.
+  google_fonts: ^6.2.1
+  # Login OTP auto-read on Android (SMS User Consent API, no app hash), see
+  # features/auth/sms_otp.dart. 4.x needs a newer Flutter, so 3.2 (as the rider app).
+  smart_auth: ^3.2.0
 
 dev_dependencies:
   flutter_test:

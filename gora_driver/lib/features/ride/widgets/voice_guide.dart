@@ -88,6 +88,10 @@ class NavAnnouncer {
     _departDone = false;
   }
 
+  /// The arrival was already announced (an earlier screen for the same ride
+  /// and leg): treat it as said, so reopening the ride does not say it again.
+  void markArrived() => _arrivedDone = true;
+
   /// The opening instruction ("Head north on ..."), said once as the drive
   /// begins: it is where to go now, not a turn to count down to. [reset]
   /// allows it again for a new leg.

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'app/app.dart';
+import 'core/theme/app_theme.dart';
 import 'l10n/l10n.dart';
 import 'services/map_start.dart';
 import 'services/ride_alert_service.dart';
@@ -12,6 +13,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // The saved language (English / Hindi) before the first frame.
   await L10n.instance.load();
+  // The rider app's fonts — Baloo 2 headings, Poppins text (AppTheme.useAppFonts).
+  AppTheme.useAppFonts = true;
   // Where the maps open before GPS answers: the last fix this phone had.
   await LastFix.load();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);

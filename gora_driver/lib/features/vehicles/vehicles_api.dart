@@ -10,19 +10,27 @@ class VehiclesApi {
   static Future<Map<String, dynamic>> list() => DriverApiService.get('/auth/driver/vehicles');
 
   /// 201 {vehicle, ...list} · 400 VEHICLE_NOT_ELIGIBLE {problems} / BAD_PLATE /
-  /// BAD_MODEL / BAD_YEAR / BAD_TYPE · 409 VEHICLE_ON_OTHER_ACCOUNT /
-  /// VEHICLE_ALREADY_ADDED / VEHICLE_LIMIT / NOT_APPROVED.
+  /// BAD_MODEL / BAD_YEAR / BAD_TYPE · 400 DOCS_REQUIRED {missing: [{type,
+  /// name}]} · 409 VEHICLE_ON_OTHER_ACCOUNT / VEHICLE_ALREADY_ADDED /
+  /// VEHICLE_LIMIT / NOT_APPROVED.
+  ///
+  /// [documents]: the vehicle's documents, [{type, frontUrl, backUrl?,
+  /// number?, expiry?}] (see vehicleDocsBody). A car another driver shared
+  /// with this one needs none: the server skips the check (owned: false).
   static Future<Map<String, dynamic>> add({
     required String vehicleTypeId,
     required String model,
     required int? year,
     required String registrationNumber,
+    List<Map<String, dynamic>> documents = const [],
   }) =>
       DriverApiService.post('/auth/driver/vehicles', {
         'vehicleTypeId': vehicleTypeId,
         'model': model,
         'year': year,
         'registrationNumber': registrationNumber,
+        // None filled in (a shared car, or left for the server to ask): not sent.
+        if (documents.isNotEmpty) 'documents': documents,
       }, auth: true);
 
   /// {driver: {the dispatch fields}, ...list} · 409 ON_RIDE / TYPE_UNAVAILABLE.

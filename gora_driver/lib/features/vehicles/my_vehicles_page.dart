@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/driver_provider.dart';
+import '../../utils/phone_input.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
 import '../account/pages/support_page.dart';
 import '../registration/vehicle_selection_page.dart';
@@ -245,8 +245,18 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
     try { await VehiclesApi.dismissAlerts(); } catch (_) {}
   }
 
+  /// Hire a Driver (registered without a vehicle): nothing to add here.
+  bool get _driverOnly {
+    try {
+      return context.watch<DriverProvider>().driverOnly;
+    } catch (_) {
+      return false; // no profile provider above (a test)
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final driverOnly = _driverOnly;
     return Scaffold(
       backgroundColor: Cap.tile,
       appBar: capAppBar('My vehicles'.tr),
@@ -254,10 +264,13 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-          children: _body(),
+          children: [
+            if (driverOnly) const DriverOnlyServiceCard(),
+            ..._body(driverOnly: driverOnly),
+          ],
         ),
       ),
-      bottomNavigationBar: _loading || _error != null
+      bottomNavigationBar: _loading || _error != null || driverOnly
           ? null
           : CapBottomBar(
               child: CapButton(
@@ -271,7 +284,7 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
     );
   }
 
-  List<Widget> _body() {
+  List<Widget> _body({bool driverOnly = false}) {
     if (_loading) {
       return [
         for (var i = 0; i < 2; i++)
@@ -314,12 +327,13 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
             text: 'You are on a ride. You can change vehicles after it ends.'.tr,
           ),
         ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-        child: Text('The active vehicle is the one you get rides for. Switch any time you are not on a ride.'.tr,
-            style: Cap.caption(size: 13)),
-      ),
-      if (_list.vehicles.isEmpty)
+      if (!driverOnly || _list.vehicles.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+          child: Text('The active vehicle is the one you get rides for. Switch any time you are not on a ride.'.tr,
+              style: Cap.caption(size: 13)),
+        ),
+      if (_list.vehicles.isEmpty && !driverOnly)
         CapEmpty(icon: Icons.directions_car_rounded, title: 'No vehicles yet'.tr, message: 'Add the vehicle you drive.'.tr),
       for (final v in _list.vehicles)
         _VehicleCard(
@@ -725,7 +739,8 @@ class _ShareVehicleSheetState extends State<ShareVehicleSheet> {
                   autofocus: true,
                   keyboardType: TextInputType.phone,
                   style: Cap.body(size: 17, weight: FontWeight.w700).copyWith(letterSpacing: 1.2),
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                  // A pasted "+91 98765 43210" keeps the number, not the code.
+                  inputFormatters: const [IndianPhoneInputFormatter()],
                   onChanged: (_) {
                     if (_error != null) setState(() => _error = null);
                   },
@@ -774,5 +789,43 @@ class _Plate extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, letterSpacing: 1.1, color: Color(0xFF111111))),
+      );
+}
+
+/// Hire a Driver (registered without a vehicle): what they drive instead —
+/// customers' own cars — in place of the vehicle list's "Add vehicle".
+class DriverOnlyServiceCard extends StatelessWidget {
+  const DriverOnlyServiceCard({super.key});
+
+  static const _pink = Color(0xFFDB2777);
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: const ValueKey('vehicle-driver-only'),
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Cap.surface,
+          borderRadius: BorderRadius.circular(Cap.radius + 2),
+          border: Border.all(color: _pink.withValues(alpha: 0.35)),
+          boxShadow: Cap.softShadow,
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: _pink.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.person_pin_rounded, color: _pink),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Hire a Driver'.tr, style: Cap.body(size: 15.5, weight: FontWeight.w800)),
+              const SizedBox(height: 3),
+              Text("You drive customers' own cars, so you do not need a vehicle of your own.".tr,
+                  style: Cap.caption(size: 13).copyWith(height: 1.35)),
+            ]),
+          ),
+        ]),
       );
 }
