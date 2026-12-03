@@ -17,7 +17,7 @@ const TABS = [
 ]
 
 type VehicleType = { _id: string; name: string; imageUrl: string; services: string[]; baseFare: number; perKm: number; perMin: number; minFare: number }
-type PricingRow  = { vehicleTypeId: string; vehicleTypeName: string; service: string; baseFare: number; perKm: number; perMin: number; minFare: number; commissionPercent: number; isActive: boolean; nightHaltCharge?: number; emptyReturnPercent?: number; perHour?: number; perKg?: number; outPerHour?: number; rtBaseFare?: number; rtPerKm?: number; rtPerHour?: number; hireReturnCharge?: number; hireNightCharge?: number; hireOvertimePerHour?: number; hireFoodPerDay?: number; hireOvernightCharge?: number; kmLimitPerDay?: number; extraKmRate?: number; driverAllowance?: number; gstPercent?: number; cancellationFee?: number | null; tollPerKm?: number }
+type PricingRow  = { vehicleTypeId: string; vehicleTypeName: string; service: string; baseFare: number; perKm: number; perMin: number; minFare: number; commissionPercent: number; isActive: boolean; nightHaltCharge?: number; emptyReturnPercent?: number; perHour?: number; perKg?: number; outPerHour?: number; rtBaseFare?: number; rtPerKm?: number; rtPerHour?: number; hireReturnCharge?: number; hireNightCharge?: number; hireOvertimePerHour?: number; hireFoodPerDay?: number; hireOvernightCharge?: number; kmLimitPerDay?: number; rtMinKmPerDay?: number; extraKmRate?: number; driverAllowance?: number; gstPercent?: number; cancellationFee?: number | null; tollPerKm?: number }
 type RentalPackage = { vehicleTypeId: string; vehicleTypeName: string; hours: number; km: number; basePrice: number; extraHourRate: number; extraKmRate: number; nightCharge: number; commissionPercent: number; isActive: boolean }
 // extra outstation fields tacked onto PricingRow: outPerHour, rtBaseFare, rtPerKm, rtPerHour
 // (hire uses rtBaseFare / rtPerHour for its round trip too).
@@ -547,6 +547,13 @@ export default function ZonePricingPage() {
                   </div>
                 </div>
                 <p className="text-[11px] text-orange-600">KM Limit + Extra-KM + Allowance + GST show in the app inclusions sheet (Ola-style).</p>
+                <div>
+                  <label htmlFor="p-rtmin" className="block text-xs font-medium text-orange-800 mb-1">Round trip minimum KM / day</label>
+                  <input id="p-rtmin" type="number" step="10" min="0" max="1000" value={editForm.rtMinKmPerDay || 0}
+                    onChange={e => setEditForm({ ...editForm, rtMinKmPerDay: +e.target.value })}
+                    className="w-full border border-orange-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
+                  <p className="text-xs text-orange-700 mt-1">Like Rapido: a round trip is charged for at least this many km per day (days = departure to return date). e.g. 250 km/day, 2 days, 300 km driven = 500 km charged. 0 = off.</p>
+                </div>
                 <div>
                   <label htmlFor="p-night" className="block text-xs font-medium text-orange-800 mb-1">Night Halt (₹ per night) — round trip only</label>
                   <input id="p-night" type="number" step="50" min="0"

@@ -130,7 +130,7 @@ export function DocumentTypesManager({ compact = false }: { compact?: boolean })
               <label className="flex items-center gap-2"><input type="checkbox" checked={!!form.needsNumber} onChange={e => setForm({ ...form, needsNumber: e.target.checked })} />Document number</label>
               {form.needsNumber && <label className="block">Number field label<input className={input} value={form.numberLabel} onChange={e => setForm({ ...form, numberLabel: e.target.value })} placeholder="Certificate Number" /></label>}
               <label className="block">First photo label<input className={input} value={form.frontLabel} onChange={e => setForm({ ...form, frontLabel: e.target.value })} placeholder="Front side" /></label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={!!form.needsBack} onChange={e => setForm({ ...form, needsBack: e.target.checked })} />Second photo (back side)</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={!!form.needsBack} onChange={e => setForm({ ...form, needsBack: e.target.checked })} />Front and back photos (both sides)</label>
               {form.needsBack && <label className="block">Second photo label<input className={input} value={form.backLabel} onChange={e => setForm({ ...form, backLabel: e.target.value })} placeholder="Back side" /></label>}
               <label className="flex items-center gap-2"><input type="checkbox" checked={!!form.needsExpiry} onChange={e => setForm({ ...form, needsExpiry: e.target.checked })} />Expiry date</label>
             </fieldset>

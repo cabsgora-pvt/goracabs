@@ -5,6 +5,7 @@ import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdminBody } from '@/lib/admin-audit'
 import { requireAdmin } from '@/lib/auth'
+import { MAX_MIN_WALLET, _clearWalletMinCache } from '@/lib/driver-gates'
 
 export async function GET(req: NextRequest, { params }: { params: { service: string } }) {
   try {
@@ -24,21 +25,36 @@ export async function PUT(req: NextRequest, { params }: { params: { service: str
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     await auditAdminBody(req, requireAdmin(req), 'service.config.update', String(params.service))
     await connectDB()
-    // Only the cancellation fee is a per-service setting that anything reads
-    // (lib/cancel-fee). Fares live in Zones → Pricing; on/off is POST /services.
+    // Per-service settings that something reads: the cancellation fee
+    // (lib/cancel-fee) and the minimum driver wallet (lib/driver-gates). Fares
+    // live in Zones → Pricing; on/off is POST /services.
     if (!['taxi', 'rental', 'outstation', 'delivery', 'hire_driver'].includes(params.service)) {
       return NextResponse.json({ error: 'Unknown service' }, { status: 404 })
     }
     const body = await req.json().catch(() => ({}))
-    const fee = Number(body?.cancellationFee)
-    if (!Number.isFinite(fee) || fee < 0 || fee > 5000) {
-      return NextResponse.json({ error: 'Cancellation fee must be ₹0–₹5,000' }, { status: 400 })
+    const set: Record<string, any> = { service: params.service }
+    if (body && 'cancellationFee' in body) {
+      const fee = Number(body.cancellationFee)
+      if (!Number.isFinite(fee) || fee < 0 || fee > 5000) {
+        return NextResponse.json({ error: 'Cancellation fee must be ₹0–₹5,000' }, { status: 400 })
+      }
+      set.cancellationFee = Math.round(fee)
     }
+    // Minimum driver wallet for this service (lib/driver-gates), 0 = none.
+    if (body && 'minDriverWallet' in body) {
+      const m = Number(body.minDriverWallet)
+      if (!Number.isFinite(m) || m < 0 || m > MAX_MIN_WALLET) {
+        return NextResponse.json({ error: `Minimum driver wallet must be ₹0–₹${MAX_MIN_WALLET.toLocaleString('en-IN')}` }, { status: 400 })
+      }
+      set.minDriverWallet = Math.round(m)
+    }
+    if (Object.keys(set).length === 1) return NextResponse.json({ error: 'Nothing to save' }, { status: 400 })
     const config = await ServiceConfig.findOneAndUpdate(
       { service: params.service },
-      { $set: { cancellationFee: Math.round(fee), service: params.service } },
+      { $set: set },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     ).lean()
+    _clearWalletMinCache()
     return NextResponse.json(config)
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 })

@@ -257,6 +257,7 @@ export async function vehiclesView(d: any) {
       registrationNumber: v.registrationNumber || '',
       addedAt: v.addedAt || null,
       source: v.source || 'app',
+      documents: Array.isArray(v.documents) ? v.documents : [],
       active: String(v._id) === String(d.activeVehicleId || ''),
       owned: !v.sharedFrom,
       sharedWith: v.sharedFrom ? [] : (v.sharedWith || []).map((id: any) => {

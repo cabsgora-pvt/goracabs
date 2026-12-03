@@ -21,7 +21,7 @@ const FIELDS_BY_SERVICE: Record<string, { key: string; label: string }[]> = {
     { key: 'rtPerHour', label: 'Round trip per hour ₹ (0 = one way)' }, { key: 'minFare', label: 'Min fare ₹' },
     { key: 'driverAllowance', label: 'Driver allowance ₹/day' }, { key: 'nightHaltCharge', label: 'Night halt ₹' },
     { key: 'emptyReturnPercent', label: 'Empty return %' }, { key: 'kmLimitPerDay', label: 'Km limit / day' },
-    { key: 'extraKmRate', label: 'Extra km ₹' },
+    { key: 'extraKmRate', label: 'Extra km ₹' }, { key: 'rtMinKmPerDay', label: 'Round trip min km / day (0 = off)' },
   ],
   hire_driver: [
     { key: 'baseFare', label: 'Base fare ₹' }, { key: 'perHour', label: 'Per hour ₹' },

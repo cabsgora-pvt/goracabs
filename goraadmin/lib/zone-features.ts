@@ -52,7 +52,7 @@ export function validZonePromo(b: any): string | null {
 export const PRICING_FIELDS = [
   'baseFare', 'perKm', 'perMin', 'perHour', 'hireReturnCharge', 'perKg', 'minFare',
   'nightHaltCharge', 'emptyReturnPercent', 'outPerHour', 'rtBaseFare', 'rtPerKm', 'rtPerHour',
-  'kmLimitPerDay', 'extraKmRate', 'driverAllowance',
+  'kmLimitPerDay', 'extraKmRate', 'driverAllowance', 'rtMinKmPerDay',
   'hireNightCharge', 'hireOvertimePerHour', 'hireFoodPerDay', 'hireOvernightCharge',
 ] as const
 export const RENTAL_FIELDS = ['hours', 'km', 'basePrice', 'extraHourRate', 'extraKmRate', 'nightCharge'] as const

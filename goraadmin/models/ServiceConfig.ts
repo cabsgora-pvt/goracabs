@@ -11,6 +11,9 @@ const ServiceConfigSchema = new Schema({
   perMin: Number,
   minFare: Number,
   cancellationFee: Number,
+  // ₹ a driver must keep in their wallet to take this service's rides
+  // (lib/driver-gates); 0 / unset = no minimum.
+  minDriverWallet: { type: Number, default: 0 },
   driverCommissionPercent: Number,
   nightSurchargePercent: Number,
   baseDistance: { type: Number, default: 2 },

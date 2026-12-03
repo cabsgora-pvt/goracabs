@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
     }
 
     await connectDB()
-    const current: any = await Driver.findById(payload.id).select('status registrationStep documents selectedVehicleTypeName vehicleType').lean()
+    const current: any = await Driver.findById(payload.id).select('status registrationStep documents selectedVehicleTypeName vehicleType driverOnly').lean()
     if (!current) return withCors({ error: 'Driver not found' }, 404)
 
     // Under review / approved (lib/driver-registration.ts): documents may only
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
       }
       const addedKeys = new Set(added.map(keyOf))
       const merged = [...existing.filter(d => !addedKeys.has(keyOf(d))), ...added]
-      const missing = await missingRequiredDocs(merged, current.selectedVehicleTypeName || current.vehicleType)
+      const missing = await missingRequiredDocs(merged, current.selectedVehicleTypeName || current.vehicleType, !!current.driverOnly)
       const incomplete = missing.filter(m => addedKeys.has(String(m.key).toLowerCase()))
       if (incomplete.length) {
         return withCors({ error: `Please complete: ${incomplete.map(m => m.name).join(', ')}`, missing: incomplete.map(m => m.key) }, 400)
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    const missing = await missingRequiredDocs(docsIn, current.selectedVehicleTypeName || current.vehicleType)
+    const missing = await missingRequiredDocs(docsIn, current.selectedVehicleTypeName || current.vehicleType, !!current.driverOnly)
     if (missing.length) {
       return withCors({ error: `Please upload: ${missing.map(m => m.name).join(', ')}`, missing: missing.map(m => m.key) }, 400)
     }

@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import { maybeAutoSwitchZone } from '@/lib/zone-auto'
 import { withCors, corsOptions } from '@/lib/cors'
 import { sweepDueNotifications } from '@/lib/notifications'
@@ -13,8 +13,11 @@ export async function OPTIONS() { return corsOptions() }
 
 export async function POST(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // A signed-in driver whose session is still the live one (a sign-in on
+    // another phone ends this one: SESSION_REVOKED).
+    const auth = await requireActiveDriver(req)
+    if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
+    const payload = auth.payload as any
 
     const { lat, lng, heading } = await req.json().catch(() => ({}))
     // A real fix only: numbers in range, not the 0,0 an app sends with no GPS.

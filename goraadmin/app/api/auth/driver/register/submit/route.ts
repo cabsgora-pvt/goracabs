@@ -20,11 +20,11 @@ export async function POST(req: NextRequest) {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
-    const d: any = await Driver.findById(payload.id).select('registrationStep documents selectedVehicleTypeName vehicleType').lean()
+    const d: any = await Driver.findById(payload.id).select('registrationStep documents selectedVehicleTypeName vehicleType driverOnly').lean()
     if (!d) return withCors({ error: 'Driver not found' }, 404)
     if (d.registrationStep === 'submitted') return withCors({ success: true, registrationStep: 'submitted' })
     if (d.registrationStep !== 'bank') return withCors({ error: 'Please finish the earlier registration steps first' }, 400)
-    const missing = await missingRequiredDocs(d.documents || [], d.selectedVehicleTypeName || d.vehicleType)
+    const missing = await missingRequiredDocs(d.documents || [], d.selectedVehicleTypeName || d.vehicleType, !!d.driverOnly)
     if (missing.length) {
       return withCors({ error: `Please upload: ${missing.map(m => m.name).join(', ')}`, missing: missing.map(m => m.key) }, 400)
     }

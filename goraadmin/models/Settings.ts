@@ -18,5 +18,8 @@ const SettingsSchema = new Schema({
   // Money switches, all OFF until the admin turns them on (lib/fares-policy):
   // { surgeEnabled, cancellationFeeFromWallet }
   fares: { type: Schema.Types.Mixed, default: {} },
+  // Captain Pass / commission modes: { captainPass, commission, changedAt }
+  // (lib/driver-gates; saved only through /api/settings/driver-plans).
+  driverPlans: { type: Schema.Types.Mixed, default: {} },
 }, { timestamps: true })
 export default mongoose.models.Settings || mongoose.model('Settings', SettingsSchema)

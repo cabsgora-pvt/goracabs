@@ -149,6 +149,14 @@ export function takersFilter(vehicleType: any): Record<string, any> {
   return { $or: [{ selectedVehicleTypeName: vehicleType }, { selectedVehicleTypeName: { $in: higher }, acceptLowerTiers: true }] }
 }
 
+/** One driver and one ride: a driver-only account (Hire a Driver, no
+ *  vehicle of their own) takes any hire_driver ride and nothing else;
+ *  everyone else goes by vehicle type. */
+export function driverMayTakeRide(driver: any, ride: any): boolean {
+  if (driver?.driverOnly) return String(ride?.service || '') === 'hire_driver'
+  return driverMayTakeType(driver, ride?.vehicleType)
+}
+
 /** In-memory twin of takersFilter for one driver. */
 export function driverMayTakeType(driver: any, vehicleType: any): boolean {
   return rideTypesFor(driver).includes(String(vehicleType))

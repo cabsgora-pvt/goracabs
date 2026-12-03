@@ -27,6 +27,9 @@ const PricingSchema = new Schema({
   rtPerHour:   { type: Number, default: 0 },  // round-trip per hour
   // Ola-style outstation inclusions
   kmLimitPerDay:  { type: Number, default: 0 }, // included km per day (0 = unlimited / not shown)
+  // Round trip: charged for at least this many km per day of the trip
+  // (lib/round-trip, like Rapido). 0 = off.
+  rtMinKmPerDay:  { type: Number, default: 0 },
   extraKmRate:    { type: Number, default: 0 }, // ₹ per km beyond the included limit
   driverAllowance:{ type: Number, default: 0 }, // ₹ per day driver bata
   gstPercent:     { type: Number, default: 0 }, // GST % applied on fare

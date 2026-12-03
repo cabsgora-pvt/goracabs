@@ -35,6 +35,12 @@ export function docTypeKey(name: string): string {
   return String(name || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40)
 }
 
+/** Is this a vehicle document (its category, or asked only of some vehicle
+ *  types)? A driver-only account (Hire a Driver) is never asked one. */
+export function isVehicleDoc(d: any): boolean {
+  return d?.category === 'vehicle' || (Array.isArray(d?.vehicleTypes) && d.vehicleTypes.length > 0)
+}
+
 /** Does this document apply to a driver of `vehicleType`? */
 export function appliesTo(d: any, vehicleType?: string | null): boolean {
   const list: string[] = (d.vehicleTypes || []).map((v: string) => String(v).toLowerCase())
@@ -83,14 +89,14 @@ export function docTypeFields(b: any): Record<string, any> {
  * Which required documents (for this vehicle type) are missing or incomplete
  * in what a driver submitted. Returns their keys and names.
  */
-export async function missingRequiredDocs(submitted: any[], vehicleType?: string | null) {
+export async function missingRequiredDocs(submitted: any[], vehicleType?: string | null, driverOnly = false) {
   await ensureDocTypes()
   const types: any[] = await DocumentType.find({ isActive: true, required: { $ne: false } }).sort({ order: 1 }).lean()
   const byKey = new Map<string, any>()
   for (const s of submitted || []) if (s && s.type) byKey.set(String(s.type), s)
   const missing: { key: string; name: string }[] = []
   for (const t of types) {
-    if (!appliesTo(t, vehicleType)) continue
+    if (driverOnly ? isVehicleDoc(t) : !appliesTo(t, vehicleType)) continue
     const s = byKey.get(t.key)
     const front = s && String(s.frontUrl || s.fileUrl || '').trim()
     const ok = !!s && !!front

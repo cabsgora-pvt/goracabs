@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
     }
 
     const vehicleNo = (driver.vehicleRegistrationNumber || driver.vehicleNumber || '').toString()
-    const prefix = vehicleNo.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'XXXX'
+    // A Hire-a-Driver account has no plate: 'HIRE' instead of 'XXXX'.
+    const prefix = vehicleNo.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || (driver.driverOnly ? 'HIRE' : 'XXXX')
     const city = (driver.zoneName || driver.state || '').toString()
     const zoneCode = city.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'GEN'
     const serial = String(driver.serialNo).padStart(4, '0')
@@ -58,6 +59,8 @@ export async function GET(req: NextRequest) {
       mobile: driver.phone || '',
       vehicleNumber: vehicleNo,
       status: driver.status || 'pending',
+      // Hire a Driver account: no vehicle rows on the card.
+      driverOnly: !!driver.driverOnly,
     })
   } catch (e: any) {
     return withCors({ error: e.message || 'Failed' }, 500)

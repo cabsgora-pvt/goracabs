@@ -24,7 +24,7 @@ export async function approvalBlocker(d: any): Promise<ApprovalCheck> {
   if (d.registrationStep !== 'submitted') {
     return { ok: false, status: 409, error: 'Driver has not submitted the registration yet', code: 'NOT_SUBMITTED' }
   }
-  const missing = await missingRequiredDocs(d.documents || [], d.selectedVehicleTypeName || d.vehicleType)
+  const missing = await missingRequiredDocs(d.documents || [], d.selectedVehicleTypeName || d.vehicleType, !!d.driverOnly)
   if (missing.length) {
     return { ok: false, status: 409, error: `Missing required documents: ${missing.map(m => m.name).join(', ')}`, code: 'DOCS_MISSING', missing }
   }

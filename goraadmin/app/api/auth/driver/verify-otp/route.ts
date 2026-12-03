@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
-import { signToken } from '@/lib/auth'
+import { signToken, invalidateAccountCache } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { checkOtp } from '@/lib/otp'
 import { normalizePhone } from '@/lib/phone'
@@ -35,8 +35,15 @@ export async function POST(req: NextRequest) {
       driver = created.toObject()
     }
 
-    // tv: the account's tokenVersion — bumped on block / delete to revoke.
-    const token = signToken({ id: driver._id, phone, type: 'driver', tv: Number(driver.tokenVersion || 0) })
+    // One phone per account: signing in ends every other session of this
+    // driver (their tokens carry the old tokenVersion, so the next request
+    // from that phone answers SESSION_REVOKED). tv: the new tokenVersion —
+    // also bumped on block / delete / "log out from all devices".
+    const bumped: any = await Driver.findByIdAndUpdate(driver._id, { $inc: { tokenVersion: 1 } }, { new: true }).select('tokenVersion').lean()
+    invalidateAccountCache('driver', String(driver._id))
+    const tv = Number(bumped?.tokenVersion ?? (Number(driver.tokenVersion || 0) + 1))
+    driver = { ...driver, tokenVersion: tv }
+    const token = signToken({ id: driver._id, phone, type: 'driver', tv })
 
     // Set cookie
     const response = withCors(

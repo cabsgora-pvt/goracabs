@@ -91,6 +91,11 @@ export async function POST(req: NextRequest) {
     const hold = holdOf(driver)
     if (hold.held) return withCors({ error: holdMessage(hold), code: 'accountHold', accountHold: true, holdKind: hold.kind }, 403)
 
+    // Paid to the driver's saved UPI QR image instead of a bank account.
+    const byQr = body?.method === 'upi_qr'
+    if (byQr && !driver.upiQrUrl) {
+      return withCors({ error: 'Add your UPI QR first', code: 'upiQrRequired' }, 400)
+    }
     // The payout account: picked from what the driver saved, never taken from
     // the request body.
     const accounts = savedAccounts(driver)
@@ -100,6 +105,7 @@ export async function POST(req: NextRequest) {
     else if (body?.accountNumber) {
       acct = accounts.find(a => norm(a.accountNumber) === norm(body.accountNumber) && (!body.ifscCode || norm(a.ifscCode) === norm(body.ifscCode)))
     } else if (accounts.length === 1) acct = accounts[0]
+    if (byQr) acct = { id: 'upi_qr', accountHolderName: driver.name || '', bankName: 'UPI QR', accountNumber: '', ifscCode: '', changedAt: driver.upiQrChangedAt ? new Date(driver.upiQrChangedAt) : undefined } as any
     if (!acct) {
       return withCors({
         error: accounts.length ? 'Select one of your saved bank accounts' : 'Add a bank account first',
@@ -151,6 +157,8 @@ export async function POST(req: NextRequest) {
         bankName: acct.bankName || '', accountNumber: acct.accountNumber || '', ifscCode: acct.ifscCode || '',
         accountId: acct.id,
         bankChangedRecently,
+        payoutMethod: byQr ? 'upi_qr' : 'bank',
+        upiQrUrl: byQr ? driver.upiQrUrl : '',
         status: 'pending',
         holdPlaced: true,
       })
@@ -161,7 +169,8 @@ export async function POST(req: NextRequest) {
     }
     await Transaction.create({
       driverId: driver._id, type: 'withdrawal_hold', amount: -value,
-      description: `Withdrawal requested to ${acct.bankName || 'bank'} ****${String(acct.accountNumber || '').slice(-4)} (on hold until processed)`,
+      description: byQr ? 'Withdrawal requested to your UPI QR (on hold until processed)'
+        : `Withdrawal requested to ${acct.bankName || 'bank'} ****${String(acct.accountNumber || '').slice(-4)} (on hold until processed)`,
       balanceAfter: held.walletBalance,
     })
 

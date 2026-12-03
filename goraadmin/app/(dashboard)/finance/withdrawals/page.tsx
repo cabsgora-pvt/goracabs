@@ -202,8 +202,8 @@ export default function WithdrawalsPage() {
                       <td className="px-4 py-3 text-gray-600">{r.driverPhone || '—'}</td>
                       <td className="px-4 py-3 text-gray-600">{r.zoneName || '—'}</td>
                       <td className="px-4 py-3 text-gray-600 text-xs whitespace-nowrap">
-                        {r.bankName || 'Bank'} ••••{r.accountLast4 || '????'}
-                        {r.bankChangedRecently && <span className="block text-amber-700">bank changed &lt; 7 days</span>}
+                        {r.payoutMethod === 'upi_qr' ? 'UPI QR' : <>{r.bankName || 'Bank'} ••••{r.accountLast4 || '????'}</>}
+                        {r.bankChangedRecently && <span className="block text-amber-700">{r.payoutMethod === 'upi_qr' ? 'QR' : 'bank'} changed &lt; 7 days</span>}
                       </td>
                       <td className="px-4 py-3 font-bold text-gray-900">{inr(r.amount)}</td>
                       <td className="px-4 py-3"><Badge status={r.status} /></td>
@@ -248,17 +248,31 @@ export default function WithdrawalsPage() {
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md">
             <div className="p-5 border-b border-gray-100">
               <h3 className="text-lg font-semibold text-gray-900">Confirm Withdrawal Approval</h3>
-              <p className="text-sm text-gray-500 mt-1">Review the bank details before approving.</p>
+              <p className="text-sm text-gray-500 mt-1">Review the payout details before approving.</p>
             </div>
             <div className="p-5 space-y-3 text-sm">
               <div className="flex justify-between gap-4">
                 <span className="text-gray-500">Driver</span>
                 <span className="font-medium text-gray-900 text-right">{approveTarget.driverName || '—'} · requested {fmt(approveTarget.createdAt)}</span>
               </div>
+              {bank?.payoutMethod === 'upi_qr' && (
+                <div className="rounded-lg border border-gray-200 p-3 text-center">
+                  <p className="text-xs font-semibold text-gray-600 mb-2">Pay to the driver&apos;s UPI QR (scan with any UPI app)</p>
+                  {bank.upiQrUrl
+                    ? <a href={bank.upiQrUrl} target="_blank" rel="noreferrer"><img src={bank.upiQrUrl} alt="Driver's UPI QR" className="mx-auto max-h-64 object-contain" /></a>
+                    : <p className="text-red-600 text-xs">QR image missing</p>}
+                </div>
+              )}
               <div className="flex justify-between gap-4">
                 <span className="text-gray-500">Account Holder</span>
                 <span className="font-medium text-gray-900 text-right">{bank?.accountHolderName || '—'}</span>
               </div>
+              {bank?.payoutMethod === 'upi_qr' ? (
+                <div className="flex justify-between gap-4">
+                  <span className="text-gray-500">Pay to</span>
+                  <span className="font-medium text-gray-900 text-right">UPI QR above</span>
+                </div>
+              ) : (<>
               <div className="flex justify-between gap-4">
                 <span className="text-gray-500">Bank</span>
                 <span className="font-medium text-gray-900 text-right">{bank?.bankName || '—'}</span>
@@ -271,19 +285,20 @@ export default function WithdrawalsPage() {
                 <span className="text-gray-500">IFSC</span>
                 <span className="font-mono font-medium text-gray-900 text-right">{bank?.ifscCode || '—'}</span>
               </div>
+              </>)}
               <div className="flex justify-between gap-4 pt-2 border-t border-gray-100">
                 <span className="text-gray-500">Amount</span>
                 <span className="font-bold text-gray-900 text-right">{inr(approveTarget.amount)}</span>
               </div>
               {approveTarget.bankChangedRecently && (
                 <div className="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 text-xs">
-                  This bank account was added or changed in the last 7 days. Confirm it with the driver before paying.
+                  {bank?.payoutMethod === 'upi_qr' ? 'This UPI QR was added or changed in the last 7 days.' : 'This bank account was added or changed in the last 7 days.'} Confirm it with the driver before paying.
                 </div>
               )}
               <div className="pt-2">
                 <label htmlFor="payout-ref" className="block text-gray-500 mb-1">Payout reference / UTR (required)</label>
                 <input id="payout-ref" title="Payout reference" value={payoutRef} onChange={e => setPayoutRef(e.target.value)}
-                  placeholder="Bank UTR after you transfer the money"
+                  placeholder={bank?.payoutMethod === 'upi_qr' ? 'UPI reference after you pay' : 'Bank UTR after you transfer the money'}
                   className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-green-500" />
               </div>
             </div>

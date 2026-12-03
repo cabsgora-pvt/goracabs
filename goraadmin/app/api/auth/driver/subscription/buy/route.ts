@@ -9,6 +9,7 @@ import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { verifyRazorpaySignature, fetchRazorpayOrder } from '@/lib/razorpay'
 import { applyDriverSubscription } from '@/lib/payment-credit'
+import { planRules } from '@/lib/driver-gates'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -33,6 +34,9 @@ export async function POST(req: NextRequest) {
     const auth = await requireActiveDriver(req)
     if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
     const payload = { id: auth.id }
+
+    // No new pass while the admin has Captain Pass switched off.
+    if (!(await planRules()).captainPass) return withCors({ error: 'Captain Pass is not available right now.', code: 'PASS_OFF' }, 409)
 
     const { planId, orderId, paymentId, signature } = await req.json().catch(() => ({}))
     if (!planId || !mongoose.isValidObjectId(String(planId))) return withCors({ error: 'planId required' }, 400)

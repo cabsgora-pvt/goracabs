@@ -66,7 +66,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       const now = new Date()
       ride = await Ride.findOneAndUpdate(
         {
-          _id: params.id, status: 'pending', vehicleType: { $in: rideTypesFor(driver) },
+          _id: params.id, status: 'pending',
+          ...(driver.driverOnly ? { service: 'hire_driver' } : { vehicleType: { $in: rideTypesFor(driver) } }),
           rejectedBy: { $ne: String(driver._id) },
           $or: [{ offeredTo: null }, { offeredTo: driver._id }, { offerExpiresAt: null }, { offerExpiresAt: { $lte: now } }],
         },

@@ -7,6 +7,7 @@ import { holdOf, holdMessage } from '@/lib/account-hold'
 import { maybeAutoSwitchZone } from '@/lib/zone-auto'
 import { isTeleport } from '@/lib/geo-guard'
 import { vehicleOnlineProblem } from '@/lib/driver-vehicles'
+import { onlinePlanProblem, onlineWalletProblem } from '@/lib/driver-gates'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -44,6 +45,15 @@ export async function POST(req: NextRequest) {
       const vd: any = await Driver.findById(payload.id).select('vehicles activeVehicleId vehicleRegistrationNumber vehicleNumber').lean()
       const vp = vd ? await vehicleOnlineProblem(vd) : null
       if (vp) return withCors({ error: vp.error, code: vp.code }, 409)
+      // Admin rules (lib/driver-gates): Captain Pass / commission modes, and a
+      // wallet that covers at least one of the driver's services.
+      const gd: any = await Driver.findById(payload.id)
+        .select('walletBalance activeService driverOnly allowTaxi acceptsTaxi acceptsRental allowRental acceptsOutstation allowOutstation acceptsDelivery allowDelivery acceptsHireDriver allowHireDriver subscriptionActive subscriptionExpiresAt')
+        .lean()
+      const pp = gd ? await onlinePlanProblem(gd) : null
+      if (pp) return withCors(pp, 409)
+      const wp = gd ? await onlineWalletProblem(gd) : null
+      if (wp) return withCors(wp, 409)
     }
 
     const update: any = { isOnline: !!isOnline }

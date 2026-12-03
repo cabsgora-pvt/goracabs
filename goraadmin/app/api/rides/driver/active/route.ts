@@ -4,7 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import User from '@/models/User'
 import RidePreference from '@/models/RidePreference'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { waitingSecondsFor, secondsSince } from '@/lib/ride-phase'
 
@@ -16,8 +16,11 @@ export async function OPTIONS() {
 // screen when the app is reopened.
 export async function GET(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // A signed-in driver whose session is still the live one (a sign-in on
+    // another phone ends this one: SESSION_REVOKED).
+    const auth = await requireActiveDriver(req)
+    if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
+    const payload = auth.payload as any
     await connectDB()
     const r: any = await Ride.findOne({
       driverId: payload.id,

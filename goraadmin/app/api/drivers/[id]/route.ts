@@ -17,6 +17,7 @@ import { loadVehicleTypeLookup, vehicleCheckOf } from '@/lib/vehicle-check'
 import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
 import FleetOwner from '@/models/FleetOwner'
 import { ensureVehicles, vehiclesView, syncActiveFromFlat } from '@/lib/driver-vehicles'
+import { driverTakes } from '@/lib/driver-gates'
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -74,7 +75,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const bankKeys = Object.keys(body).filter(k => k.startsWith('bankDetails.'))
     if (bankKeys.length) { const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd }
     const prev: any = mongoose.isValidObjectId(params.id)
-      ? await Driver.findById(params.id).select('status registrationStep documents selectedVehicleTypeName vehicleType name acceptLowerTiers').lean() : null
+      ? await Driver.findById(params.id).select('status registrationStep documents selectedVehicleTypeName vehicleType name acceptLowerTiers driverOnly').lean() : null
     if (!prev) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     // A deleted account stays deleted: no status (e.g. 'approved') or other edit.
     if (prev.status === 'deleted') return NextResponse.json({ error: 'This driver account was deleted', code: 'DRIVER_DELETED' }, { status: 409 })
@@ -132,6 +133,17 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     // Vehicle fields edited here: the active vehicle in the driver's list follows.
     if (['selectedVehicleTypeName', 'vehicleModel', 'vehicleYear', 'vehicleNumber', 'selectedVehicleTypeId'].some(k => k in body)) {
       await syncActiveFromFlat(driver)
+    }
+    // The admin barred every service the driver had on (their one active
+    // service, or all they picked with Taxi off): back to the default — Taxi
+    // plus the opted-in ones the admin allows — so they are never left with none.
+    const ALLOW: Record<string, string> = { taxi: 'allowTaxi', rental: 'allowRental', outstation: 'allowOutstation', hire_driver: 'allowHireDriver', delivery: 'allowDelivery' }
+    const d: any = driver
+    if (Object.values(ALLOW).some(k => k in body) && !d.driverOnly
+        && (d.activeService || d.acceptsTaxi === false)
+        && driverTakes(d).every(s => d[ALLOW[s]] === false)) {
+      await Driver.updateOne({ _id: params.id }, { $unset: { activeService: 1, acceptsTaxi: 1 } })
+      delete d.activeService; delete d.acceptsTaxi
     }
     // Blocking ends the driver's open sessions (tokenVersion).
     if (body.status === 'blocked' && prev.status !== 'blocked') await bumpTokenVersion('driver', params.id)

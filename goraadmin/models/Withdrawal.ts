@@ -25,6 +25,10 @@ const WithdrawalSchema = new Schema({
   // changed in the 7 days before the request (a takeover signal for the admin).
   accountId: { type: String, default: '' },
   bankChangedRecently: { type: Boolean, default: false },
+  // 'bank' (the account above) or 'upi_qr' (pay to the driver's UPI QR image,
+  // snapshotted here so a later change cannot redirect this payout).
+  payoutMethod: { type: String, enum: ['bank', 'upi_qr'], default: 'bank' },
+  upiQrUrl: { type: String, default: '' },
 }, { timestamps: true })
 WithdrawalSchema.index({ driverId: 1, createdAt: -1 })
 WithdrawalSchema.index({ status: 1, createdAt: -1 })

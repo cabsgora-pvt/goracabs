@@ -5,6 +5,7 @@ import Driver from '@/models/Driver'
 import SupportTicket from '@/models/SupportTicket'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { cleanTicketAttachments } from '@/lib/support-attachments'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -21,15 +22,19 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST → create a ticket  body: { subject, category?, message }
+// POST → create a ticket  body: { subject, category?, message, attachments? }
+//   attachments: up to 3 images this driver uploaded (POST /api/upload
+//   private=1 purpose=support) — lib/support-attachments.
 export async function POST(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
-    const { subject, category, message } = await req.json()
+    const { subject, category, message, attachments } = await req.json()
     if (!subject || !message) return withCors({ error: 'Subject and message are required' }, 400)
 
     await connectDB()
+    const att = await cleanTicketAttachments(attachments, { type: 'driver', id: String(payload.id) })
+    if ('error' in att) return withCors({ error: att.error, code: 'INVALID_ATTACHMENTS' }, 400)
     const driver: any = await Driver.findById(payload.id).select('name phone zoneName').lean()
 
     const ticket = await SupportTicket.create({
@@ -42,6 +47,7 @@ export async function POST(req: NextRequest) {
       category: category || 'general',
       status: 'open',
       messages: [{ sender: 'driver', message, sentAt: new Date() }],
+      ...(att.urls.length ? { attachments: att.urls } : {}),
     })
     return withCors({ success: true, ticket })
   } catch (e: any) {

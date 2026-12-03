@@ -19,7 +19,30 @@ export async function POST(req: NextRequest) {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
 
-    const { selectedVehicleTypeId, vehicleRegistrationNumber, vehicleModel, vehicleYear } = await req.json()
+    const body = await req.json().catch(() => ({}))
+    const { selectedVehicleTypeId, vehicleRegistrationNumber, vehicleModel, vehicleYear } = body || {}
+
+    // { driverOnly: true } — a "Hire a Driver" account: no vehicle of their
+    // own (they drive the rider's car), hire_driver rides only, no vehicle
+    // documents (lib/doc-types isVehicleDoc).
+    if (body?.driverOnly === true) {
+      await connectDB()
+      const cur: any = await Driver.findById(payload.id).select('status registrationStep driverOnly').lean()
+      if (!cur) return withCors({ error: 'Driver not found' }, 404)
+      if (registrationLocked(cur)) {
+        if (cur.driverOnly) return withCors({ success: true, driver: cur, unchanged: true })
+        return withCors({ error: 'Your registration is already submitted. Contact support to change your vehicle.', code: LOCKED_CODE }, 409)
+      }
+      const driver = await Driver.findByIdAndUpdate(payload.id, {
+        $set: { driverOnly: true, acceptsHireDriver: true, activeService: 'hire_driver', registrationStep: 'documents', vehicles: [] },
+        $unset: {
+          selectedVehicleTypeId: 1, selectedVehicleTypeName: 1, vehicleRegistrationNumber: 1, vehicleNumber: 1,
+          vehicleType: 1, vehicleModel: 1, vehicleYear: 1, activeVehicleId: 1,
+        },
+      }, { new: true }).select('-faceSignature -walletRechargeRefs').lean()
+      return withCors({ success: true, driver })
+    }
+
     if (!selectedVehicleTypeId || !vehicleRegistrationNumber) {
       return withCors({ error: 'Vehicle type and registration number are required' }, 400)
     }
@@ -34,7 +57,7 @@ export async function POST(req: NextRequest) {
       : null
     if (!vt?.name) return withCors({ error: 'Choose a valid vehicle type' }, 400)
 
-    const current: any = await Driver.findById(payload.id).select('status registrationStep selectedVehicleTypeId selectedVehicleTypeName vehicleRegistrationNumber vehicleModel vehicleYear rating').lean()
+    const current: any = await Driver.findById(payload.id).select('status registrationStep selectedVehicleTypeId selectedVehicleTypeName vehicleRegistrationNumber vehicleModel vehicleYear rating driverOnly').lean()
     if (!current) return withCors({ error: 'Driver not found' }, 404)
 
     // Locked once under review / approved (lib/driver-registration.ts).
@@ -81,6 +104,8 @@ export async function POST(req: NextRequest) {
       payload.id,
       {
         ...(deliveryOnly ? { acceptsDelivery: true } : {}),
+        // Chose a vehicle after "no vehicle": a normal account again.
+        ...(current.driverOnly ? { driverOnly: false, acceptsHireDriver: false, $unset: { activeService: 1 } } : {}),
         selectedVehicleTypeId: String(vt._id),
         selectedVehicleTypeName: vt.name,
         vehicleRegistrationNumber: plate,

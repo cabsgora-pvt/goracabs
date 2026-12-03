@@ -7,6 +7,7 @@ import VehicleType from '@/models/VehicleType'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { hasActiveSubscription, DEFAULT_COMMISSION_PERCENT } from '@/lib/commission'
+import { planRules } from '@/lib/driver-gates'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -78,7 +79,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const passOn = hasActiveSubscription(driver)
+    // A pass counts only while the admin's Captain Pass mode is ON.
+    const passOn = hasActiveSubscription(driver) && (await planRules()).captainPass
     return withCors({
       zone: driver.zoneName || '',
       cards,

@@ -18,7 +18,7 @@ export async function OPTIONS() { return corsOptions() }
 const UPLOADS_PER_HOUR = 30
 const ADMIN_UPLOADS_PER_HOUR = 200
 const DAILY_QUOTA_BYTES = 100 * 1024 * 1024
-const PURPOSES = new Set(['kyc', 'document', 'face', 'delivery_proof', 'profile', 'vehicle', 'banner', 'support', 'other'])
+const PURPOSES = new Set(['kyc', 'document', 'face', 'delivery_proof', 'profile', 'vehicle', 'banner', 'support', 'upi_qr', 'other'])
 
 /**
  * POST multipart { file, private?, purpose? }   (also ?private=1&purpose=kyc)

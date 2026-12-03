@@ -8,6 +8,7 @@ import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
 import { eligibilityProblems } from '@/lib/vehicle-tiers'
+import { checkVehicleDocs } from '@/lib/vehicle-docs'
 import {
   VEHICLE_SELECT, MAX_VEHICLES, ensureVehicles, vehiclesView, normalisePlate, plateLooksValid,
   findPlateOwner, notifyClaimAttempt, onActiveRide, ownedVehicleOf,
@@ -33,7 +34,10 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST { vehicleTypeId, model, year, registrationNumber } → add a vehicle.
+// POST { vehicleTypeId, model, year, registrationNumber, documents? } → add a vehicle.
+//   documents: [{ type, frontUrl, backUrl?, number?, expiry? }] — the admin's
+//   vehicle documents for its type (lib/vehicle-docs); not for a shared car.
+//   400 DOCS_REQUIRED {missing:[{type,name}]}
 //   201 { vehicle, ...GET }                 usable at once (POST …/{id}/activate)
 //   400 BAD_PLATE / BAD_MODEL / BAD_YEAR / BAD_TYPE
 //   400 VEHICLE_NOT_ELIGIBLE {problems}     the tier's rules (lib/vehicle-tiers)
@@ -107,11 +111,21 @@ export async function POST(req: NextRequest) {
     const problems = eligibilityProblems(useVt, { vehicleModel: useModel, vehicleYear: useYear, rating: d.rating })
     if (problems.length) return withCors({ error: problems[0], code: 'VEHICLE_NOT_ELIGIBLE', problems }, 400)
 
+    // The vehicle's own documents (RC, insurance… as the admin set them up).
+    // A shared car is the owner's, whose documents are on their account.
+    let documents: any[] | undefined
+    if (!sharedFrom) {
+      const vd = await checkVehicleDocs(body.documents, useVt.name, String(d._id))
+      if ('missing' in vd) return withCors({ error: vd.error, code: 'DOCS_REQUIRED', missing: vd.missing }, 400)
+      if (vd.docs.length) documents = vd.docs
+    }
+
     const v = {
       _id: new mongoose.Types.ObjectId(),
       vehicleTypeId: String(useVt._id), vehicleTypeName: useVt.name, model: useModel, year: useYear,
       registrationNumber: plate, addedAt: new Date(), source: sharedFrom ? 'shared' : 'app',
       ...(sharedFrom ? { sharedFrom } : {}),
+      ...(documents ? { documents } : {}),
     }
     const res = await Driver.updateOne(
       { _id: d._id, status: 'approved', 'vehicles.registrationNumber': { $ne: plate }, [`vehicles.${MAX_VEHICLES - 1}`]: { $exists: false } },

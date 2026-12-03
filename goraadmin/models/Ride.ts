@@ -31,6 +31,10 @@ const RideSchema = new Schema({
   cityTo: String,
   departureAt: Date,
   returnAt: Date,
+  // Outstation round trip (lib/round-trip): the days it was priced for, and
+  // the minimum km charged (days × the zone's km per day) when one applies.
+  rtDays: Number,
+  rtMinKm: Number,
   numPassengers: { type: Number, default: 1 },
   multiStops: [{ address: String, lat: Number, lng: Number }],
   nightHaltCharge: Number,     // computed at booking

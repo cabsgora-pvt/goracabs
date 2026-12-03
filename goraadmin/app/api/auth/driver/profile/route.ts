@@ -6,6 +6,7 @@ import { requireDriverAuth, refreshAfterOf } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { holdOf, holdMessage } from '@/lib/account-hold'
 import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
+import { planRules, warmServiceWalletMins, driverTakes } from '@/lib/driver-gates'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -38,8 +39,16 @@ export async function GET(req: NextRequest) {
     // Sedan); the app shows the "also take …" switch only when there are some.
     await warmVehicleTiers()
     driver.lowerTiers = lowerTiersOf(driver.selectedVehicleTypeName)
+    // The admin's Captain Pass / commission modes and the services' minimum
+    // wallets (lib/driver-gates), for the app's notices.
+    const planRulesNow = await planRules()
+    const minWallet = await warmServiceWalletMins()
+    // Ride preferences: every service this driver takes (several, at least one).
+    driver.activeServices = driverTakes(driver)
+    driver.planRules = planRulesNow
+    driver.minWallet = minWallet
     // refreshAfter: when the app should call POST /api/auth/refresh.
-    return withCors({ driver, refreshAfter: refreshAfterOf(payload) })
+    return withCors({ driver, planRules: planRulesNow, minWallet, refreshAfter: refreshAfterOf(payload) })
   } catch (error: any) {
     return withCors({ error: error.message || 'Server error' }, 500)
   }

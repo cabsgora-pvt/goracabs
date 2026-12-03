@@ -414,7 +414,7 @@ export function rankCandidates(
     if (total > maxMin) continue
     out.push({
       id: String(d._id),
-      vehicleTypeName: d.selectedVehicleTypeName || '',
+      vehicleTypeName: d.selectedVehicleTypeName || (d.driverOnly ? DRIVER_ONLY_ETA : ''),
       km: displayRoadKm(crow, factor),
       etaMin: total,
       waitMin,
@@ -522,6 +522,11 @@ export async function refineCandidatesWithTraffic(
 // ── Quoting ──────────────────────────────────────────────────────────────────
 export type VehicleEta = { km: number; min: number; available: number }
 
+/** The ETA bucket of driver-only captains (Hire a Driver, no vehicle of
+ *  their own): they drive the rider's car, so the hire quote counts them for
+ *  every car type (fare/estimate). No vehicle type is ever named this. */
+export const DRIVER_ONLY_ETA = '__driver_only__'
+
 /**
  * Advertised ETA per vehicle type, from an already ETA-sorted candidate list.
  *
@@ -572,7 +577,7 @@ export async function etaByVehicleType(
   const [factor, drivers] = await Promise.all([
     getEtaFactor(pickup, when),
     DriverModel.find(availableDriverFilter(extraFilter, ETA_CONFIG.LOCATION_FRESH_QUOTE_MS))
-      .select('selectedVehicleTypeName acceptLowerTiers currentLat currentLng')
+      .select('selectedVehicleTypeName acceptLowerTiers currentLat currentLng driverOnly')
       .lean() as Promise<any[]>,
     warmVehicleTiers(),
   ])

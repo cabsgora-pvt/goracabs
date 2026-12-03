@@ -14,7 +14,7 @@
 // to the open pool, which is exactly the old behaviour. Rides created before
 // this shipped (offerRound 0, offeredTo null) are treated as open-pool too.
 // ─────────────────────────────────────────────────────────────────────────────
-import { takersFilter, driverMayTakeType, warmVehicleTiers } from '@/lib/vehicle-tiers'
+import { takersFilter, driverMayTakeRide, warmVehicleTiers } from '@/lib/vehicle-tiers'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import SupportTicket from '@/models/SupportTicket'
@@ -29,6 +29,7 @@ import { releasePromoForRide } from './promo'
 import { chargedAtBooking } from './prepay'
 import { holdOf, holdMessage } from './account-hold'
 import Settings from '@/models/Settings'
+import { onlinePlanProblem, rideWalletProblem, serviceWalletMin, warmServiceWalletMins } from './driver-gates'
 
 export const DISPATCH = {
   /** How long one captain has to accept before the offer moves on. */
@@ -231,7 +232,7 @@ export function serviceOptInFilter(service: any): Record<string, any> {
   // (apps before 1.5.3) keeps the older rule. $in with null also matches a
   // missing field.
   const one = { activeService: { $in: [null, key] } }
-  return o ? { [o.accepts]: true, [o.allow]: { $ne: false }, ...one } : { allowTaxi: { $ne: false }, ...one }
+  return o ? { [o.accepts]: true, [o.allow]: { $ne: false }, ...one } : { allowTaxi: { $ne: false }, acceptsTaxi: { $ne: false }, ...one }
 }
 
 /** The services a driver can pick as their one active service. */
@@ -254,9 +255,19 @@ export function driverFilterFor(ride: any): Record<string, any> {
   // Vehicle: the booked type, or a higher tier of the same category whose
   // driver opted in to lower-tier rides (lib/vehicle-tiers). Under $and so a
   // caller's own $or can never overwrite it. Call warmVehicleTiers() first.
-  const filter: Record<string, any> = { $and: [takersFilter(ride.vehicleType)], ...serviceOptInFilter(ride.service) }
+  // A hire-a-driver ride is also for driver-only accounts (no vehicle of
+  // their own: they drive the rider's car); other rides never are.
+  const vehicle = takersFilter(ride.vehicleType)
+  const vehicleRule = serviceKeyOf(ride.service) === 'hire_driver'
+    ? { $or: [vehicle, { driverOnly: true }] }
+    : { $and: [vehicle, { driverOnly: { $ne: true } }] }
+  const filter: Record<string, any> = { $and: [vehicleRule], ...serviceOptInFilter(ride.service) }
   if (ride.zoneId) filter.zoneId = String(ride.zoneId)
-  if (ride.paymentMode === 'cash') filter.walletBalance = { $gte: 0 }
+  // Cash rides need a non-negative wallet; a service may also need a minimum
+  // (lib/driver-gates — warmServiceWalletMins() first).
+  const minWallet = serviceWalletMin(ride.service)
+  if (minWallet > 0) filter.walletBalance = { $gte: minWallet }
+  else if (ride.paymentMode === 'cash') filter.walletBalance = { $gte: 0 }
   return filter
 }
 
@@ -306,6 +317,7 @@ export async function femalePoolExists(ride: any): Promise<boolean> {
   if (hit && nowMs - hit.at < FEMALE_POOL_CACHE_MS) return hit.value
   const value = await (async () => {
     await warmVehicleTiers()
+    await warmServiceWalletMins()
     const drivers: any[] = await Driver.find(availableDriverFilter({ ...driverFilterFor(ride), gender: 'female' }))
       .select('currentLat currentLng').limit(50).lean()
     const rejected = new Set((ride.rejectedBy || []).map(String))
@@ -361,9 +373,16 @@ export async function driverEligibleFor(
     return { status: 403, code: 'WALLET_BLOCKED', error: `Low wallet balance (₹${Math.round(driver.walletBalance || 0)}). Please recharge to accept rides.`, walletBlocked: true }
   }
 
+  // Admin rules: Captain Pass / commission modes and the service's minimum
+  // wallet (lib/driver-gates).
+  const planBlock = await onlinePlanProblem(driver)
+  if (planBlock) return { status: 403, ...planBlock }
+  const walletBlock = await rideWalletProblem(driver, ride)
+  if (walletBlock) return walletBlock
+
   await warmVehicleTiers()
-  if (!driverMayTakeType(driver, ride.vehicleType)) {
-    return { status: 403, code: 'VEHICLE_MISMATCH', error: 'This ride is for a different vehicle type' }
+  if (!driverMayTakeRide(driver, ride)) {
+    return { status: 403, code: 'VEHICLE_MISMATCH', error: driver?.driverOnly ? 'You take Hire a Driver rides only' : 'This ride is for a different vehicle type' }
   }
   const o = OPT_IN[ride.service]
   if (o) {
@@ -371,6 +390,8 @@ export async function driverEligibleFor(
     if (driver[o.accepts] !== true) return { status: 403, code: 'SERVICE_NOT_ENABLED', error: 'Turn this service on in Preferences to take it' }
   } else if (driver.allowTaxi === false) {
     return { status: 403, code: 'SERVICE_NOT_ALLOWED', error: 'You are not allowed to take this service' }
+  } else if (driver.acceptsTaxi === false) {
+    return { status: 403, code: 'SERVICE_NOT_ENABLED', error: 'Turn Taxi on in Ride preferences to take it' }
   }
   if (!activeServiceAllows(driver, ride.service)) {
     return { status: 403, code: 'SERVICE_NOT_ENABLED', error: 'Switch to this service in Ride preferences to take it' }
@@ -504,6 +525,7 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
   // never offered to a driver who could then not take it — plus the reject
   // cool-down, which only stops OFFERS.
   await warmVehicleTiers()
+  await warmServiceWalletMins()
   const filter = { ...driverFilterFor(ride), offerCooldownUntil: { $not: { $gt: now } } }
 
   // Instant rides: the same pickup-ETA cap accept applies (driverEligibleFor).

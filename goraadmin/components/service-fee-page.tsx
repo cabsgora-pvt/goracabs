@@ -85,53 +85,72 @@ const FEE_SERVICES = [
 ]
 
 /**
- * Every service's cancellation fee in one table (each is its own setting,
- * GET/PUT /api/services/:service). A vehicle in a zone can have its own fee
- * in Zones → Pricing, which wins over these.
+ * Every service's per-service settings in one table (each is its own setting,
+ * GET/PUT /api/services/:service): the rider's cancellation fee (a vehicle in
+ * a zone can have its own in Zones → Pricing, which wins) and the minimum a
+ * driver must keep in their wallet to take that service's rides
+ * (lib/driver-gates; 0 = none).
  */
+type Field = 'cancellationFee' | 'minDriverWallet'
+const ROWS: { field: Field; label: string; hint: string; max: number }[] = [
+  { field: 'cancellationFee', label: 'Rider cancellation fee', hint: 'Paid by a rider who cancels after a driver accepted.', max: 5000 },
+  { field: 'minDriverWallet', label: 'Min driver wallet', hint: "A driver below this does not get this service's rides (0 = no minimum).", max: 10000 },
+]
+
 export function CancelFeesTable() {
-  const [fees, setFees] = useState<Record<string, number | ''>>({})
-  const [saved, setSaved] = useState<Record<string, number>>({})
+  type Vals = Record<string, Record<Field, number | ''>>
+  const [vals, setVals] = useState<Vals>({})
+  const [saved, setSaved] = useState<Vals>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
 
   useEffect(() => {
     Promise.all(FEE_SERVICES.map(s =>
-      fetch(`/api/services/${s.id}`).then(r => (r.ok ? r.json() : null)).then(d => [s.id, Number(d?.cancellationFee) || 0] as const).catch(() => [s.id, 0] as const),
-    )).then(rows => { const m = Object.fromEntries(rows); setFees(m); setSaved(m); setLoading(false) })
+      fetch(`/api/services/${s.id}`).then(r => (r.ok ? r.json() : null))
+        .then(d => [s.id, { cancellationFee: Number(d?.cancellationFee) || 0, minDriverWallet: Number(d?.minDriverWallet) || 0 }] as const)
+        .catch(() => [s.id, { cancellationFee: 0, minDriverWallet: 0 }] as const),
+    )).then(rows => { const m = Object.fromEntries(rows) as Vals; setVals(m); setSaved(m); setLoading(false) })
   }, [])
 
-  const changed = FEE_SERVICES.filter(s => fees[s.id] !== '' && fees[s.id] !== undefined && Number(fees[s.id]) !== saved[s.id])
+  // [service, changed fields] for every service with an edit.
+  const changed = FEE_SERVICES.map(s => {
+    const body: Partial<Record<Field, number>> = {}
+    for (const r of ROWS) {
+      const v = vals[s.id]?.[r.field]
+      if (v !== '' && v !== undefined && Number(v) !== Number(saved[s.id]?.[r.field])) body[r.field] = Number(v)
+    }
+    return { s, body }
+  }).filter(x => Object.keys(x.body).length)
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!changed.length) return
     setSaving(true)
-    const done: Record<string, number> = {}
     let error = ''
-    for (const s of changed) {
-      const res = await fetch(`/api/services/${s.id}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cancellationFee: Number(fees[s.id]) || 0 }),
-      })
+    const next: Vals = { ...saved }
+    for (const { s, body } of changed) {
+      const res = await fetch(`/api/services/${s.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const j = await res.json().catch(() => ({}))
-      if (res.ok) done[s.id] = Math.round(Number(fees[s.id]) || 0)
+      if (res.ok) next[s.id] = { ...next[s.id], ...Object.fromEntries(Object.entries(body).map(([k, v]) => [k, Math.round(Number(v))])) } as any
       else { error = `${s.label}: ${j.error || 'could not save'}`; break }
     }
-    setSaved(prev => ({ ...prev, ...done }))
+    setSaved(next)
     setSaving(false)
-    setToast(error ? { msg: error, type: 'error' } : { msg: 'Cancellation fees saved', type: 'success' })
+    setToast(error ? { msg: error, type: 'error' } : { msg: 'Saved', type: 'success' })
   }
+
+  const set = (id: string, f: Field, v: number | '') => setVals({ ...vals, [id]: { ...(vals[id] || { cancellationFee: 0, minDriverWallet: 0 }), [f]: v } })
 
   return (
     <>
       <form onSubmit={save} className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h3 className="font-semibold text-gray-900">Cancellation fee by service</h3>
+            <h3 className="font-semibold text-gray-900">Per-service fees and limits</h3>
             <p className="text-xs text-gray-500 mt-1 max-w-xl">
-              What a rider pays for cancelling after a driver accepted, for each service. A vehicle can have its own fee in a zone
-              (Zones → Pricing → edit a vehicle), which is used instead.
+              The rider&apos;s cancellation fee (a vehicle can have its own in a zone: Zones → Pricing → edit a vehicle) and the
+              minimum wallet a driver must keep to get that service&apos;s rides.
             </p>
           </div>
           <button type="submit" disabled={saving || loading || !changed.length}
@@ -139,18 +158,35 @@ export function CancelFeesTable() {
             {saving ? 'Saving…' : changed.length ? `Save ${changed.length}` : 'Saved'}
           </button>
         </div>
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {FEE_SERVICES.map(s => (
-            <label key={s.id} className="block text-sm text-gray-700">
-              {s.label}
-              <div className="relative mt-1">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
-                <input type="number" min={0} max={5000} step={1} disabled={loading} aria-label={`${s.label} cancellation fee`}
-                  value={fees[s.id] ?? ''} onChange={e => setFees({ ...fees, [s.id]: e.target.value === '' ? '' : +e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg pl-7 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-              </div>
-            </label>
-          ))}
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase py-2 pr-3"></th>
+                {FEE_SERVICES.map(s => <th key={s.id} className="text-left text-xs font-semibold text-gray-500 uppercase py-2 px-1">{s.label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {ROWS.map(r => (
+                <tr key={r.field} data-row={r.field}>
+                  <td className="py-2 pr-3 align-top">
+                    <div className="font-medium text-gray-800">{r.label}</div>
+                    <div className="text-[11px] text-gray-500 max-w-[220px]">{r.hint}</div>
+                  </td>
+                  {FEE_SERVICES.map(s => (
+                    <td key={s.id} className="py-2 px-1 align-top">
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
+                        <input type="number" min={0} max={r.max} step={1} disabled={loading} aria-label={`${s.label} ${r.label}`}
+                          value={vals[s.id]?.[r.field] ?? ''} onChange={e => set(s.id, r.field, e.target.value === '' ? '' : +e.target.value)}
+                          className="w-full min-w-[90px] border border-gray-300 rounded-lg pl-7 pr-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </form>
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}

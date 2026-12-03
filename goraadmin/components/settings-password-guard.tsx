@@ -18,7 +18,9 @@ const GUARDED: [RegExp, string[]][] = [
     'settings(/franchise)?', 'app-config', 'finance/wallet',
     'services/[^/]+', 'zones/[^/]+/(pricing|rental-packages)', 'vehicles/types(/[^/]+)?',
     'surge(/[^/]+)?', 'promos(/[^/]+)?', 'subscription-plans(/[^/]+)?', 'zone-plans(/[^/]+)?',
-    'incentives(/[^/]+)?', 'drivers/[^/]+/wallet', 'wallet/admin', 'finance/withdrawals/[^/]+',
+    // Driver / rider wallet adjusts are not here: admin login is enough for
+    // them (owner's decision, round 6).
+    'incentives(/[^/]+)?', 'finance/withdrawals/[^/]+',
     'zone-admins/[^/]+/(payouts|subscription)', 'rides/[^/]+/(force-complete|otp-unlock)', 'rides/[^/]+/admin',
     'document-types(/[^/]+)?', 'ride-preferences(/[^/]+)?', 'review',
   ].map(p => [new RegExp(`^/api/(${p})/?$`), ALL] as [RegExp, string[]]),

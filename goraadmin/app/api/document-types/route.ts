@@ -4,7 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import DocumentType from '@/models/DocumentType'
 import { requireAdmin } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
-import { ensureDocTypes, docTypeKey, docTypeFields, publicDocType, appliesTo } from '@/lib/doc-types'
+import { ensureDocTypes, docTypeKey, docTypeFields, publicDocType, appliesTo, isVehicleDoc } from '@/lib/doc-types'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdminBody } from '@/lib/admin-audit'
 import { guardAdmin } from '@/lib/admin-guard'
@@ -13,6 +13,8 @@ export async function OPTIONS() { return corsOptions() }
 
 // GET                    → { documents } active ones, in order (driver app, public).
 // GET ?vehicleType=Cab   → only those asked of a driver with that vehicle type.
+// GET ?driverOnly=1      → only those asked of a driver-only (Hire a Driver)
+//                          account: no vehicle documents.
 // GET ?all=1             → every one, for the admin.
 // POST (admin)           { name, category?, description?, needsNumber?, numberLabel?,
 //                          frontLabel?, backLabel?, needsBack?, needsExpiry?, required?,
@@ -23,7 +25,8 @@ export async function GET(req: NextRequest) {
   const all = req.nextUrl.searchParams.get('all') === '1' && !!requireAdmin(req)
   const vehicleType = req.nextUrl.searchParams.get('vehicleType')
   let rows: any[] = await DocumentType.find(all ? {} : { isActive: true }).sort({ order: 1, createdAt: 1 }).lean()
-  if (!all && vehicleType) rows = rows.filter(d => appliesTo(d, vehicleType))
+  if (!all && req.nextUrl.searchParams.get('driverOnly') === '1') rows = rows.filter(d => !isVehicleDoc(d))
+  else if (!all && vehicleType) rows = rows.filter(d => appliesTo(d, vehicleType))
   return withCors({ documents: rows.map(publicDocType) })
 }
 

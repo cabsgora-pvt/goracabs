@@ -8,6 +8,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
 import VehicleType from '@/models/VehicleType'
 import { ACTIVE_SERVICES } from '@/lib/dispatch'
+import { driverTakes } from '@/lib/driver-gates'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -24,8 +25,9 @@ function vehicleOffers(services: any, svc: string): boolean {
   return list.includes(svc) || (svc === 'delivery' && list.includes('parcel'))
 }
 
-// Body: { activeService? ('taxi' | 'rental' | 'outstation' | 'hire_driver' |
-// 'delivery'), acceptsRental? … (older apps), acceptLowerTiers?, ridePreferences? }
+// Body: { activeServices? (several of 'taxi' | 'rental' | 'outstation' |
+// 'hire_driver' | 'delivery', at least one — app 1.6.5+), activeService? (one,
+// app 1.5.3+), acceptsRental? … (older apps), acceptLowerTiers?, ridePreferences? }
 // Both POST and PATCH supported so CORS allow-method differences don't matter
 async function handle(req: NextRequest) {
   try {
@@ -37,7 +39,41 @@ async function handle(req: NextRequest) {
     const driver: any = await Driver.findById(payload.id)
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
 
-    if (body.activeService !== undefined && body.activeService !== null) {
+    if (Array.isArray(body.activeServices)) {
+      // Several services (driver app 1.6.5+): any of the five, at least one.
+      // Each must be allowed by the admin and offered for the driver's own
+      // vehicle type; a driver-only account takes Hire a Driver only.
+      const list = Array.from(new Set(body.activeServices.map((x: any) => String(x)))) as string[]
+      if (list.length === 0) {
+        return withCors({ error: 'Keep at least one service on', code: 'NO_SERVICE' }, 400)
+      }
+      const unknown = list.find(s => !(ACTIVE_SERVICES as readonly string[]).includes(s))
+      if (unknown) return withCors({ error: 'Unknown service', code: 'INVALID_SERVICE' }, 400)
+      if (driver.driverOnly && list.some(s => s !== 'hire_driver')) {
+        return withCors({ error: 'Your account is for Hire a Driver rides only', code: 'DRIVER_ONLY' }, 400)
+      }
+      const barred = list.find(s => driver[ALLOW_FIELD[s]] === false)
+      if (barred) {
+        return withCors({ error: 'This service is not enabled for your account', code: 'SERVICE_NOT_ALLOWED', service: barred }, 403)
+      }
+      if (!driver.driverOnly) {
+        const vt: any = driver.selectedVehicleTypeName
+          ? await VehicleType.findOne({ name: driver.selectedVehicleTypeName }).select('services').lean()
+          : null
+        const notForVehicle = list.find(s => !vehicleOffers(vt?.services, s))
+        if (notForVehicle) {
+          return withCors({ error: 'Your vehicle type does not take this service', code: 'SERVICE_NOT_FOR_VEHICLE', service: notForVehicle }, 400)
+        }
+      }
+      // One service keeps the single-choice field (every check that reads it
+      // agrees); several use the accepts* switches, taxi's included.
+      driver.activeService = list.length === 1 ? list[0] : undefined
+      driver.acceptsTaxi = list.includes('taxi')
+      driver.acceptsOutstation = list.includes('outstation')
+      driver.acceptsRental = list.includes('rental')
+      driver.acceptsHireDriver = list.includes('hire_driver')
+      driver.acceptsDelivery = list.includes('delivery')
+    } else if (body.activeService !== undefined && body.activeService !== null) {
       // Single choice (driver app 1.5.3+): exactly ONE service — taxi or one
       // of the four opt-ins. It must be allowed by the admin and offered for
       // the driver's own vehicle type; the other opt-ins are switched off so
@@ -46,16 +82,20 @@ async function handle(req: NextRequest) {
       if (!(ACTIVE_SERVICES as readonly string[]).includes(svc)) {
         return withCors({ error: 'Unknown service', code: 'INVALID_SERVICE' }, 400)
       }
+      if (driver.driverOnly && svc !== 'hire_driver') {
+        return withCors({ error: 'Your account is for Hire a Driver rides only', code: 'DRIVER_ONLY' }, 400)
+      }
       if (driver[ALLOW_FIELD[svc]] === false) {
         return withCors({ error: 'This service is not enabled for your account', code: 'SERVICE_NOT_ALLOWED' }, 403)
       }
       const vt: any = driver.selectedVehicleTypeName
         ? await VehicleType.findOne({ name: driver.selectedVehicleTypeName }).select('services').lean()
         : null
-      if (!vehicleOffers(vt?.services, svc)) {
+      if (!driver.driverOnly && !vehicleOffers(vt?.services, svc)) {
         return withCors({ error: 'Your vehicle type does not take this service', code: 'SERVICE_NOT_FOR_VEHICLE' }, 400)
       }
       driver.activeService = svc
+      driver.acceptsTaxi = svc === 'taxi'
       driver.acceptsOutstation = svc === 'outstation'
       driver.acceptsRental = svc === 'rental'
       driver.acceptsHireDriver = svc === 'hire_driver'
@@ -69,7 +109,8 @@ async function handle(req: NextRequest) {
       if (typeof body.acceptsDelivery === 'boolean') driver.acceptsDelivery = body.acceptsDelivery && driver.allowDelivery !== false
       // An app from before single choice switched services on / off the old
       // way: back to the older rule (taxi + every opted-in service).
-      if (legacy) driver.activeService = undefined
+      // Such an app has no taxi switch, so taxi is on again.
+      if (legacy) { driver.activeService = undefined; driver.acceptsTaxi = undefined }
     }
     // A higher tier (Prime SUV) may also take lower-tier rides of its category
     // (Cab, Prime Sedan). Only meaningful when such tiers exist.
@@ -90,6 +131,9 @@ async function handle(req: NextRequest) {
       acceptsHireDriver: driver.acceptsHireDriver ?? false,
       acceptsDelivery: driver.acceptsDelivery ?? false,
       activeService: driver.activeService || null,
+      // Every service the driver now takes (taxi included when on).
+      acceptsTaxi: driver.acceptsTaxi !== false,
+      activeServices: driverTakes(driver),
       ridePreferences: driver.ridePreferences || [],
       acceptLowerTiers: driver.acceptLowerTiers === true,
       lowerTiers: lower,

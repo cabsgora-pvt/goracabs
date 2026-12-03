@@ -4,7 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import User from '@/models/User'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import { getEtaFactor, crowKm, predictEtaMin, displayRoadKm } from '@/lib/eta'
 import { driverIsBusy, driverEligibleFor, cachedGlobalSettings, kickDispatchSweeps, rideDueAt, rideIsOpenForDispatch, isAdvanceService, NO_DRIVER, activeServiceAllows } from '@/lib/dispatch'
 import { holdOf } from '@/lib/account-hold'
@@ -13,6 +13,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { sweepDueNotifications } from '@/lib/notifications'
 import { commissionPercentFor } from '@/lib/commission'
 import { figuresFor } from '@/lib/settlement'
+import { roundTripDays } from '@/lib/round-trip'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -22,7 +23,7 @@ const FEED_MAX = 20
 const FEED_FIELDS = [
   'riderId', 'riderName', 'bookingFor', 'passengerName', 'pickupAddress', 'dropAddress', 'pickupLat', 'pickupLng', 'dropLat', 'dropLng',
   'fare', 'tip', 'totalFare', 'autoToll', 'distance', 'duration', 'vehicleType', 'paymentMode',
-  'createdAt', 'stops', 'service', 'tripType', 'cityFrom', 'cityTo', 'departureAt', 'returnAt', 'scheduledAt',
+  'createdAt', 'stops', 'service', 'tripType', 'cityFrom', 'cityTo', 'departureAt', 'returnAt', 'scheduledAt', 'rtDays', 'rtMinKm',
   'numPassengers', 'packageHours', 'packageKm', 'hireTotalHours', 'transmission', 'hireStartAt', 'hireEndAt',
   'senderName', 'receiverName', 'itemType', 'weightKg', 'packageSize', 'isFragile', 'codAmount', 'parcelPhotos',
   'offeredTo', 'offerExpiresAt', 'rejectedBy', 'zoneId', 'preferFemaleDriver', 'preferences', 'status',
@@ -33,13 +34,16 @@ const FEED_FIELDS = [
 // Also returns rider's profile photo so the driver app can show their face on incoming request.
 export async function GET(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // A signed-in driver whose session is still the live one (a sign-in on
+    // another phone ends this one: SESSION_REVOKED).
+    const auth = await requireActiveDriver(req)
+    if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
+    const payload = auth.payload as any
 
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
     const driver: any = await Driver.findById(payload.id)
-      .select('status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices')
+      .select('status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices driverOnly')
       .lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
 
@@ -87,11 +91,17 @@ export async function GET(req: NextRequest) {
     // A single-choice driver (activeService, app 1.5.3+) is shown only that
     // service; without it, taxi plus every opted-in service (older apps).
     const one = (k: string) => activeServiceAllows(driver, k)
-    if (driver.allowTaxi !== false && one('taxi')) branches.push({ ...baseFilter, ...zoneOr, service: { $nin: ['outstation', 'rental', 'hire_driver', 'delivery'] } })
+    if (driver.allowTaxi !== false && driver.acceptsTaxi !== false && one('taxi')) branches.push({ ...baseFilter, ...zoneOr, service: { $nin: ['outstation', 'rental', 'hire_driver', 'delivery'] } })
     if (driver.acceptsOutstation && driver.allowOutstation !== false && one('outstation')) branches.push({ ...baseFilter, ...zoneOr, service: 'outstation' })
     if (driver.acceptsRental && driver.allowRental !== false && one('rental')) branches.push({ ...baseFilter, ...zoneOr, service: 'rental' })
     if (driver.acceptsHireDriver && driver.allowHireDriver !== false && one('hire_driver')) branches.push({ ...baseFilter, ...zoneOr, service: 'hire_driver' })
     if (driver.acceptsDelivery && driver.allowDelivery !== false && one('delivery')) branches.push({ ...baseFilter, ...zoneOr, service: 'delivery' })
+    // A driver-only account (no vehicle of their own) sees every hire-a-driver
+    // request, whatever the rider's car, and nothing else.
+    if (driver.driverOnly) {
+      branches.length = 0
+      if (driver.allowHireDriver !== false) branches.push({ ...zoneOr, service: 'hire_driver' })
+    }
     if (branches.length === 0) return withCors({ rides: [] })
 
     // Fresh instant rides (created in the last 15 min), or scheduled ones whose
@@ -202,6 +212,8 @@ export async function GET(req: NextRequest) {
         fare: r.fare,
         tip: r.tip,
         totalFare: r.totalFare,
+        // Toll per km (lib/toll): inside the estimate below, shown apart.
+        autoToll: Math.max(0, Math.round(Number(r.autoToll) || 0)),
         distance: r.distance,
         duration: r.duration,          // trip time pickup→drop (NOT arrival ETA)
         pickupEtaMin: pickupEta.get(String(r._id)) ?? null,  // this driver → pickup
@@ -224,6 +236,9 @@ export async function GET(req: NextRequest) {
         departureAt: r.departureAt,
         scheduledAt: r.scheduledAt,
         returnAt: r.returnAt,
+        // Round trip: days (as priced, else from the dates) and minimum km.
+        rtDays: r.tripType === 'round_trip' ? (Number(r.rtDays) > 0 ? r.rtDays : roundTripDays(r.departureAt, r.returnAt)) : null,
+        rtMinKm: r.tripType === 'round_trip' && Number(r.rtMinKm) > 0 ? r.rtMinKm : null,
         numPassengers: r.numPassengers,
         // Rental extras
         packageHours: r.packageHours,

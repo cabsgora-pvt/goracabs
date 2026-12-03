@@ -27,6 +27,7 @@ import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 import { hireRates } from '@/lib/ride-extras'
 import { packageSizeLabel } from '@/lib/parcel-size-label'
+import { roundTripDays } from '@/lib/round-trip'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -407,6 +408,12 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
           else console.warn('[book] taxi stops not in quote (old app)', { stops: want })
         }
       }
+      // Outstation round trip priced on the rider's dates (lib/round-trip):
+      // the booked dates must give the same days.
+      if (check.ok && service === 'outstation' && check.x.dd != null && check.x.dd !== '') {
+        const days = roundTripDays(b.departureAt, b.returnAt)
+        if (String(days ?? '') !== String(check.x.dd)) check = { ok: false, reason: 'Quote dates mismatch' }
+      }
       if (check.ok) {
         computedFare = check.fare        // authoritative: exactly what was quoted
         signed = check.x
@@ -522,6 +529,13 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       cityTo: b.cityTo,
       departureAt: clientTime(b.departureAt),
       returnAt: clientTime(b.returnAt),
+      // Round trip: the days and the minimum km it was priced for (signed).
+      ...(service === 'outstation' && String(b.tripType || '') === 'round_trip' && signed
+        ? {
+            ...(Number(signed.days) > 0 ? { rtDays: Math.round(Number(signed.days)) } : {}),
+            ...(Number(signed.mk) > 0 ? { rtMinKm: Math.round(Number(signed.mk)) } : {}),
+          }
+        : {}),
       numPassengers: b.numPassengers || 1,
       multiStops: Array.isArray(b.multiStops) ? b.multiStops : [],
       // From the signed quote's breakdown only, never the body.

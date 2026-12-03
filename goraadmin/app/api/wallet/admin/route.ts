@@ -5,7 +5,6 @@ import { requireAdmin } from '@/lib/auth'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
 import WalletTransaction from '@/models/WalletTransaction'
-import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdminBody } from '@/lib/admin-audit'
 
 // GET /api/wallet/admin?userId=  → { balance, transactions } (admin user-detail page)
@@ -30,8 +29,9 @@ export async function GET(req: NextRequest) {
 // change is one atomic $inc — a debit only applies while the balance covers it.
 export async function POST(req: NextRequest) {
   try {
+    // A signed-in admin may adjust a wallet without typing the password again
+    // (owner's decision, round 6); every adjust is still in the audit log.
     const denied = await guardAdmin(req); if (denied) return denied
-    const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     await auditAdminBody(req, requireAdmin(req), 'rider.wallet.adjust', undefined)
     const admin: any = requireAdmin(req)
     const adminEmail = String(admin?.email || admin?.id || 'unknown')

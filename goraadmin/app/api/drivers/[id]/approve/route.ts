@@ -15,7 +15,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await connectDB()
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     // Only a submitted, complete, pending/rejected registration (lib/driver-approval).
-    const current: any = await Driver.findById(params.id).select('status registrationStep documents selectedVehicleTypeName vehicleType name').lean()
+    const current: any = await Driver.findById(params.id).select('status registrationStep documents selectedVehicleTypeName vehicleType name driverOnly').lean()
     const chk = await approvalBlocker(current)
     if (!chk.ok) return NextResponse.json({ error: chk.error, code: chk.code, missing: chk.missing }, { status: chk.status })
     const driver: any = await approveDriverAtomic(params.id, { rejectionReason: '' })

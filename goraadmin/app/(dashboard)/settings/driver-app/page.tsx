@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { DocumentTypesManager } from '@/components/document-types-manager'
 import { AppVersionEditor } from '@/components/app-version-editor'
 import { AppSupportEditor } from '@/components/app-support-editor'
+import { DriverPlanModes } from '@/components/driver-plan-modes'
 
 const TABS = ['Captain Pass Plans', 'Registration Documents', 'Ringtones', 'Referral', 'Wallet Rules', 'Dispatch', 'Support', 'App Version'] as const
 const SERVICES = ['taxi', 'rental', 'outstation', 'delivery', 'hire_driver']
@@ -133,6 +134,7 @@ export default function DriverAppSettings() {
         <div className={`flex-1 ${tab === 'Registration Documents' ? 'min-w-0' : 'max-w-3xl'}`}>
           {tab === 'Captain Pass Plans' && (
             <div className="space-y-3">
+              <DriverPlanModes />
               {plans.map((p, i) => editIdx === i ? (
                 /* ── Edit form ── */
                 <div key={p._id || i} className="bg-white border-2 border-[#405189] rounded-xl p-4 space-y-2">

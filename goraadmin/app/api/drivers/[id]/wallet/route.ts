@@ -6,7 +6,6 @@ import Driver from '@/models/Driver'
 import Transaction from '@/models/Transaction'
 import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdmin } from '@/lib/auth'
-import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdminBody } from '@/lib/admin-audit'
 
 // POST /api/drivers/[id]/wallet  body: { amount, type: 'credit'|'debit', note }
@@ -17,8 +16,9 @@ import { auditAdminBody } from '@/lib/admin-audit'
 // (admins use it to book dues), as before.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
+    // A signed-in admin may adjust a wallet without typing the password again
+    // (owner's decision, round 6); every adjust is still in the audit log.
     const denied = await guardAdmin(req); if (denied) return denied
-    const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     await auditAdminBody(req, requireAdmin(req), 'driver.wallet.adjust', String(params.id))
     const admin: any = requireAdmin(req)
     const adminEmail = String(admin?.email || admin?.id || 'unknown')

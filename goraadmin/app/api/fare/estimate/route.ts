@@ -5,7 +5,8 @@ import Zone from '@/models/Zone'
 import Driver from '@/models/Driver'
 import VehicleType from '@/models/VehicleType'
 import { pointInPolygon, distanceKm } from '@/lib/geo'
-import { etaByVehicleType, getEtaFactor, displayRoadKm } from '@/lib/eta'
+import { etaByVehicleType, getEtaFactor, displayRoadKm, DRIVER_ONLY_ETA } from '@/lib/eta'
+import { serviceOptInFilter } from '@/lib/dispatch'
 import { tierView } from '@/lib/vehicle-tiers'
 import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
@@ -15,6 +16,7 @@ import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 import { hireRates } from '@/lib/ride-extras'
 import { tollFor, tollRateOf } from '@/lib/toll'
+import { roundTripDays, chargeableRoundTripKm } from '@/lib/round-trip'
 
 // Category / tier / admin tagline per vehicle, for the rider's vehicle list.
 function tierBits(vt: any) {
@@ -52,7 +54,7 @@ export async function POST(req: NextRequest) {
     if (!rateLimit(req, 'fare-estimate', 20, 60_000)) {
       return withCors({ error: 'Too many requests, please slow down' }, 429)
     }
-    const { pickupLat, pickupLng, dropLat, dropLng, service = 'taxi', tripType = 'one_way', totalHours = 0, weightKg = 0, stops = [] } = await req.json()
+    const { pickupLat, pickupLng, dropLat, dropLng, service = 'taxi', tripType = 'one_way', totalHours = 0, weightKg = 0, stops = [], departureAt, returnAt } = await req.json()
     if (pickupLat == null || pickupLng == null) return withCors({ error: 'pickup required' }, 400)
 
     await connectDB()
@@ -94,7 +96,10 @@ export async function POST(req: NextRequest) {
         const returnCharge = isHireRT ? 0 : (p.hireReturnCharge || 0)
         let fare = base + hourCharge + returnCharge
         fare = Math.max(p.minFare || 0, Math.round(fare))
-        const eta = nearH.get(p.vehicleTypeName)
+        // Driver-only captains (Hire a Driver, no vehicle of their own: they
+        // drive the rider's car) have their own bucket — they count for every
+        // car type here, as dispatch offers them every hire ride.
+        const eta = mergeEta(nearH.get(p.vehicleTypeName), nearH.get(DRIVER_ONLY_ETA))
         const vt = vtMapH.get(p.vehicleTypeName)
         return {
           vehicleTypeId: p.vehicleTypeId, name: p.vehicleTypeName,
@@ -186,6 +191,8 @@ export async function POST(req: NextRequest) {
 
       const isRT = tripType === 'round_trip'
       const totalHrs = +(totalMin / 60).toFixed(1)
+      // A round trip's days from the rider's dates (lib/round-trip), when sent.
+      const datedDays = isRT ? roundTripDays(departureAt, returnAt) : null
 
       const vehicles = vts.map(v => {
         const p = pricingByName.get(v.name)
@@ -205,10 +212,15 @@ export async function POST(req: NextRequest) {
         const extraKmRate     = p?.extraKmRate     ?? 0
         const driverAllowance = p?.driverAllowance ?? 0
         const gstPercent      = p?.gstPercent      ?? 0
-        // Estimate days: round trip spanning >10h of driving → 2 days, else 1
-        const days = isRT ? Math.max(1, Math.ceil((oneWayMin / 60) / 8)) : 1
+        // Days: from the rider's dates when sent; else estimated (a round trip
+        // of more than 8 h driving each way → 2 days, …), one-way 1.
+        const days = isRT ? (datedDays ?? Math.max(1, Math.ceil((oneWayMin / 60) / 8))) : 1
+        // Round trip minimum km per day (like Rapido): charged for at least
+        // days × rtMinKmPerDay km.
+        const rtMinKmPerDay = isRT ? Math.max(0, Math.round(Number(p?.rtMinKmPerDay) || 0)) : 0
+        const chargeKm = rtMinKmPerDay > 0 ? chargeableRoundTripKm(totalKm, days, rtMinKmPerDay) : totalKm
 
-        const kmCharge = Math.round(totalKm * perKm)
+        const kmCharge = Math.round(chargeKm * perKm)
         const hourCharge = Math.round(totalHrs * perHour)
         let subtotal = base + kmCharge + hourCharge
         let extras = 0
@@ -216,6 +228,11 @@ export async function POST(req: NextRequest) {
         const breakdown: any = {
           totalKm, totalHrs, base, perKm, perHour, kmCharge, hourCharge, tripType,
           kmLimit: kmLimitPerDay * days, extraKmRate, days,
+        }
+        if (rtMinKmPerDay > 0) {
+          breakdown.minKmPerDay = rtMinKmPerDay
+          breakdown.chargeableKm = chargeKm
+          breakdown.minKmApplied = chargeKm > totalKm
         }
         if (!isRT && emptyReturnPercent > 0) {
           const er = Math.round((subtotal * emptyReturnPercent) / 100)
@@ -254,6 +271,8 @@ export async function POST(req: NextRequest) {
             cell: quoteCell(pickupLat, pickupLng, dropLat, dropLng),
             x: {
               tripType: isRT ? 'round_trip' : 'one_way', stops: stopsKey(stopPts), days,
+              ...(datedDays != null ? { dd: datedDays } : {}),
+              ...(rtMinKmPerDay > 0 ? { ck: chargeKm, mk: rtMinKmPerDay * days } : {}),
               nh: breakdown.nightHalt || 0, er: breakdown.emptyReturn || 0,
               ...(toll > 0 ? { toll } : {}),
             },
@@ -347,7 +366,9 @@ export async function POST(req: NextRequest) {
     const nearestByType = await etaByVehicleType(
       Driver,
       { lat: pickupLat, lng: pickupLng },
-      { zoneId: String(zone._id) },
+      // Taxi: only drivers who take taxi rides (Ride preferences — a driver
+      // may turn Taxi off and keep other services), as dispatch offers them.
+      { zoneId: String(zone._id), ...(service === 'taxi' ? serviceOptInFilter('taxi') : {}) },
     )
 
     // Vehicle images by type name (for delivery/taxi vehicle cards)
@@ -415,4 +436,12 @@ export async function POST(req: NextRequest) {
   } catch (e: any) {
     return withCors({ error: e.message || 'Server error' }, 500)
   }
+}
+
+/** Two ETA buckets as one: the nearer driver, both counts. */
+function mergeEta(a?: { km: number; min: number; available: number }, b?: { km: number; min: number; available: number }) {
+  if (!a) return b
+  if (!b) return a
+  const near = a.min <= b.min ? a : b
+  return { km: near.km, min: near.min, available: (a.available || 0) + (b.available || 0) }
 }

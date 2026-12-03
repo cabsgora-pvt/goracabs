@@ -219,6 +219,19 @@ function VehiclesCard({ driverId, vehicles, onChanged, onToast }: {
                 <p className="text-xs text-gray-500 truncate">
                   {v.vehicleTypeName || '—'} · {v.model || 'model —'} · {v.year ? `${v.year} model` : 'year —'} · added {fmtDate(v.addedAt)}
                 </p>
+                {Array.isArray(v.documents) && v.documents.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-1.5" data-vehicle-docs>
+                    {v.documents.map((doc: any) => (
+                      <span key={doc.type} className="inline-flex items-center gap-1 text-[11px] bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5">
+                        <span className="font-semibold text-gray-700">{doc.name || doc.type}</span>
+                        {doc.number && <span className="font-mono text-gray-500">{doc.number}</span>}
+                        {doc.frontUrl && <a href={doc.frontUrl} target="_blank" rel="noreferrer" className="text-[#405189] underline">{doc.backUrl ? 'front' : 'view'}</a>}
+                        {doc.backUrl && <a href={doc.backUrl} target="_blank" rel="noreferrer" className="text-[#405189] underline">back</a>}
+                        {doc.expiry && <span className="text-gray-400">exp {fmtDate(doc.expiry)}</span>}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               <button type="button" onClick={() => setConfirm(v)} disabled={vehicles.length <= 1}
                 title={vehicles.length <= 1 ? 'The last vehicle cannot be deleted' : 'Delete vehicle'}
@@ -594,10 +607,17 @@ export default function DriverDetailPage() {
               )}
               <div className="flex items-center gap-3 text-sm">
                 <Car className="w-4 h-4 text-gray-400" />
+                {driver.driverOnly ? (
+                  <div data-driver-only>
+                    <p className="text-gray-700 font-semibold">Hire a Driver only</p>
+                    <p className="text-gray-500 text-xs">No vehicle of their own: drives the customer&apos;s car</p>
+                  </div>
+                ) : (
                 <div>
                   <p className="text-gray-700 font-mono">{driver.vehicleRegistrationNumber || driver.vehicleNumber || '—'}</p>
                   <p className="text-gray-500 text-xs">{driver.selectedVehicleTypeName || driver.vehicleType || '—'} • {driver.vehicleModel || '—'} • {driver.vehicleYear ? `${driver.vehicleYear} model` : 'year —'}</p>
                 </div>
+                )}
               </div>
               <div className="flex items-center gap-3 text-sm">
                 <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
@@ -674,10 +694,20 @@ export default function DriverDetailPage() {
                 onChanged={(h: any) => setDriver((d: any) => ({ ...d, accountHold: h, ...(h && !h.active ? { faceVerificationRequired: false } : {}) }))} />
               <ZoneCard driver={driver} onToast={setToast} onSaved={(d: any) => setDriver((old: any) => ({ ...old, ...d }))} />
             </div>
-            <VehicleCheckCard driver={driver} check={vehicleCheck} types={vehicleTypes} onToast={setToast}
-              onSaved={(d: any) => setDriver((old: any) => ({ ...old, ...d }))} />
-            <VehiclesCard driverId={String(id)} vehicles={vehicles} onToast={setToast}
-              onChanged={(r) => { setVehicles(r.vehicles); fetchDriver() /* the active vehicle may have changed */ }} />
+            {driver.driverOnly && vehicles.length === 0 ? (
+              // A Hire-a-Driver account has no vehicle to check or list.
+              <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4" data-driver-only-card>
+                <p className="text-sm font-semibold text-gray-800 flex items-center gap-2 mb-1"><Car className="w-4 h-4" /> Hire a Driver account</p>
+                <p className="text-sm text-gray-500">No vehicle of their own: they drive the customer&apos;s car. They get Hire a Driver requests only, for any car type, and are not asked for vehicle documents.</p>
+              </div>
+            ) : (
+              <>
+                <VehicleCheckCard driver={driver} check={vehicleCheck} types={vehicleTypes} onToast={setToast}
+                  onSaved={(d: any) => setDriver((old: any) => ({ ...old, ...d }))} />
+                <VehiclesCard driverId={String(id)} vehicles={vehicles} onToast={setToast}
+                  onChanged={(r) => { setVehicles(r.vehicles); fetchDriver() /* the active vehicle may have changed */ }} />
+              </>
+            )}
             {(driver.ridePreferences || []).length > 0 && (
               <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
                 <p className="text-sm font-semibold text-gray-800 mb-2">Ride preferences offered</p>

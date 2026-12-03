@@ -6,6 +6,7 @@ import SubscriptionPlan from '@/models/SubscriptionPlan'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { createRazorpayOrder } from '@/lib/razorpay'
+import { planRules } from '@/lib/driver-gates'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest) {
       return withCors({ error: 'Unauthorized' }, 401)
     }
 
+    if (!(await planRules()).captainPass) return withCors({ error: 'Captain Pass is not available right now.', code: 'PASS_OFF' }, 409)
     const { planId } = await req.json()
     if (!planId || !mongoose.isValidObjectId(String(planId))) return withCors({ error: 'planId required' }, 400)
     console.log(`[SubOrder] driver=${payload.id} planId=${planId}`)

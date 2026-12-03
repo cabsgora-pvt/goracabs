@@ -78,7 +78,11 @@ export function subscriptionCoversRide(driver: any, ride: any, now = Date.now())
 
 /** The commission % this driver pays on this ride. */
 export async function commissionPercentFor(driver: any, ride: any): Promise<number> {
-  if (subscriptionCoversRide(driver, ride)) return Math.max(0, Number(driver.subscriptionCommissionPercent) || 0)
+  // A pass counts only while the admin's Captain Pass mode is ON
+  // (lib/driver-gates); paused, its holders pay the normal commission.
+  if (subscriptionCoversRide(driver, ride) && (await planRulesLazy()).captainPass) {
+    return Math.max(0, Number(driver.subscriptionCommissionPercent) || 0)
+  }
   if (ride.commissionPercent != null) return ride.commissionPercent
   const zone: any = ride.zoneId ? await Zone.findById(ride.zoneId).select('pricing').lean() : null
   const p = zone?.pricing?.find((x: any) => x.vehicleTypeName === ride.vehicleType && x.service === ride.service)
@@ -112,4 +116,14 @@ export async function franchiseShareFor(zoneId: any, base: number): Promise<Fran
   const percent = Math.min(100, Math.max(0, Number(admin.revenueSharePercent) || 0))
   const amount = Math.round(base * percent) / 100
   return { zoneAdminId: admin._id, zoneId: zid, percent, base, amount, at }
+}
+
+// driver-gates imports this module, so it is loaded lazily here (no cycle).
+async function planRulesLazy(): Promise<{ captainPass: boolean; commission: boolean }> {
+  try {
+    const m = await import('./driver-gates')
+    return await m.planRules()
+  } catch {
+    return { captainPass: true, commission: true }
+  }
 }

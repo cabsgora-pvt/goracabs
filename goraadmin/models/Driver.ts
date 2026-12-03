@@ -31,6 +31,9 @@ const DriverVehicleSchema = new Schema({
   // it is shared with (driver ids, max 3); on a co-driver's copy, the owner.
   sharedWith: { type: [String], default: undefined },
   sharedFrom: { type: String, default: null },
+  // The vehicle's documents, given when it was added in the app
+  // (lib/vehicle-docs): [{ type, name, frontUrl, backUrl?, number?, expiry? }].
+  documents: { type: Schema.Types.Mixed, default: undefined },
 })
 const DriverSchema = new Schema({
   name: String,
@@ -104,8 +107,16 @@ const DriverSchema = new Schema({
   acceptsRental: { type: Boolean, default: false },
   // Driver opts in to receive hire-a-driver requests (drive customer's own car)
   acceptsHireDriver: { type: Boolean, default: false },
+  // A "Hire a Driver" account: the driver has no vehicle of their own and
+  // drives the customer's car. Takes hire_driver rides only (any vehicle
+  // type); asked no vehicle documents (register/vehicle {driverOnly:true}).
+  driverOnly: { type: Boolean, default: false },
   // Driver opts in to receive parcel/delivery requests
   acceptsDelivery: { type: Boolean, default: false },
+  // Taxi is on unless the driver turned it off (driver app 1.6.5: several
+  // services, at least one). false = no taxi rides; absent / true = taxi on
+  // (when the admin allows it), as for every older account.
+  acceptsTaxi: { type: Boolean, default: undefined },
   // The ONE service the driver takes right now (driver app 1.5.3+, Trip
   // preferences is single-choice): only rides of this service are offered
   // and accepted (lib/dispatch serviceOptInFilter / driverEligibleFor, the
@@ -148,6 +159,10 @@ const DriverSchema = new Schema({
   // The driver's UPI ID (name@bank) for the cash-ride "Scan to pay" QR. Set
   // by the driver (PUT /api/auth/driver/banks {upiId}); '' until then.
   upiId: { type: String, default: '' },
+  // A UPI QR image the driver can be paid out to instead of a bank account
+  // (their own private upload; PUT /api/auth/driver/banks {upiQrUrl}).
+  upiQrUrl: { type: String, default: '' },
+  upiQrChangedAt: Date,
   // Sequential serial for the Gora Captain ID card (assigned lazily)
   serialNo: { type: Number },
   // ── Subscription (Rapido-style pass; overrides ride commission while active) ──
