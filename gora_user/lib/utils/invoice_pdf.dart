@@ -180,7 +180,6 @@ class InvoicePdf {
       pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         pw.Expanded(child: section('Billed to', [
           kv('Name', inv.riderName.isEmpty ? '—' : inv.riderName, style: _bold),
-          if (inv.riderPhone.isNotEmpty) kv('Phone', inv.riderPhone),
           kv('Payment', inv.paymentLine),
           if (inv.statusLine.isNotEmpty) kv('Status', inv.statusLine),
         ])),

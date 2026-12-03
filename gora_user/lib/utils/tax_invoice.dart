@@ -9,10 +9,11 @@
 library;
 
 /// The company the invoice is issued by: GET /app-config → config.company
-/// (`{name, gstin, address, sac, gstPercent}`, from the admin's Settings →
-/// General). Each missing field falls back to what the invoice has always
-/// printed; with no server answer at all the rate is unknown, so no GST split
-/// is printed ("Fare inclusive of all applicable taxes").
+/// (`{name (or legalName), gstin, address, sac, gstPercent}`, from the admin's
+/// Settings → General). Each missing field falls back to what the invoice has
+/// always printed — except the GSTIN: none set, none printed, never a made-up
+/// one. With no server answer at all the rate is unknown, so no GST split is
+/// printed ("Fare inclusive of all applicable taxes").
 class InvoiceCompany {
   final String name;
   final String gstin;
@@ -42,7 +43,9 @@ class InvoiceCompany {
     if (company is! Map) return fallback;
     final r = company['gstPercent'];
     final rate = r is num && r.isFinite && r >= 0 && r <= 28 ? r : 0;
-    final name = _s(company['name']), address = _s(company['address']), sac = _s(company['sac']);
+    final legal = _s(company['name']);
+    final name = legal.isNotEmpty ? legal : _s(company['legalName']);
+    final address = _s(company['address']), sac = _s(company['sac']);
     return InvoiceCompany(
       name: name.isEmpty ? fallbackName : name,
       gstin: _s(company['gstin']).toUpperCase(),
@@ -158,7 +161,8 @@ String inrAmount(int paise) {
   return '${neg ? '-' : ''}$grouped.$frac';
 }
 
-/// Everything printed on one ride's tax invoice.
+/// Everything printed on one ride's tax invoice. Deliberately no phone
+/// numbers — neither the rider's nor the driver's.
 class TaxInvoice {
   final InvoiceCompany company;
   final String invoiceNo;
@@ -166,7 +170,6 @@ class TaxInvoice {
   final DateTime? invoiceDate;
   final String rideId;
   final String riderName;
-  final String riderPhone;
   final String driverName;
   final String vehicleNumber;
   final String vehicleModel;
@@ -199,7 +202,6 @@ class TaxInvoice {
     required this.invoiceDate,
     required this.rideId,
     required this.riderName,
-    required this.riderPhone,
     required this.driverName,
     required this.vehicleNumber,
     required this.vehicleModel,

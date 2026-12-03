@@ -446,6 +446,7 @@ const Map<String, String> hiRide = {
   'Tolls and state taxi extra pay': 'टोल और स्टेट टैक्स अलग से देना होगा',
   'Parking charges extra': 'पार्किंग शुल्क अलग से',
   'Minimum {km} km running per day': 'हर दिन कम से कम {km} किमी चलना',
+  'Charged for {km} km: minimum {m} km/day × {d} day(s)': '{km} किमी का किराया: कम से कम {m} किमी/दिन × {d} दिन',
   'Customer - pay the driver directly': 'ग्राहक - ड्राइवर को सीधे भुगतान करें',
   'Round Trip': 'आने-जाने की यात्रा',
   'One Way': 'एक तरफ़ की यात्रा',

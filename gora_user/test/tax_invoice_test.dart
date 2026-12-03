@@ -9,12 +9,15 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:customer_app/l10n/l10n.dart';
 import 'package:customer_app/providers/theme_provider.dart';
 import 'package:customer_app/providers/user_provider.dart';
 import 'package:customer_app/screens/invoice_screen.dart';
 import 'package:customer_app/theme/app_theme.dart';
 import 'package:customer_app/utils/invoice_pdf.dart';
 import 'package:customer_app/utils/tax_invoice.dart';
+
+import 'pdf_text.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tax invoice PDF: company + GSTIN from the server (old text as fallback), a
@@ -25,12 +28,12 @@ import 'package:customer_app/utils/tax_invoice.dart';
 
 ByteData _font(String name) => ByteData.sublistView(File('assets/fonts/$name').readAsBytesSync());
 
-Widget _app(Widget child) => MultiProvider(
+Widget _app(Widget child, {ThemeData? theme}) => MultiProvider(
   providers: [
     ChangeNotifierProvider(create: (_) => UserProvider()),
     ChangeNotifierProvider(create: (_) => ThemeProvider()),
   ],
-  child: MaterialApp(theme: AppTheme.lightTheme, home: child),
+  child: MaterialApp(theme: theme ?? AppTheme.lightTheme, home: child),
 );
 
 TaxInvoice _sample({InvoiceCompany? company, int total = 172, List<InvoiceLine>? lines}) => TaxInvoice(
@@ -40,7 +43,6 @@ TaxInvoice _sample({InvoiceCompany? company, int total = 172, List<InvoiceLine>?
   invoiceDate: DateTime.parse('2026-10-14T13:02:00Z'),
   rideId: '66f0c0ffee0000000000abcd',
   riderName: 'Priya Bhandari',
-  riderPhone: '9876500000',
   driverName: 'Ramesh Choudhary',
   vehicleNumber: 'RJ19 TA 4521',
   vehicleModel: 'Maruti Dzire',
@@ -124,6 +126,14 @@ void main() {
       expect(InvoiceCompany.fromConfig({'gstPercent': 40}).gstPercent, 0);
       expect(InvoiceCompany.fromConfig({'gstPercent': '5'}).gstPercent, 0);
     });
+
+    test('legalName is read when name is missing; no GSTIN set → none, never a made-up one', () {
+      final co = InvoiceCompany.fromConfig({'legalName': 'Gora Cabs & Travels Pvt Ltd', 'gstin': ' ', 'gstPercent': 5});
+      expect(co.name, 'Gora Cabs & Travels Pvt Ltd');
+      expect(co.gstin, isEmpty);
+      expect(InvoiceCompany.fromConfig(null).gstin, isEmpty);
+      expect(InvoiceCompany.fromConfig({'name': 'A', 'legalName': 'B'}).name, 'A', reason: 'name wins, as before');
+    });
   });
 
   test('money in Indian grouping', () {
@@ -170,6 +180,31 @@ void main() {
       expect(latin1.decode(file.readAsBytesSync().sublist(0, 5)), '%PDF-');
       expect(shared, [(file.path, 'Gora Cabs tax invoice GC-20261014-00ABCD')]);
     });
+
+    // Item 3: no phone number of the rider or the driver anywhere on the
+    // invoice, and the company's GSTIN when the admin has set one. Read back
+    // from the PDF itself (its text through the fonts' ToUnicode maps).
+    Future<String> textOf(TaxInvoice inv) async =>
+        pdfText(await InvoicePdf.build(inv, regular: _font('Roboto-Regular.ttf'), bold: _font('Roboto-Bold.ttf')));
+
+    test('the PDF text: legal name, address and GSTIN; no phone number, no "Phone" row', () async {
+      final t = await textOf(_sample());
+      expect(t, contains('TAX INVOICE'), reason: 'the extractor reads the PDF');
+      expect(t, contains('Priya Bhandari'));
+      expect(t, contains('Gora Cabs & Travels Pvt Ltd'));
+      expect(t, contains('Airforce Area, Jodhpur 342011'));
+      expect(t, contains('GSTIN: 08ABCDE1234F1Z5'));
+      expect(indianMobileRe.hasMatch(t), isFalse, reason: t);
+      expect(t, isNot(contains('9876500000')));
+      expect(RegExp(r'\b(Phone|Mobile|Contact)\b', caseSensitive: false).hasMatch(t), isFalse, reason: t);
+    });
+
+    test('no GSTIN set → no GSTIN line at all (and still no phone)', () async {
+      final t = await textOf(_sample(company: InvoiceCompany.fromConfig({'name': 'QA Legal Pvt Ltd', 'address': 'QA Road', 'gstPercent': 5})));
+      expect(t, contains('QA Legal Pvt Ltd'));
+      expect(t, isNot(contains('GSTIN')));
+      expect(indianMobileRe.hasMatch(t), isFalse, reason: t);
+    });
   });
 
   group('invoice screen → PDF', () {
@@ -187,11 +222,13 @@ void main() {
       'startedAt': '2026-10-14T12:40:00.000Z',
       'completedAt': '2026-10-14T13:02:00.000Z',
       'rider': {'id': 'u1', 'name': 'Priya Bhandari', 'phone': '9876500000'},
-      'driver': {'name': 'Ramesh Choudhary', 'vehicleModel': 'Maruti Dzire', 'vehicleNumber': 'RJ19 TA 4521'},
+      'riderPhone': '9876500000',
+      'driverPhone': '+91 98123 45678',
+      'driver': {'name': 'Ramesh Choudhary', 'vehicleModel': 'Maruti Dzire', 'vehicleNumber': 'RJ19 TA 4521', 'phone': '9812345678'},
     };
 
-    Future<List<TaxInvoice>> open(WidgetTester tester, {Map<String, dynamic>? company}) async {
-      tester.view.physicalSize = const Size(390, 900);
+    Future<List<TaxInvoice>> open(WidgetTester tester, {Map<String, dynamic>? company, Size size = const Size(390, 900), ThemeData? theme}) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -200,7 +237,7 @@ void main() {
       addTearDown(() => InvoicePdf.download = old);
       InvoicePdf.download = (inv) async => made.add(inv);
       await http.runWithClient(() async {
-        await tester.pumpWidget(_app(const InvoiceScreen(ride: {'id': '66f0c0ffee0000000000abcd', 'service': 'taxi', 'total': 172})));
+        await tester.pumpWidget(_app(const InvoiceScreen(ride: {'id': '66f0c0ffee0000000000abcd', 'service': 'taxi', 'total': 172}), theme: theme));
         for (var i = 0; i < 5; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -233,7 +270,6 @@ void main() {
       expect(inv.company.name, 'QA Legal Pvt Ltd');
       expect(inv.company.gstin, '08ABCDE1234F1Z5');
       expect(inv.riderName, 'Priya Bhandari');
-      expect(inv.riderPhone, '9876500000');
       expect((inv.driverName, inv.vehicleNumber, inv.vehicleType), ('Ramesh Choudhary', 'RJ19 TA 4521', 'Prime Sedan'));
       expect(inv.stops, ['Sardarpura']);
       expect(inv.durationMin, 22, reason: 'started 12:40, done 13:02');
@@ -263,6 +299,48 @@ void main() {
       expect(made.single.company.name, InvoiceCompany.fallbackName);
       expect(made.single.gst.hasBreakdown, isFalse);
       expect(find.textContaining(InvoiceCompany.fallbackAddress), findsOneWidget);
+      expect(find.textContaining('GSTIN'), findsNothing, reason: 'no GSTIN set → none shown');
+    });
+
+    // Every piece of text on the screen, from Text and RichText alike.
+    List<String> screenTexts(WidgetTester tester) => [
+          for (final w in tester.widgetList(find.byWidgetPredicate((w) => w is Text || w is RichText)))
+            if (w is Text) w.data ?? w.textSpan?.toPlainText() ?? '' else (w as RichText).text.toPlainText(),
+        ];
+
+    testWidgets('no phone number of the rider or the driver on the screen or in the PDF it makes', (tester) async {
+      final made = await open(tester, company: {'name': 'QA Legal Pvt Ltd', 'gstin': '08ABCDE1234F1Z5', 'address': 'QA Road', 'gstPercent': 5});
+      final shown = screenTexts(tester).join('\n');
+      expect(shown, contains('Priya Bhandari'.toUpperCase()), reason: 'the rider is named');
+      expect(shown, contains('GSTIN: 08ABCDE1234F1Z5'));
+      for (final p in ['9876500000', '98123', '9812345678']) {
+        expect(shown, isNot(contains(p)));
+      }
+      expect(indianMobileRe.hasMatch(shown), isFalse, reason: shown);
+      // The PDF built from what the screen handed over.
+      final t = await tester.runAsync(() async =>
+          pdfText(await InvoicePdf.build(made.single, regular: _font('Roboto-Regular.ttf'), bold: _font('Roboto-Bold.ttf'))));
+      expect(t, contains('GSTIN: 08ABCDE1234F1Z5'));
+      expect(t, contains('Ramesh Choudhary'));
+      expect(indianMobileRe.hasMatch(t!), isFalse, reason: t);
+    });
+
+    testWidgets('320 px, dark, Hindi: no overflow, GSTIN shown, still no phone', (tester) async {
+      L10n.debugSet('hi');
+      addTearDown(() => L10n.debugSet('en'));
+      await open(tester,
+          company: {'name': 'QA Legal Pvt Ltd', 'gstin': '08ABCDE1234F1Z5', 'address': 'QA Road', 'gstPercent': 5},
+          size: const Size(320, 640), theme: AppTheme.darkTheme);
+      expect(tester.takeException(), isNull);
+      // A long (Hindi) screen at 320 px: down to the footer.
+      // (The list bounces past its end on a drag: let it settle back.)
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.takeException(), isNull);
+      final shown = screenTexts(tester).join('\n');
+      expect(shown, contains('GSTIN: 08ABCDE1234F1Z5'));
+      expect(indianMobileRe.hasMatch(shown), isFalse, reason: shown);
     });
   });
 }

@@ -101,12 +101,6 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
     return fromRider.isNotEmpty ? fromRider : _pick('riderName', 'riderName');
   }
 
-  String get _riderPhone {
-    final r = _f['rider'];
-    final fromRider = r is Map ? _str(r['phone']) : '';
-    return fromRider.isNotEmpty ? fromRider : _pick('riderPhone', 'riderPhone');
-  }
-
   String get _vehicleModel {
     final d = _f['driver'];
     return d is Map ? _str(d['vehicleModel']) : _str(_s['driverVehicleModel']);
@@ -313,7 +307,6 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
       invoiceDate: _doneAt,
       rideId: _rideId,
       riderName: _riderName,
-      riderPhone: _riderPhone,
       driverName: _driverName,
       vehicleNumber: _vehicleNumber,
       vehicleModel: _vehicleModel,

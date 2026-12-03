@@ -617,6 +617,12 @@ class _OutstationScreenState extends State<OutstationScreen>
         'service': 'outstation', 'tripType': roundTrip ? 'round_trip' : 'one_way',
         'weightKg': 0, 'totalHours': 0,
         if (_stops.isNotEmpty) 'stops': [for (final s in _stops) {'lat': s['lat'], 'lng': s['lng']}],
+        // A round trip is priced on its days (minimum km per day): the same
+        // dates are booked, and the server checks they give the same days.
+        if (roundTrip && _departureDateTime != null && _returnDateTime != null) ...{
+          'departureAt': _departureDateTime!.toUtc().toIso8601String(),
+          'returnAt': _returnDateTime!.toUtc().toIso8601String(),
+        },
       };
 
   /// Books the outstation trip and returns the server's answer; [bookAndTrack]
@@ -1225,6 +1231,10 @@ class _OutstationScreenState extends State<OutstationScreen>
     // Toll per km set by the admin: already inside the fare.
     final num toll = (bk['toll'] as num?) ?? 0;
     final num tollPerKm = (bk['tollPerKm'] as num?) ?? 0;
+    // Round trip minimum km per day (set by the admin, like Rapido).
+    final num minKmPerDay = (bk['minKmPerDay'] as num?) ?? 0;
+    final num chargeableKm = (bk['chargeableKm'] as num?) ?? 0;
+    final num days = (bk['days'] as num?) ?? 1;
     showModalBottomSheet(
       context: context, isScrollControlled: true, backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -1236,6 +1246,9 @@ class _OutstationScreenState extends State<OutstationScreen>
           const SizedBox(height: 8),
           _incRow(true, kmLimit > 0 ? '{km} km included in fare'.trf({'km': kmLimit.toStringAsFixed(0)}) : 'Distance-based fare'.tr),
           _incRow(true, 'Base fare + per-km + driving time'.tr),
+          if (minKmPerDay > 0)
+            _incRow(true, 'Charged for {km} km: minimum {m} km/day × {d} day(s)'.trf({
+              'km': chargeableKm.toStringAsFixed(0), 'm': minKmPerDay.toStringAsFixed(0), 'd': days.toStringAsFixed(0)})),
           if (driverAllowance > 0) _incRow(true, 'Driver allowance (₹{n})'.trf({'n': driverAllowance.toStringAsFixed(0)})),
           if (nightHalt > 0) _incRow(true, 'Night halt charge included'.tr),
           if (toll > 0)
@@ -1659,8 +1672,11 @@ TripTerms tripTermsOf(dynamic vehicle) {
   final bk = vehicle['breakdown'];
   final d = bk is Map ? v(bk['days']) : 0;
   final days = d >= 1 ? d : 1;
+  // A round trip's minimum km per day (breakdown.minKmPerDay) is the
+  // "minimum running per day" when the admin set one.
+  final minKm = bk is Map ? v(bk['minKmPerDay']) : 0;
   return TripTerms(
-    kmPerDay: v(vehicle['kmLimitPerDay']) / days,
+    kmPerDay: minKm > 0 ? minKm : v(vehicle['kmLimitPerDay']) / days,
     driverAllowancePerDay: v(vehicle['driverAllowance']) / days,
     nightHaltCharge: v(vehicle['nightHaltCharge']),
     extraKmRate: v(vehicle['extraKmRate']),
