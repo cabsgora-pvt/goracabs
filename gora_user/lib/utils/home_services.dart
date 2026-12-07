@@ -26,7 +26,7 @@ const List<Map<String, dynamic>> kHomeServices = [
   {'key': 'outstation', 'icon': 'assets/images/out-station-bluebg.png', 'tile': 'assets/images/services/outstation.png', 'short': 'Outstation', 'label': 'Outstation'},
   {'key': 'parcel', 'icon': 'assets/images/parcel-bluebg.png', 'tile': 'assets/images/services/parcel.png', 'short': 'Parcel', 'label': 'Parcel'},
   {'key': 'hire_driver', 'icon': 'assets/images/hiredriver-bluebg.png', 'tile': 'assets/images/services/hire_driver.png', 'short': 'Hire driver', 'label': 'Hire driver'},
-  {'key': 'inquiry', 'icon': 'assets/images/query-bluebg.png', 'tileIcon': Icons.support_agent_rounded, 'short': 'Inquiry', 'label': 'Any inquiry'},
+  {'key': 'inquiry', 'icon': 'assets/images/query-bluebg.png', 'tile': 'assets/images/services/inquiry.png', 'short': 'Inquiry', 'label': 'Any inquiry'},
 ];
 
 /// The admin's tile background (`config.services[].bgColor`, "#RRGGBB"; a

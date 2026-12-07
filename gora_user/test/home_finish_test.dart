@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -290,6 +291,16 @@ void main() {
       ]);
       expect(tiles[0]['bgColor'], const Color(0xFFFFF4CC));
       expect(tiles[1].containsKey('bgColor'), isFalse);
+    });
+
+    test('every built-in tile has its own bundled artwork, Inquiry too (no stock icon)', () {
+      for (final s in kHomeServices) {
+        final tile = s['tile'] as String?;
+        expect(tile, isNotNull, reason: '${s['key']} has no bundled tile art');
+        expect(tile, startsWith('assets/images/services/'), reason: '${s['key']}');
+        expect(File(tile!).existsSync(), isTrue, reason: '$tile is missing');
+        expect(s.containsKey('tileIcon'), isFalse, reason: '${s['key']} still uses a stock icon');
+      }
     });
 
     testWidgets('light theme: every tile the same soft blue; the admin bgColor wins for its tile', (tester) async {
