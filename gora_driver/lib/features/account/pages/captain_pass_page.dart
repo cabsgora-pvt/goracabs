@@ -112,8 +112,9 @@ num passGstAmount(Map<String, dynamic> plan) => (plan['gstAmount'] as num?) ?? 0
 /// built-in ones — each true for how passes work here: GST (only when the
 /// admin set it), no refund (there is none), what happens without a pass
 /// under the admin's modes, the pass's services, its expiry, and renewals
-/// starting after the current pass.
-List<String> captainPassTerms({required num gstPercent, List<String> own = const [], PlanRules rules = PlanRules.both}) {
+/// starting after the current pass. [city]: the driver's city on servers that
+/// bind a pass to the city it is bought in ('' = older server, any city).
+List<String> captainPassTerms({required num gstPercent, List<String> own = const [], PlanRules rules = PlanRules.both, String city = ''}) {
   if (own.isNotEmpty) return own;
   return [
     if (gstPercent > 0) 'GST of {p}% is added to the pass price.'.trf({'p': passMoney(gstPercent)}),
@@ -123,7 +124,11 @@ List<String> captainPassTerms({required num gstPercent, List<String> own = const
         : 'Without an active pass, the normal commission is taken on every ride.'.tr,
     'A pass works only on the services written on it.'.tr,
     'Every pass has an expiry date and stops working after it.'.tr,
-    'A pass bought while another is active starts after the current one ends.'.tr,
+    if (city.isNotEmpty) ...[
+      'A pass works only in the city you buy it in ({city}). Changing city ends it — no refund.'.trf({'city': city}),
+      'A pass bought while another is active in this city starts after the current one ends.'.tr,
+    ] else
+      'A pass bought while another is active starts after the current one ends.'.tr,
   ];
 }
 
@@ -139,6 +144,8 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   // The admin's Captain Pass GST % and own terms (GET … captainPass).
   num _gstPercent = 0;
   List<String> _ownTerms = const [];
+  /// The driver's city now (servers that bind a pass to its city send it).
+  String _zoneName = '';
   StreamSubscription<double>? _walletSub;
 
   @override
@@ -196,6 +203,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         final cp = (r['captainPass'] as Map?) ?? const {};
         _gstPercent = (cp['gstPercent'] as num?) ?? 0;
         _ownTerms = _strings(cp['terms']);
+        _zoneName = (r['zoneName'] ?? '').toString();
         _rzpEnabled = (cfg['razorpay'] is Map) && (cfg['razorpay']['enabled'] == true);
         _loading = false;
       });
@@ -214,7 +222,16 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   bool get _active => _current['active'] == true;
-  List<String> get _terms => captainPassTerms(gstPercent: _gstPercent, own: _ownTerms, rules: _rules);
+  /// The active pass works in the driver's city now. A pass works only in the
+  /// city it was bought in; older servers do not say, and it worked anywhere.
+  bool get _validHere => _current['validHere'] != false;
+  /// Active here: a new pass is added after it. Active in another city: a new
+  /// pass starts now and that one ends (no refund).
+  bool get _activeHere => _active && _validHere;
+  String get _passCity => (_current['zoneName'] ?? '').toString();
+  String get _cityNote =>
+      'A pass works only in the city you buy it in ({city}). Changing city ends it — no refund.'.trf({'city': _zoneName});
+  List<String> get _terms => captainPassTerms(gstPercent: _gstPercent, own: _ownTerms, rules: _rules, city: _zoneName);
   /// The services the active pass applies to ([] = all).
   List<String> get _passServices => ((_current['services'] as List?) ?? const []).map((e) => '$e').toList();
   DateTime? get _expiresAt => DateTime.tryParse('${_current['expiresAt'] ?? ''}');
@@ -225,7 +242,8 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     final total = passTotal(plan);
     final days = (plan['durationDays'] as num?)?.toInt() ?? 0;
     final canWallet = _wallet >= total;
-    final terms = _terms;
+    // The city rule is the notice right above them: not twice.
+    final terms = _terms.where((t) => t != _cityNote).toList();
     final pay = await showModalBottomSheet<PassPayment>(
       context: context,
       backgroundColor: Cap.surface,
@@ -240,10 +258,24 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             Text('{name} · ₹{price}'.trf({'name': plan['name'] ?? 'Captain Pass'.tr, 'price': price.toStringAsFixed(0)}),
                 style: Cap.title(size: 19)),
             const SizedBox(height: 4),
-            Text(_active
+            Text(_activeHere
                     ? 'Adds {d} days after your current pass ends ({date}).'.trf({'d': days, 'date': _fmtDate(_current['expiresAt'])})
-                    : (days == 1 ? 'Starts now and is valid for 1 day.'.tr : 'Starts now and is valid for {d} days.'.trf({'d': days})),
+                    : _active && _passCity.isNotEmpty
+                        ? (days == 1
+                            ? 'Starts now and is valid for 1 day. Your {city} pass ends now — no refund.'.trf({'city': _passCity})
+                            : 'Starts now and is valid for {d} days. Your {city} pass ends now — no refund.'.trf({'d': days, 'city': _passCity}))
+                        : (days == 1 ? 'Starts now and is valid for 1 day.'.tr : 'Starts now and is valid for {d} days.'.trf({'d': days})),
+                key: const ValueKey('pass_sheet_when'),
                 style: Cap.caption(size: 13)),
+            if (_zoneName.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _notice(
+                key: 'pass_sheet_city',
+                color: AppColors.orange,
+                icon: Icons.location_city_rounded,
+                text: _cityNote,
+              ),
+            ],
             const SizedBox(height: 14),
             _termsBox(terms, key: 'pass_sheet_terms', compact: true),
             const SizedBox(height: 12),
@@ -379,7 +411,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 // The admin's modes: a pass needed to go online (A), or the
                 // driver's pass paused by Gora (C). The plans are right below,
                 // so no buy button here.
-                PlanRulesNotice(rules: _rules, passActive: _active, showBuy: false, padding: const EdgeInsets.only(bottom: 14)),
+                PlanRulesNotice(rules: _rules, passActive: _activeHere, showBuy: false, padding: const EdgeInsets.only(bottom: 14)),
                 _hero(),
                 if (!_rules.passOff) ...[
                   const SizedBox(height: 14),
@@ -388,9 +420,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 const SizedBox(height: 14),
                 _statusCard(),
                 const SizedBox(height: 18),
-                Text(_active ? 'Renew or extend'.tr : 'Choose your pass'.tr, style: Cap.title(size: 17)),
+                Text(_activeHere ? 'Renew or extend'.tr : 'Choose your pass'.tr, style: Cap.title(size: 17)),
                 const SizedBox(height: 4),
-                Text(_active
+                Text(_activeHere
                         ? 'A new pass starts when your current one ends — you never lose days.'.tr
                         : 'Pay once, pay less commission on every ride while it lasts.'.tr,
                     style: Cap.caption(size: 12.5)),
@@ -408,7 +440,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                   Padding(padding: const EdgeInsets.all(20), child: Center(child: Text('No passes available right now'.tr, style: Cap.caption(size: 13))))
                 else
                   ..._plans.map((p) => _planCard(p,
-                      isActivePlan: _active && (_current['planId']?.toString() == p['_id']?.toString() ||
+                      isActivePlan: _activeHere && (_current['planId']?.toString() == p['_id']?.toString() ||
                           _current['planName']?.toString() == p['name']?.toString()))),
                 if (_plans.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -535,6 +567,24 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                   key: const ValueKey('pass_active_services'),
                   style: Cap.body(size: 12.5, weight: FontWeight.w700)),
             ],
+            // A pass works only in the city it was bought in.
+            if (!_validHere)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text('Not valid in your current city. It works only in {city}.'.trf({'city': _passCity.isNotEmpty ? _passCity : 'its own city'.tr}),
+                    key: const ValueKey('pass_not_here'),
+                    style: Cap.body(size: 12.5, weight: FontWeight.w800, color: AppColors.red)),
+              )
+            else if (_passCity.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(children: [
+                  Icon(Icons.location_city_rounded, size: 16, color: Cap.muted),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text('Works only in {city}'.trf({'city': _passCity}),
+                      key: const ValueKey('pass_city'), style: Cap.body(size: 12.5, weight: FontWeight.w700))),
+                ]),
+              ),
             if (soon) ...[
               const SizedBox(height: 10),
               Text('Your pass ends soon. Renew now to keep paying less commission.'.tr,
@@ -549,7 +599,8 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           color: AppColors.red,
           icon: Icons.event_busy_rounded,
           text: 'Your Captain Pass ({name}) ended on {date}. Normal commission applies now — renew to pay less.'
-              .trf({'name': last['planName'] ?? '', 'date': _fmtDate(last['expiresAt'])}),
+              // A pass ended early (city changed): the day it ended.
+              .trf({'name': last['planName'] ?? '', 'date': _fmtDate(last['endedAt'] ?? last['expiresAt'])}),
         );
       case PassState.none:
         return _notice(
@@ -601,7 +652,10 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
 
   Widget _historyRow(Map<String, dynamic> h) {
     final s = h['status']?.toString() ?? '';
+    // Ended because the driver changed city: says so, with the day it ended.
+    final cityEnded = s == 'cancelled' && h['endReason'] == 'city_change';
     final (label, color) = switch (s) {
+      _ when cityEnded => ('City changed'.tr, AppColors.orange),
       'active' => ('Active'.tr, AppColors.green),
       'cancelled' => ('Cancelled'.tr, AppColors.red),
       'expired' => ('Expired'.tr, Cap.muted),
@@ -615,7 +669,11 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
       child: Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(h['planName']?.toString() ?? 'Captain Pass'.tr, style: Cap.body(size: 13, weight: FontWeight.w800)),
-          Text('${_fmtDate(h['startedAt'])} → ${_fmtDate(h['expiresAt'])}', style: Cap.caption(size: 11.5)),
+          Text(
+              cityEnded && h['endedAt'] != null
+                  ? '{from} → ended {date}'.trf({'from': _fmtDate(h['startedAt']), 'date': _fmtDate(h['endedAt'])})
+                  : '${_fmtDate(h['startedAt'])} → ${_fmtDate(h['expiresAt'])}',
+              style: Cap.caption(size: 11.5)),
           if (via.isNotEmpty) Text(via, style: Cap.caption(size: 11)),
         ])),
         // What was paid: price + GST when the pass had GST (older passes: the price).
@@ -724,7 +782,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
               key: ValueKey('pass_buy_${plan['_id']}'),
               label: off
                   ? 'Not available right now'.tr
-                  : busy ? 'Please wait...'.tr : (isActivePlan ? (days == 1 ? 'Renew — add 1 day'.tr : 'Renew — add {d} days'.trf({'d': days})) : (_active ? 'Buy — starts after current pass'.tr : 'Buy pass'.tr)),
+                  : busy ? 'Please wait...'.tr : (isActivePlan ? (days == 1 ? 'Renew — add 1 day'.tr : 'Renew — add {d} days'.trf({'d': days})) : (_activeHere ? 'Buy — starts after current pass'.tr : 'Buy pass'.tr)),
               icon: off ? Icons.block_rounded : (isActivePlan ? Icons.autorenew_rounded : Icons.workspace_premium_rounded),
               height: 50,
               onPressed: off || _busyPlan != null ? null : () => _buy(plan),

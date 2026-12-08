@@ -67,10 +67,15 @@ PlanNotice planNoticeFor(PlanRules rules, {required bool passActive}) {
   return PlanNotice.none;
 }
 
-/// Whether the profile's driver has a pass running right now (the server's
-/// hasActiveSubscription: active and not past its expiry).
+/// Whether the profile's driver has a pass running right now in their city
+/// (the server's hasActiveSubscription && passValidIn: active, not past its
+/// expiry, and bought in the city they are in — a pass with no city, or a
+/// driver with none, counts anywhere).
 bool passActiveIn(Map<String, dynamic>? driver, [DateTime? now]) {
   if (driver == null || driver['subscriptionActive'] != true) return false;
   final exp = DateTime.tryParse('${driver['subscriptionExpiresAt'] ?? ''}');
-  return exp != null && exp.isAfter(now ?? DateTime.now());
+  if (exp == null || !exp.isAfter(now ?? DateTime.now())) return false;
+  final own = (driver['subscriptionZoneId'] ?? '').toString();
+  final here = (driver['zoneId'] ?? '').toString();
+  return own.isEmpty || here.isEmpty || own == here;
 }

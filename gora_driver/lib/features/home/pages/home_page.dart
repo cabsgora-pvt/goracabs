@@ -31,6 +31,7 @@ import '../widgets/driver_island.dart';
 import '../widgets/home_overlays.dart';
 import '../widgets/home_popup.dart';
 import '../widgets/ride_check_sheet.dart';
+import '../widgets/zone_ask_host.dart';
 import '../../account/pages/face_reverify_page.dart';
 import '../../../services/location_ping.dart';
 import '../bloc/home_bloc.dart';
@@ -431,6 +432,9 @@ class _HomeTabState extends State<_HomeTab> {
             // The admin's app-open popup, once home has drawn (no visual
             // change; like the poller it is empty and lets taps through).
             const HomePopupHost(),
+            // "You are now in X Zone. Switch?" after a long stay in another
+            // city (no visual change until the server asks).
+            const ZoneAskHost(),
             // Bottom: resume banner · map controls (+ GO) · status sheet
             Positioned(
               left: 0, right: 0, bottom: 0,

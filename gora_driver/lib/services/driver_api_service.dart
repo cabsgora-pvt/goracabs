@@ -350,6 +350,18 @@ class DriverApiService {
 
   static Future<Map<String, dynamic>> setZoneAuto(bool on) => put('/auth/driver/zone', {'zoneAuto': on});
 
+  /// Changes the driver's city at once (servers that send `selfSwitch: true`
+  /// with the zone). An active Captain Pass ends — no refund. [via] 'popup'
+  /// when the driver said Yes to "You are now in X Zone".
+  /// { success, zoneId, zoneName, passEnded: {planName, daysLeft}|null, wentOffline }
+  static Future<Map<String, dynamic>> switchZone(String toZoneId, {String via = 'manual'}) =>
+      post('/auth/driver/zone/switch', {'toZoneId': toZoneId, 'via': via}, auth: true);
+
+  /// "No" to "You are now in X Zone. Switch?" — not asked again for that zone
+  /// until the driver leaves it.
+  static Future<Map<String, dynamic>> declineZoneAsk(String zoneId) =>
+      post('/auth/driver/zone/ask', {'zoneId': zoneId, 'answer': 'no'}, auth: true);
+
   // ── Account requests (delete account / zone change) — the admin reviews them ──
   // { reasons, requests: [{id,kind,status,reason,note,toZoneName,createdAt,...}] }
   static Future<Map<String, dynamic>> getAccountRequests() => get('/auth/driver/account-request');

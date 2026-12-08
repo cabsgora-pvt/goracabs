@@ -4,6 +4,8 @@ import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../l10n/l10n.dart';
+import '../logic/city_switch.dart';
+import '../widgets/city_change_alert.dart';
 
 /// 20 Nov 2026 (month in the app's language) — '' when [iso] is not a date.
 String shortDate(Object? iso) {
@@ -13,8 +15,9 @@ String shortDate(Object? iso) {
   return '${t.day} ${m[t.month - 1].tr} ${t.year}';
 }
 
-// The driver's zone: where it is now, auto-follow by location, a zone change
-// request for the admin to approve, and the recent moves.
+// The driver's zone: where it is now, auto-follow by location, a change of
+// city (the driver's own, at once, on servers that send `selfSwitch: true`;
+// otherwise a request for the admin to approve), and the recent moves.
 class ZonePage extends StatefulWidget {
   static const route = '/zone';
   const ZonePage({super.key});
@@ -88,6 +91,8 @@ class _ZonePageState extends State<ZonePage> {
     }
   }
 
+  bool get _selfSwitch => _info?['selfSwitch'] == true;
+
   Future<void> _requestChange() async {
     final zones = ((_info?['zones'] as List?) ?? const [])
         .whereType<Map>()
@@ -98,6 +103,7 @@ class _ZonePageState extends State<ZonePage> {
       _snack('No other zone is available right now'.tr);
       return;
     }
+    if (_selfSwitch) return _changeCity(zones);
     final picked = await showModalBottomSheet<({String id, String note})>(
       context: context,
       isScrollControlled: true,
@@ -124,6 +130,50 @@ class _ZonePageState extends State<ZonePage> {
     _load();
   }
 
+  /// The driver's own change of city: pick it, read the City Change Alert
+  /// (what happens to their Captain Pass), and it is done at once.
+  Future<void> _changeCity(List<Map<String, dynamic>> zones) async {
+    final picked = await showModalBottomSheet<({String id, String note})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Cap.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (_) => _ZonePickerSheet(zones: zones, selfSwitch: true),
+    );
+    if (picked == null || !mounted) return;
+    final info = _info!;
+    final toName = (zones.firstWhere((z) => (z['id'] ?? '').toString() == picked.id, orElse: () => const {})['name'] ?? '').toString();
+    final go = await showCityChangeAlert(
+      context,
+      from: (info['zoneName'] ?? '').toString(),
+      to: toName,
+      toZoneId: picked.id,
+      pass: CityPass.fromJson(info['pass']),
+      passOnly: info['passOnly'] == true,
+    );
+    if (!go || !mounted) return;
+    setState(() => _busy = true);
+    final r = await CitySwitch.run(picked.id, toName: toName);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (r.error != null) {
+      _snack(r.error!, color: AppColors.red);
+      _load();
+      return;
+    }
+    final done = r.result!;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      key: const ValueKey('city_changed_snack'),
+      duration: Duration(seconds: done.wentOffline ? 8 : 4),
+      backgroundColor: AppColors.green,
+      content: Text([
+        done.doneText,
+        if (done.wentOffline) 'You are offline now. Get a Captain Pass for {city} to go online.'.trf({'city': done.zoneName}),
+      ].join('\n')),
+    ));
+    _load();
+  }
+
   Future<void> _withdraw(String id) async {
     setState(() => _busy = true);
     Map<String, dynamic> res;
@@ -143,6 +193,8 @@ class _ZonePageState extends State<ZonePage> {
   }
 
   static String _byLabel(String by) {
+    if (by == 'driver') return 'Changed by you'.tr;
+    if (by == 'driver_popup') return 'You said Yes to the zone question'.tr;
     if (by == 'auto') return 'Changed automatically by your location'.tr;
     if (by.startsWith('request')) return 'Your request, approved by admin'.tr;
     if (by.startsWith('admin')) return 'Changed by admin'.tr;
@@ -249,7 +301,10 @@ class _ZonePageState extends State<ZonePage> {
         ],
         const SizedBox(height: 16),
         CapButton(
-          label: pending != null ? 'Request a different zone'.tr : 'Request zone change'.tr,
+          key: ValueKey(_selfSwitch ? 'zone_change_city' : 'zone_request_change'),
+          label: _selfSwitch
+              ? 'Change City'.tr
+              : pending != null ? 'Request a different zone'.tr : 'Request zone change'.tr,
           icon: Icons.swap_horiz_rounded,
           tone: CapButtonTone.outline,
           loading: _busy,
@@ -258,7 +313,11 @@ class _ZonePageState extends State<ZonePage> {
         const SizedBox(height: 6),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text('The admin reviews every zone change request.'.tr, style: Cap.caption(size: 12)),
+          child: Text(
+              _selfSwitch
+                  ? 'Your city changes at once. A Captain Pass works only in the city it was bought in.'.tr
+                  : 'The admin reviews every zone change request.'.tr,
+              style: Cap.caption(size: 12)),
         ),
 
         // History
@@ -310,10 +369,12 @@ class _ZonePageState extends State<ZonePage> {
   }
 }
 
-/// Pick the zone to move to, plus an optional note for the admin.
+/// Pick the zone to move to, plus an optional note for the admin — or, for the
+/// driver's own change of city ([selfSwitch]), just the city.
 class _ZonePickerSheet extends StatefulWidget {
   final List<Map<String, dynamic>> zones;
-  const _ZonePickerSheet({required this.zones});
+  final bool selfSwitch;
+  const _ZonePickerSheet({required this.zones, this.selfSwitch = false});
   @override
   State<_ZonePickerSheet> createState() => _ZonePickerSheetState();
 }
@@ -339,9 +400,10 @@ class _ZonePickerSheetState extends State<_ZonePickerSheet> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const CapSheetHandle(),
               const SizedBox(height: 12),
-              Text('Request zone change'.tr, style: Cap.title(size: 19)),
+              Text(widget.selfSwitch ? 'Change City'.tr : 'Request zone change'.tr, style: Cap.title(size: 19)),
               const SizedBox(height: 2),
-              Text('Choose the zone you want to drive in'.tr, style: Cap.caption(size: 12.5)),
+              Text(widget.selfSwitch ? 'Choose your new city'.tr : 'Choose the zone you want to drive in'.tr,
+                  style: Cap.caption(size: 12.5)),
               const SizedBox(height: 10),
               Flexible(
                 child: SingleChildScrollView(
@@ -360,19 +422,22 @@ class _ZonePickerSheetState extends State<_ZonePickerSheet> {
                           ),
                       ]),
                     ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _note,
-                      maxLength: 500,
-                      maxLines: 2,
-                      decoration: Cap.input(hint: 'Note for the admin (optional)'.tr),
-                    ),
+                    if (!widget.selfSwitch) ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _note,
+                        maxLength: 500,
+                        maxLines: 2,
+                        decoration: Cap.input(hint: 'Note for the admin (optional)'.tr),
+                      ),
+                    ],
                   ]),
                 ),
               ),
               const SizedBox(height: 12),
               CapButton(
-                label: 'Send request'.tr,
+                key: const ValueKey('zone_picker_go'),
+                label: widget.selfSwitch ? 'Next'.tr : 'Send request'.tr,
                 onPressed: _picked == null
                     ? null
                     : () => Navigator.pop(context, (id: _picked!, note: _note.text.trim())),
