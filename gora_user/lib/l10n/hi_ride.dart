@@ -213,6 +213,23 @@ const Map<String, String> hiRide = {
   'Send voice message': 'वॉइस मैसेज भेजें',
   'Send': 'भेजें',
   'Type a message…': 'मैसेज लिखें…',
+  // Chat: live location.
+  'Share live location': 'लाइव लोकेशन भेजें',
+  "You're sharing your live location": 'आप अपनी लाइव लोकेशन भेज रहे हैं',
+  'Until {time}. It stops by itself when your ride starts.': '{time} तक। राइड शुरू होते ही यह अपने आप बंद हो जाएगी।',
+  '{name} sees where you are on a map, live, until your ride starts (30 min at most).':
+      '{name} आपको मैप पर लाइव देख सकेंगे, जब तक आपकी राइड शुरू न हो (ज़्यादा से ज़्यादा 30 मिनट)।',
+  'Keep the Gora app open so it stays live.': 'लाइव रखने के लिए Gora ऐप खुला रखें।',
+  'Your pickup point and fare do not change.': 'आपका पिकअप पॉइंट और किराया नहीं बदलेगा।',
+  'Stop sharing': 'भेजना बंद करें',
+  'Keep sharing': 'भेजते रहें',
+  'Sharing live location with {name}': '{name} को लाइव लोकेशन भेज रहे हैं',
+  'Updated {time} · until {until}': '{time} पर अपडेट · {until} तक',
+  'Live location': 'लाइव लोकेशन',
+  'Live · updated {time}': 'लाइव · {time} पर अपडेट',
+  'Ended · last updated {time}': 'बंद · आख़िरी अपडेट {time}',
+  'Live location is for the pickup only — your ride has started.': 'लाइव लोकेशन सिर्फ़ पिकअप के लिए है — आपकी राइड शुरू हो चुकी है।',
+  'Turn on location to share where you are.': 'अपनी जगह भेजने के लिए लोकेशन चालू करें।',
 
   // ── Split requests ──
   'Paid — thanks for splitting the fare!': 'भुगतान हो गया — किराया बाँटने के लिए धन्यवाद!',

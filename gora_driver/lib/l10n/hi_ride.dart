@@ -543,6 +543,13 @@ const Map<String, String> hiRide = {
   'Heavy traffic on my way 🚦': 'रास्ते में भारी ट्रैफ़िक है 🚦',
   'Running a bit late, please wait ⏳': 'थोड़ी देर हो रही है, कृपया रुकिए ⏳',
   'Type a message…': 'मैसेज लिखें…',
+  // Chat: the rider's live location.
+  "{name}'s live location": '{name} की लाइव लोकेशन',
+  'LIVE': 'लाइव',
+  'Live · updated {time}': 'लाइव · {time} पर अपडेट',
+  'Ended · last updated {time}': 'बंद · आख़िरी अपडेट {time}',
+  'Accurate to about {m} m': 'लगभग {m} मीटर तक सटीक',
+  'Navigate': 'रास्ता देखें',
   'You are sending messages too fast. Wait a moment and try again.': 'आप बहुत जल्दी-जल्दी मैसेज भेज रहे हैं। थोड़ा रुककर फिर भेजें।',
   'Message not sent': 'मैसेज नहीं गया',
   'Quick chat': 'क्विक चैट',

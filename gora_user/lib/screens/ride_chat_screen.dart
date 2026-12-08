@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../services/api_service.dart';
+import '../services/live_location_share.dart';
 import '../utils/call_util.dart';
 import '../widgets/premium.dart';
+import '../widgets/ride_ui/chat_location.dart';
 import '../widgets/ride_ui/chat_ui.dart';
 import '../widgets/ride_ui/ride_tokens.dart';
 
@@ -14,10 +16,13 @@ import '../widgets/ride_ui/ride_tokens.dart';
 //                          ┌ ⚡ Quick chat    ⌄ ┐
 //                          │ I'm at the pickup ➤│
 //                          └────────────────────┘
-//   ( Type a message…        )  (➤)  (🎤)
+//   ● Sharing live location with Ramesh       Stop   (while sharing)
+//   ( Type a message…     📍 )  (➤)  (🎤)
 //
-// Text, ready-made quick replies, and voice messages (tap the mic, speak,
-// send: at most 60 s; the driver plays it in their chat).
+// Text, ready-made quick replies, voice messages (tap the mic, speak, send:
+// at most 60 s; the driver plays it in their chat), and the rider's live
+// location (the 📍: the driver sees it on a map until pickup, so a driver at
+// the wrong place can find them — services/live_location_share.dart).
 class RideChatScreen extends StatefulWidget {
   final String rideId;
   final String otherName; // driver's name
@@ -44,6 +49,7 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
   List<Map<String, dynamic>> _messages = [];
   Timer? _poll;
   bool _sending = false;
+  bool _locBusy = false;
   // One read at a time: on a slow link the 3 s timer used to stack requests.
   bool _loading = false;
   // The quick-chat card: open while the chat is empty, folded once there are
@@ -145,6 +151,7 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
     if (code == 'RATE_LIMITED' || res['httpStatus'] == 429) {
       return 'You are sending messages too fast. Please wait a moment and try again.'.tr;
     }
+    if (code == 'LOCATION_CLOSED') return 'Live location is for the pickup only — your ride has started.'.tr;
     if (code == 'VOICE_TOO_SHORT') return 'Voice message too short'.tr;
     if (code == 'VOICE_TOO_LONG' || code == 'VOICE_TOO_LARGE') return 'Voice message is too long (60 seconds at most)'.tr;
     if (res['offline'] == true) return 'No connection — message not sent.'.tr;
@@ -180,6 +187,47 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
       }
     } catch (_) {}
     if (mounted) setState(() => _sending = false);
+  }
+
+  // ── Live location ──
+
+  String get _driverName => widget.otherName == 'Driver' ? 'Driver'.tr : widget.otherName;
+
+  /// The 📍: share, or (while sharing) stop.
+  Future<void> _onLocation() async {
+    FocusScope.of(context).unfocus();
+    final s = LiveLocationShare.current.value;
+    final go = await showShareLocationSheet(
+      context,
+      driverName: _driverName,
+      sharing: s != null && s.rideId == widget.rideId ? s : null,
+    );
+    if (!mounted || go == null) return;
+    go ? await _shareLocation() : await _stopLocation();
+  }
+
+  Future<void> _shareLocation() async {
+    if (_locBusy) return;
+    setState(() => _locBusy = true);
+    final res = await LiveLocationShare.start(widget.rideId);
+    if (!mounted) return;
+    setState(() => _locBusy = false);
+    if (res['noFix'] == true) return _say('Turn on location to share where you are.'.tr);
+    if (res['error'] != null) return _say(_sendError(res));
+    final list = _listOf(res);
+    if (list.isNotEmpty) setState(() => _messages = list);
+    _scrollToEnd();
+  }
+
+  Future<void> _stopLocation() async {
+    final res = await LiveLocationShare.stop();
+    if (!mounted) return;
+    final list = _listOf(res);
+    if (res['error'] == null && list.isNotEmpty) {
+      setState(() => _messages = list);
+    } else {
+      _load();
+    }
   }
 
   // ── Voice ──
@@ -273,7 +321,7 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
 
   @override
   Widget build(BuildContext context) {
-    final name = widget.otherName == 'Driver' ? 'Driver'.tr : widget.otherName;
+    final name = _driverName;
     final quickOpen = _quickOpen ?? _messages.isEmpty;
     // Newest first: the list runs from the bottom up.
     final items = _messages.reversed.toList();
@@ -322,6 +370,13 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
                 : _bubble(items[i - 1]),
           ),
         ),
+        if (!_recording)
+          ValueListenableBuilder<LiveShare?>(
+            valueListenable: LiveLocationShare.current,
+            builder: (_, s, _) => s != null && s.rideId == widget.rideId
+                ? LiveShareBar(share: s, driverName: _driverName, onStop: _stopLocation)
+                : const SizedBox.shrink(),
+          ),
         _recording ? _recordBar() : _inputBar(),
       ]),
     );
@@ -347,7 +402,15 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
               hintText: 'Type a message…'.tr,
               hintStyle: TextStyle(color: RideUi.muted(context)),
               isDense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              contentPadding: const EdgeInsets.fromLTRB(18, 14, 4, 14),
+              suffixIcon: IconButton(
+                key: const ValueKey('chat-location'),
+                tooltip: 'Share live location'.tr,
+                icon: _locBusy
+                    ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: accent))
+                    : Icon(Icons.location_on_outlined, color: dark ? Colors.white70 : accent),
+                onPressed: _locBusy ? null : _onLocation,
+              ),
               enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(28),
                   borderSide: BorderSide(color: dark ? Colors.white24 : const Color(0xFFCBD2DA))),
@@ -436,11 +499,12 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
     final mine = m['sender'] == 'user';
     final accent = RideUi.accent(context);
     final voice = isVoiceMessage(m);
+    final place = isLocationMessage(m);
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: EdgeInsets.symmetric(horizontal: voice ? 10 : 14, vertical: 10),
+        padding: EdgeInsets.symmetric(horizontal: voice || place ? 10 : 14, vertical: 10),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
         decoration: BoxDecoration(
           color: mine ? accent : RideUi.surface(context),
@@ -452,11 +516,36 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
           ),
           border: mine ? null : Border.all(color: RideUi.divider(context)),
         ),
-        child: voice
-            ? VoiceBubble(message: m, mine: mine, audio: _audio)
-            : Text(m['text']?.toString() ?? '',
-                style: TextStyle(color: mine ? Colors.white : RideUi.ink(context), fontSize: 14.5, height: 1.3)),
+        child: place
+            // Its own time: "Live · updated …".
+            ? LocationBubble(message: m, mine: mine)
+            : _timed(
+                m,
+                mine,
+                voice
+                    ? VoiceBubble(message: m, mine: mine, audio: _audio)
+                    : Text(m['text']?.toString() ?? '',
+                        style: TextStyle(color: mine ? Colors.white : RideUi.ink(context), fontSize: 14.5, height: 1.3)),
+              ),
       ),
+    );
+  }
+
+  /// [body] with the time it was sent under it ("10:42 AM"); none while it
+  /// is still on its way.
+  Widget _timed(Map<String, dynamic> m, bool mine, Widget body) {
+    final at = chatTime(m['createdAt']);
+    if (at.isEmpty) return body;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        body,
+        const SizedBox(height: 3),
+        Text(at,
+            key: const ValueKey('msg-time'),
+            style: TextStyle(color: mine ? Colors.white70 : RideUi.muted(context), fontSize: 11, fontWeight: FontWeight.w500)),
+      ],
     );
   }
 }

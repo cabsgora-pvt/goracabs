@@ -265,6 +265,18 @@ class ApiService {
     return _decode(res, sentToken: token != null);
   }
 
+  /// A PATCH with the rider's token, decoded like [post].
+  static Future<Map<String, dynamic>> patch(String path, Map<String, dynamic> body) async {
+    final token = await getToken();
+    final headers = {
+      'Content-Type': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+    final res = await http.patch(Uri.parse('$baseUrl$path'), headers: headers, body: jsonEncode(body))
+        .timeout(requestTimeout);
+    return _decode(res, sentToken: token != null);
+  }
+
   /// A PUT with the rider's token, decoded like [post].
   static Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) async {
     final token = await getToken();
@@ -707,6 +719,30 @@ class ApiService {
       client.close();
     }
   }
+
+  // ── Live location in the ride chat (the rider's, for the pickup only) ──
+  // POST {lat, lng, accuracy} → {success, messages, share: {id, liveUntil}};
+  // PATCH {id, lat, lng, accuracy} → {success, live, locAt, liveUntil};
+  // DELETE → {success, messages}. Refusals: 409 LOCATION_CLOSED (the ride has
+  // started), LOCATION_ENDED (stopped, replaced or 30 min up), CHAT_CLOSED,
+  // 429 RATE_LIMITED, 400 BAD_LOCATION. No answer: {offline: true}.
+  static Map<String, dynamic> _loc(double lat, double lng, double? accuracy) =>
+      {'lat': lat, 'lng': lng, if (accuracy != null && accuracy.isFinite) 'accuracy': accuracy};
+
+  static Future<Map<String, dynamic>> _orOffline(Future<Map<String, dynamic>> Function() call) async {
+    try {
+      return await call();
+    } catch (_) {
+      return {'offline': true, 'error': 'No connection'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> shareRideLocation(String rideId, double lat, double lng, {double? accuracy}) =>
+      _orOffline(() => post('/rides/$rideId/messages/location', _loc(lat, lng, accuracy), auth: true));
+  static Future<Map<String, dynamic>> updateRideLocation(String rideId, String id, double lat, double lng, {double? accuracy}) =>
+      _orOffline(() => patch('/rides/$rideId/messages/location', {'id': id, ..._loc(lat, lng, accuracy)}));
+  static Future<Map<String, dynamic>> stopRideLocation(String rideId) =>
+      _orOffline(() => delete('/rides/$rideId/messages/location'));
 
   /// The bytes of a chat voice message — a private file the server gives
   /// only to this ride's rider and driver — or null. Only our own

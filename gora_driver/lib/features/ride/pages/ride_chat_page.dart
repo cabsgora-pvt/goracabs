@@ -5,6 +5,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../utils/call_util.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../widgets/chat_location.dart';
 import '../widgets/chat_ui.dart';
 
 // In-ride chat between the driver and the rider. Polls every 3 s.
@@ -16,8 +17,10 @@ import '../widgets/chat_ui.dart';
 //                          └────────────────────┘
 //   ( Type a message…        )  (➤)  (🎤)
 //
-// Text, ready-made quick replies, and voice messages (tap the mic, speak,
-// send: at most 60 s; the rider plays it in their chat).
+// Text, ready-made quick replies, voice messages (tap the mic, speak, send:
+// at most 60 s; the rider plays it in their chat), and the rider's live
+// location: a map card with when it last moved and Navigate
+// (widgets/chat_location.dart).
 class RideChatPage extends StatefulWidget {
   final String rideId;
   final String otherName; // rider's name
@@ -422,12 +425,13 @@ class _RideChatPageState extends State<RideChatPage> with WidgetsBindingObserver
     final mine = m['sender'] == 'driver';
     final accent = Cap.accent;
     final voice = isVoiceMessage(m);
+    final place = isLocationMessage(m);
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: EdgeInsets.symmetric(horizontal: voice ? 10 : 14, vertical: 10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+        padding: place ? const EdgeInsets.all(6) : EdgeInsets.symmetric(horizontal: voice ? 10 : 14, vertical: 10),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * (place ? 0.85 : 0.75)),
         decoration: BoxDecoration(
           color: mine ? accent : Cap.surface,
           borderRadius: BorderRadius.only(
@@ -438,11 +442,36 @@ class _RideChatPageState extends State<RideChatPage> with WidgetsBindingObserver
           ),
           border: mine ? null : Border.all(color: Cap.divider),
         ),
-        child: voice
-            ? VoiceBubble(message: m, mine: mine, audio: _audio)
-            : Text(m['text']?.toString() ?? '',
-                style: TextStyle(color: mine ? Colors.white : Cap.ink, fontSize: 14.5, height: 1.3)),
+        child: place
+            // Its own time: "Live · updated …".
+            ? LocationBubble(message: m, riderName: widget.otherName == 'Rider' ? 'Rider'.tr : widget.otherName)
+            : _timed(
+                m,
+                mine,
+                voice
+                    ? VoiceBubble(message: m, mine: mine, audio: _audio)
+                    : Text(m['text']?.toString() ?? '',
+                        style: TextStyle(color: mine ? Colors.white : Cap.ink, fontSize: 14.5, height: 1.3)),
+              ),
       ),
+    );
+  }
+
+  /// [body] with the time it was sent under it ("10:42 AM"); none while it
+  /// is still on its way.
+  Widget _timed(Map<String, dynamic> m, bool mine, Widget body) {
+    final at = chatTime(m['createdAt']);
+    if (at.isEmpty) return body;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        body,
+        const SizedBox(height: 3),
+        Text(at,
+            key: const ValueKey('msg-time'),
+            style: TextStyle(color: mine ? Colors.white70 : Cap.muted, fontSize: 11, fontWeight: FontWeight.w500)),
+      ],
     );
   }
 }
