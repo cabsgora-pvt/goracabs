@@ -22,7 +22,7 @@ const GUARDED: [RegExp, string[]][] = [
     // them (owner's decision, round 6).
     'incentives(/[^/]+)?', 'finance/withdrawals/[^/]+',
     'zone-admins/[^/]+/(payouts|subscription)', 'rides/[^/]+/(force-complete|otp-unlock)', 'rides/[^/]+/admin',
-    'document-types(/[^/]+)?', 'ride-preferences(/[^/]+)?', 'review',
+    'document-types(/[^/]+)?', 'ride-preferences(/[^/]+)?', 'review', 'parking-spots(/[^/]+)?',
   ].map(p => [new RegExp(`^/api/(${p})/?$`), ALL] as [RegExp, string[]]),
   [/^\/api\/notifications\/?$/, ['POST']],
   // Deleting an account. A driver PUT that changes bank details is guarded

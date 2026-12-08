@@ -39,8 +39,9 @@ export async function POST(req: NextRequest) {
     // Franchise mode has its own confirmed switch (settings/franchise); a page
     // saving every setting it loaded must not put back an old value of it.
     // Same for the Captain Pass / commission modes (settings/driver-plans,
-    // which also tells the drivers).
-    const { franchise: _franchise, driverPlans: _plans, _id: _i, createdAt: _c, updatedAt: _u, __v: _v, key: _k, ...rest } = body
+    // which also tells the drivers) and the pass GST / terms
+    // (settings/captain-pass, a money setting with its own audit).
+    const { franchise: _franchise, driverPlans: _plans, captainPass: _pass, _id: _i, createdAt: _c, updatedAt: _u, __v: _v, key: _k, ...rest } = body
     // GST % printed on ride invoices (breakdown only, never a fare): 0–28, or
     // blank for the default (lib/ride-invoice).
     if (rest.general && typeof rest.general === 'object' && 'rideGstPercent' in rest.general) {

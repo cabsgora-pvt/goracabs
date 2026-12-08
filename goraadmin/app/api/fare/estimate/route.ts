@@ -16,6 +16,7 @@ import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 import { hireRates } from '@/lib/ride-extras'
 import { tollFor, tollRateOf } from '@/lib/toll'
+import { parkingFrom, parkingKey, parkingSpotsNow, parkingAreasFrom } from '@/lib/parking'
 import { roundTripDays, chargeableRoundTripKm } from '@/lib/round-trip'
 
 // Category / tier / admin tagline per vehicle, for the rider's vehicle list.
@@ -193,6 +194,7 @@ export async function POST(req: NextRequest) {
       const totalHrs = +(totalMin / 60).toFixed(1)
       // A round trip's days from the rider's dates (lib/round-trip), when sent.
       const datedDays = isRT ? roundTripDays(departureAt, returnAt) : null
+      const spots = await parkingSpotsNow()
 
       const vehicles = vts.map(v => {
         const p = pricingByName.get(v.name)
@@ -251,7 +253,10 @@ export async function POST(req: NextRequest) {
         // Toll per km on the whole trip, after GST (no GST on tolls).
         const toll = tollFor(p, 'outstation', totalKm)
         if (toll > 0) { breakdown.toll = toll; breakdown.tollPerKm = tollRateOf(p, 'outstation') }
-        const fare = preGst + gst + toll
+        // Airport / station parking (lib/parking), after GST too (no GST on it).
+        const pk = parkingFrom(spots, 'outstation', v.name, { lat: pickupLat, lng: pickupLng }, { lat: dropLat, lng: dropLng })
+        if (pk.amount > 0) breakdown.parking = pk.amount
+        const fare = preGst + gst + toll + pk.amount
         breakdown.total = fare
         const eta = nearestByType.get(v.name)
         return {
@@ -266,6 +271,7 @@ export async function POST(req: NextRequest) {
           nightHaltCharge, emptyReturnPercent,
           kmLimitPerDay: kmLimitPerDay * days, extraKmRate, driverAllowance: driverAllowance * days, gstPercent,
           extras, breakdown, toll,
+          parking: pk.amount, parkingLines: pk.lines,
           quoteToken: signQuote({
             service: 'outstation', vehicleType: v.name, fare,
             cell: quoteCell(pickupLat, pickupLng, dropLat, dropLng),
@@ -275,6 +281,7 @@ export async function POST(req: NextRequest) {
               ...(rtMinKmPerDay > 0 ? { ck: chargeKm, mk: rtMinKmPerDay * days } : {}),
               nh: breakdown.nightHalt || 0, er: breakdown.emptyReturn || 0,
               ...(toll > 0 ? { toll } : {}),
+              ...(pk.amount > 0 ? { parking: pk.amount, pk: parkingKey(pk.lines) } : {}),
             },
           }),
           etaMin: eta?.min ?? null,
@@ -294,6 +301,9 @@ export async function POST(req: NextRequest) {
         service: 'outstation',
         tripType,
         vehicles,
+        // The airport / station areas this trip starts or ends in, with their
+        // border, for the rider's map (lib/parking parkingAreasFrom).
+        parkingAreas: parkingAreasFrom(spots, 'outstation', { lat: pickupLat, lng: pickupLng }, { lat: dropLat, lng: dropLng }),
       })
     }
 
@@ -379,6 +389,7 @@ export async function POST(req: NextRequest) {
     // parcel fares × the rule's multiplier. It is inside the signed quote's
     // fare, so booking charges exactly what was shown.
     const surge = SURGE_SERVICES.includes(service) ? await surgeFor(zone._id) : null
+    const spots = await parkingSpotsNow()
 
     // Calculate fare + attach ETA per active vehicle for this service
     const vehicles = (zone.pricing || [])
@@ -395,6 +406,10 @@ export async function POST(req: NextRequest) {
         // Toll per km (never surged), inside the price the rider sees.
         const toll = tollFor(p, service, distance)
         fare += toll
+        // Airport / station parking at the pickup or drop (lib/parking), never surged.
+        const pk = parkingFrom(spots, service, p.vehicleTypeName, { lat: pickupLat, lng: pickupLng },
+          dropLat != null && dropLng != null ? { lat: dropLat, lng: dropLng } : null)
+        fare += pk.amount
         const eta = nearestByType.get(p.vehicleTypeName)
         const vt = vtImg.get(p.vehicleTypeName)
         return {
@@ -410,10 +425,15 @@ export async function POST(req: NextRequest) {
           surgeMultiplier: surge?.multiplier ?? 1,
           // ₹ of `fare` that is toll (0 = none) and its ₹/km rate.
           toll, ...(toll > 0 ? { tollPerKm: tollRateOf(p, service) } : {}),
+          // ₹ of `fare` that is airport / station parking, and where (lib/parking).
+          parking: pk.amount, parkingLines: pk.lines,
           quoteToken: signQuote({
             service, vehicleType: p.vehicleTypeName, fare,
             cell: quoteCell(pickupLat, pickupLng, dropLat, dropLng),
-            x: { stops: stopsKey(stops), weight: service === 'delivery' ? weightKey(weightKg) : 0, ...(toll > 0 ? { toll } : {}) },
+            x: {
+              stops: stopsKey(stops), weight: service === 'delivery' ? weightKey(weightKg) : 0, ...(toll > 0 ? { toll } : {}),
+              ...(pk.amount > 0 ? { parking: pk.amount, pk: parkingKey(pk.lines) } : {}),
+            },
           }),
           // null = no driver currently available of this type
           etaMin: eta?.min ?? null,
@@ -432,6 +452,10 @@ export async function POST(req: NextRequest) {
       roadDistanceKmEst: roadDistEst,
       tripEtaMin,
       vehicles,
+      // The airport / station areas this trip starts or ends in, with their
+      // border, for the rider's map (lib/parking parkingAreasFrom).
+      parkingAreas: parkingAreasFrom(spots, service, { lat: pickupLat, lng: pickupLng },
+        dropLat != null && dropLng != null ? { lat: dropLat, lng: dropLng } : null),
     })
   } catch (e: any) {
     return withCors({ error: e.message || 'Server error' }, 500)

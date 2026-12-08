@@ -76,6 +76,10 @@ const RideSchema = new Schema({
   // quote, NOT part of `fare` (no commission / coupon on it), added to what the
   // rider pays and all of it to the driver (lib/settlement).
   autoToll: { type: Number, default: 0 },
+  // Airport / station parking (lib/parking): fixed at booking from the signed
+  // quote, on the rider's bill apart from the fare, all of it to the driver.
+  parkingCharge: { type: Number, default: 0 },
+  parkingLines: [{ name: String, side: { type: String, enum: ['pickup', 'drop'] }, fee: Number, _id: false }],
   // Night halt confirmed by both parties (one boolean stamps once user/driver confirms)
   nightHaltConfirmed: { type: Boolean, default: false },
   nightHaltConfirmedAt: Date,
@@ -456,7 +460,12 @@ const RideSchema = new Schema({
   // In-ride chat between rider and driver
   messages: [{
     sender: { type: String, enum: ['user', 'driver'] },
+    // A voice message also has a text ('🎤 Voice message'), so an app that
+    // predates voice shows that line instead of an empty bubble.
     text: String,
+    kind: { type: String, enum: ['text', 'voice'] },   // missing = text
+    audio: String,       // voice: private file URL /api/files/<name>.m4a
+    durationMs: Number,  // voice: length read from the file
     createdAt: { type: Date, default: Date.now },
   }],
 }, { timestamps: true })

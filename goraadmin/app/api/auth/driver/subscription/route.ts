@@ -6,11 +6,15 @@ import SubscriptionPlan from '@/models/SubscriptionPlan'
 import DriverSubscription from '@/models/DriverSubscription'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { captainPassSettings, passCharge } from '@/lib/captain-pass'
 
 export async function OPTIONS() { return corsOptions() }
 
 // GET /api/auth/driver/subscription
-// → { current, history, plans, walletBalance }  (driver app membership screen)
+// → { current, history, plans, walletBalance, captainPass }  (driver app pass screen)
+//   plans[]: each with gstPercent / gstAmount / total — what the driver pays
+//   (price + the admin's GST, lib/captain-pass). captainPass: { gstPercent,
+//   terms } — terms [] = the app shows its built-in terms.
 export async function GET(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
@@ -43,9 +47,14 @@ export async function GET(req: NextRequest) {
     } : { active: false }
 
     const history = await DriverSubscription.find({ driverId: driver._id }).sort({ createdAt: -1 }).limit(20).lean()
-    const plans = await SubscriptionPlan.find({ isActive: true }).sort({ sortOrder: 1, price: 1 }).lean()
+    const pass = await captainPassSettings()
+    const plans = (await SubscriptionPlan.find({ isActive: true }).sort({ sortOrder: 1, price: 1 }).lean())
+      .map((p: any) => {
+        const c = passCharge(Number(p.price) || 0, pass.gstPercent)
+        return { ...p, gstPercent: c.gstPercent, gstAmount: c.gstAmount, total: c.total }
+      })
 
-    return withCors({ current, history, plans, walletBalance: driver.walletBalance || 0 })
+    return withCors({ current, history, plans, walletBalance: driver.walletBalance || 0, captainPass: pass })
   } catch (e: any) {
     return withCors({ error: e.message || 'Server error' }, 500)
   }

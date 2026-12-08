@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
+import Transaction from '@/models/Transaction'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import mongoose from 'mongoose'
@@ -89,6 +90,9 @@ async function istBreakdown(driverId: string, now: Date) {
 // rides count on the IST day of completedAt (the same rule as `breakdown`);
 // `rides` is newest first, at most RANGE_MAX_RIDES, with the ride-detail
 // fields (lib/driver-ride-fields).
+// Additive (driver app 1.6.6): each day and the totals also carry
+// `incentive` — the incentive rewards paid into the wallet that IST day
+// (Transaction 'incentive', lib/incentives.ts), never part of `earning`.
 const RANGE_MAX_DAYS = 366
 const RANGE_MAX_RIDES = 300
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -126,19 +130,30 @@ async function istRange(driverId: string, from: string, to: string) {
   ])
   const byDay = new Map<string, Bucket>()
   for (const r of rows) { const { _id, ...b } = r; byDay.set(String(_id), { ...emptyBucket(), ...b }) }
+  const incRows: any[] = await Transaction.aggregate([
+    { $match: { driverId: new mongoose.Types.ObjectId(driverId), type: 'incentive', createdAt: { $gte: start, $lt: end } } },
+    { $group: {
+      _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' } },
+      incentive: { $sum: { $ifNull: ['$amount', 0] } },
+    } },
+  ])
+  const incByDay = new Map<string, number>(incRows.map(r => [String(r._id), Number(r.incentive) || 0]))
   const totals = emptyBucket()
+  let incentiveTotal = 0
   const days: any[] = []
   for (let t = Date.parse(from + 'T00:00:00Z'); t <= Date.parse(to + 'T00:00:00Z'); t += 86400000) {
     const d = new Date(t).toISOString().slice(0, 10)
     const b = byDay.get(d) || emptyBucket()
     addInto(totals, b)
-    days.push({ date: d, ...rounded(b) })
+    const incentive = incByDay.get(d) || 0
+    incentiveTotal += incentive
+    days.push({ date: d, ...rounded(b), incentive: Math.round(incentive) })
   }
   const list: any[] = await Ride.find(match).sort({ completedAt: -1 }).limit(RANGE_MAX_RIDES + 1)
     .select(DRIVER_RIDE_FIELDS).lean()
   const ridesTruncated = list.length > RANGE_MAX_RIDES
   const rides = list.slice(0, RANGE_MAX_RIDES).map(({ riderId, ...r }) => r)
-  return { from, to, timezone: 'Asia/Kolkata', totals: rounded(totals), days, rides, ridesTruncated }
+  return { from, to, timezone: 'Asia/Kolkata', totals: { ...rounded(totals), incentive: Math.round(incentiveTotal) }, days, rides, ridesTruncated }
 }
 
 // GET /api/rides/driver/earnings?date=YYYY-MM-DD

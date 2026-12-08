@@ -8,6 +8,7 @@ const UploadSchema = new Schema({
   ownerId: { type: String, required: true },
   private: { type: Boolean, default: false },
   purpose: String,                                        // optional hint from the app, e.g. 'kyc', 'face', 'delivery_proof'
+  rideId: String,                                         // 'chat_voice': the ride whose rider and driver may play it
   mime: String,
   size: { type: Number, default: 0 },
   gpsStripped: Boolean,

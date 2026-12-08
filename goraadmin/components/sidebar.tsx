@@ -86,6 +86,7 @@ const navSections: { title: string; items: NavItem[] }[] = [
         children: [
           { label: 'Manage Zones', href: '/zones', icon: Map },
           { label: 'Surge Pricing', href: '/zones/surge', icon: Zap },
+          { label: 'Airport & Station Parking', href: '/zones/parking', icon: MapPin },
         ]
       },
       { label: 'Driver Documents', href: '/document-types', icon: FileCheck },

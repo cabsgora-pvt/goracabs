@@ -21,5 +21,11 @@ const SettingsSchema = new Schema({
   // Captain Pass / commission modes: { captainPass, commission, changedAt }
   // (lib/driver-gates; saved only through /api/settings/driver-plans).
   driverPlans: { type: Schema.Types.Mixed, default: {} },
+  // Captain Pass purchase: { gstPercent (0 = no GST), terms[] } (lib/captain-pass;
+  // saved only through /api/settings/captain-pass).
+  captainPass: { type: Schema.Types.Mixed, default: {} },
+  // Airport / station parking: { defaults: { airport: { pickupFee, dropFee }, … } }
+  // (lib/parking; saved only through /api/parking-spots/defaults).
+  parking: { type: Schema.Types.Mixed, default: {} },
 }, { timestamps: true })
 export default mongoose.models.Settings || mongoose.model('Settings', SettingsSchema)

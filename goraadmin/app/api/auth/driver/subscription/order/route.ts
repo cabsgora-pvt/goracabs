@@ -7,11 +7,14 @@ import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { createRazorpayOrder } from '@/lib/razorpay'
 import { planRules } from '@/lib/driver-gates'
+import { captainPassSettings, passCharge, passTotalProblem } from '@/lib/captain-pass'
 
 export async function OPTIONS() { return corsOptions() }
 
 // POST /api/auth/driver/subscription/order  body: { planId }
-// Creates a Razorpay order for the plan price so the driver can pay for a pass.
+// Creates a Razorpay order for the plan price plus the admin's Captain Pass GST
+// (lib/captain-pass; stamped in the notes, so /buy and the webhook check the
+// amount against the GST this order was made with).
 export async function POST(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
@@ -21,7 +24,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!(await planRules()).captainPass) return withCors({ error: 'Captain Pass is not available right now.', code: 'PASS_OFF' }, 409)
-    const { planId } = await req.json()
+    const { planId, expectedTotal } = await req.json()
     if (!planId || !mongoose.isValidObjectId(String(planId))) return withCors({ error: 'planId required' }, 400)
     console.log(`[SubOrder] driver=${payload.id} planId=${planId}`)
 
@@ -32,9 +35,14 @@ export async function POST(req: NextRequest) {
     const price = Number(plan.price) || 0
     if (price <= 0) return withCors({ error: 'Invalid plan price' }, 400)
 
+    const charge = passCharge(price, (await captainPassSettings()).gstPercent)
+    // The amount the driver saw must be the amount charged (lib/captain-pass).
+    const mismatch = passTotalProblem(charge, expectedTotal)
+    if (mismatch) return withCors(mismatch, 409)
     const receipt = `sub_${payload.id}_${Date.now()}`.slice(0, 40)
-    const result = await createRazorpayOrder(price, receipt, {
+    const result = await createRazorpayOrder(charge.total, receipt, {
       driverId: String(payload.id), planId: String(plan._id), purpose: 'driver_subscription',
+      gstPercent: String(charge.gstPercent),
     })
     if (!result.ok) return withCors({ error: result.error }, 502)
 
@@ -43,6 +51,7 @@ export async function POST(req: NextRequest) {
       keyId: result.keyId,
       amount: result.order.amount,
       currency: result.order.currency,
+      price: charge.price, gstPercent: charge.gstPercent, gstAmount: charge.gstAmount, total: charge.total,
     })
   } catch (e: any) {
     return withCors({ error: e.message || 'Server error' }, 500)

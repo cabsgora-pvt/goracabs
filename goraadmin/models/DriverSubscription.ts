@@ -5,7 +5,12 @@ const DriverSubscriptionSchema = new Schema({
   driverId: { type: Schema.Types.ObjectId, ref: 'Driver', index: true },
   planId: { type: Schema.Types.ObjectId, ref: 'SubscriptionPlan' },
   planName: String,
-  price: Number,
+  price: Number,          // the plan price (Gora's revenue, lib/finance)
+  // GST added on top (lib/captain-pass): the driver paid price + gstAmount =
+  // total. 0 / missing = no GST (every pass before GST existed).
+  gstPercent: { type: Number, default: 0 },
+  gstAmount: { type: Number, default: 0 },
+  total: Number,
   durationDays: Number,
   commissionPercentWhileActive: { type: Number, default: 0 },
   // The services this pass applied to ([] = all), as the plan had them.

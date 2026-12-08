@@ -6,7 +6,7 @@ export const DRIVER_RIDE_FIELDS = [
   'riderName', 'riderId', 'pickupAddress', 'dropAddress', 'distance', 'duration',
   'fare', 'tip', 'totalFare', 'finalFare', 'hireFinalFare', 'deliveryFinalFare',
   'driverEarning', 'commissionAmount', 'commissionPercent', 'paymentMode', 'paymentStatus',
-  'riderRating', 'driverRating', 'driverReview', 'tollCharge', 'autoToll', 'waitingChargeTotal',
+  'riderRating', 'driverRating', 'driverReview', 'tollCharge', 'autoToll', 'parkingCharge', 'parkingLines', 'waitingChargeTotal',
   'cancelledBy', 'cancellationReason', 'cancellationFee', 'cancelledFromStatus',
   'createdAt', 'acceptedAt', 'arrivedAt', 'startedAt', 'completedAt', 'scheduledAt', 'departureAt', 'returnAt', 'updatedAt',
   // Driver app 1.5.3: full ride detail for every service + the invoice.

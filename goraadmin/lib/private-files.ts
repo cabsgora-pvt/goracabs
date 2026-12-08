@@ -18,8 +18,9 @@ export const PUBLIC_DIR = () => path.join(process.cwd(), 'public', 'uploads')
 export const PRIVATE_DIR = () => path.join(process.cwd(), 'data', 'private-uploads')
 export const PRIVATE_PREFIX = '/api/files/'
 
-/** Names we generate: <ms>-<12 hex>.<ext>. Anything else is refused. */
-export const FILE_NAME_RE = /^\d{10,16}-[a-f0-9]{12}\.(jpg|png|webp|gif|pdf)$/
+/** Names we generate: <ms>-<12 hex>.<ext>. Anything else is refused.
+ *  m4a: ride-chat voice messages (private only, lib/ride-chat). */
+export const FILE_NAME_RE = /^\d{10,16}-[a-f0-9]{12}\.(jpg|png|webp|gif|pdf|m4a)$/
 
 /** Is this a URL of a file we stored (public or private)? */
 export function isStoredFileUrl(u: unknown): boolean {

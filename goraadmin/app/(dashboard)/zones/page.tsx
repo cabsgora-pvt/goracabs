@@ -1,18 +1,18 @@
 'use client'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
-  GoogleMap, LoadScript, Polygon, DrawingManager, Marker, InfoWindow
+  GoogleMap, LoadScript, Polygon, Marker, InfoWindow
 } from '@react-google-maps/api'
+import { PolygonDraw } from '@/components/polygon-draw'
 import { Header } from '@/components/header'
 import { Toast } from '@/components/ui/toast'
 import { Modal } from '@/components/ui/modal'
 import { Badge } from '@/components/ui/badge'
-import { Plus, Edit2, Trash2, MapPin, ToggleLeft, ToggleRight, ChevronRight } from 'lucide-react'
+import { Plus, Edit2, Trash2, MapPin, ToggleLeft, ToggleRight, ChevronRight, Undo2 } from 'lucide-react'
 import Link from 'next/link'
 import { useFranchiseMode } from '@/components/franchise-mode'
 
 const API_KEY = 'AIzaSyBUVrSVVulUrs5MZBwW0yLBFByA9Q_HwC4'
-const LIBRARIES: ('drawing')[] = ['drawing']
 const MAP_CENTER = { lat: 23.0225, lng: 72.5714 }
 const ZONE_COLORS = ['#1565C0','#2E7D32','#C62828','#F57F17','#6A1B9A','#00838F','#4527A0','#AD1457']
 
@@ -32,6 +32,7 @@ export default function ZonesPage() {
   const [editingZone, setEditingZone] = useState<Zone | null>(null)
   const [drawnPath, setDrawnPath] = useState<LatLng[] | null>(null)
   const [drawMode, setDrawMode] = useState(false)
+  const [draft, setDraft] = useState<LatLng[]>([])   // corners clicked so far (components/polygon-draw)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ name: '', city: '', type: 'city' })
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
@@ -85,11 +86,10 @@ export default function ZonesPage() {
   }
 
   // Drawing complete — auto-detect city then show save form
-  const onPolygonComplete = async (polygon: google.maps.Polygon) => {
-    const path = polygon.getPath().getArray().map(p => ({ lat: p.lat(), lng: p.lng() }))
-    polygon.setMap(null)
+  const onPolygonComplete = async (path: LatLng[]) => {
     setDrawnPath(path)
     setDrawMode(false)
+    setDraft([])
     const center = getCenter(path)
     const city = await getCityFromCoords(center.lat, center.lng)
     setForm({ name: '', city, type: 'city' })
@@ -140,6 +140,9 @@ export default function ZonesPage() {
     })
     setSaving(false)
     if (res.ok) {
+      // The panel below shows the zone as saved (it kept the old name / points).
+      const saved = await res.json().catch(() => null)
+      setSelectedZone(saved && saved._id ? saved : { ...editingZone, polygonPath: path, centerLat: center.lat, centerLng: center.lng })
       setEditingZone(null); setToast({ msg: `Zone updated — ${path.length} boundary points saved`, type: 'success' }); fetchZones()
     } else {
       const d = await res.json().catch(() => ({}))
@@ -167,7 +170,7 @@ export default function ZonesPage() {
     }
   }
 
-  const cancelDraw = () => { setDrawMode(false); setDrawnPath(null); setShowForm(false) }
+  const cancelDraw = () => { setDrawMode(false); setDraft([]); setDrawnPath(null); setShowForm(false) }
 
   const savePeakSettings = async () => {
     if (!selectedZone) return
@@ -198,7 +201,7 @@ export default function ZonesPage() {
               <h2 className="font-bold text-gray-900">Zones ({zones.length})</h2>
               <button
                 type="button"
-                onClick={() => { setDrawMode(true); setSelectedZone(null); setEditingZone(null) }}
+                onClick={() => { setDrawMode(true); setDraft([]); setSelectedZone(null); setEditingZone(null) }}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-semibold hover:bg-primary-dark"
               >
                 <Plus className="w-3.5 h-3.5" /> Draw Zone
@@ -207,8 +210,15 @@ export default function ZonesPage() {
             {drawMode && (
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-800">
                 <p className="font-semibold mb-1">✏️ Drawing mode active</p>
-                <p>Click on map to place points. Double-click to finish the polygon.</p>
-                <button type="button" onClick={cancelDraw} className="mt-2 text-red-600 font-medium">Cancel</button>
+                <p>Click on the map to place the corners, then click the first corner (or Finish) to close the zone.</p>
+                <p className="mt-1 text-blue-700">{draft.length} corner{draft.length === 1 ? '' : 's'} placed</p>
+                <div className="mt-2 flex gap-2">
+                  <button type="button" onClick={() => setDraft(draft.slice(0, -1))} disabled={draft.length === 0}
+                    className="flex items-center gap-1 border border-blue-300 bg-white rounded px-2 py-1 disabled:opacity-40"><Undo2 className="w-3 h-3" /> Undo</button>
+                  <button type="button" onClick={() => onPolygonComplete(draft)} disabled={draft.length < 3}
+                    className="bg-primary text-white rounded px-3 py-1 font-semibold disabled:opacity-40">Finish</button>
+                  <button type="button" onClick={cancelDraw} className="text-red-600 font-medium px-2">Cancel</button>
+                </div>
               </div>
             )}
           </div>
@@ -260,26 +270,16 @@ export default function ZonesPage() {
         <div className="relative flex-1 flex flex-col overflow-hidden">
           {/* Map */}
           <div className="flex-1 relative">
-            <LoadScript googleMapsApiKey={API_KEY} libraries={LIBRARIES}>
+            <LoadScript googleMapsApiKey={API_KEY}>
               <GoogleMap
                 mapContainerStyle={{ width: '100%', height: '100%' }}
                 center={selectedZone ? { lat: selectedZone.centerLat, lng: selectedZone.centerLng } : MAP_CENTER}
                 zoom={selectedZone ? 13 : 11}
                 options={{ streetViewControl: false, mapTypeControlOptions: { position: 3 } }}
               >
-                {/* Drawing manager */}
+                {/* Drawing: click the corners (Google retired its DrawingManager) */}
                 {drawMode && (
-                  <DrawingManager
-                    drawingMode={'polygon' as any}
-                    options={{
-                      drawingControl: false,
-                      polygonOptions: {
-                        fillColor: '#1565C0', fillOpacity: 0.25,
-                        strokeColor: '#1565C0', strokeWeight: 2, editable: true,
-                      },
-                    }}
-                    onPolygonComplete={onPolygonComplete}
-                  />
+                  <PolygonDraw points={draft} onChange={setDraft} onFinish={onPolygonComplete} onCancel={cancelDraw} color="#1565C0" />
                 )}
 
                 {/* Drawn but unsaved polygon */}
@@ -302,6 +302,7 @@ export default function ZonesPage() {
                       strokeWeight: selectedZone?._id === z._id ? 3 : 1.5,
                       editable: editingZone?._id === z._id,
                       zIndex: selectedZone?._id === z._id ? 10 : 1,
+                      clickable: !drawMode,
                     }}
                     onLoad={p => { polysRef.current[z._id] = p }}
                     onUnmount={() => { delete polysRef.current[z._id] }}
@@ -312,6 +313,7 @@ export default function ZonesPage() {
                     key={z._id}
                     position={{ lat: z.centerLat, lng: z.centerLng }}
                     title={z.name}
+                    clickable={!drawMode}
                     onClick={() => { setSelectedZone(z); setInfoPos({ lat: z.centerLat || MAP_CENTER.lat, lng: z.centerLng || MAP_CENTER.lng }); setPeakSettings({ peakZoneRadius: (z as any).peakZoneRadius ?? 0, peakZoneDuration: (z as any).peakZoneDuration ?? 0, peakZoneRideCount: (z as any).peakZoneRideCount ?? 0, distancePricePercentage: (z as any).distancePricePercentage ?? 0, maximumDistance: (z as any).maximumDistance ?? 0, maximumOutstationDistance: (z as any).maximumOutstationDistance ?? 0 }) }}
                   />
                 ))}
@@ -329,6 +331,7 @@ export default function ZonesPage() {
                       title={`Zone admin: ${za.name} — open profile`}
                       onClick={() => { window.location.href = `/zone-admins/${za.id}` }}
                       zIndex={20}
+                      clickable={!drawMode}
                     />
                   )
                 })}

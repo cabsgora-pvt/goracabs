@@ -22,14 +22,16 @@ export function receiptLines(ride: any, gstPercent: number) {
   const tip = Math.max(0, Number(ride.tip) || 0)
   // Toll per km (lib/toll): inside totalFare, outside the fare (no GST on it).
   const autoToll = Math.max(0, Number(ride.autoToll) || 0)
-  const total = Math.max(0, Number(ride.totalFare) || 0)            // fare incl. waiting/extras + tip + toll
-  const fare = Math.max(0, total - tip - autoToll)
+  // Airport / station parking (lib/parking): the same — outside the fare, no GST.
+  const parking = Math.max(0, Number(ride.parkingCharge) || 0)
+  const total = Math.max(0, Number(ride.totalFare) || 0)            // fare incl. waiting/extras + tip + toll + parking
+  const fare = Math.max(0, total - tip - autoToll - parking)
   const discount = ride.service === 'rental' ? 0 : Math.max(0, Number(ride.couponDiscount) || 0)
   const tolls = (Array.isArray(ride.tolls) ? ride.tolls : []).reduce((s: number, t: any) => s + (Number(t?.amount) || 0), 0)
   const r = Math.max(0, gstPercent) / 100
   const taxable = r > 0 ? Math.round((fare / (1 + r)) * 100) / 100 : fare
   const gst = Math.round((fare - taxable) * 100) / 100
-  return { fare, taxable, cgst: Math.round((gst / 2) * 100) / 100, sgst: Math.round((gst - gst / 2) * 100) / 100, tip, discount, tolls, autoToll, paid: Math.max(0, fare - discount) + tip + tolls + autoToll }
+  return { fare, taxable, cgst: Math.round((gst / 2) * 100) / 100, sgst: Math.round((gst - gst / 2) * 100) / 100, tip, discount, tolls, autoToll, parking, paid: Math.max(0, fare - discount) + tip + tolls + autoToll + parking }
 }
 
 /** After completion: email the receipt if switched on and the rider has an email. */
@@ -56,6 +58,7 @@ export async function emailRideReceipt(rideId: any): Promise<boolean> {
     ...(l.discount > 0 ? [[`Discount${ride.couponCode ? ` (${ride.couponCode})` : ''}`, `− ${inr(l.discount)}`]] as [string, string][] : []),
     ...(l.tip > 0 ? [['Tip (not subject to GST)', inr(l.tip)]] as [string, string][] : []),
     ...(l.autoToll > 0 ? [['Toll charges (not subject to GST)', inr(l.autoToll)]] as [string, string][] : []),
+    ...(l.parking > 0 ? [['Parking charges (not subject to GST)', inr(l.parking)]] as [string, string][] : []),
     ...(l.tolls > 0 ? [['Tolls (paid to the driver)', inr(l.tolls)]] as [string, string][] : []),
   ]
   const text = [

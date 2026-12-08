@@ -28,6 +28,7 @@ import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 import { hireRates } from '@/lib/ride-extras'
 import { packageSizeLabel } from '@/lib/parcel-size-label'
 import { roundTripDays } from '@/lib/round-trip'
+import { PARKING_SERVICES, linesFromKey } from '@/lib/parking'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -432,6 +433,12 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     // a signed quote; an unsigned (old app) booking has none.
     const autoToll = ['taxi', 'delivery', 'outstation'].includes(service) ? Math.max(0, Math.round(Number(signed?.toll) || 0)) : 0
     if (autoToll > 0) computedFare = Math.round(computedFare - autoToll)
+    // Airport / station parking (lib/parking): the same — inside the quoted
+    // price, kept apart from the fare, all of it to the driver; where it
+    // applies (parkingLines) comes from the signed quote too.
+    const parkingCharge = (PARKING_SERVICES as readonly string[]).includes(service) ? Math.max(0, Math.round(Number(signed?.parking) || 0)) : 0
+    const parkingLines = parkingCharge > 0 ? linesFromKey(signed?.pk) : []
+    if (parkingCharge > 0) computedFare = Math.round(computedFare - parkingCharge)
 
     const fare = computedFare
     // Never a ride on a non-finite / zero / negative fare, whatever the quote
@@ -451,8 +458,8 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
         commission: +((fare * commissionPercent) / 100).toFixed(2),
       }
     }
-    // What the rider pays as booked: fare + tip + toll per km (lib/toll).
-    const totalFare = fare + tip + autoToll
+    // What the rider pays as booked: fare + tip + toll per km (lib/toll) + parking (lib/parking).
+    const totalFare = fare + tip + autoToll + parkingCharge
 
     // ── Coupon, every service except rental (done above): validated and
     // redeemed on the server; the fare stays full and the discount comes off
@@ -488,7 +495,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     // without it left Gora paying the driver's tip.
     let required = 0
     if (chargedAtBooking(service, paymentMode)) {
-      required = Math.max(0, Math.round(fare + tip - couponDiscount + autoToll))
+      required = Math.max(0, Math.round(fare + tip - couponDiscount + autoToll + parkingCharge))
       linked = await claimPrepayment({ _id: rideObjectId, service, paymentMode, fare, totalFare, createdAt: new Date(), maxPrepay: MAX_PREPAY }, riderId, b)
       if (!linked || linked.amount < required - 1) {
         await releaseCoupon()
@@ -498,7 +505,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
           error: linked
             ? `Your payment of ₹${linked.amount} does not cover the ₹${required} fare. It was added to your Gora wallet; please pay again.`
             : `Please pay ₹${required} to book this trip.`,
-          code: 'prepaymentRequired', amountDue: required, fare, tip, couponDiscount, autoToll,
+          code: 'prepaymentRequired', amountDue: required, fare, tip, couponDiscount, autoToll, parkingCharge,
           ...(refund ? { refunded: refund.amount, refundedTo: 'wallet', walletBalance: refund.balance } : {}),
         }, 402)
       }
@@ -568,6 +575,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       receiverName: b.receiverName, receiverPhone: b.receiverPhone,
       itemType: b.itemType, weightKg: b.weightKg || 0,
       ...(autoToll > 0 ? { autoToll } : {}),
+      ...(parkingCharge > 0 ? { parkingCharge, parkingLines } : {}),
       parcelPhotos: Array.isArray(b.parcelPhotos) ? b.parcelPhotos : [],
       dropOtp: service === 'delivery' ? dropOtp : undefined,
       deliveryPhase: service === 'delivery' ? 'pending' : undefined,

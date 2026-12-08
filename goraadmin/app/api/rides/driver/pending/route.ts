@@ -22,7 +22,7 @@ const FEED_SCAN_LIMIT = 60
 const FEED_MAX = 20
 const FEED_FIELDS = [
   'riderId', 'riderName', 'bookingFor', 'passengerName', 'pickupAddress', 'dropAddress', 'pickupLat', 'pickupLng', 'dropLat', 'dropLng',
-  'fare', 'tip', 'totalFare', 'autoToll', 'distance', 'duration', 'vehicleType', 'paymentMode',
+  'fare', 'tip', 'totalFare', 'autoToll', 'parkingCharge', 'parkingLines', 'distance', 'duration', 'vehicleType', 'paymentMode',
   'createdAt', 'stops', 'service', 'tripType', 'cityFrom', 'cityTo', 'departureAt', 'returnAt', 'scheduledAt', 'rtDays', 'rtMinKm',
   'numPassengers', 'packageHours', 'packageKm', 'hireTotalHours', 'transmission', 'hireStartAt', 'hireEndAt',
   'senderName', 'receiverName', 'itemType', 'weightKg', 'packageSize', 'isFragile', 'codAmount', 'parcelPhotos',
@@ -214,6 +214,9 @@ export async function GET(req: NextRequest) {
         totalFare: r.totalFare,
         // Toll per km (lib/toll): inside the estimate below, shown apart.
         autoToll: Math.max(0, Math.round(Number(r.autoToll) || 0)),
+        // Airport / station parking (lib/parking): inside the estimate, shown apart.
+        parkingCharge: Math.max(0, Math.round(Number(r.parkingCharge) || 0)),
+        parkingLines: Array.isArray(r.parkingLines) ? r.parkingLines : [],
         distance: r.distance,
         duration: r.duration,          // trip time pickup→drop (NOT arrival ETA)
         pickupEtaMin: pickupEta.get(String(r._id)) ?? null,  // this driver → pickup

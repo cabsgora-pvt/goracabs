@@ -24,6 +24,7 @@ import SubscriptionPlan from '@/models/SubscriptionPlan'
 import DriverSubscription from '@/models/DriverSubscription'
 import { settleOnlinePayment, refundRidePayment } from './settlement'
 import { franchiseShareFor, passServicesOf } from './commission'
+import { passCharge, gstPercentFromNotes, type PassCharge } from './captain-pass'
 
 export type Applied = { status: number; body: any }
 
@@ -155,8 +156,12 @@ const WALLET_DEDUPE_MS = 30 * 1000
  * The pass is extended with an optimistic guard on subscriptionExpiresAt in the
  * same atomic update as the claim / debit.
  */
-export async function applyDriverSubscription(driverId: string, plan: any, paymentId?: string): Promise<Applied> {
+export async function applyDriverSubscription(driverId: string, plan: any, paymentId?: string, charge?: PassCharge): Promise<Applied> {
   const price = Math.max(0, Number(plan.price) || 0)
+  // What the driver pays: the price plus GST (lib/captain-pass); no charge
+  // given = the price alone (no GST).
+  const c: PassCharge = charge || passCharge(price, 0)
+  const pay = c.total
   const durationMs = (Number(plan.durationDays) || 0) * DAY
   const paidViaGateway = !!paymentId
 
@@ -187,11 +192,11 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
     if (!extending) set.subscriptionStartedAt = now
     const update: any = { $set: set, $push: { walletRechargeRefs: claimKey } }
     if (!paidViaGateway) {
-      if ((d.walletBalance || 0) < price) {
-        return { status: 402, body: { error: 'Insufficient wallet balance. Please recharge to buy this plan.', walletBalance: d.walletBalance || 0 } }
+      if ((d.walletBalance || 0) < pay) {
+        return { status: 402, body: { error: 'Insufficient wallet balance. Please recharge to buy this plan.', walletBalance: d.walletBalance || 0, total: pay } }
       }
-      filter.walletBalance = { $gte: price }
-      update.$inc = { walletBalance: -price }
+      filter.walletBalance = { $gte: pay }
+      update.$inc = { walletBalance: -pay }
       // A double tap that reads the expiry the first tap JUST set would build
       // a new claim key; this guard, in the same update, stops it.
       filter.$or = [
@@ -214,8 +219,8 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
       const last = await DriverSubscription.findOne({ driverId }).sort({ createdAt: -1 }).lean()
       return { status: 200, body: { success: true, alreadyApplied: true, subscription: last, walletBalance: d?.walletBalance || 0, expiresAt: d?.subscriptionExpiresAt, paidVia: paidViaGateway ? 'razorpay' : 'wallet' } }
     }
-    if (!paidViaGateway && (d?.walletBalance || 0) < price) {
-      return { status: 402, body: { error: 'Insufficient wallet balance. Please recharge to buy this plan.', walletBalance: d?.walletBalance || 0 } }
+    if (!paidViaGateway && (d?.walletBalance || 0) < pay) {
+      return { status: 402, body: { error: 'Insufficient wallet balance. Please recharge to buy this plan.', walletBalance: d?.walletBalance || 0, total: pay } }
     }
     return { status: 409, body: { error: 'Busy, please try again' } }
   }
@@ -227,6 +232,7 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
   try { franchiseShare = await franchiseShareFor(updated.zoneId, price) } catch (e) { console.error('[subscription] franchise share failed', e) }
   const sub = await DriverSubscription.create({
     driverId, planId: plan._id, planName: plan.name, price,
+    gstPercent: c.gstPercent, gstAmount: c.gstAmount, total: pay,
     durationDays: plan.durationDays, commissionPercentWhileActive: updated.subscriptionCommissionPercent,
     services: passServicesOf(plan),
     startedAt: now, expiresAt, status: 'active',
@@ -234,9 +240,9 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
   })
   if (!paidViaGateway) {
     await Transaction.create({
-      driverId, type: 'subscription', amount: -price,
+      driverId, type: 'subscription', amount: -pay,
       // Shown in the driver app wallet: the pass is called "Captain Pass" there.
-      description: `Captain Pass: ${plan.name} (${plan.durationDays} days)`,
+      description: `Captain Pass: ${plan.name} (${plan.durationDays} days)${c.gstAmount > 0 ? ` incl. ₹${c.gstAmount.toFixed(2)} GST` : ''}`,
       balanceAfter: updated.walletBalance,
     })
   }
@@ -250,8 +256,9 @@ export async function applySubscriptionFromOrder(o: any, paymentId: string): Pro
   if (!mongoose.isValidObjectId(driverId) || !mongoose.isValidObjectId(planId)) return { status: 400, body: { error: 'Order notes incomplete' } }
   const plan: any = await SubscriptionPlan.findById(planId).lean()
   if (!plan) return { status: 404, body: { error: 'Plan not found' } }
-  if ((Number(o.amount_paid) || 0) < Math.round(Math.max(0, Number(plan.price) || 0) * 100)) {
+  const charge = passCharge(Math.max(0, Number(plan.price) || 0), gstPercentFromNotes(o?.notes))
+  if ((Number(o.amount_paid) || 0) < Math.round(charge.total * 100)) {
     return { status: 400, body: { error: 'Payment amount does not cover this plan' } }
   }
-  return applyDriverSubscription(driverId, plan, paymentId)
+  return applyDriverSubscription(driverId, plan, paymentId, charge)
 }

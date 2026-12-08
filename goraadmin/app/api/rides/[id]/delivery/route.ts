@@ -88,7 +88,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           deliveryPhase: 'returned', failReason: reason, deliveryFailPhoto: photo, failedAt: new Date(),
           deliveryFinalFare: Math.round(ride.fare || 0), codCollected: 0,
         }
-        set.totalFare = set.deliveryFinalFare + (ride.tip || 0) + (ride.autoToll || 0)
+        set.totalFare = set.deliveryFinalFare + (ride.tip || 0) + (ride.autoToll || 0) + (ride.parkingCharge || 0)
         if (ride.paymentMode === 'online' || ride.paymentMode === 'wallet') { set.awaitingPayment = true; set.paymentStatus = 'pending' }
         const done = await Ride.findOneAndUpdate(
           { _id: ride._id, driverId: ride.driverId, status: 'ongoing', deliveryPhase: { $in: ['collected', 'in_transit'] } },
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         // revenue and never attracts commission. Recording what was actually
         // taken keeps "owed" and "collected" distinct for /complete.
         set.codCollected = Math.max(0, Math.round(ride.codAmount || 0))
-        set.totalFare = set.deliveryFinalFare + (ride.tip || 0) + (ride.autoToll || 0)
+        set.totalFare = set.deliveryFinalFare + (ride.tip || 0) + (ride.autoToll || 0) + (ride.parkingCharge || 0)
         if (ride.paymentMode === 'online' || ride.paymentMode === 'wallet') { set.awaitingPayment = true; set.paymentStatus = 'pending' }
         const done = await Ride.findOneAndUpdate(
           { _id: ride._id, driverId: ride.driverId, status: 'ongoing', deliveryPhase: { $in: ['collected', 'in_transit'] } },

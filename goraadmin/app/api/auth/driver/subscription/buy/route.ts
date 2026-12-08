@@ -10,6 +10,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { verifyRazorpaySignature, fetchRazorpayOrder } from '@/lib/razorpay'
 import { applyDriverSubscription } from '@/lib/payment-credit'
 import { planRules } from '@/lib/driver-gates'
+import { captainPassSettings, gstPercentFromNotes, passCharge, passTotalProblem, type PassCharge } from '@/lib/captain-pass'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -23,10 +24,12 @@ const WALLET_DEDUPE_MS = 30 * 1000
 //     read the order back from Razorpay: it must be OUR subscription order for
 //     this driver and this plan (notes.purpose 'driver_subscription',
 //     notes.driverId, notes.planId — stamped by /subscription/order) and
-//     amount_paid must cover the plan price. Each payment id activates once —
+//     amount_paid must cover the plan price plus the GST the order was made
+//     with (notes.gstPercent; lib/captain-pass). Each payment id activates once —
 //     the Razorpay webhook applies the same payment with the same claim
 //     ('sub:<paymentId>'), so whichever arrives second reports alreadyApplied.
-//   - Wallet path (gateway off): no payment fields → deduct plan price from wallet
+//   - Wallet path: no payment fields → deduct plan price + today's GST from wallet;
+//     with GST on, only when expectedTotal (what the app showed) matches it
 //
 // Activation itself is lib/payment-credit applyDriverSubscription.
 export async function POST(req: NextRequest) {
@@ -38,7 +41,7 @@ export async function POST(req: NextRequest) {
     // No new pass while the admin has Captain Pass switched off.
     if (!(await planRules()).captainPass) return withCors({ error: 'Captain Pass is not available right now.', code: 'PASS_OFF' }, 409)
 
-    const { planId, orderId, paymentId, signature } = await req.json().catch(() => ({}))
+    const { planId, orderId, paymentId, signature, expectedTotal } = await req.json().catch(() => ({}))
     if (!planId || !mongoose.isValidObjectId(String(planId))) return withCors({ error: 'planId required' }, 400)
 
     await connectDB()
@@ -50,6 +53,7 @@ export async function POST(req: NextRequest) {
 
     const price = Math.max(0, Number(plan.price) || 0)
     const paidViaGateway = !!(orderId || paymentId || signature)
+    let charge: PassCharge
 
     if (paidViaGateway) {
       if (!orderId || !paymentId || !signature) return withCors({ error: 'Missing payment fields' }, 400)
@@ -68,10 +72,15 @@ export async function POST(req: NextRequest) {
           String(o.notes?.planId || '') !== String(plan._id)) {
         return withCors({ error: 'This payment is not for this plan on your account' }, 400)
       }
-      if ((Number(o.amount_paid) || 0) < Math.round(price * 100)) {
+      charge = passCharge(price, gstPercentFromNotes(o.notes))
+      if ((Number(o.amount_paid) || 0) < Math.round(charge.total * 100)) {
         return withCors({ error: 'Payment amount does not cover this plan' }, 400)
       }
     } else {
+      charge = passCharge(price, (await captainPassSettings()).gstPercent)
+      // The amount the driver saw must be the amount taken (lib/captain-pass).
+      const mismatch = passTotalProblem(charge, expectedTotal)
+      if (mismatch) return withCors(mismatch, 409)
       // Double tap: the same plan was just bought from the wallet.
       const recent: any = await DriverSubscription.findOne({
         driverId: payload.id, planId: plan._id, paidVia: 'wallet',
@@ -83,7 +92,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const out = await applyDriverSubscription(String(payload.id), plan, paidViaGateway ? String(paymentId) : undefined)
+    const out = await applyDriverSubscription(String(payload.id), plan, paidViaGateway ? String(paymentId) : undefined, charge)
     return withCors(out.body, out.status)
   } catch (e: any) {
     return withCors({ error: e.message || 'Server error' }, 500)

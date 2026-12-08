@@ -124,6 +124,7 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
     ['Tip', has(r.tip) && rupees(r.tip)],
     ['Total fare', has(r.totalFare) && rupees(r.totalFare), 'font-semibold'],
     ['Toll charges (per km)', has(r.autoToll) && `${rupees(r.autoToll)} · in the rider's bill, all to the driver`],
+    ['Parking (airport / station)', has(r.parkingCharge) && `${rupees(r.parkingCharge)}${(r.parkingLines || []).length ? ` · ${(r.parkingLines || []).map((l: any) => `${l.name} ${l.side} ₹${l.fee}`).join(', ')}` : ''} · in the rider's bill, all to the driver`],
     ['Tolls (paid to driver)', has(r.tollCharge) && `${rupees(r.tollCharge)} · ${(r.tolls || []).length} toll(s)${(r.tolls || []).some((t: any) => t.reportedAt) ? ' · reported by rider' : ''}`],
     ['Coupon', r.couponCode && `${r.couponCode} −${rupees(r.couponDiscount)}${r.couponSource ? ` (${r.couponSource})` : ''}${r.couponReleasedAt ? ' · given back' : ''}`],
     ['Coupon reimbursed to driver', has(r.couponReimbursed) && rupees(r.couponReimbursed)],
@@ -306,7 +307,15 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                     <div key={m._id || i} className={`flex ${m.sender === 'driver' ? 'justify-end' : 'justify-start'}`}>
                       <div className={`max-w-[75%] rounded-xl px-3 py-2 text-sm ${m.sender === 'driver' ? 'bg-blue-50 text-blue-900' : 'bg-gray-100 text-gray-800'}`}>
                         <p className="text-[11px] font-semibold opacity-70 capitalize">{m.sender === 'user' ? 'rider' : m.sender} · {fmtIST(m.createdAt)}</p>
-                        <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                        {m.kind === 'voice' && m.audio ? (
+                          // A voice message: private file, played with the admin's cookie.
+                          <div className="mt-1">
+                            <audio controls preload="none" src={m.audio} className="h-9 max-w-full" />
+                            {m.durationMs ? <p className="text-[11px] opacity-70 mt-0.5">Voice message · {Math.max(1, Math.round(m.durationMs / 1000))} s</p> : null}
+                          </div>
+                        ) : (
+                          <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                        )}
                       </div>
                     </div>
                   ))}
