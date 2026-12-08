@@ -37,6 +37,19 @@ export function hasActiveSubscription(driver: any, now = Date.now()): boolean {
     && new Date(driver.subscriptionExpiresAt).getTime() > now)
 }
 
+/**
+ * A pass works only in the zone it was bought in (Driver.subscriptionZoneId,
+ * set at purchase). A pass from before this rule (no zone), or a ride / driver
+ * with no zone, is not held back. Changing city ends the pass (lib/zone-switch);
+ * this also covers a zone the admin changed, so the pass waits for its own city.
+ */
+export function passValidIn(driver: any, zoneId: any): boolean {
+  const own = String(driver?.subscriptionZoneId || '')
+  const here = String(zoneId || '')
+  if (!own || !here) return true
+  return own === here
+}
+
 /** Every service a Captain Pass can be limited to (admin → Driver app → plans). */
 export const PASS_SERVICES = ['taxi', 'rental', 'outstation', 'delivery', 'hire_driver']
 
@@ -70,6 +83,8 @@ export function passCoversService(driver: any, ride: any): boolean {
 export function subscriptionCoversRide(driver: any, ride: any, now = Date.now()): boolean {
   if (!hasActiveSubscription(driver, now)) return false
   if (!passCoversService(driver, ride)) return false
+  // Only in the pass's own city (the ride's zone is where it was booked).
+  if (!passValidIn(driver, ride?.zoneId)) return false
   const accepted = ride?.acceptedAt ? new Date(ride.acceptedAt).getTime() : NaN
   const started = driver?.subscriptionStartedAt ? new Date(driver.subscriptionStartedAt).getTime() : NaN
   if (Number.isFinite(accepted) && Number.isFinite(started) && started > accepted) return false

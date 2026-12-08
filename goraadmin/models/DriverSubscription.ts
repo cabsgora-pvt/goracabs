@@ -18,6 +18,11 @@ const DriverSubscriptionSchema = new Schema({
   startedAt: Date,
   expiresAt: Date,
   status: { type: String, enum: ['active', 'expired', 'cancelled'], default: 'active' },
+  // Ended before its expiry: when, and why ('city_change': the driver moved to
+  // another zone, lib/zone-switch — a pass works only in the zone it was
+  // bought in). No refund; the price stays in revenue.
+  endedAt: Date,
+  endReason: String,
   // The driver's zone when they bought it, and the zone admin's part of the
   // price, fixed at purchase (lib/commission.ts). A subscribed driver pays no
   // ride commission, so in franchise mode this is how the zone admin earns

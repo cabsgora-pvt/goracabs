@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
       // Admin rules (lib/driver-gates): Captain Pass / commission modes, and a
       // wallet that covers at least one of the driver's services.
       const gd: any = await Driver.findById(payload.id)
-        .select('walletBalance activeService driverOnly allowTaxi acceptsTaxi acceptsRental allowRental acceptsOutstation allowOutstation acceptsDelivery allowDelivery acceptsHireDriver allowHireDriver subscriptionActive subscriptionExpiresAt')
+        .select('walletBalance activeService driverOnly allowTaxi acceptsTaxi acceptsRental allowRental acceptsOutstation allowOutstation acceptsDelivery allowDelivery acceptsHireDriver allowHireDriver subscriptionActive subscriptionExpiresAt zoneId subscriptionZoneId')
         .lean()
       const pp = gd ? await onlinePlanProblem(gd) : null
       if (pp) return withCors(pp, 409)

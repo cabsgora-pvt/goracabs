@@ -19,7 +19,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import ServiceConfig from '@/models/ServiceConfig'
 import Settings from '@/models/Settings'
-import { hasActiveSubscription } from './commission'
+import { hasActiveSubscription, passValidIn } from './commission'
 
 export const GATE_SERVICES = ['taxi', 'rental', 'outstation', 'delivery', 'hire_driver'] as const
 export const SERVICE_LABEL: Record<string, string> = {
@@ -119,10 +119,11 @@ export function cleanPlanRules(v: any): PlanRules {
 }
 
 /** Going online under the modes: only "pass ON, commission OFF" can refuse —
- *  a driver without an active pass. */
+ *  a driver without an active pass for their current zone (a pass works only
+ *  in the zone it was bought in, lib/commission passValidIn). */
 export async function onlinePlanProblem(driver: any) {
   const rules = await planRules()
   if (rules.commission) return null
-  if (hasActiveSubscription(driver)) return null
+  if (hasActiveSubscription(driver) && passValidIn(driver, driver?.zoneId)) return null
   return { code: 'PASS_REQUIRED', error: 'Only Captain Pass drivers can take rides right now. Get a Captain Pass to go online.' }
 }

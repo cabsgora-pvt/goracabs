@@ -6,7 +6,7 @@ import Zone from '@/models/Zone'
 import VehicleType from '@/models/VehicleType'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
-import { hasActiveSubscription, DEFAULT_COMMISSION_PERCENT } from '@/lib/commission'
+import { hasActiveSubscription, passValidIn, DEFAULT_COMMISSION_PERCENT } from '@/lib/commission'
 import { planRules } from '@/lib/driver-gates'
 
 export async function OPTIONS() { return corsOptions() }
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
     await connectDB()
 
     const driver: any = await Driver.findById(payload.id)
-      .select('zoneId zoneName selectedVehicleTypeName vehicleType subscriptionActive subscriptionExpiresAt subscriptionCommissionPercent subscriptionServices').lean()
+      .select('zoneId zoneName selectedVehicleTypeName vehicleType subscriptionActive subscriptionExpiresAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId').lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
     const mine = String(driver.selectedVehicleTypeName || driver.vehicleType || '')
 
@@ -79,8 +79,9 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // A pass counts only while the admin's Captain Pass mode is ON.
-    const passOn = hasActiveSubscription(driver) && (await planRules()).captainPass
+    // A pass counts only while the admin's Captain Pass mode is ON, and only
+    // in the zone it was bought in (these cards are the driver's zone).
+    const passOn = hasActiveSubscription(driver) && passValidIn(driver, driver.zoneId) && (await planRules()).captainPass
     return withCors({
       zone: driver.zoneName || '',
       cards,

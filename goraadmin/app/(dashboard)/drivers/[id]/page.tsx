@@ -605,6 +605,23 @@ export default function DriverDetailPage() {
                   <span className="text-gray-700">{[driver.zoneName, driver.state].filter(Boolean).join(', ')}</span>
                 </div>
               )}
+              {/* Last zone (city) changes — drivers change city themselves in
+                  the app (lib/zone-switch), so the admin sees them here. */}
+              {Array.isArray(driver.zoneHistory) && driver.zoneHistory.length > 0 && (
+                <div data-zone-history className="ml-7 text-xs text-gray-500 space-y-0.5">
+                  {driver.zoneHistory.slice(-3).reverse().map((h: any, i: number) => (
+                    <p key={i}>
+                      {(h.fromName || 'No zone')} → {(h.toName || 'No zone')} · {
+                        h.by === 'driver' ? 'changed by the driver'
+                          : h.by === 'driver_popup' ? 'driver said Yes to "Switch?"'
+                          : h.by === 'auto' ? 'automatic zone'
+                          : String(h.by || '').startsWith('request') ? 'request approved'
+                          : 'admin'
+                      }{h.at ? ` · ${new Date(h.at).toLocaleDateString()}` : ''}
+                    </p>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center gap-3 text-sm">
                 <Car className="w-4 h-4 text-gray-400" />
                 {driver.driverOnly ? (
@@ -938,8 +955,9 @@ export default function DriverDetailPage() {
                               : s.status === 'cancelled' ? 'bg-red-100 text-red-600'
                               : 'bg-gray-100 text-gray-600'
                           }`}>
-                            {s.status || 'expired'}
+                            {s.status === 'cancelled' && s.endReason === 'city_change' ? 'ended: city change' : (s.status || 'expired')}
                           </span>
+                          {s.endedAt && <span className="block text-[11px] text-gray-400 mt-0.5">{new Date(s.endedAt).toLocaleDateString()}</span>}
                         </td>
                       </tr>
                     ))}

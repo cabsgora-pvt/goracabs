@@ -299,6 +299,12 @@ export default function DriverAppSettings() {
                   value={da.maxPickupEtaMin ?? 0} onChange={e => setDriverApp('maxPickupEtaMin', +e.target.value)} />
                 <p className="text-xs text-gray-500 mt-1">A driver further away than this (estimated drive time to the pickup) is not offered and cannot accept an instant ride. 5–45; 0 turns it off (the 15 km radius still applies).</p>
               </div>
+              <div data-zone-ask>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Ask to switch zone after (minutes)</label>
+                <input className={inp} type="number" min={0} max={240} title="Zone switch popup wait" placeholder="30"
+                  value={da.zoneSwitchAskMin ?? 30} onChange={e => setDriverApp('zoneSwitchAskMin', +e.target.value)} />
+                <p className="text-xs text-gray-500 mt-1">A driver who stays this long in another zone is asked “You are now in &lt;zone&gt;. Switch?”. Yes changes their city (an active Captain Pass ends — it works only in the city it was bought in). 10–240; 0 turns the question off. Drivers on automatic zone are moved without asking.</p>
+              </div>
               <div className="flex justify-end pt-2 border-t">
                 <button type="button" onClick={() => saveDriverApp('Dispatch rules saved ✓')} disabled={busy}
                   className="bg-[#405189] text-white px-6 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Save</button>

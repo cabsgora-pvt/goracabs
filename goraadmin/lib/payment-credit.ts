@@ -23,7 +23,7 @@ import Transaction from '@/models/Transaction'
 import SubscriptionPlan from '@/models/SubscriptionPlan'
 import DriverSubscription from '@/models/DriverSubscription'
 import { settleOnlinePayment, refundRidePayment } from './settlement'
-import { franchiseShareFor, passServicesOf } from './commission'
+import { franchiseShareFor, passServicesOf, passValidIn } from './commission'
 import { passCharge, gstPercentFromNotes, type PassCharge } from './captain-pass'
 
 export type Applied = { status: number; body: any }
@@ -167,13 +167,18 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
 
   let updated: any = null
   let now = new Date(), expiresAt = now, claimKey = ''
+  let otherZone = false
   const attempts = paidViaGateway ? 5 : 1
   for (let attempt = 0; attempt < attempts && !updated; attempt++) {
-    const d: any = await Driver.findById(driverId).select('subscriptionExpiresAt walletBalance walletRechargeRefs').lean()
+    const d: any = await Driver.findById(driverId).select('subscriptionExpiresAt walletBalance walletRechargeRefs zoneId subscriptionZoneId').lean()
     if (!d) return { status: 404, body: { error: 'Driver not found' } }
     now = new Date()
     const cur: Date | null = d.subscriptionExpiresAt ? new Date(d.subscriptionExpiresAt) : null
-    const extending = !!cur && cur > now
+    // A pass works only in the zone it was bought in (lib/commission
+    // passValidIn): one still running for ANOTHER zone (the admin moved the
+    // driver) is not extended — the new pass starts now, for this zone.
+    otherZone = !!cur && cur > now && !passValidIn(d, d.zoneId)
+    const extending = !!cur && cur > now && !otherZone
     const base = extending && cur ? cur : now
     expiresAt = new Date(base.getTime() + durationMs)
     claimKey = paidViaGateway ? `sub:${paymentId}` : `subw:${plan._id}:${cur ? cur.getTime() : 0}`
@@ -188,6 +193,8 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
       subscriptionCommissionPercent: Number(plan.commissionPercentWhileActive) || 0,
       // Which services the pass's commission applies to ([] = all).
       subscriptionServices: passServicesOf(plan),
+      // The zone it works in: the driver's zone now (lib/commission passValidIn).
+      subscriptionZoneId: d.zoneId ? String(d.zoneId) : '',
     }
     if (!extending) set.subscriptionStartedAt = now
     const update: any = { $set: set, $push: { walletRechargeRefs: claimKey } }
@@ -225,6 +232,8 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
     return { status: 409, body: { error: 'Busy, please try again' } }
   }
 
+  // A pass for another zone ended here, before its expiry (no refund).
+  if (otherZone) await DriverSubscription.updateMany({ driverId, status: 'active' }, { $set: { status: 'cancelled', endedAt: now, endReason: 'city_change' } })
   await DriverSubscription.updateMany({ driverId, status: 'active' }, { $set: { status: 'expired' } })
   // Franchise mode: a subscribed driver pays no ride commission, so the zone
   // admin's share comes from the subscription price instead (lib/commission).

@@ -4,6 +4,8 @@ import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
 import { requireActiveDriver } from '@/lib/auth'
 import { maybeAutoSwitchZone } from '@/lib/zone-auto'
+import { trackZoneDwell, zoneAskMinutes } from '@/lib/zone-switch'
+import { cachedGlobalSettings } from '@/lib/dispatch'
 import { withCors, corsOptions } from '@/lib/cors'
 import { sweepDueNotifications } from '@/lib/notifications'
 import { sweepOverdueFaceVerification } from '@/lib/face-sweep'
@@ -29,7 +31,7 @@ export async function POST(req: NextRequest) {
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
 
-    const prev: any = await Driver.findById(payload.id).select('currentLat currentLng locationUpdatedAt zoneAuto zoneId zoneName zoneAutoCandidate').lean()
+    const prev: any = await Driver.findById(payload.id).select('currentLat currentLng locationUpdatedAt zoneAuto zoneId zoneName zoneAutoCandidate zoneDwell zoneSwitchAsk zoneSwitchDeclined').lean()
     if (!prev) return withCors({ error: 'Driver not found' }, 404)
     // At most one stored fix per driver per STORE_EVERY_MS: extra pings are
     // acknowledged and dropped (they also cannot be used to step the speed check).
@@ -55,11 +57,14 @@ export async function POST(req: NextRequest) {
     // Drivers on automatic zone follow their position (see lib/zone-auto):
     // switched only after fixes inside the new zone spanning >= 5 min (lib/zone-auto).
     await maybeAutoSwitchZone(String(payload.id), la, ln, prev).catch(() => null)
+    // Everyone else: a long stay in another zone → the app asks "Switch?"
+    // (lib/zone-switch; the admin's wait, driverApp.zoneSwitchAskMin).
+    const asked = await trackZoneDwell(String(payload.id), la, ln, prev, zoneAskMinutes(await cachedGlobalSettings())).catch(() => null)
     // The foreground service keeps pinging this even if the driver force-quit
     // the app right after a verification prompt appeared — this is what
     // catches that silence instead of leaving the check pending forever.
     await sweepOverdueFaceVerification(String(payload.id))
-    return withCors({ success: true })
+    return withCors({ success: true, ...(asked ? { zoneAsk: true } : {}) })
   } catch (e: any) {
     return withCors({ error: e.message || 'Server error' }, 500)
   }

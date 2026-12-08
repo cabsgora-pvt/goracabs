@@ -86,6 +86,14 @@ const DriverSchema = new Schema({
   // Agent R: also the latest fix inside it (lastAt/lastLat/lastLng) and how many
   // plausible fixes; a switch needs fixes spanning >= ZONE_AUTO_CONFIRM_MS.
   zoneAutoCandidate: { zoneId: String, firstAt: Date, lastAt: Date, lastLat: Number, lastLng: Number, fixes: Number },
+  // "You are now in X zone. Switch?" (lib/zone-switch), for drivers WITHOUT
+  // zoneAuto: the other zone their fixes have been inside since firstAt
+  // (zoneDwell); once that stay is long enough (admin: driverApp.zoneSwitchAskMin)
+  // the app asks (zoneSwitchAsk). "No" is kept in zoneSwitchDeclined until the
+  // driver leaves that zone.
+  zoneDwell: { zoneId: String, zoneName: String, firstAt: Date, lastAt: Date, lastLat: Number, lastLng: Number, fixes: Number },
+  zoneSwitchAsk: { zoneId: String, zoneName: String, at: Date },
+  zoneSwitchDeclined: { zoneId: String, at: Date },
   // ── Dispatch fairness (lib/dispatch recordDriverEvent) — additive ──
   // Rolling 24 h counters, the last few rejects, and an offer cool-down after
   // too many rejects (the open pool stays visible; only offers stop).
@@ -179,6 +187,9 @@ const DriverSchema = new Schema({
   // The services the pass applies to, copied from the plan at purchase
   // (lib/commission passCoversService). Empty / missing = every service.
   subscriptionServices: { type: [String], default: undefined },
+  // The zone the pass was bought in: it works only there (lib/commission
+  // passValidIn). Empty = a pass from before this rule, valid everywhere.
+  subscriptionZoneId: { type: String, default: '' },
   documents: [DocumentSchema],
   fcmToken: String,
   currentLat: Number,
