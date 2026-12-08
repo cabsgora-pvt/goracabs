@@ -83,6 +83,13 @@ class RideContact {
           rating: r.riderRating);
 }
 
+/// The number the call button in the chat's bar rings: the contact's, when
+/// the chat is with them. Not when the one to meet is someone else — a
+/// passenger booked for, a parcel's receiver — since the chat is always with
+/// the customer who booked; the ride screen's own button calls the contact.
+String chatCallPhone(RideContact c, String chatWith) =>
+    c.bookedBy.isEmpty && c.name.trim() == chatWith.trim() ? c.phone.trim() : '';
+
 class RideShell extends StatefulWidget {
   /// How many ride screens are open right now. While one is, the home screen's
   /// request poller does not open the request page on top of the ride.
@@ -244,11 +251,19 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     setState(() => _sheetHeight = size.height);
   }
 
+  String get _chatPhone => chatCallPhone(widget.contact, widget.chatWith);
+
   Future<void> _openChat() async {
     _chatOpen = true;
     setState(() => _seenByRide[widget.rideId] = _riderMessages);
     await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => RideChatPage(rideId: widget.rideId, otherName: widget.chatWith)));
+        builder: (_) => RideChatPage(
+            rideId: widget.rideId,
+            otherName: widget.chatWith,
+            // The call in the chat's bar rings the person the chat is with:
+            // not shown when the one to meet is someone else (a passenger
+            // booked for, a parcel's receiver) — the ride screen calls them.
+            phone: _chatPhone)));
     if (!mounted) return;
     // Everything up to now was on screen: read it again as the new baseline.
     try {

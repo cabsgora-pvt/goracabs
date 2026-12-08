@@ -68,8 +68,9 @@ class DriverPaymentService {
   static Future<Map<String, dynamic>> paySubscription({
     required String planId,
     String? contact,
+    num? expectedTotal,
   }) async {
-    final order = await DriverApiService.createSubscriptionOrder(planId);
+    final order = await DriverApiService.createSubscriptionOrder(planId, expectedTotal: expectedTotal);
     if (order['orderId'] == null) {
       // Surfaces "Unauthorized" (session expired) or "Razorpay is not enabled" etc.
       // The code too: 409 PASS_OFF (Captain Pass switched off by Gora).

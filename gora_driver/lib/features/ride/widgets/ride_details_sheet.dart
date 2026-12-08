@@ -243,17 +243,21 @@ class RideDetailsSheet extends StatelessWidget {
 }
 
 /// Asks the driver why they are cancelling. Resolves to the English reason
-/// (what the server stores) once confirmed, or null when they keep the ride.
+/// (what the server stores) once confirmed, or null when they go back.
 Future<String?> showDriverCancelSheet(BuildContext context) => showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Cap.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      // The sheet draws its own white card, with the close (X) above it on
+      // the dimmed screen.
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       builder: (_) => const DriverCancelSheet(),
     );
 
-/// The reasons, one to pick, then a confirm. Tapping a reason does not cancel:
-/// an accidental tap in a moving car must not.
+/// "Cancel ride": the reasons as a list with a radio on the right, then
+/// "Go back" | "Cancel ride" across the bottom. Tapping a reason does not
+/// cancel — an accidental tap in a moving car must not; "Cancel ride" stays
+/// off until a reason is picked.
 class DriverCancelSheet extends StatefulWidget {
   const DriverCancelSheet({super.key});
   @override
@@ -267,58 +271,101 @@ class _DriverCancelSheetState extends State<DriverCancelSheet> {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: media.size.height * 0.88),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + media.viewPadding.bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Cancel this ride?'.tr, style: Cap.title(size: 20)),
-          const SizedBox(height: 4),
-          // The server sends the rider "Your ride was cancelled: <reason>".
-          Text('Choose a reason. The rider is told the ride was cancelled, with this reason.'.tr,
-              style: Cap.caption(size: 13)),
-          const SizedBox(height: 10),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(children: [
-                for (final reason in driverCancelReasons)
-                  InkWell(
-                    key: ValueKey('cancel_reason_$reason'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => setState(() => _reason = reason),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-                      child: Row(children: [
-                        Icon(_reason == reason ? Icons.radio_button_checked : Icons.radio_button_off,
-                            color: _reason == reason ? AppColors.red : Cap.muted, size: 22),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(reason.tr, style: Cap.body(size: 14.5))),
-                      ]),
-                    ),
+      constraints: BoxConstraints(maxHeight: media.size.height * 0.92),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8, bottom: 4),
+            child: IconButton(
+              key: const Key('cancel-sheet-close'),
+              tooltip: 'Go back'.tr,
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close_rounded, color: Colors.white, size: 30),
+            ),
+          ),
+        ),
+        Flexible(
+          child: Material(
+            color: Cap.surface,
+            clipBehavior: Clip.antiAlias,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
+                child: Column(children: [
+                  Text('Cancel ride'.tr, textAlign: TextAlign.center, style: Cap.title(size: 19)),
+                  const SizedBox(height: 6),
+                  Text('Please select a reason to cancel the ride'.tr,
+                      textAlign: TextAlign.center, style: Cap.body(size: 14, weight: FontWeight.w500)),
+                ]),
+              ),
+              Divider(height: 1, thickness: 1, color: Cap.divider),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(children: [
+                    for (final reason in driverCancelReasons) ...[
+                      _reasonRow(reason),
+                      Divider(height: 1, thickness: 1, color: Cap.divider),
+                    ],
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: ElevatedButton(
+                    key: const Key('cancel-sheet-go-back'),
+                    onPressed: () => Navigator.pop(context),
+                    style: _footStyle(Cap.tile, Cap.ink),
+                    child: Text('Go back'.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
                   ),
+                ),
+                Expanded(
+                  child: ElevatedButton(
+                    key: const Key('confirm-cancel-ride'),
+                    onPressed: _reason == null ? null : () => Navigator.pop(context, _reason),
+                    style: _footStyle(AppColors.red, Colors.white),
+                    child: Text('Cancel ride'.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+                  ),
+                ),
               ]),
-            ),
+              SizedBox(height: media.viewPadding.bottom),
+            ]),
           ),
-          const SizedBox(height: 12),
-          ElevatedButton(
-            key: const Key('confirm-cancel-ride'),
-            onPressed: _reason == null ? null : () => Navigator.pop(context, _reason),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.red,
-              foregroundColor: Colors.white,
-              disabledBackgroundColor: AppColors.red.withValues(alpha: 0.35),
-              disabledForegroundColor: Colors.white70,
-              minimumSize: const Size(double.infinity, 50),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-            child: Text('Cancel ride'.tr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-          ),
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Keep the ride'.tr, style: TextStyle(color: Cap.ink, fontWeight: FontWeight.w700)),
-          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _reasonRow(String reason) {
+    final picked = _reason == reason;
+    return InkWell(
+      key: ValueKey('cancel_reason_$reason'),
+      onTap: () => setState(() => _reason = reason),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 15),
+        child: Row(children: [
+          Expanded(child: Text(reason.tr, style: Cap.body(size: 15, weight: picked ? FontWeight.w700 : FontWeight.w500))),
+          const SizedBox(width: 12),
+          Icon(picked ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: picked ? AppColors.red : Cap.muted, size: 24),
         ]),
       ),
     );
   }
+
+  /// The two buttons across the bottom: square, flat, full height.
+  static ButtonStyle _footStyle(Color bg, Color fg) => ElevatedButton.styleFrom(
+        backgroundColor: bg,
+        foregroundColor: fg,
+        disabledBackgroundColor: bg.withValues(alpha: 0.35),
+        disabledForegroundColor: fg.withValues(alpha: 0.8),
+        elevation: 0,
+        minimumSize: const Size.fromHeight(56),
+        shape: const RoundedRectangleBorder(),
+      );
 }

@@ -77,6 +77,9 @@ class RideRecord {
   /// Toll per km the admin set (server lib/toll): part of the total, no
   /// commission on it, all of it the driver's.
   num get autoToll => _n('autoToll');
+  /// Airport / station parking (server lib/parking): part of the total, no
+  /// commission on it, all of it the driver's.
+  num get parking => _n('parkingCharge');
   num get coupon => service == 'rental' ? 0 : _n('couponDiscount');
   num get commission => _n('commissionAmount');
   num get commissionPercent => _n('commissionPercent');
@@ -93,7 +96,7 @@ class RideRecord {
   /// What the ride is billed at before waiting and tip.
   num get billable => serviceFinal > 0 ? serviceFinal : fare;
   /// The whole fare: the server's totalFare, else billable + waiting + tip.
-  num get totalFare => _n('totalFare') > 0 ? _n('totalFare') : billable + waitingCharge + tip;
+  num get totalFare => _n('totalFare') > 0 ? _n('totalFare') : billable + waitingCharge + tip + autoToll + parking;
   bool get earningPending =>
       isCompleted && paymentMode == 'online' && paymentStatus.isNotEmpty && paymentStatus != 'paid';
   bool get switchedToCash => raw['paymentSwitchedToCash'] == true;

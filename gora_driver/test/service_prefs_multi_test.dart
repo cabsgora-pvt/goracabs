@@ -110,8 +110,10 @@ Future<void> _pumpFor(WidgetTester tester, [int ms = 600]) async {
 }
 
 Finder _card(String k) => find.byKey(ValueKey('svc_card_$k'));
+// On: a filled checkbox, or a plain check when always on (driver-only).
 bool _on(WidgetTester tester, String k) =>
-    find.descendant(of: _card(k), matching: find.byIcon(Icons.check_circle_rounded)).evaluate().isNotEmpty;
+    find.descendant(of: _card(k), matching: find.byIcon(Icons.check_box_rounded)).evaluate().isNotEmpty ||
+    find.descendant(of: _card(k), matching: find.byIcon(Icons.check_rounded)).evaluate().isNotEmpty;
 
 void main() {
   setUp(() {

@@ -404,7 +404,7 @@ void main() {
         // Cancel ride: asks why first.
         await tester.tap(find.byKey(const Key('trip-cancel-ride')));
         await tester.pumpAndSettle();
-        expect(find.text('Cancel this ride?'), findsOneWidget);
+        expect(find.text('Please select a reason to cancel the ride'), findsOneWidget);
         await shell.teardown(tester);
       });
     }

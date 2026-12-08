@@ -178,6 +178,8 @@ class _PreferencesPageState extends State<PreferencesPage> {
   @override
   Widget build(BuildContext context) {
     final shown = kAllServiceDefs.where((s) => _offered(s.key)).toList();
+    final usable = [for (final s in shown) if (_allowed(s.key)) s.key];
+    final onCount = usable.where(_on.contains).length;
     // A saved service is no longer offered (vehicle changed / admin turned it off).
     // (A driver-only captain sees why below instead.)
     final lost = !_driverOnly && _saved.any((k) => !_usable(k));
@@ -197,13 +199,10 @@ class _PreferencesPageState extends State<PreferencesPage> {
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                 sliver: SliverToBoxAdapter(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    // No letter spacing in Hindi: it breaks the Devanagari headline.
-                    Text('SERVICE'.tr,
-                        style: Cap.caption(size: 11).copyWith(fontWeight: FontWeight.w800, letterSpacing: L10n.isHindi ? 0 : 1.6)),
-                    const SizedBox(height: 4),
-                    Text('Choose the rides you want'.tr, style: Cap.title(size: 24)),
-                    const SizedBox(height: 4),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    // "You're opted in to all rides" — or how many services are on.
+                    if (!_driverOnly && usable.isNotEmpty) OptInBanner(on: onCount, total: usable.length),
+                    CapSectionTitle('Services'.tr, padding: const EdgeInsets.fromLTRB(2, 16, 2, 2)),
                     Text(
                         _on.isEmpty
                             ? 'Pick one or more — you get ride requests only for these'.tr
@@ -236,7 +235,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 sliver: SliverGrid(
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.82),
+                      crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 146),
                   delegate: SliverChildListDelegate([
                     for (final s in shown)
                       ServiceGridCard(
@@ -244,6 +243,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
                         title: s.title.tr,
                         sub: s.sub.tr,
                         image: s.image,
+                        icon: serviceIcon(s.key),
                         selected: _on.contains(s.key),
                         allowed: _allowed(s.key),
                         // Driver-only: their one service, fixed.
@@ -366,12 +366,49 @@ class LowerTiersCard extends StatelessWidget {
   }
 }
 
-/// One service in the preferences grid: a big image, the name, and a blue
-/// check when the driver takes these rides (an empty circle when not). A
-/// service the admin has not enabled for this driver is greyed out and
-/// cannot be picked.
+/// Plain icon for each service on the preferences tiles.
+IconData serviceIcon(String key) => switch (key) {
+      'taxi' => Icons.local_taxi_rounded,
+      'rental' => Icons.timer_outlined,
+      'outstation' => Icons.alt_route_rounded,
+      'hire_driver' => Icons.person_rounded,
+      'delivery' => Icons.inventory_2_outlined,
+      _ => Icons.directions_car_rounded,
+    };
+
+/// Top of Ride preferences: "You're opted in to all rides" (green) when every
+/// service the driver can take is on, else "{on} of {total} services on".
+class OptInBanner extends StatelessWidget {
+  final int on, total;
+  const OptInBanner({super.key, required this.on, required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    final all = on >= total;
+    return Container(
+      key: const ValueKey('prefs_optin_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: (all ? AppColors.green : Cap.muted).withValues(alpha: all ? 0.14 : 0.10),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        all ? "You're opted in to all rides".tr : "You're opted in to {on} of {total} services".trf({'on': '$on', 'total': '$total'}),
+        key: const ValueKey('prefs_optin_title'),
+        style: Cap.body(size: 15, weight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+/// One service in the preferences grid, Rapido / Uber style: a white tile
+/// with a dark border, the service icon and name, and a checkbox in the
+/// corner (filled when the driver takes these rides). Always on (a driver-only
+/// captain's one service): a plain check. Not enabled by the admin: greyed
+/// out, a lock, and cannot be picked.
 class ServiceGridCard extends StatelessWidget {
   final String title, sub, image;
+  final IconData? icon;
   final bool selected, allowed, alwaysOn;
   final VoidCallback? onTap;
   const ServiceGridCard({
@@ -379,6 +416,7 @@ class ServiceGridCard extends StatelessWidget {
     required this.title,
     required this.sub,
     required this.image,
+    this.icon,
     required this.selected,
     required this.allowed,
     this.alwaysOn = false,
@@ -387,79 +425,45 @@ class ServiceGridCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final on = allowed && selected;
-    final card = AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+    final on = allowed && (selected || alwaysOn);
+    final ink = Cap.ink;
+    final card = Container(
       decoration: BoxDecoration(
         color: Cap.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: on ? Cap.accent : Cap.divider, width: on ? 2 : 1),
-        boxShadow: [
-          BoxShadow(
-              color: (on ? AppColors.primary : Colors.black).withValues(alpha: on ? 0.16 : 0.05),
-              blurRadius: on ? 16 : 10,
-              offset: const Offset(0, 4)),
-        ],
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: ink, width: 2.2),
       ),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(14),
           onTap: onTap,
-          child: Stack(children: [
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: (on ? Cap.accent : Cap.muted).withValues(alpha: on ? 0.08 : 0.06),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    padding: const EdgeInsets.all(8),
-                    child: Image.asset(image,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Center(
-                              child: Container(
-                                width: 64,
-                                height: 64,
-                                decoration: BoxDecoration(
-                                    color: Cap.accent.withValues(alpha: 0.12), shape: BoxShape.circle),
-                                child: Icon(Icons.local_taxi_rounded, size: 34, color: Cap.accent),
-                              ),
-                            )),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.body(size: 15, weight: FontWeight.w900)),
-                const SizedBox(height: 2),
-                Text(allowed ? sub : 'Not enabled by admin'.tr,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Cap.caption(size: 11.5, color: allowed ? null : AppColors.red)),
-              ]),
-            ),
-            Positioned(
-              top: 16,
-              right: 16,
-              child: Container(
-                decoration: BoxDecoration(color: Cap.surface, shape: BoxShape.circle),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Align(
+                alignment: Alignment.topRight,
                 child: Icon(
                   !allowed
                       ? Icons.lock_rounded
-                      : on
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                  size: 26,
-                  color: !allowed
-                      ? Cap.muted
-                      : on
-                          ? Cap.accent
-                          : Cap.muted.withValues(alpha: 0.7),
+                      : alwaysOn
+                          ? Icons.check_rounded
+                          : on
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                  size: 28,
+                  color: ink,
                 ),
               ),
-            ),
-          ]),
+              const Spacer(),
+              Icon(icon ?? Icons.directions_car_rounded, size: 34, color: ink),
+              const SizedBox(height: 6),
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.body(size: 16, weight: FontWeight.w600, color: ink)),
+              if (!allowed)
+                Text('Not enabled by admin'.tr,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 11.5, color: AppColors.red)),
+            ]),
+          ),
         ),
       ),
     );
@@ -468,7 +472,7 @@ class ServiceGridCard extends StatelessWidget {
       selected: on,
       enabled: allowed,
       label: '$title${alwaysOn ? ', ${'always on'.tr}' : ''}${allowed ? '' : ', ${'not enabled by admin'.tr}'}',
-      child: Opacity(opacity: allowed ? 1 : 0.5, child: card),
+      child: Opacity(opacity: allowed ? 1 : 0.45, child: card),
     );
   }
 }

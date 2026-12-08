@@ -375,21 +375,21 @@ void main() {
         // Rental is the one service (from the profile), outstation off.
         Finder check(String k, IconData i) =>
             find.descendant(of: find.byKey(ValueKey('svc_card_$k')), matching: find.byIcon(i));
-        expect(check('rental', Icons.check_circle_rounded), findsOneWidget);
-        expect(check('outstation', Icons.radio_button_unchecked_rounded), findsOneWidget);
+        expect(check('rental', Icons.check_box_rounded), findsOneWidget);
+        expect(check('outstation', Icons.check_box_outline_blank_rounded), findsOneWidget);
         expect(find.text('All changes saved'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('svc_card_outstation')));
         await tester.pump();
-        expect(check('outstation', Icons.check_circle_rounded), findsOneWidget);
-        expect(check('rental', Icons.check_circle_rounded), findsOneWidget, reason: 'several can be on');
+        expect(check('outstation', Icons.check_box_rounded), findsOneWidget);
+        expect(check('rental', Icons.check_box_rounded), findsOneWidget, reason: 'several can be on');
         expect(find.text('You have unsaved changes'), findsOneWidget);
         // Rental off: outstation stays; outstation (now the last) cannot go.
         await tester.tap(find.byKey(const ValueKey('svc_card_rental')));
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('svc_card_outstation')));
         await tester.pump();
-        expect(check('outstation', Icons.check_circle_rounded), findsOneWidget);
+        expect(check('outstation', Icons.check_box_rounded), findsOneWidget);
         expect(find.text('Keep at least one service on'), findsOneWidget);
 
         await tester.tap(find.text('Save Preferences'));

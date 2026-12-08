@@ -767,6 +767,15 @@ void main() {
     expect(calls.where((r) => r.url.path.contains('/payment/razorpay/order')), isEmpty);
   });
 
+  test('the pass order carries the amount the driver saw (price + GST)', () async {
+    api = (r) => r.url.path.endsWith('/auth/driver/subscription/order')
+        ? _json({'error': 'The pass price has changed. Please check the new price and try again.', 'code': 'PASS_PRICE_CHANGED'}, 409)
+        : null;
+    final res = await withApi(() => DriverPaymentService.paySubscription(planId: 'p1', expectedTotal: 46.02));
+    expect(_body(_sent('POST', '/auth/driver/subscription/order').single), {'planId': 'p1', 'expectedTotal': 46.02});
+    expect(res['code'], 'PASS_PRICE_CHANGED', reason: 'the code reaches the page, which reloads the new price');
+  });
+
   // ── 10. Logout ──────────────────────────────────────────────────────────────
   testWidgets('Logout: offline on the server, service stopped, session cleared, then login', (tester) async {
     phone(tester, const Size(400, 2400));

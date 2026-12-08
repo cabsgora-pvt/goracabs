@@ -231,6 +231,21 @@ Future<void> _openPage(WidgetTester tester, {List<Map<String, dynamic>>? seed, T
 
 Finder _card(String id) => find.byKey(ValueKey('dis_$id'));
 
+/// The card's big money line as read: "₹160 + ₹55" (the driver's part, then
+/// in green what comes on top).
+String _headline(WidgetTester tester, String id) {
+  final f = find.byWidgetPredicate((w) =>
+      w is Text && (w.key == ValueKey('you_get_$id') || w.key == ValueKey('fare_only_$id')));
+  return tester.widget<Text>(f).textSpan!.toPlainText();
+}
+
+/// What is left of a card's countdown (1 → 0), on its card and in the rail.
+double _ring(WidgetTester tester, String id) => tester.widget<CircularProgressIndicator>(
+    find.descendant(of: _card(id), matching: find.byKey(const ValueKey('decline_countdown_ring')))).value!;
+double _railRing(WidgetTester tester, String id) =>
+    tester.widget<CircularProgressIndicator>(find.byKey(ValueKey('rail_ring_$id'))).value!;
+Finder _railEntry(String id) => find.byKey(ValueKey('rail_$id'));
+
 Future<void> _slideAccept(WidgetTester tester, String id) async {
   final track = find.byKey(ValueKey('accept_$id'));
   expect(track, findsOneWidget);
@@ -339,7 +354,8 @@ void main() {
           switch (svc) {
             case 'taxi':
               expect(find.text('TAXI'), findsNothing, reason: 'a plain ride is not labelled');
-              expect(find.text('You get ≈ ₹140'), findsOneWidget);
+              expect(_headline(tester, id), '₹140 + ₹20');
+              expect(find.text('You get ≈'), findsOneWidget);
               expect(find.text('+ ₹20 tip'), findsOneWidget);
               expect(find.text('DROP'), findsOneWidget);
             case 'rental':
@@ -564,14 +580,17 @@ void main() {
       _pending = [_row('a', extra: {'createdAt': _iso(_now.subtract(const Duration(seconds: 30)))})];
       await _withApi(() async {
         await _openPage(tester, seed: _pending, ms: 300);
-        expect(find.text('15s'), findsOneWidget);
+        expect(_ring(tester, 'a'), greaterThan(0.95));
         _pending = [..._pending, _row('b', extra: {'createdAt': _iso(_now)})];
         await _pumpFor(tester, 5300);
         expect(_card('b'), findsOneWidget);
         expect(tester.getTopLeft(_card('b')).dy, lessThan(tester.getTopLeft(_card('a')).dy));
-        // b starts at 15 s; a carries on (about 9 s left), not back to 15.
-        expect(find.text('15s'), findsOneWidget);
-        expect(find.descendant(of: _card('a'), matching: find.text('15s')), findsNothing);
+        // b starts full; a carries on (about 9 of its 15 s left), not back to full.
+        expect(_ring(tester, 'b'), greaterThan(0.9));
+        expect(_ring(tester, 'a'), inInclusiveRange(0.5, 0.7));
+        // The rail shows the same two countdowns.
+        expect(_railRing(tester, 'a'), closeTo(_ring(tester, 'a'), 0.001));
+        expect(_railRing(tester, 'b'), closeTo(_ring(tester, 'b'), 0.001));
       });
       await _teardown(tester);
     });
@@ -619,18 +638,22 @@ void main() {
       expect(requestFacts(m({'rtDays': 2})).map((f) => f.text), isEmpty, reason: 'one-way: no days');
     });
 
-    testWidgets('the card: "You get ≈ ₹160" with green "+ ₹20 tip" and "+ ₹35 toll" chips', (tester) async {
+    testWidgets('the card: "₹160 + ₹55" big, the extra green, then "+ ₹20 tip" "+ ₹35 toll"', (tester) async {
       _size(tester);
       _pending = [_row('r1', extra: {'fare': 200, 'tip': 20, 'autoToll': 35, 'totalFare': 255, 'estDriverEarning': 215})];
       await _withApi(() async {
         await _openPage(tester, seed: _pending);
         final big = tester.widget<Text>(find.byKey(const ValueKey('you_get_r1')));
-        expect(big.data, 'You get ≈ ₹160');
+        expect(big.textSpan!.toPlainText(), '₹160 + ₹55');
         expect(big.style!.fontSize, greaterThanOrEqualTo(30), reason: 'still the headline');
-        final tip = find.byKey(const ValueKey('tip_r1'));
-        expect(find.descendant(of: tip, matching: find.text('+ ₹20 tip')), findsOneWidget);
+        final spans = (big.textSpan! as TextSpan).children!.cast<TextSpan>();
+        expect(spans.first.style?.color, isNot(AppColors.green), reason: "the driver's part in ink");
+        expect(spans.last.text, ' + ₹55');
+        expect(spans.last.style!.color, AppColors.green);
+        expect(find.text('You get ≈'), findsOneWidget, reason: 'what the figure is, small above it');
+        expect(tester.widget<Text>(find.byKey(const ValueKey('tip_r1'))).data, '+ ₹20 tip');
         expect(tester.widget<Text>(find.text('+ ₹20 tip')).style!.color, AppColors.green);
-        expect(find.descendant(of: find.byKey(const ValueKey('toll_r1')), matching: find.text('+ ₹35 toll')), findsOneWidget);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('toll_r1'))).data, '+ ₹35 toll');
         // Not the rider's price.
         expect(find.textContaining('₹255'), findsNothing);
         expect(find.textContaining('₹215'), findsNothing);
@@ -643,7 +666,8 @@ void main() {
       _pending = [_row('r2')];
       await _withApi(() async {
         await _openPage(tester, seed: _pending);
-        expect(find.text('You get ≈ ₹120'), findsOneWidget);
+        expect(_headline(tester, 'r2'), '₹120', reason: 'nothing on top: no "+ ₹0"');
+        expect(find.text('You get ≈'), findsOneWidget);
         expect(find.byKey(const ValueKey('tip_r2')), findsNothing);
         expect(find.byKey(const ValueKey('toll_r2')), findsNothing);
       });
@@ -665,7 +689,8 @@ void main() {
       ];
       await _withApi(() async {
         await _openPage(tester, seed: _pending, theme: AppTheme.dark);
-        expect(find.text('आपको मिलेंगे ≈ ₹5100'), findsOneWidget);
+        expect(_headline(tester, 'o9'), '₹5100 + ₹460');
+        expect(find.text('आपको मिलेंगे ≈'), findsOneWidget);
         expect(find.text('+ ₹120 टिप'), findsOneWidget);
         expect(find.text('+ ₹340 टोल'), findsOneWidget);
         expect(find.text('आना-जाना · 3 दिन'), findsOneWidget);
@@ -695,6 +720,229 @@ void main() {
         expect(hiStrings[k], isNotNull, reason: k);
         expect(hiStrings[k]!.toLowerCase().contains('trip'), isFalse);
       }
+    });
+  });
+
+  // ══ 34. The short card, and a rail for several requests ═══════════════════
+  group('34 the short card and the rail', () {
+    Color sideOf(WidgetTester tester, String id) => (tester.widget<Material>(
+            find.descendant(of: _railEntry(id), matching: find.byType(Material)).first).shape! as RoundedRectangleBorder)
+        .side
+        .color;
+
+    testWidgets('no seconds, no bar, no Cash / Online line; the ring round the X is red', (tester) async {
+      _size(tester);
+      _pending = [_row('c1'), _row('c2', extra: {'paymentMode': 'online'})];
+      await _withApi(() async {
+        await _openPage(tester, seed: _pending);
+        expect(_card('c1'), findsOneWidget);
+        expect(_card('c2'), findsOneWidget);
+        expect(find.byWidgetPredicate((w) => w is Text && RegExp(r'^\d+\s?s$').hasMatch(w.data ?? '')), findsNothing,
+            reason: 'no "12s"');
+        expect(find.byType(LinearProgressIndicator), findsNothing, reason: 'no bar across the top');
+        for (final t in ['Cash — collect from rider', 'Paid online', 'Paid from wallet']) {
+          expect(find.text(t), findsNothing, reason: t);
+        }
+        expect(find.byIcon(Icons.payments_outlined), findsNothing);
+        await _pumpFor(tester, 9000);
+        for (final id in ['c1', 'c2']) {
+          final ring = tester.widget<CircularProgressIndicator>(
+              find.descendant(of: _card(id), matching: find.byKey(const ValueKey('decline_countdown_ring'))));
+          expect(ring.color, AppColors.red, reason: 'red all the way, not only at the end');
+          expect(ring.value, lessThan(0.5));
+        }
+        expect(_errors(tester), isEmpty);
+      });
+      await _teardown(tester);
+    });
+
+    testWidgets('it keeps what defines the job, not the rider\'s rating or the head count', (tester) async {
+      _size(tester);
+      final row = _row('f1', extra: {
+        'riderRating': 4.8, 'numPassengers': 3, 'stops': [{'address': 'Stop A'}, {'address': 'Stop B'}],
+      });
+      _pending = [row];
+      await _withApi(() async {
+        await _openPage(tester, seed: _pending);
+        expect(find.text('2 stops'), findsOneWidget);
+        expect(find.text('4.8'), findsNothing);
+        expect(find.text('3 passengers'), findsNothing);
+      });
+      final r = RideRequestModel.fromJson(row);
+      expect(requestFacts(r).map((f) => f.text), ['4.8', '2 stops', '3 passengers'], reason: 'the full list is unchanged');
+      expect(requestFacts(r, brief: true).map((f) => f.text), ['2 stops']);
+      await _teardown(tester);
+    });
+
+    testWidgets('the route: the km big, PICKUP / DROP small beside it, an arrow down to the drop', (tester) async {
+      _size(tester);
+      _pending = [_row('k1')];
+      await _withApi(() async {
+        await _openPage(tester, seed: _pending);
+        final pick = find.textContaining('1.2 Km');
+        final drop = find.text('6.2 Km');
+        expect(pick, findsOneWidget);
+        expect(drop, findsOneWidget);
+        for (final f in [pick, drop]) {
+          expect(tester.widget<Text>(f).style!.fontSize, greaterThanOrEqualTo(18), reason: 'the heading');
+        }
+        final pl = tester.getRect(find.text('PICKUP'));
+        final dl = tester.getRect(find.text('DROP'));
+        expect(pl.left, greaterThan(tester.getRect(pick).right), reason: 'beside the km, after it');
+        expect(dl.left, greaterThan(tester.getRect(drop).right));
+        final arrow = tester.getCenter(find.byKey(const ValueKey('route_arrow')));
+        expect(arrow.dy, greaterThan(tester.getCenter(pick).dy));
+        expect(arrow.dy, lessThan(tester.getRect(find.textContaining('Prahlad Nagar')).bottom));
+      });
+      await _teardown(tester);
+    });
+
+    testWidgets('a rental (no drop): only the pickup, no arrow', (tester) async {
+      _size(tester);
+      _pending = [_services['rental']!()];
+      await _withApi(() async {
+        await _openPage(tester, seed: _pending);
+        expect(find.byKey(const ValueKey('route_arrow')), findsNothing);
+        expect(find.text('PICKUP'), findsOneWidget);
+        expect(find.text('DROP'), findsNothing);
+      });
+      await _teardown(tester);
+    });
+
+    testWidgets('several requests: a rail on the left, an entry per card in the same order, its ring, ₹ and green extra',
+        (tester) async {
+      _size(tester);
+      _pending = [
+        _row('a', extra: {'createdAt': _iso(_now.subtract(const Duration(seconds: 20)))}),
+        _row('b', extra: {
+          'fare': 200, 'tip': 20, 'autoToll': 35, 'totalFare': 255, 'estDriverEarning': 215, 'createdAt': _iso(_now),
+        }),
+      ];
+      await _withApi(() async {
+        await _openPage(tester, seed: _pending);
+        expect(find.byKey(const ValueKey('request_rail')), findsOneWidget);
+        for (final id in ['a', 'b']) {
+          expect(_railEntry(id), findsOneWidget);
+          expect(tester.getRect(_railEntry(id)).right, lessThanOrEqualTo(tester.getRect(_card(id)).left), reason: id);
+        }
+        final railOrder = tester.getTopLeft(_railEntry('b')).dy < tester.getTopLeft(_railEntry('a')).dy;
+        final cardOrder = tester.getTopLeft(_card('b')).dy < tester.getTopLeft(_card('a')).dy;
+        expect(railOrder, cardOrder, reason: 'the rail lists them as the cards are');
+        expect(tester.widget<Text>(find.byKey(const ValueKey('rail_amount_b'))).data, '₹160');
+        final extra = tester.widget<Text>(find.byKey(const ValueKey('rail_extra_b')));
+        expect(extra.data, '+ ₹55');
+        expect(extra.style!.color, AppColors.green);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('rail_amount_a'))).data, '₹120');
+        expect(find.byKey(const ValueKey('rail_extra_a')), findsNothing, reason: 'nothing on top: no "+ ₹0"');
+        // The entry's ring is its card's own countdown, in red.
+        await _pumpFor(tester, 3000);
+        for (final id in ['a', 'b']) {
+          expect(_railRing(tester, id), closeTo(_ring(tester, id), 0.001), reason: id);
+          expect(_railRing(tester, id), lessThan(0.9), reason: id);
+          expect(tester.widget<CircularProgressIndicator>(find.byKey(ValueKey('rail_ring_$id'))).color, AppColors.red);
+        }
+        expect(_errors(tester), isEmpty);
+      });
+      await _teardown(tester);
+    });
+
+    testWidgets('a tap on an entry brings its card into view and marks the entry', (tester) async {
+      _size(tester, const Size(420, 760));
+      _pending = [for (final id in ['a', 'b', 'c', 'd']) _row(id)];
+      await _withApi(() async {
+        await _openPage(tester, seed: _pending);
+        // Cards below the screen are built too (their countdowns run), so they
+        // are found off stage.
+        Finder anyCard(String id) => find.byKey(ValueKey('dis_$id'), skipOffstage: false);
+        final ids = ['a', 'b', 'c', 'd']
+          ..sort((x, y) => tester.getTopLeft(anyCard(x)).dy.compareTo(tester.getTopLeft(anyCard(y)).dy));
+        final top = ids.first, bottom = ids.last;
+        expect(tester.getTopLeft(anyCard(bottom)).dy, greaterThan(760), reason: 'below the screen to begin with');
+        expect(_card(bottom), findsNothing, reason: 'off stage');
+        expect(sideOf(tester, top), Cap.ink, reason: 'the top one is marked to begin with');
+        expect(sideOf(tester, bottom), Cap.divider);
+        await tester.tap(_railEntry(bottom));
+        await _pumpFor(tester, 500);
+        final card = tester.getRect(_card(bottom));
+        final list = tester.getRect(find.byKey(const ValueKey('request_list')));
+        expect(card.top, greaterThanOrEqualTo(list.top - 0.5));
+        expect(card.top, lessThan(list.bottom - 100), reason: 'in view');
+        expect(sideOf(tester, bottom), Cap.ink);
+        expect(sideOf(tester, top), Cap.divider);
+        // Nothing was accepted or declined by the tap.
+        expect(_sent('POST', '/rides/$bottom/accept'), isEmpty);
+        expect(_sent('POST', '/rides/$bottom/reject'), isEmpty);
+        expect(_card(bottom), findsOneWidget);
+      });
+      await _teardown(tester);
+    });
+
+    for (final c in [(const Size(420, 1000), 1, 'one request'), (const Size(340, 1000), 2, 'a phone under 360 wide')]) {
+      testWidgets('${c.$3}: no rail, the card keeps the width', (tester) async {
+        _size(tester, c.$1);
+        _pending = [for (var i = 0; i < c.$2; i++) _row('n$i')];
+        await _withApi(() async {
+          await _openPage(tester, seed: _pending);
+          expect(find.byKey(const ValueKey('request_rail')), findsNothing);
+          expect(tester.getTopLeft(_card('n0')).dx, 12);
+          expect(tester.getTopRight(_card('n0')).dx, c.$1.width - 12);
+        });
+        await _teardown(tester);
+      });
+    }
+
+    testWidgets('a declined request leaves the rail; with one left, the rail goes', (tester) async {
+      _size(tester);
+      _pending = [_row('a'), _row('b'), _row('c')];
+      await _withApi(() async {
+        await _openPage(tester, seed: _pending);
+        expect(_railEntry('c'), findsOneWidget);
+        await _decline(tester, 'c');
+        expect(_railEntry('c'), findsNothing);
+        expect(_railEntry('a'), findsOneWidget);
+        expect(_railEntry('b'), findsOneWidget);
+        await _decline(tester, 'b');
+        expect(find.byKey(const ValueKey('request_rail')), findsNothing);
+        expect(_card('a'), findsOneWidget);
+        expect(_errors(tester), isEmpty);
+      });
+      await _teardown(tester);
+    });
+
+    testWidgets('360 px, dark, Hindi: rail and cards side by side, no overflow', (tester) async {
+      _size(tester, const Size(360, 740));
+      L10n.debugSet('hi');
+      AppColors.dark = true;
+      _pending = [
+        _row('o9', service: 'outstation', extra: {
+          'cityFrom': 'Ahmedabad', 'cityTo': 'Mount Abu', 'tripType': 'round_trip', 'rtDays': 3, 'rtMinKm': 750,
+          'fare': 16000, 'tip': 120, 'autoToll': 1340, 'totalFare': 17460, 'estDriverEarning': 15560,
+          'departureAt': _iso(_now.add(const Duration(hours: 5))),
+          'scheduledAt': _iso(_now.add(const Duration(hours: 5))),
+          'pickupAddress': 'Iscon Cross Road, Satellite - Sarkhej Gandhinagar Highway, Ahmedabad 380015',
+        }),
+        _row('p9', service: 'delivery', extra: {'itemType': 'Electronics', 'weightKg': 2.5, 'isFragile': true, 'codAmount': 2500}),
+        _services['rental']!(),
+      ];
+      await _withApi(() async {
+        await _openPage(tester, seed: _pending, theme: AppTheme.dark);
+        expect(find.byKey(const ValueKey('request_rail')), findsOneWidget);
+        expect(find.text('आपको मिलेंगे ≈'), findsWidgets);
+        for (final id in ['o9', 'p9', 'r1']) {
+          await tester.tap(_railEntry(id));
+          await _pumpFor(tester, 400);
+          expect(_card(id), findsOneWidget);
+        }
+        final errs = _errors(tester);
+        expect(errs.where((e) => e.contains('overflowed')), isEmpty, reason: errs.join('\n'));
+        expect(errs, isEmpty);
+      });
+      await _teardown(tester);
+    });
+
+    test('the new caption has Hindi', () {
+      expect(hiStrings['You get ≈'], 'आपको मिलेंगे ≈');
+      expect(hiStrings['Ride fare'], isNotNull);
     });
   });
 

@@ -35,22 +35,35 @@ class DriverModel {
 }
 
 /// What a request shows as money: the driver's own part (never the rider's
-/// price), with the tip and the toll on top of it. Shared by the request card
-/// and the background heads-up alert so both say the same figure.
+/// price), with the tip, the toll and airport / station parking on top of it.
+/// Shared by the request card and the background heads-up alert so both say
+/// the same figure.
 ///
-/// With the server's estimate (fare - commission + tip + toll) the tip and the
-/// toll are taken out of it and shown beside it; from a server without an
-/// estimate: the ride fare, with the same extras.
-({num headline, bool estimated, num tip, num toll}) requestMoneyOf(RideRequestModel r) {
+/// With the server's estimate (fare - commission + tip + toll + parking) the
+/// tip, the toll and the parking are taken out of it and shown beside it; from
+/// a server without an estimate: the ride fare, with the same extras.
+({num headline, bool estimated, num tip, num toll, num parking}) requestMoneyOf(RideRequestModel r) {
   final tip = r.tipAmount > 0 ? r.tipAmount : 0;
   final toll = r.autoToll > 0 ? r.autoToll : 0;
+  final parking = r.parkingCharge > 0 ? r.parkingCharge : 0;
   final est = r.estDriverEarning;
   if (est != null) {
-    final own = est - tip - toll;
-    return (headline: own > 0 ? own : 0, estimated: true, tip: tip, toll: toll);
+    final own = est - tip - toll - parking;
+    return (headline: own > 0 ? own : 0, estimated: true, tip: tip, toll: toll, parking: parking);
   }
-  final fare = r.baseFare > 0 ? r.baseFare : (r.totalFareValue - tip - toll);
-  return (headline: fare > 0 ? fare : 0, estimated: false, tip: tip, toll: toll);
+  final fare = r.baseFare > 0 ? r.baseFare : (r.totalFareValue - tip - toll - parking);
+  return (headline: fare > 0 ? fare : 0, estimated: false, tip: tip, toll: toll, parking: parking);
+}
+
+/// The area names on a ride's `parkingLines`, each once, in order.
+List<String> parkingPlacesOf(dynamic lines) {
+  final out = <String>[];
+  if (lines is! List) return out;
+  for (final l in lines) {
+    final name = l is Map ? (l['name'] ?? '').toString().trim() : '';
+    if (name.isNotEmpty && !out.contains(name)) out.add(name);
+  }
+  return out;
 }
 
 class RideRequestModel {
@@ -108,6 +121,11 @@ class RideRequestModel {
   /// Toll per km the admin set (server lib/toll), already in the rider's
   /// price; while > 0 the driver does not add tolls by hand.
   final num autoToll;
+  /// Airport / station parking (server lib/parking), already in the rider's
+  /// price: all the driver's, no commission. 0 when none.
+  final num parkingCharge;
+  /// Where it was charged ("Jaipur Airport"), each area once.
+  final List<String> parkingPlaces;
   final num distanceKm;          // trip road distance (km, numeric)
   final num pickupDistanceKm;    // driver → pickup distance (km); 0 if backend omits it
   final int durationMin;         // road duration (min)
@@ -173,6 +191,8 @@ class RideRequestModel {
     this.tipAmount = 0,
     this.totalFareValue = 0,
     this.autoToll = 0,
+    this.parkingCharge = 0,
+    this.parkingPlaces = const [],
     this.distanceKm = 0,
     this.pickupDistanceKm = 0,
     this.durationMin = 0,
@@ -265,6 +285,8 @@ class RideRequestModel {
       tipAmount: tip,
       totalFareValue: total,
       autoToll: (r['autoToll'] as num?) ?? 0,
+      parkingCharge: (r['parkingCharge'] as num?) ?? 0,
+      parkingPlaces: parkingPlacesOf(r['parkingLines']),
       distanceKm: (r['distance'] as num?) ?? 0,
       pickupDistanceKm: (r['pickupDistance'] as num?) ?? 0,
       offerExpiresAt: DateTime.tryParse((r['offerExpiresAt'] ?? '').toString())?.toLocal(),

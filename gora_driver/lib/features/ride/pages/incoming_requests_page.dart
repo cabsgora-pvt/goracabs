@@ -19,7 +19,6 @@ import '../logic/dismissed_requests.dart';
 import '../logic/parcel_size.dart';
 import '../logic/request_announcement.dart';
 import '../widgets/lower_tier_chip.dart';
-import '../widgets/ride_details_sheet.dart' show paymentModeLabel, paymentModeIcon;
 import '../widgets/voice_guide.dart';
 import '../widgets/swipe_to_confirm.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
@@ -96,6 +95,17 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   // Driver's current location — used to compute the driver → pickup distance
   // shown on each card. Fetched once when the screen opens.
   double? _driverLat, _driverLng;
+
+  // Several requests at once: a rail of small entries on the left, one per
+  // request, each with a red ring that is its card's own countdown; a tap
+  // brings that card into view.
+  final Map<String, GlobalKey> _cardKeys = {};
+  final Map<String, Animation<double>> _rings = {};
+  String? _railPicked;
+
+  /// The narrowest screen that gets the rail; below it the cards keep the
+  /// whole width.
+  static const double railMinWidth = 360;
 
   /// Offers to this driver are paused until then (too many rejections). The
   /// open pool is still listed.
@@ -518,9 +528,42 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
     if (_requests.isEmpty) { _close(); } else { _updateRing(); }
   }
 
+  void _showCard(String id) {
+    setState(() => _railPicked = id);
+    final ctx = _cardKeys[id]?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
+  }
+
+  Widget _rail() {
+    final picked = _requests.any((r) => r.id == _railPicked) ? _railPicked : _requests.first.id;
+    return SizedBox(
+      width: 66,
+      child: ListView(
+        key: const ValueKey('request_rail'),
+        padding: const EdgeInsets.fromLTRB(10, 4, 0, 16),
+        children: [
+          for (final r in _requests)
+            _RailEntry(
+              key: ValueKey('rail_${r.id}'),
+              ride: r,
+              ring: _rings[r.id],
+              picked: r.id == picked,
+              onTap: () => _showCard(r.id),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final single = _requests.length == 1;
+    final ids = {for (final r in _requests) r.id};
+    _cardKeys.removeWhere((id, _) => !ids.contains(id));
+    _rings.removeWhere((id, _) => !ids.contains(id));
+    final rail = _requests.length > 1 && MediaQuery.sizeOf(context).width >= railMinWidth;
     return Scaffold(
       backgroundColor: Cap.tile,
       body: SafeArea(
@@ -556,11 +599,25 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
                     // and a slide the driver has started. (A builder list
                     // matched cards by position, so each one shifted down was
                     // rebuilt from scratch.)
-                    : ListView(
-                        key: const ValueKey('request_list'),
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                        children: [for (final r in _requests) _requestCard(r)],
-                      ),
+                    : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        if (rail) _rail(),
+                        Expanded(
+                          child: ListView(
+                            key: const ValueKey('request_list'),
+                            padding: EdgeInsets.fromLTRB(rail ? 8 : 12, 4, 12, 16),
+                            // Every card is built (at most 5), so each one's
+                            // countdown runs and a rail tap can reach it.
+                            cacheExtent: 5000,
+                            children: [
+                              for (final r in _requests)
+                                KeyedSubtree(
+                                  key: _cardKeys.putIfAbsent(r.id, () => GlobalKey(debugLabel: 'card_${r.id}')),
+                                  child: _requestCard(r),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ]),
           ),
         ]),
       ),
@@ -590,6 +647,15 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
       onAccept: () => _accept(r),
       onReject: () => _reject(r),
       onTimeout: () => _timedOut(r),
+      onCountdown: (ring) {
+        _rings[r.id] = ring;
+        // The rail was built before this card: show the ring next frame.
+        if (_requests.length > 1) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() {});
+          });
+        }
+      },
     );
   }
 }
@@ -602,7 +668,7 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
 /// taken out of it and shown beside it, so "₹180 + ₹20 tip" adds up to what
 /// the driver keeps. From a server without an estimate: the ride fare, named
 /// as such, with the same extras.
-({num headline, bool estimated, num tip, num toll}) requestMoney(RideRequestModel r) => requestMoneyOf(r);
+({num headline, bool estimated, num tip, num toll, num parking}) requestMoney(RideRequestModel r) => requestMoneyOf(r);
 
 /// "+ ₹20 tip" — the rider's tip, all the driver's.
 String plusTipText(num tip) => '+ ₹{n} tip'.trf({'n': tip.round()});
@@ -610,46 +676,41 @@ String plusTipText(num tip) => '+ ₹{n} tip'.trf({'n': tip.round()});
 /// "+ ₹35 toll" — the admin's toll per km, in the price and all the driver's.
 String plusTollText(num toll) => '+ ₹{n} toll'.trf({'n': toll.round()});
 
-// The card's headline: what the DRIVER gets — never the rider's fare. Two big
-// figures (the rider's "₹142 + ₹55 tip" above a small "You get ≈ ₹118") had
-// drivers reading the rider's price as their own. A tip, and the toll per km,
-// are the driver's too: each shows as a "+ ₹…" chip right under the figure.
+/// "+ ₹50 parking" — airport / station parking, in the price and all the driver's.
+String plusParkingText(num parking) => '+ ₹{n} parking'.trf({'n': parking.round()});
+
+// The card's headline, as in the reference: "₹98 + ₹55" — what the DRIVER
+// gets (never the rider's fare: the rider's price as the big figure had
+// drivers reading it as their own), and in green what comes on top of it, all
+// the driver's too: the tip, the toll per km, station / airport parking.
+// Above it, small, what the figure is ("You get ≈", or "Ride fare" from a
+// server without the estimate); below it the green part's pieces.
 Widget _earningHeadline(RideRequestModel r) {
   final m = requestMoney(r);
-  final big = m.estimated ? youGetText(m.headline) : rideFareOnlyText(m.headline);
-  Widget plus(String key, String text, Color color, IconData icon) => Container(
-        key: ValueKey(key),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: 0.35)),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: color)),
-          ),
-        ]),
-      );
+  final extra = m.tip + m.toll + m.parking;
+  Widget part(String key, String text, Color color) => Text(text,
+      key: ValueKey(key), maxLines: 1, overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: color));
   return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+    Text(m.estimated ? 'You get ≈'.tr : 'Ride fare'.tr, style: Cap.caption(size: 12.5)),
     FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
-      child: Text(big,
-          key: ValueKey(m.estimated ? 'you_get_${r.id}' : 'fare_only_${r.id}'),
-          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 34, letterSpacing: -0.5,
-              color: m.estimated ? AppColors.green : Cap.ink)),
+      child: Text.rich(
+        TextSpan(children: [
+          TextSpan(text: '₹${m.headline.round()}'),
+          if (extra > 0) TextSpan(text: ' + ₹${extra.round()}', style: const TextStyle(color: AppColors.green)),
+        ]),
+        key: ValueKey(m.estimated ? 'you_get_${r.id}' : 'fare_only_${r.id}'),
+        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 34, letterSpacing: -0.5, color: Cap.ink),
+      ),
     ),
-    if (m.tip > 0 || m.toll > 0) ...[
-      const SizedBox(height: 6),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        if (m.tip > 0) plus('tip_${r.id}', plusTipText(m.tip), AppColors.green, Icons.volunteer_activism_rounded),
-        if (m.toll > 0) plus('toll_${r.id}', plusTollText(m.toll), Cap.accent, Icons.toll_rounded),
+    if (extra > 0)
+      Wrap(spacing: 10, runSpacing: 2, children: [
+        if (m.tip > 0) part('tip_${r.id}', plusTipText(m.tip), AppColors.green),
+        if (m.toll > 0) part('toll_${r.id}', plusTollText(m.toll), Cap.muted),
+        if (m.parking > 0) part('parking_${r.id}', plusParkingText(m.parking), Cap.muted),
       ]),
-    ],
   ]);
 }
 
@@ -672,6 +733,8 @@ class _RequestCard extends StatefulWidget {
   /// Countdown reached zero. Separate from [onReject] so a timeout never
   /// records a server-side rejection.
   final VoidCallback onTimeout;
+  /// Gets the card's countdown (1 → 0) once, for the rail.
+  final ValueChanged<Animation<double>>? onCountdown;
   const _RequestCard({
     super.key,
     required this.ride,
@@ -683,6 +746,7 @@ class _RequestCard extends StatefulWidget {
     required this.onAccept,
     required this.onReject,
     required this.onTimeout,
+    this.onCountdown,
   });
   @override
   State<_RequestCard> createState() => _RequestCardState();
@@ -719,6 +783,7 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
     _left = _total;
     _ring = AnimationController(vsync: this, duration: Duration(seconds: _total), value: 1.0)
       ..reverse(from: 1.0);
+    widget.onCountdown?.call(_ring);
     _t = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       if (_left <= 1) _fire(widget.onTimeout);
@@ -742,9 +807,10 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
     cb();
   }
 
-  // Decline button wrapped in the countdown ring (Rapido / Uber style).
-  Widget _declineWithRing(bool urgent) {
-    final color = urgent ? AppColors.red : Cap.accent;
+  // Decline button wrapped in the countdown ring, red as in the reference: the
+  // card's only countdown (no seconds, no bar).
+  Widget _declineWithRing() {
+    const color = AppColors.red;
     return SizedBox(
       width: 64, height: 64,
       child: Stack(alignment: Alignment.center, children: [
@@ -783,8 +849,6 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
   @override
   Widget build(BuildContext context) {
     final r = widget.ride;
-    final frac = _total > 0 ? _left / _total : 0.0;
-    final urgent = _left <= 5;
     return Dismissible(
       key: ValueKey('dis_${r.id}'),
       // Swiping the card left declines. Accepting is ONLY the slide track below
@@ -805,14 +869,7 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
           boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 16, offset: const Offset(0, 4))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // Countdown bar across the top of the card
-          LinearProgressIndicator(
-            value: frac,
-            minHeight: 5,
-            backgroundColor: Cap.tile,
-            color: urgent ? AppColors.red : Cap.accent,
-          ),
-          // Service + vehicle chips, seconds left
+          // Vehicle, and the service when it is not a plain taxi ride.
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Row(children: [
@@ -846,19 +903,12 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                           letterSpacing: 0.4, color: widget.serviceColor)),
                 ),
               ],
-              const Spacer(),
-              Text('${_left}s',
-                  style: Cap.body(size: 13, weight: FontWeight.w900, color: urgent ? AppColors.red : Cap.muted)),
             ]),
           ),
-          // The driver's earning (big), then how the rider pays.
+          // The driver's earning (big) and what comes on top of it.
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             child: _earningHeadline(r),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: _paymentLine(r),
           ),
           // Booked for a lower tier than this driver's own (a Prime SUV driver
           // taking a Cab ride): the earning above is that tier's.
@@ -893,14 +943,15 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                 ]),
               ),
             ),
-          // What the feed knows about the job beyond the fare: the rider's
-          // rating, stops, a two-way ride and its return, passengers, the rental
-          // package, the hire's hours and gearbox, the outstation cities.
-          if (requestFacts(r).isNotEmpty)
+          // What defines the job beyond the fare: stops, a two-way ride and its
+          // return, the rental package, the hire's hours and gearbox, the
+          // outstation cities (the card is kept short: no rating, no
+          // passenger count).
+          if (requestFacts(r, brief: true).isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final f in requestFacts(r)) _factChip(f),
+                for (final f in requestFacts(r, brief: true)) _factChip(f),
               ]),
             ),
           // A booking for later (a scheduled taxi, or outstation / rental /
@@ -943,9 +994,9 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
             child: r.dropAddress.trim().isEmpty
                 ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Padding(
-                      padding: const EdgeInsets.only(top: 6, left: 2, right: 2),
+                      padding: const EdgeInsets.only(top: 7, left: 2, right: 2),
                       child: Container(width: 10, height: 10,
-                          decoration: const BoxDecoration(color: AppColors.green, shape: BoxShape.circle)),
+                          decoration: BoxDecoration(color: Cap.ink, shape: BoxShape.circle)),
                     ),
                     const SizedBox(width: 12),
                     Expanded(child: _leg('Pickup'.tr, _pickupKm(), r.pickupAddress)),
@@ -955,12 +1006,11 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
                       SizedBox(
                         width: 14,
                         child: Column(children: [
-                          const SizedBox(height: 6),
-                          Container(width: 10, height: 10, decoration: const BoxDecoration(color: AppColors.green, shape: BoxShape.circle)),
-                          Expanded(child: Container(width: 2, margin: const EdgeInsets.symmetric(vertical: 4), color: Cap.divider)),
-                          Container(width: 10, height: 10,
-                              decoration: BoxDecoration(color: Cap.ink, borderRadius: BorderRadius.circular(1.5))),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 7),
+                          Container(width: 10, height: 10, decoration: BoxDecoration(color: Cap.ink, shape: BoxShape.circle)),
+                          Expanded(child: Container(width: 2, margin: const EdgeInsets.only(top: 2), color: Cap.ink)),
+                          Icon(Icons.arrow_drop_down_rounded, key: const ValueKey('route_arrow'), size: 18, color: Cap.ink),
+                          const SizedBox(height: 22),
                         ]),
                       ),
                       const SizedBox(width: 12),
@@ -978,7 +1028,7 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: Row(children: [
-              _declineWithRing(urgent),
+              _declineWithRing(),
               const SizedBox(width: 12),
               Expanded(
                 // Slide to accept (Uber / Rapido style): commits only past 85%
@@ -1063,22 +1113,23 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
     return r.distance;
   }
 
-  // One leg of the route: small label, big km heading, "Name - address".
+  // One leg of the route, as in the reference: the km big ("3.1 Km") with the
+  // leg's name small beside it, then "Name - address" with the name in bold.
   Widget _leg(String label, String km, String address) {
     final split = address.split(' - ');
     final name = split.first.trim();
     final rest = split.length > 1 ? split.sublist(1).join(' - ').trim() : '';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        Text(label.toUpperCase(),
-            style: Cap.caption(size: 10.5).copyWith(fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+      Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
         if (km.isNotEmpty) ...[
-          const SizedBox(width: 8),
           Flexible(
             child: Text(km, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: Cap.body(size: 15, weight: FontWeight.w900)),
+                style: Cap.body(size: 19, weight: FontWeight.w900)),
           ),
+          const SizedBox(width: 8),
         ],
+        Text(label.toUpperCase(),
+            style: Cap.caption(size: 10.5).copyWith(fontWeight: FontWeight.w800, letterSpacing: 0.8)),
       ]),
       const SizedBox(height: 2),
       // Text.rich, not RichText: it follows the theme's font and the
@@ -1087,23 +1138,9 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
         TextSpan(children: [
           TextSpan(text: name, style: Cap.body(size: 14, weight: FontWeight.w800)),
           if (rest.isNotEmpty)
-            TextSpan(text: ' - $rest', style: Cap.body(size: 12.5, weight: FontWeight.w400, color: Cap.muted)),
+            TextSpan(text: ' - $rest', style: Cap.body(size: 13.5, weight: FontWeight.w400)),
         ]),
         maxLines: 3, overflow: TextOverflow.ellipsis,
-      ),
-    ]);
-  }
-
-  Widget _paymentLine(RideRequestModel r) {
-    final cash = r.paymentMode == 'cash';
-    final c = cash ? AppColors.green : Cap.accent;
-    return Row(children: [
-      Icon(paymentModeIcon(r.paymentMode), size: 16, color: c),
-      const SizedBox(width: 6),
-      Flexible(
-        child: Text(paymentModeLabel(r.paymentMode).tr,
-            maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: Cap.body(size: 12.5, weight: FontWeight.w700, color: c)),
       ),
     ]);
   }
@@ -1141,6 +1178,73 @@ Source ringtoneSource(String adminPath) => adminPath.trim().isEmpty
 /// How often the open request page re-reads the feed (taken / new requests).
 /// The home screen's poller already found these; 3 s was more than needed.
 const requestRefreshEvery = Duration(seconds: 5);
+
+/// One request in the rail: its card's red countdown ring around the
+/// vehicle, the driver's ₹ and, in green, what comes on top.
+class _RailEntry extends StatelessWidget {
+  final RideRequestModel ride;
+  /// The card's countdown; null until the card is built (a full ring).
+  final Animation<double>? ring;
+  final bool picked;
+  final VoidCallback onTap;
+  const _RailEntry({super.key, required this.ride, required this.ring, required this.picked, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = ride;
+    final m = requestMoney(r);
+    final extra = m.tip + m.toll + m.parking;
+    final countdown = ring ?? const AlwaysStoppedAnimation<double>(1.0);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: picked ? Cap.surface : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: picked ? Cap.ink : Cap.divider, width: picked ? 1.6 : 1),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(
+                width: 40, height: 40,
+                child: Stack(fit: StackFit.expand, children: [
+                  AnimatedBuilder(
+                    animation: countdown,
+                    builder: (context, child) => CircularProgressIndicator(
+                      key: ValueKey('rail_ring_${r.id}'),
+                      value: countdown.value,
+                      strokeWidth: 3,
+                      strokeCap: StrokeCap.round,
+                      backgroundColor: Cap.tile,
+                      color: AppColors.red,
+                    ),
+                  ),
+                  Center(child: Icon(_RequestCardState._vehicleIcon(r.rideType), size: 19, color: Cap.ink)),
+                ]),
+              ),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('₹${m.headline.round()}', key: ValueKey('rail_amount_${r.id}'),
+                    maxLines: 1, style: Cap.body(size: 15, weight: FontWeight.w900)),
+              ),
+              if (extra > 0)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('+ ₹${extra.round()}', key: ValueKey('rail_extra_${r.id}'),
+                      maxLines: 1, style: Cap.body(size: 11.5, weight: FontWeight.w800, color: AppColors.green)),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The ringtone's audio: an alarm-class sound, so it follows the alarm volume
 /// and is heard with media muted, and it keeps the CPU awake while it rings.
@@ -1185,14 +1289,15 @@ String _plural(int n, String one, String many) => n == 1 ? one.tr : many.trf({'n
 /// 2 → "2", 2.5 → "2.5".
 String _num(num v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
 
-/// The extra facts a request card shows, in order.
-List<RequestFact> requestFacts(RideRequestModel r, {DateTime? now}) {
+/// The extra facts a request card shows, in order. [brief]: only those that
+/// define the job — without the rider's rating and the passenger count.
+List<RequestFact> requestFacts(RideRequestModel r, {DateTime? now, bool brief = false}) {
   String when(String iso) {
     final t = DateTime.tryParse(iso)?.toLocal();
     return t == null ? '' : scheduledWhen(t, now: now);
   }
   final facts = <RequestFact>[];
-  if (r.riderRating > 0) facts.add(RequestFact(Icons.star_rounded, r.riderRating.toStringAsFixed(1)));
+  if (!brief && r.riderRating > 0) facts.add(RequestFact(Icons.star_rounded, r.riderRating.toStringAsFixed(1)));
   if (r.service == 'outstation' && r.cityFrom.trim().isNotEmpty && r.cityTo.trim().isNotEmpty) {
     facts.add(RequestFact(Icons.alt_route_rounded, '${r.cityFrom.trim()} → ${r.cityTo.trim()}'));
   }
@@ -1208,7 +1313,7 @@ List<RequestFact> requestFacts(RideRequestModel r, {DateTime? now}) {
     if (r.rtMinKm > 0) facts.add(RequestFact(Icons.route_rounded, 'Min {n} km'.trf({'n': _num(r.rtMinKm)})));
   }
   if (r.stops.isNotEmpty) facts.add(RequestFact(Icons.more_horiz_rounded, _plural(r.stops.length, '1 stop', '{n} stops')));
-  if (r.numPassengers > 0) {
+  if (!brief && r.numPassengers > 0) {
     facts.add(RequestFact(Icons.people_alt_outlined, _plural(r.numPassengers, '1 passenger', '{n} passengers')));
   }
   if (r.service == 'rental' && (r.packageHours > 0 || r.packageKm > 0)) {

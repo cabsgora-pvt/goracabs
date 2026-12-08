@@ -133,16 +133,21 @@ Future<Map<String, dynamic>> arriveAtPickup(String rideId, {LatLng? at}) => Driv
 
 // ── The driver cancelling before the ride starts (v1.8) ──────────────────────
 
-/// Why a driver cancels. Sent to the server in English (as the rider app
-/// does), shown translated. The server keeps it on the ride
-/// (cancellationReason) and counts the cancel against the driver.
+/// Why a driver cancels, in the order the cancel sheet lists them. Sent to
+/// the server in English (as the rider app does), shown translated. The
+/// server keeps it on the ride (cancellationReason), puts it in the rider's
+/// "Your ride was cancelled: …" message and counts the cancel against the
+/// driver; no reason changes a fee or a refund.
 const driverCancelReasons = [
-  'Rider is not reachable',
-  'Rider asked me to cancel',
+  'Unsafe pickup area',
+  'Heavy traffic',
+  'Unable to swipe Arrived',
+  'Asked to buy items',
   'Wrong pickup location',
-  'Too much luggage or too many people',
-  'Vehicle problem',
-  'Personal emergency',
+  'Long pickup',
+  'Asked to send parcel',
+  'Vehicle issue',
+  'Other',
 ];
 
 /// POST /rides/{id}/cancel as this driver — who cancelled comes from the

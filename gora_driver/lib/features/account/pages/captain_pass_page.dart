@@ -97,6 +97,36 @@ List<String> passBenefits(Map<String, dynamic> plan) {
   ];
 }
 
+/// ₹ amounts on the pass page: paise only when there are any (39 → "39",
+/// 7.02 → "7.02").
+String passMoney(num n) => n == n.roundToDouble() ? n.toStringAsFixed(0) : n.toStringAsFixed(2);
+
+/// What the driver pays for [plan]: the server's `total` (price + the admin's
+/// GST), or the price from an older server.
+num passTotal(Map<String, dynamic> plan) => (plan['total'] as num?) ?? (plan['price'] as num?) ?? 0;
+
+/// The GST on [plan] (0 = none).
+num passGstAmount(Map<String, dynamic> plan) => (plan['gstAmount'] as num?) ?? 0;
+
+/// The terms the driver reads before buying: the admin's own ([own]), or the
+/// built-in ones — each true for how passes work here: GST (only when the
+/// admin set it), no refund (there is none), what happens without a pass
+/// under the admin's modes, the pass's services, its expiry, and renewals
+/// starting after the current pass.
+List<String> captainPassTerms({required num gstPercent, List<String> own = const [], PlanRules rules = PlanRules.both}) {
+  if (own.isNotEmpty) return own;
+  return [
+    if (gstPercent > 0) 'GST of {p}% is added to the pass price.'.trf({'p': passMoney(gstPercent)}),
+    'Once bought, a pass cannot be refunded.'.tr,
+    rules.passRequired
+        ? 'You get ride requests only while your Captain Pass is active.'.tr
+        : 'Without an active pass, the normal commission is taken on every ride.'.tr,
+    'A pass works only on the services written on it.'.tr,
+    'Every pass has an expiry date and stops working after it.'.tr,
+    'A pass bought while another is active starts after the current one ends.'.tr,
+  ];
+}
+
 class _SubscriptionPageState extends State<SubscriptionPage> {
   bool _loading = true;
   String? _loadError;
@@ -106,6 +136,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   List<Map<String, dynamic>> _plans = [];
   List<Map<String, dynamic>> _history = [];
   num _wallet = 0;
+  // The admin's Captain Pass GST % and own terms (GET … captainPass).
+  num _gstPercent = 0;
+  List<String> _ownTerms = const [];
   StreamSubscription<double>? _walletSub;
 
   @override
@@ -160,6 +193,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         _plans = ((r['plans'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
         _history = ((r['history'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
         _wallet = (r['walletBalance'] as num?) ?? 0;
+        final cp = (r['captainPass'] as Map?) ?? const {};
+        _gstPercent = (cp['gstPercent'] as num?) ?? 0;
+        _ownTerms = _strings(cp['terms']);
         _rzpEnabled = (cfg['razorpay'] is Map) && (cfg['razorpay']['enabled'] == true);
         _loading = false;
       });
@@ -178,21 +214,25 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   bool get _active => _current['active'] == true;
+  List<String> get _terms => captainPassTerms(gstPercent: _gstPercent, own: _ownTerms, rules: _rules);
   /// The services the active pass applies to ([] = all).
   List<String> get _passServices => ((_current['services'] as List?) ?? const []).map((e) => '$e').toList();
   DateTime? get _expiresAt => DateTime.tryParse('${_current['expiresAt'] ?? ''}');
 
   Future<void> _buy(Map<String, dynamic> plan) async {
     final price = (plan['price'] as num?) ?? 0;
+    final gst = passGstAmount(plan);
+    final total = passTotal(plan);
     final days = (plan['durationDays'] as num?)?.toInt() ?? 0;
-    final canWallet = _wallet >= price;
+    final canWallet = _wallet >= total;
+    final terms = _terms;
     final pay = await showModalBottomSheet<PassPayment>(
       context: context,
       backgroundColor: Cap.surface,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (c) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const CapSheetHandle(),
@@ -204,14 +244,31 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                     ? 'Adds {d} days after your current pass ends ({date}).'.trf({'d': days, 'date': _fmtDate(_current['expiresAt'])})
                     : (days == 1 ? 'Starts now and is valid for 1 day.'.tr : 'Starts now and is valid for {d} days.'.trf({'d': days})),
                 style: Cap.caption(size: 13)),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            _termsBox(terms, key: 'pass_sheet_terms', compact: true),
+            const SizedBox(height: 12),
+            // What is paid: the price, and the GST on top when the admin set one.
+            Container(
+              key: const ValueKey('pass_pay_total'),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(color: Cap.tile, borderRadius: BorderRadius.circular(12)),
+              child: Text(
+                gst > 0
+                    ? 'Pay ₹{price} + ₹{gst} ({p}% GST) = ₹{total}'.trf({
+                        'price': passMoney(price), 'gst': passMoney(gst),
+                        'p': passMoney((plan['gstPercent'] as num?) ?? _gstPercent), 'total': passMoney(total)})
+                    : 'Pay ₹{total}'.trf({'total': passMoney(total)}),
+                style: Cap.body(size: 15, weight: FontWeight.w900),
+              ),
+            ),
+            const SizedBox(height: 14),
             if (_rzpEnabled)
               _payOption(c, key: 'pass_pay_online', icon: Icons.credit_card_rounded,
                   title: 'Pay online'.tr, sub: 'UPI, card or net banking'.tr, value: PassPayment.online),
             _payOption(c, key: 'pass_pay_wallet', icon: Icons.account_balance_wallet_rounded,
                 title: 'Pay from wallet'.tr,
                 sub: canWallet
-                    ? 'Balance ₹{b} — ₹{p} will be deducted'.trf({'b': _wallet.toStringAsFixed(0), 'p': price.toStringAsFixed(0)})
+                    ? 'Balance ₹{b} — ₹{p} will be deducted'.trf({'b': _wallet.toStringAsFixed(0), 'p': passMoney(total)})
                     : 'Balance ₹{b} — not enough, add money first'.trf({'b': _wallet.toStringAsFixed(0)}),
                 value: canWallet ? PassPayment.wallet : null),
             const SizedBox(height: 4),
@@ -228,9 +285,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
       if (pay == PassPayment.online) {
         String? phone;
         try { phone = Provider.of<DriverProvider>(context, listen: false).phone; } catch (_) {}
-        r = await DriverPaymentService.paySubscription(planId: planId, contact: phone);
+        r = await DriverPaymentService.paySubscription(planId: planId, contact: phone, expectedTotal: total);
       } else {
-        r = await DriverApiService.buySubscription(planId);
+        r = await DriverApiService.buySubscription(planId, expectedTotal: total);
       }
     } catch (_) {
       r = {'error': 'Could not reach the server. Check your internet and try again.'.tr};
@@ -251,6 +308,15 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
       final bal = r['walletBalance'];
       if (bal is num) WalletSync.confirmed(bal);
       try { Provider.of<DriverProvider>(context, listen: false).refreshBalance(); } catch (_) {}
+      _load();
+    } else if (r['code'] == 'PASS_PRICE_CHANGED' || r['code'] == 'PASS_UPDATE_APP') {
+      // The price (GST) changed since the page loaded: nothing was taken; show
+      // the new price.
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('pass_price_changed_snack'),
+        content: Text('The pass price has changed. Please check the new price and try again.'.tr),
+        backgroundColor: AppColors.orange,
+      ));
       _load();
     } else if (r['code'] == 'PASS_OFF') {
       // Switched off by Gora since the page was opened: say so, and show the
@@ -344,6 +410,10 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                   ..._plans.map((p) => _planCard(p,
                       isActivePlan: _active && (_current['planId']?.toString() == p['_id']?.toString() ||
                           _current['planName']?.toString() == p['name']?.toString()))),
+                if (_plans.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  _termsBox(_terms, key: 'pass_terms'),
+                ],
                 if (_history.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   Text('Your passes'.tr, style: Cap.title(size: 16)),
@@ -491,6 +561,33 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     }
   }
 
+  /// "Read terms & conditions" with the terms as bullets (the page card, and
+  /// a compact copy in the buy sheet right above the price).
+  Widget _termsBox(List<String> terms, {required String key, bool compact = false}) => Container(
+        key: ValueKey(key),
+        width: double.infinity,
+        padding: EdgeInsets.fromLTRB(14, compact ? 10 : 12, 14, compact ? 6 : 8),
+        decoration: BoxDecoration(
+          color: compact ? Cap.tile : Cap.surface,
+          borderRadius: BorderRadius.circular(compact ? 12 : 16),
+          border: compact ? null : Border.all(color: Cap.divider.withValues(alpha: 0.7)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Read terms & conditions'.tr, style: Cap.body(size: compact ? 13.5 : 14.5, weight: FontWeight.w900)),
+          SizedBox(height: compact ? 6 : 8),
+          ...terms.map((t) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, right: 8),
+                    child: Container(width: 5, height: 5, decoration: BoxDecoration(color: Cap.muted, shape: BoxShape.circle)),
+                  ),
+                  Expanded(child: Text(t, style: Cap.body(size: compact ? 12 : 12.5, weight: FontWeight.w600))),
+                ]),
+              )),
+        ]),
+      );
+
   Widget _notice({required String key, required Color color, required IconData icon, required String text}) => Container(
         key: ValueKey(key),
         padding: const EdgeInsets.all(14), width: double.infinity,
@@ -521,7 +618,8 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           Text('${_fmtDate(h['startedAt'])} → ${_fmtDate(h['expiresAt'])}', style: Cap.caption(size: 11.5)),
           if (via.isNotEmpty) Text(via, style: Cap.caption(size: 11)),
         ])),
-        Text('₹${(h['price'] as num?)?.toStringAsFixed(0) ?? '0'}', style: Cap.body(size: 13.5, weight: FontWeight.w800)),
+        // What was paid: price + GST when the pass had GST (older passes: the price).
+        Text('₹${passMoney((h['total'] as num?) ?? (h['price'] as num?) ?? 0)}', style: Cap.body(size: 13.5, weight: FontWeight.w800)),
         const SizedBox(width: 8),
         CapChip(label, color: color, fontSize: 10),
       ]),
@@ -541,7 +639,8 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     final days = (plan['durationDays'] as num?)?.toInt() ?? 0;
     final comm = (plan['commissionPercentWhileActive'] as num?) ?? 0;
     final featured = plan['recommended'] == true || plan['popular'] == true;
-    final perDay = days > 0 ? price / days : 0;
+    // Per day on what is paid (price + GST when the admin set one).
+    final perDay = days > 0 ? passTotal(plan) / days : 0;
     final busy = _busyPlan == plan['_id']?.toString();
     final services = ((plan['services'] as List?) ?? const []).map((e) => '$e').toList();
     return Container(
@@ -574,6 +673,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
               ])),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 Text('₹${price.toStringAsFixed(0)}', style: Cap.display(size: 24, color: Cap.accent)),
+                if (passGstAmount(plan) > 0)
+                  Text('+ ₹{g} GST'.trf({'g': passMoney(passGstAmount(plan))}),
+                      key: ValueKey('pass_gst_${plan['_id']}'), style: Cap.caption(size: 11)),
                 if (perDay > 0 && days > 1) Text('≈ ₹{n}/day'.trf({'n': perDay.toStringAsFixed(0)}), style: Cap.caption(size: 11)),
               ]),
             ]),

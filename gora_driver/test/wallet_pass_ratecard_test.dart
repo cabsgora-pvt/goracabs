@@ -27,6 +27,7 @@ import 'package:gora_driver/features/wallet/plan_rules.dart';
 import 'package:gora_driver/features/wallet/wallet_sync.dart';
 import 'package:gora_driver/features/wallet/widgets/add_balance_sheet.dart';
 import 'package:gora_driver/features/wallet/widgets/plan_rules_notice.dart';
+import 'package:gora_driver/widgets/captain_ui/captain_ui.dart';
 import 'package:gora_driver/l10n/l10n.dart';
 import 'package:gora_driver/models/models.dart';
 import 'package:gora_driver/providers/driver_provider.dart';
@@ -1065,6 +1066,139 @@ void main() {
         await _pumpFor(tester);
       });
       expect(find.byKey(const ValueKey('pass_off_snack')), findsOneWidget);
+      await _teardown(tester);
+    });
+
+    // ── Terms & conditions and GST before buying ───────────────────────────
+    test('built-in terms: GST only when set, the mode decides the no-pass line, own terms replace them', () {
+      final plain = captainPassTerms(gstPercent: 0);
+      expect(plain.any((t) => t.contains('GST')), isFalse, reason: 'no GST line while GST is off');
+      expect(plain, contains('Once bought, a pass cannot be refunded.'));
+      expect(plain, contains('Without an active pass, the normal commission is taken on every ride.'));
+      expect(plain, contains('Every pass has an expiry date and stops working after it.'));
+      expect(plain.length, 5);
+      final gst = captainPassTerms(gstPercent: 18, rules: const PlanRules(captainPass: true, commission: false));
+      expect(gst.first, 'GST of 18% is added to the pass price.');
+      expect(gst, contains('You get ride requests only while your Captain Pass is active.'));
+      expect(gst, isNot(contains('Without an active pass, the normal commission is taken on every ride.')));
+      expect(captainPassTerms(gstPercent: 18, own: ['Own rule']), ['Own rule']);
+      expect(passMoney(39), '39');
+      expect(passMoney(7.02), '7.02');
+      expect(passMoney(46.0), '46');
+      expect(passTotal({'price': 39, 'total': 46.02}), 46.02);
+      expect(passTotal({'price': 149}), 149, reason: 'an older server: the price');
+    });
+
+    Map<String, dynamic> gstSubscription({num wallet = 40, List<String> terms = const [], List history = const []}) => {
+          'current': {'active': false}, 'history': history, 'walletBalance': wallet,
+          'captainPass': {'gstPercent': 18, 'terms': terms},
+          'plans': [{'_id': 'g1', 'name': 'Day Pass', 'price': 39, 'durationDays': 1, 'commissionPercentWhileActive': 0,
+            'gstPercent': 18, 'gstAmount': 7.02, 'total': 46.02},
+            {'_id': 'g2', 'name': 'Week Pass', 'price': 149, 'durationDays': 7, 'commissionPercentWhileActive': 0,
+            'gstPercent': 18, 'gstAmount': 26.82, 'total': 175.82}],
+        };
+
+    testWidgets('GST on: "+ ₹7.02 GST" on the plan, the terms card, and the sheet shows the breakdown and the terms', (tester) async {
+      _phone(tester, const Size(400, 2600));
+      _api = (r) {
+        if (_is(r, 'GET', '/auth/driver/subscription')) return _json(gstSubscription());
+        if (_is(r, 'GET', '/payment/config')) return _json({'razorpay': {'enabled': false}});
+        return _server(r);
+      };
+      await _withApi(() async {
+        await tester.pumpWidget(_app(const CaptainPassPage()));
+        await _pumpFor(tester);
+      });
+      expect(tester.widget<Text>(find.byKey(const ValueKey('pass_gst_g1'))).data, '+ ₹7.02 GST');
+      expect(find.text('≈ ₹25/day'), findsOneWidget, reason: 'per day on what is paid: 175.82 / 7');
+      final card = find.byKey(const ValueKey('pass_terms'));
+      expect(find.descendant(of: card, matching: find.text('Read terms & conditions')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('GST of 18% is added to the pass price.')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('Once bought, a pass cannot be refunded.')), findsOneWidget);
+      await _withApi(() async {
+        await tester.tap(find.byKey(const ValueKey('pass_buy_g1')));
+        await _pumpFor(tester);
+      });
+      expect(find.descendant(of: find.byKey(const ValueKey('pass_pay_total')), matching: find.text('Pay ₹39 + ₹7.02 (18% GST) = ₹46.02')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('pass_sheet_terms')), matching: find.text('Once bought, a pass cannot be refunded.')), findsOneWidget);
+      // ₹40 covers the price but not price + GST: the wallet cannot pay.
+      expect(find.text('Balance ₹40 — not enough, add money first'), findsOneWidget);
+      expect(tester.widget<CapTile>(find.byKey(const ValueKey('pass_pay_wallet'))).onTap, isNull);
+      await _teardown(tester);
+    });
+
+    testWidgets('GST on, enough in the wallet: the wallet line deducts the total', (tester) async {
+      _phone(tester, const Size(400, 2600));
+      _api = (r) {
+        if (_is(r, 'GET', '/auth/driver/subscription')) return _json(gstSubscription(wallet: 50));
+        if (_is(r, 'GET', '/payment/config')) return _json({'razorpay': {'enabled': false}});
+        return _server(r);
+      };
+      await _withApi(() async {
+        await tester.pumpWidget(_app(const CaptainPassPage()));
+        await _pumpFor(tester);
+        await tester.tap(find.byKey(const ValueKey('pass_buy_g1')));
+        await _pumpFor(tester);
+      });
+      expect(find.text('Balance ₹50 — ₹46.02 will be deducted'), findsOneWidget);
+      expect(tester.widget<CapTile>(find.byKey(const ValueKey('pass_pay_wallet'))).onTap, isNotNull);
+      await _teardown(tester);
+    });
+
+    testWidgets('GST on: the wallet buy sends the total shown; a price change since (409) is explained and the page reloads', (tester) async {
+      _phone(tester, const Size(400, 2600));
+      var gets = 0;
+      _api = (r) {
+        if (_is(r, 'GET', '/auth/driver/subscription')) { gets++; return _json(gstSubscription(wallet: 50)); }
+        if (_is(r, 'GET', '/payment/config')) return _json({'razorpay': {'enabled': false}});
+        if (_is(r, 'POST', '/auth/driver/subscription/buy')) {
+          return _json({'error': 'The pass price has changed. Please check the new price and try again.', 'code': 'PASS_PRICE_CHANGED', 'total': 47.2}, 409);
+        }
+        return _server(r);
+      };
+      await _withApi(() async {
+        await tester.pumpWidget(_app(const CaptainPassPage()));
+        await _pumpFor(tester);
+        await tester.tap(find.byKey(const ValueKey('pass_buy_g1')));
+        await _pumpFor(tester);
+        await tester.tap(find.byKey(const ValueKey('pass_pay_wallet')));
+        await _pumpFor(tester);
+      });
+      final buys = _calls('POST', '/auth/driver/subscription/buy');
+      expect(buys, hasLength(1));
+      expect(_body(buys.single), {'planId': 'g1', 'expectedTotal': 46.02});
+      expect(find.byKey(const ValueKey('pass_price_changed_snack')), findsOneWidget);
+      expect(gets, greaterThanOrEqualTo(2), reason: 'the page reloads to show the new price');
+      await _teardown(tester);
+    });
+
+    testWidgets("no GST (or an older server): no GST anywhere, the sheet says the price; the admin's own terms replace the built-in ones", (tester) async {
+      _phone(tester, const Size(400, 2600));
+      _api = (r) {
+        if (_is(r, 'GET', '/auth/driver/subscription')) {
+          return _json({...subscription(), 'captainPass': {'gstPercent': 0, 'terms': ['Pass rules by Gora', 'Second rule']},
+            'history': [{'planName': 'Day Pass', 'price': 39, 'gstAmount': 7.02, 'total': 46.02, 'status': 'expired',
+              'startedAt': '2026-12-01T00:00:00Z', 'expiresAt': '2026-12-02T00:00:00Z'}]});
+        }
+        if (_is(r, 'GET', '/payment/config')) return _json({'razorpay': {'enabled': false}});
+        return _server(r);
+      };
+      await _withApi(() async {
+        await tester.pumpWidget(_app(const CaptainPassPage()));
+        await _pumpFor(tester);
+      });
+      expect(find.byKey(const ValueKey('pass_gst_p1')), findsNothing);
+      final card = find.byKey(const ValueKey('pass_terms'));
+      expect(find.descendant(of: card, matching: find.text('Pass rules by Gora')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('Second rule')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('Once bought, a pass cannot be refunded.')), findsNothing);
+      expect(find.text('₹46.02'), findsOneWidget, reason: 'a past pass shows what was paid (price + GST)');
+      await _withApi(() async {
+        await tester.tap(find.byKey(const ValueKey('pass_buy_p1')));
+        await _pumpFor(tester);
+      });
+      expect(find.descendant(of: find.byKey(const ValueKey('pass_pay_total')), matching: find.text('Pay ₹149')), findsOneWidget);
+      expect(find.text('Balance ₹500 — ₹149 will be deducted'), findsOneWidget);
       await _teardown(tester);
     });
 

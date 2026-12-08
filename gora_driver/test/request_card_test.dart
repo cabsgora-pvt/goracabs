@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:gora_driver/core/constants/app_colors.dart';
 import 'package:gora_driver/features/ride/pages/incoming_requests_page.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -86,6 +87,7 @@ void main() {
     await show(tester, [_request('t2', 'taxi')]);
     final ring = find.byKey(const ValueKey('decline_countdown_ring'));
     expect(ring, findsOneWidget);
+    expect(tester.widget<CircularProgressIndicator>(ring).color, AppColors.red, reason: 'red from the start');
     // The ring and the ✕ are one control.
     expect(find.descendant(of: find.ancestor(of: ring, matching: find.byType(Stack)).first, matching: find.byIcon(Icons.close)),
         findsOneWidget);

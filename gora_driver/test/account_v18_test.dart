@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:gora_driver/core/constants/app_colors.dart';
 import 'package:gora_driver/features/account/pages/account_page.dart';
 import 'package:gora_driver/features/account/pages/captain_pass_page.dart';
 import 'package:gora_driver/features/account/pages/id_card_page.dart';
@@ -454,20 +455,26 @@ void main() {
         await _pumpFor(tester);
         final first = _calls('GET', '/rides/driver/earnings').first.url.queryParameters;
         expect((first['from'], first['to']), (d(6), d(0)), reason: 'today, with its week for the chart');
-        expect(tester.widget<Text>(find.byKey(const ValueKey('earn_total'))).data, '₹188');
+        // An older server (no incentive by day): today's reward reached counts.
+        expect(tester.widget<Text>(find.byKey(const ValueKey('earn_total'))).data, '₹338', reason: '₹188 rides + ₹150 incentive');
+        expect(find.text('1 ride completed'), findsOneWidget);
+        expect(find.text('21 min on rides · 7.4 km'), findsOneWidget);
         expect(find.byKey(const ValueKey('earn_chart')), findsOneWidget);
-        expect(find.byKey(const ValueKey('earn_incentive')), findsOneWidget);
+        expect(find.descendant(of: find.byKey(const ValueKey('earn_incentive')), matching: find.text('₹150')), findsOneWidget);
+        expect(find.descendant(of: find.byKey(const ValueKey('earn_earnings')), matching: find.text('₹188')), findsOneWidget);
+        expect(find.text('Day breakup'), findsOneWidget);
         expect(find.text('- ₹42'), findsOneWidget);
         expect(find.byKey(const ValueKey('earn_ride_e1')), findsOneWidget);
         expect(find.byKey(const ValueKey('invoice_e1')), findsOneWidget);
-        expect(find.text('Ride time'), findsOneWidget);
 
         await tester.tap(find.descendant(of: find.byKey(const ValueKey('earn_modes')), matching: find.text('Week')));
         await _pumpFor(tester);
         final wk = _calls('GET', '/rides/driver/earnings').last.url.queryParameters;
         expect((wk['from'], wk['to']), (d(6), d(0)));
         expect(tester.widget<Text>(find.byKey(const ValueKey('earn_total'))).data, '₹488');
-        expect(find.byKey(const ValueKey('earn_incentive')), findsNothing, reason: 'the reward was a day one');
+        expect(find.descendant(of: find.byKey(const ValueKey('earn_incentive')), matching: find.text('₹0')), findsOneWidget,
+            reason: 'the reward was a day one');
+        expect(find.text('Weekly breakup'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('earn_prev')));
         await _pumpFor(tester);
@@ -494,6 +501,147 @@ void main() {
         await _pumpFor(tester);
         expect(tester.widget<Text>(find.byKey(const ValueKey('earn_total'))).data, '₹820');
         expect(find.textContaining('Update the server'), findsOneWidget);
+        await _teardown(tester);
+      });
+    });
+
+    // The look of the reference: the period's total in big green (rides +
+    // incentives), the best day over stacked bars, and the "Weekly breakup".
+    test('₹ in Indian groups; the scale has three even steps at or above the best day', () {
+      expect([inr(0), inr(188), inr(1000), inr(33000), inr(123456), inr(12345678), inr(-1500), inr(999.6)],
+          ['₹0', '₹188', '₹1,000', '₹33,000', '₹1,23,456', '₹1,23,45,678', '-₹1,500', '₹1,000']);
+      expect(EarningsBarChart.scaleTop(0), 300);
+      expect(EarningsBarChart.scaleTop(6000), 6000);
+      expect(EarningsBarChart.scaleTop(5200), 6000);
+      expect(EarningsBarChart.scaleTop(6100), 7500);
+      expect(EarningsBarChart.scaleTop(188), 300);
+      expect(EarningsBarChart.scaleTop(1250), 1500);
+      expect([EarningsBarChart.axisLabel(1500), EarningsBarChart.axisLabel(4500), EarningsBarChart.axisLabel(6000), EarningsBarChart.axisLabel(200)],
+          ['1.5k', '4.5k', '6k', '200']);
+      expect([for (final m in EarningsMode.values) breakupTitle(m)],
+          ['Day breakup', 'Weekly breakup', 'Monthly breakup', 'Day breakup', 'Breakup']);
+    });
+
+    test('incentives by day from the server: on each day, in the totals, and the view says it knows them', () {
+      final res = {
+        'range': {
+          'days': [
+            {'date': '2026-11-25', 'earning': 400, 'rides': 2, 'incentive': 0},
+            {'date': '2026-11-26', 'earning': 500, 'rides': 3, 'incentive': 150},
+            {'date': '2026-11-27', 'earning': 300, 'rides': 1, 'incentive': 50},
+          ],
+          'totals': {'earning': 1200, 'rides': 6, 'incentive': 200},
+          'rides': [],
+        },
+      };
+      final wk = earningsViewFrom(res, EarningsPeriod.custom(DateTime(2026, 11, 25), DateTime(2026, 11, 27)))!;
+      expect(wk.incentivesKnown, isTrue);
+      expect(wk.totals.incentive, 200);
+      expect(wk.totals.total, 1400);
+      expect(wk.chart.map((b) => b.incentive), [0, 150, 50]);
+      final day = earningsViewFrom(res, EarningsPeriod.day(DateTime(2026, 11, 26)))!;
+      expect((day.totals.amount, day.totals.incentive), (500.0, 150.0));
+      expect(earningsViewFrom({'range': {'days': [{'date': '2026-11-27', 'earning': 1}], 'rides': []}}, EarningsPeriod.today())!.incentivesKnown,
+          isFalse, reason: 'an older server');
+      // Days only (no totals sent): the days add up, incentives too.
+      final noTotals = earningsViewFrom({'range': {'days': (res['range']! as Map)['days'], 'rides': []}},
+          EarningsPeriod.custom(DateTime(2026, 11, 25), DateTime(2026, 11, 27)))!;
+      expect((noTotals.totals.amount, noTotals.totals.incentive), (1200.0, 200.0));
+      expect(noTotals.incentivesKnown, isTrue, reason: 'the days carry them');
+      // A long range is shown by month: each month adds up its days' incentives.
+      final long = earningsViewFrom({
+        'range': {
+          'days': [
+            for (var i = 0; i < 70; i++)
+              {'date': ymd(DateTime(2026, 10, 1 + i)), 'earning': 10, 'rides': 1, 'incentive': i == 0 || i == 40 || i == 41 ? 25 : 0},
+          ],
+          'rides': [],
+        },
+      }, EarningsPeriod.custom(DateTime(2026, 10, 1), DateTime(2026, 12, 9)))!;
+      expect(long.chart.map((b) => b.sub.isEmpty ? b.label : '${b.label} ${b.incentive.round()}').toList(),
+          ['Oct 25', 'Nov 50', 'Dec 0']);
+    });
+
+    testWidgets('page: green total with incentives, "N rides completed", highest day, stacked bars, weekly breakup', (tester) async {
+      _phone(tester);
+      final today = DateTime.now();
+      String d(int back) => ymd(DateTime(today.year, today.month, today.day - back));
+      final earn = [3200, 4100, 5100, 4600, 5300, 3400, 2300]; // oldest first
+      final inc = [200, 300, 900, 400, 500, 450, 150];
+      await _withApi((r) {
+        if (r.url.path.endsWith('/incentives')) return _json({'incentives': [{'achieved': true, 'reward': 999, 'period': 'week'}]});
+        if (!r.url.path.endsWith('/rides/driver/earnings')) return null;
+        final q = r.url.queryParameters;
+        return _json({
+          'range': {
+            'from': q['from'], 'to': q['to'],
+            'days': [for (var i = 0; i < 7; i++) {'date': d(6 - i), 'earning': earn[i], 'rides': 15, 'cash': earn[i], 'online': 0, 'commission': 100, 'tips': 0, 'incentive': inc[i]}],
+            'totals': {'earning': 28000, 'rides': 105, 'cash': 28000, 'online': 0, 'commission': 700, 'tips': 0, 'distanceKm': 812.5, 'durationMin': 2400, 'incentive': 2900},
+            'rides': [],
+          },
+        });
+      }, () async {
+        await tester.pumpWidget(_app(const EarningsPage()));
+        await _pumpFor(tester);
+        await tester.tap(find.descendant(of: find.byKey(const ValueKey('earn_modes')), matching: find.text('Week')));
+        await _pumpFor(tester);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('earn_total'))).data, '₹30,900', reason: '₹28,000 + ₹2,900; the server\'s incentives, not the 999 reached');
+        expect(tester.widget<Text>(find.byKey(const ValueKey('earn_total'))).style?.color, AppColors.green);
+        expect(find.text('105 rides completed'), findsOneWidget);
+        // The best day: rides + incentives (5,100 + 900 = 6,000, two days ago).
+        expect(find.text('₹6,000 Highest earning'), findsOneWidget);
+        final best = DateTime(today.year, today.month, today.day - 4);
+        expect(find.text('On ${best.day.toString().padLeft(2, '0')} ${monthShort(best.month)}'), findsOneWidget);
+        // Stacked: an incentive block on each day that had one; the scale 2k / 4k / 6k.
+        expect(find.byKey(ValueKey('earn_inc_${d(4)}')), findsOneWidget);
+        final incH = tester.getSize(find.byKey(ValueKey('earn_inc_${d(4)}'))).height;
+        expect(incH, closeTo(900 / 6000 * EarningsBarChart.barHeight, 0.5));
+        for (final l in ['2k', '4k', '6k']) {
+          expect(find.descendant(of: find.byKey(const ValueKey('earn_chart')), matching: find.text(l)), findsOneWidget, reason: l);
+        }
+        expect(find.descendant(of: find.byKey(const ValueKey('earn_chart')), matching: find.text('Incentives')), findsOneWidget);
+        // The breakup.
+        expect(find.text('Weekly breakup'), findsOneWidget);
+        expect(find.descendant(of: find.byKey(const ValueKey('earn_earnings')), matching: find.text('₹28,000')), findsOneWidget);
+        expect(find.descendant(of: find.byKey(const ValueKey('earn_incentive')), matching: find.text('₹2,900')), findsOneWidget);
+        // A tap on a day opens it.
+        await tester.tap(find.byKey(ValueKey('earn_bar_${d(4)}')));
+        await _pumpFor(tester);
+        expect(_calls('GET', '/rides/driver/earnings').last.url.queryParameters['to'], d(4));
+        expect(find.text('Day breakup'), findsOneWidget);
+        await _teardown(tester);
+      });
+    });
+
+    testWidgets('Hindi, dark, 320 px: the earnings page fits', (tester) async {
+      _phone(tester, const Size(320, 1600));
+      L10n.debugSet('hi');
+      AppColors.dark = true;
+      addTearDown(() {
+        L10n.debugSet('en');
+        AppColors.dark = false;
+      });
+      final today = DateTime.now();
+      String d(int back) => ymd(DateTime(today.year, today.month, today.day - back));
+      await _withApi((r) => r.url.path.endsWith('/rides/driver/earnings')
+          ? _json({'range': {
+              'days': [for (var i = 6; i >= 0; i--) {'date': d(i), 'earning': 123456, 'rides': 1, 'incentive': 54321}],
+              'totals': {'earning': 864192, 'rides': 120, 'incentive': 380247, 'distanceKm': 1234.5, 'durationMin': 6000},
+              'rides': [],
+            }})
+          : null, () async {
+        await tester.pumpWidget(_app(const EarningsPage()));
+        await _pumpFor(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('दिन का हिसाब'), findsOneWidget);
+        expect(find.text('1 राइड पूरी हुई'), findsOneWidget, reason: 'today: one ride');
+        expect(find.text('इंसेंटिव'), findsWidgets);
+        await tester.tap(find.descendant(of: find.byKey(const ValueKey('earn_modes')), matching: find.text('महीना')));
+        await _pumpFor(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('120 राइड पूरी हुईं'), findsOneWidget);
+        expect(find.text('महीने का हिसाब'), findsOneWidget);
+        expect(find.textContaining('सबसे ज़्यादा कमाई'), findsOneWidget);
         await _teardown(tester);
       });
     });
@@ -575,7 +723,7 @@ void main() {
       expect(passStateOf({'active': false}, [], now), PassState.none);
     });
 
-    testWidgets('no pass: notice, plans with commission + per day; wallet buy sends only the plan', (tester) async {
+    testWidgets('no pass: notice, plans with commission + per day; wallet buy sends the plan and the amount shown', (tester) async {
       _phone(tester);
       await _withApi(api(), () async {
         await tester.pumpWidget(_app(const SubscriptionPage()));
@@ -592,7 +740,8 @@ void main() {
         expect(find.byKey(const ValueKey('pass_pay_online')), findsNothing, reason: 'gateway off');
         await tester.tap(find.byKey(const ValueKey('pass_pay_wallet')));
         await _pumpFor(tester);
-        expect(_body(_calls('POST', '/auth/driver/subscription/buy').single), {'planId': 'p1'});
+        expect(_body(_calls('POST', '/auth/driver/subscription/buy').single), {'planId': 'p1', 'expectedTotal': 149},
+            reason: 'the amount on the pay sheet (an older server: the price)');
         expect(find.textContaining('Captain Pass active till'), findsOneWidget);
         await _teardown(tester);
       });
@@ -795,12 +944,12 @@ void main() {
         for (final k in ['rental', 'outstation', 'hire_driver']) {
           expect(card(k), findsNothing, reason: k);
         }
-        expect(mark('taxi', Icons.check_circle_rounded), findsOneWidget);
+        expect(mark('taxi', Icons.check_box_rounded), findsOneWidget);
         expect(find.text('All changes saved'), findsOneWidget);
         await tester.tap(card('delivery'));
         await tester.pump();
-        expect(mark('delivery', Icons.check_circle_rounded), findsOneWidget);
-        expect(mark('taxi', Icons.check_circle_rounded), findsOneWidget, reason: 'several: taxi stays on');
+        expect(mark('delivery', Icons.check_box_rounded), findsOneWidget);
+        expect(mark('taxi', Icons.check_box_rounded), findsOneWidget, reason: 'several: taxi stays on');
         expect(find.text('You have unsaved changes'), findsOneWidget);
         await tester.tap(find.text('Save Preferences'));
         await _pumpFor(tester);
@@ -827,11 +976,11 @@ void main() {
         expect(mark('hire_driver', Icons.lock_rounded), findsOneWidget);
         await tester.tap(card('hire_driver'));
         await tester.pump();
-        expect(mark('hire_driver', Icons.check_circle_rounded), findsNothing);
+        expect(mark('hire_driver', Icons.check_box_rounded), findsNothing);
         // No activeService: the server's older rule — Taxi plus the opted-in rental.
-        expect(mark('taxi', Icons.check_circle_rounded), findsOneWidget);
-        expect(mark('rental', Icons.check_circle_rounded), findsOneWidget);
-        expect(mark('outstation', Icons.radio_button_unchecked_rounded), findsOneWidget);
+        expect(mark('taxi', Icons.check_box_rounded), findsOneWidget);
+        expect(mark('rental', Icons.check_box_rounded), findsOneWidget);
+        expect(mark('outstation', Icons.check_box_outline_blank_rounded), findsOneWidget);
         expect(find.text('All changes saved'), findsOneWidget);
         await _teardown(tester);
       });
@@ -843,7 +992,7 @@ void main() {
         await tester.pumpWidget(_app(const PreferencesPage()));
         await _pumpFor(tester);
         expect(find.byKey(const ValueKey('prefs_lost')), findsOneWidget);
-        expect(mark('taxi', Icons.check_circle_rounded), findsOneWidget, reason: 'never none on');
+        expect(mark('taxi', Icons.check_box_rounded), findsOneWidget, reason: 'never none on');
         expect(find.text('You have unsaved changes'), findsOneWidget);
         expect(_calls('POST', '/auth/driver/preferences'), isEmpty, reason: 'nothing saved until Save');
         await tester.tap(find.text('Save Preferences'));

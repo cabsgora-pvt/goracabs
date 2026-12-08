@@ -287,7 +287,7 @@ void main() {
       expect(requestFacts(model('taxi')), isEmpty);
     });
 
-    testWidgets('the card shows "You get ≈" and the chips', (tester) async {
+    testWidgets('the card shows the earning under "You get ≈" and the trip; no rating (kept short)', (tester) async {
       phone(tester);
       api = (r) => r.url.path.endsWith('/rides/driver/pending')
           ? _json({'rides': [request('o1', 'outstation', {
@@ -297,8 +297,9 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: IncomingRequestsPage()));
         await pumpFor(tester, 600);
       });
-      expect(find.text('You get ≈ ₹112'), findsOneWidget);
-      expect(find.text('4.7'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('you_get_o1'))).textSpan!.toPlainText(), startsWith('₹112'));
+      expect(find.text('You get ≈'), findsOneWidget);
+      expect(find.text('4.7'), findsNothing, reason: "the rider's rating is not on the card any more");
       expect(find.text('Rajkot → Morbi'), findsOneWidget);
       await teardown(tester);
     });

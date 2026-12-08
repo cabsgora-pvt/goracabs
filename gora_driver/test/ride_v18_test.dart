@@ -109,11 +109,12 @@ void main() {
 
     // v2.1 (item 33): the tip shows beside the driver's part as "+ ₹20 tip",
     // so the headline is the estimate without it (₹118 − ₹20 tip = ₹98).
-    testWidgets('"You get ≈ ₹98 + ₹20 tip" is the headline; the rider\'s ₹142 / ₹162 is nowhere', (tester) async {
+    testWidgets('"₹98 + ₹20" under "You get ≈" is the headline; the rider\'s ₹142 / ₹162 is nowhere', (tester) async {
       await show(tester, [_feed('r1')]);
       final big = find.byKey(const ValueKey('you_get_r1'));
       expect(big, findsOneWidget);
-      expect(tester.widget<Text>(big).data, 'You get ≈ ₹98');
+      expect(tester.widget<Text>(big).textSpan!.toPlainText(), '₹98 + ₹20');
+      expect(find.text('You get ≈'), findsOneWidget);
       expect(tester.widget<Text>(big).style!.fontSize, greaterThanOrEqualTo(30), reason: 'big, not a footnote');
       expect(find.text('+ ₹20 tip'), findsOneWidget, reason: 'the tip is the driver\'s');
       expect(find.textContaining('₹142'), findsNothing);
@@ -131,8 +132,10 @@ void main() {
 
     testWidgets('an older server without an estimate: the fare, labelled as the fare', (tester) async {
       await show(tester, [_feed('r3', extra: {'estDriverEarning': null})]);
-      expect(find.byKey(const ValueKey('fare_only_r3')), findsOneWidget);
-      expect(find.text('Ride fare ₹142'), findsOneWidget);
+      final big = find.byKey(const ValueKey('fare_only_r3'));
+      expect(big, findsOneWidget);
+      expect(tester.widget<Text>(big).textSpan!.toPlainText(), '₹142 + ₹20');
+      expect(find.text('Ride fare'), findsOneWidget);
       expect(find.textContaining('You get'), findsNothing);
       await close(tester);
     });
@@ -210,9 +213,9 @@ void main() {
       await shell.act(() async {
         await tester.tap(find.byKey(const Key('trip-cancel-ride')));
         await _pumpFor(tester, 600);
-        expect(find.text('Cancel this ride?'), findsOneWidget);
+        expect(find.text('Please select a reason to cancel the ride'), findsOneWidget);
         expect(tester.widget<ElevatedButton>(confirm).onPressed, isNull, reason: 'no reason yet');
-        await tester.tap(find.byKey(const ValueKey('cancel_reason_Rider is not reachable')));
+        await tester.tap(find.byKey(const ValueKey('cancel_reason_Wrong pickup location')));
         await tester.pump();
         expect(tester.widget<ElevatedButton>(confirm).onPressed, isNotNull);
         await tester.tap(confirm);
@@ -220,18 +223,18 @@ void main() {
       });
       final sent = shell.posts(log, '/rides/ride-1/cancel');
       expect(sent, hasLength(1));
-      expect(sent.single.body, {'reason': 'Rider is not reachable'}, reason: 'who cancels is the token, not the body');
+      expect(sent.single.body, {'reason': 'Wrong pickup location'}, reason: 'who cancels is the token, not the body');
       expect(find.text('Ride cancelled'), findsOneWidget);
       expect(find.text('HOME'), findsOneWidget);
       await shell.teardown(tester);
     });
 
-    testWidgets('"Keep the ride" sends nothing', (tester) async {
+    testWidgets('"Go back" sends nothing', (tester) async {
       final log = <shell.ApiCall>[];
       await shell.openScreen(tester, onRide: _rideFor(), log: log);
       await tester.tap(find.byKey(const Key('trip-cancel-ride')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Keep the ride'));
+      await tester.tap(find.byKey(const Key('cancel-sheet-go-back')));
       await tester.pumpAndSettle();
       expect(shell.posts(log, '/cancel'), isEmpty);
       expect(find.byKey(const Key('trip-cancel-ride')), findsOneWidget);
@@ -245,7 +248,7 @@ void main() {
       await shell.act(() async {
         await tester.tap(find.byKey(const Key('trip-cancel-ride')));
         await _pumpFor(tester, 600);
-        await tester.tap(find.byKey(const ValueKey('cancel_reason_Vehicle problem')));
+        await tester.tap(find.byKey(const ValueKey('cancel_reason_Heavy traffic')));
         await tester.pump();
         await tester.tap(find.byKey(const Key('confirm-cancel-ride')));
         await _pumpFor(tester, 1200);

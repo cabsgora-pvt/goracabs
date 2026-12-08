@@ -22,6 +22,9 @@ class PeriodStat extends Equatable {
   final double tips;
   /// The IST day ('2026-11-27') of a day bucket; '' for months / totals.
   final String date;
+  /// Incentive rewards paid into the wallet in this period (server range
+  /// `incentive`) — on top of [amount], never part of it.
+  final double incentive;
   const PeriodStat({
     required this.label,
     required this.sub,
@@ -35,15 +38,19 @@ class PeriodStat extends Equatable {
     this.commission = 0,
     this.tips = 0,
     this.date = '',
+    this.incentive = 0,
   });
   @override
-  List<Object?> get props => [label, sub, amount, rides, distanceKm, durationMin, isCurrent, cash, online, commission, tips, date];
+  List<Object?> get props => [label, sub, amount, rides, distanceKm, durationMin, isCurrent, cash, online, commission, tips, date, incentive];
+
+  /// Rides plus incentives: the period's headline figure.
+  double get total => amount + incentive;
 
   PeriodStat operator +(PeriodStat o) => PeriodStat(
         label: label, sub: sub, isCurrent: isCurrent || o.isCurrent, date: date,
         amount: amount + o.amount, rides: rides + o.rides, distanceKm: distanceKm + o.distanceKm,
         durationMin: durationMin + o.durationMin, cash: cash + o.cash, online: online + o.online,
-        commission: commission + o.commission, tips: tips + o.tips,
+        commission: commission + o.commission, tips: tips + o.tips, incentive: incentive + o.incentive,
       );
 }
 
@@ -153,9 +160,13 @@ class EarningsView extends Equatable {
   final List<RideRecord> rides;
   /// The server sent at most its limit of rides; there are more.
   final bool truncated;
-  const EarningsView({required this.totals, this.chart = const [], this.focus = -1, this.rides = const [], this.truncated = false});
+  /// The server sent incentives by day (`incentive`); an older one did not,
+  /// and then only the current period's rewards reached are known.
+  final bool incentivesKnown;
+  const EarningsView({required this.totals, this.chart = const [], this.focus = -1, this.rides = const [], this.truncated = false,
+      this.incentivesKnown = false});
   @override
-  List<Object?> get props => [totals, chart, focus, rides.map((r) => r.id).join(','), truncated];
+  List<Object?> get props => [totals, chart, focus, rides.map((r) => r.id).join(','), truncated, incentivesKnown];
 }
 
 abstract class EarningsEvent extends Equatable {
@@ -216,7 +227,7 @@ PeriodStat _stat(String label, String sub, Map? b, {bool current = false}) => Pe
   amount: _d(b?['earning']), rides: _i(b?['rides']),
   distanceKm: _d(b?['distanceKm']), durationMin: _i(b?['durationMin']),
   cash: _d(b?['cash']), online: _d(b?['online']),
-  commission: _d(b?['commission']), tips: _d(b?['tips']),
+  commission: _d(b?['commission']), tips: _d(b?['tips']), incentive: _d(b?['incentive']),
 );
 
 /// The Earnings screen's figures from GET /rides/driver/earnings.
@@ -283,6 +294,7 @@ PeriodStat _rangeDay(Map b, {bool current = false}) {
     date: '${b['date'] ?? ''}', isCurrent: current,
     amount: _d(b['earning']), rides: _i(b['rides']), distanceKm: _d(b['distanceKm']), durationMin: _i(b['durationMin']),
     cash: _d(b['cash']), online: _d(b['online']), commission: _d(b['commission']), tips: _d(b['tips']),
+    incentive: _d(b['incentive']),
   );
 }
 
@@ -298,6 +310,7 @@ EarningsView? earningsViewFrom(Map<String, dynamic> res, EarningsPeriod period) 
   final days = ((r['days'] as List?) ?? const []).whereType<Map>().toList();
   final rides = rideRecordsFrom(r['rides']);
   final truncated = r['ridesTruncated'] == true;
+  final incentivesKnown = days.any((b) => b.containsKey('incentive')) || (r['totals'] is Map && (r['totals'] as Map).containsKey('incentive'));
   final focusDate = ymd(period.to);
   var chart = [for (final b in days) _rangeDay(b, current: period.single && '${b['date']}' == focusDate)];
   if (period.single) {
@@ -307,6 +320,7 @@ EarningsView? earningsViewFrom(Map<String, dynamic> res, EarningsPeriod period) 
       totals: totals, chart: chart, focus: i,
       rides: rides.where((x) => x.completedAt != null && istYmd(x.completedAt!) == focusDate).toList(),
       truncated: truncated,
+      incentivesKnown: incentivesKnown,
     );
   }
   var totals = const PeriodStat(label: '', sub: '');
@@ -324,7 +338,7 @@ EarningsView? earningsViewFrom(Map<String, dynamic> res, EarningsPeriod period) 
     }
     chart = byMonth.values.toList();
   }
-  return EarningsView(totals: totals, chart: chart, rides: rides, truncated: truncated);
+  return EarningsView(totals: totals, chart: chart, rides: rides, truncated: truncated, incentivesKnown: incentivesKnown);
 }
 
 /// Incentive rewards reached so far, by period ('day' | 'week' | 'month').

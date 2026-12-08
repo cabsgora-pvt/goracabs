@@ -54,6 +54,8 @@ RideRequestModel ride({
   double cod = 0,
   String vehicleTypeName = '',
   num autoToll = 0,
+  num parkingCharge = 0,
+  List<String> parkingPlaces = const [],
 }) => RideRequestModel(
   id: id,
   userName: 'Chandrashekhar Balasubramanian',
@@ -86,6 +88,8 @@ RideRequestModel ride({
   progress: progress,
   vehicleTypeName: vehicleTypeName,
   autoToll: autoToll,
+  parkingCharge: parkingCharge,
+  parkingPlaces: parkingPlaces,
 );
 
 class ApiCall {

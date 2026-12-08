@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- For calling rider from the ride screen -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Voice messages in the in-ride chat -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Face capture at registration and mid-ride identity re-checks -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

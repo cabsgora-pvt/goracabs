@@ -207,27 +207,32 @@ class _EarningsPageState extends State<EarningsPage> {
 
   Widget _content(EarningsLoaded s) {
     final view = s.view ?? _fallbackView(s);
+    // Incentives: by day from the server. An older server sends none; then
+    // only the current day / week / month's rewards reached are known.
     final current = _period.isCurrent();
-    final incentive = !current
-        ? null
-        : switch (_period.mode) {
-            EarningsMode.today => s.incentives['day'],
-            EarningsMode.week => s.incentives['week'],
-            EarningsMode.month => s.incentives['month'],
-            _ => null,
-          };
+    final double incentive = view.incentivesKnown
+        ? view.totals.incentive
+        : !current
+            ? 0
+            : switch (_period.mode) {
+                EarningsMode.today => s.incentives['day'] ?? 0,
+                EarningsMode.week => s.incentives['week'] ?? 0,
+                EarningsMode.month => s.incentives['month'] ?? 0,
+                _ => 0,
+              };
     final dp = _driver();
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
-        _heroCard(view.totals),
+        _totalBlock(view.totals, incentive),
         if (view.chart.length > 1) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           EarningsBarChart(
             bars: view.chart,
             focus: view.focus,
             byMonth: view.chart.isNotEmpty && view.chart.first.date.length == 7,
+            incentives: view.incentivesKnown,
             onTap: (b) {
               final d = DateTime.tryParse(b.date);
               if (d == null || b.date.length != 10) return;
@@ -236,10 +241,8 @@ class _EarningsPageState extends State<EarningsPage> {
             },
           ),
         ],
-        const SizedBox(height: 12),
-        _moneySplit(view.totals, incentive: incentive),
-        const SizedBox(height: 12),
-        _statGrid(view.totals),
+        const SizedBox(height: 18),
+        _breakup(view.totals, incentive),
         CapSectionTitle(
           'Rides in this period'.tr,
           trailing: Text('{n} rides'.trf({'n': view.totals.rides}), style: Cap.caption(size: 12.5)),
@@ -290,95 +293,106 @@ class _EarningsPageState extends State<EarningsPage> {
         child: Text(text, style: Cap.caption(size: 12.5)),
       );
 
-  Widget _heroCard(PeriodStat p) {
-    return SizedBox(
-      width: double.infinity,
-      child: CapHeroCard(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('YOU EARNED'.tr, style: Cap.overline(size: 11.5, color: Colors.white70)),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text('₹${p.amount.toStringAsFixed(0)}',
-                key: const ValueKey('earn_total'),
-                style: Cap.display(size: 44, color: Colors.white).copyWith(letterSpacing: -1.4)),
-          ),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 6, children: [
-            CapHeroPill(icon: Icons.local_taxi_rounded, label: '{n} rides'.trf({'n': p.rides})),
-            CapHeroPill(icon: Icons.timer_outlined, label: _dur(p.durationMin)),
-            CapHeroPill(icon: Icons.route_outlined, label: '${p.distanceKm.toStringAsFixed(1)} km'),
-          ]),
-        ]),
-      ),
+  /// The period's figure, big and green: the rides plus the incentives. Under
+  /// it how many rides, and their time and distance.
+  Widget _totalBlock(PeriodStat p, double incentive) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 2),
+      child: Column(children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(inr(p.amount + incentive),
+              key: const ValueKey('earn_total'),
+              style: Cap.display(size: 46, color: AppColors.green).copyWith(letterSpacing: -1.2)),
+        ),
+        const SizedBox(height: 4),
+        Text(p.rides == 1 ? '1 ride completed'.tr : '{n} rides completed'.trf({'n': p.rides}),
+            key: const ValueKey('earn_rides_line'), textAlign: TextAlign.center,
+            style: Cap.body(size: 15, weight: FontWeight.w600)),
+        if (p.rides > 0) ...[
+          const SizedBox(height: 3),
+          Text('{t} on rides · {km} km'.trf({'t': _dur(p.durationMin), 'km': p.distanceKm.toStringAsFixed(1)}),
+              key: const ValueKey('earn_time_line'), textAlign: TextAlign.center, style: Cap.caption(size: 12.5)),
+        ],
+      ]),
     );
   }
 
   static String _dur(int min) => formatMinutes(min <= 0 ? 0 : min);
 
-  /// Where the money came from: cash vs online rides, Gora's commission, tips,
-  /// and incentives reached.
-  Widget _moneySplit(PeriodStat p, {double? incentive}) {
-    Widget row(String label, String value, {Color? color, Key? key, IconData? icon}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(key: key, children: [
-        if (icon != null) ...[Icon(icon, size: 17, color: color ?? Cap.muted), const SizedBox(width: 8)],
-        Expanded(child: Text(label, style: Cap.body(size: 13.5, weight: FontWeight.w600))),
-        Text(value, style: Cap.body(size: 14, weight: FontWeight.w900, color: color)),
-      ]),
-    );
-    String rs(double v) => '₹${v.toStringAsFixed(0)}';
-    final total = p.cash + p.online;
-    final cashShare = total > 0 ? p.cash / total : 0.0;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-      decoration: BoxDecoration(
-        color: Cap.surface,
-        borderRadius: BorderRadius.circular(Cap.radius + 2),
-        border: Border.all(color: Cap.divider.withValues(alpha: 0.7)),
-        boxShadow: Cap.softShadow,
+  /// "Weekly breakup": what the rides earned and the incentives; then,
+  /// smaller, where the ride money came from, the tips and Gora's commission.
+  Widget _breakup(PeriodStat p, double incentive) {
+    Widget main(String label, String value, Key key) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(key: key, children: [
+            Expanded(child: Text(label, style: Cap.body(size: 15, weight: FontWeight.w600))),
+            Text(value, style: Cap.body(size: 16, weight: FontWeight.w800)),
+          ]),
+        );
+    Widget small(String label, String value, IconData icon, {Key? key, Color? color}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(key: key, children: [
+            Icon(icon, size: 16, color: color ?? Cap.muted),
+            const SizedBox(width: 8),
+            Expanded(child: Text(label, style: Cap.caption(size: 13))),
+            Text(value, style: Cap.body(size: 13, weight: FontWeight.w700, color: color)),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 2, bottom: 8),
+        child: Text(breakupTitle(_period.mode), key: const ValueKey('earn_breakup_title'),
+            style: Cap.body(size: 15, weight: FontWeight.w800)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('BREAKDOWN'.tr, style: Cap.overline(size: 10.5)),
-        const SizedBox(height: 10),
-        // Cash vs online share
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: SizedBox(
-            height: 8,
-            child: total <= 0
-                ? Container(color: Cap.tile)
-                : Row(children: [
-                    if (p.cash > 0) Expanded(flex: (cashShare * 1000).round().clamp(1, 1000), child: Container(color: AppColors.green)),
-                    if (p.online > 0) Expanded(flex: ((1 - cashShare) * 1000).round().clamp(1, 1000), child: Container(color: Cap.accent)),
-                  ]),
-          ),
+      Container(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
+        decoration: BoxDecoration(
+          color: Cap.surface,
+          borderRadius: BorderRadius.circular(Cap.radius + 2),
+          border: Border.all(color: Cap.divider.withValues(alpha: 0.7)),
+          boxShadow: Cap.softShadow,
         ),
-        const SizedBox(height: 8),
-        row('From cash rides'.tr, rs(p.cash), key: const ValueKey('earn_cash'), icon: Icons.payments_rounded, color: AppColors.green),
-        row('From online / wallet rides'.tr, rs(p.online), key: const ValueKey('earn_online'), icon: Icons.account_balance_wallet_rounded, color: Cap.accent),
-        row('Tips'.tr, rs(p.tips), color: p.tips > 0 ? AppColors.green : null, icon: Icons.volunteer_activism_rounded),
-        row('Gora commission'.tr, p.commission > 0 ? '- ${rs(p.commission)}' : rs(0), key: const ValueKey('earn_commission'), icon: Icons.percent_rounded),
-        if (incentive != null && incentive > 0)
-          row('Incentives reached'.tr, '+ ${rs(incentive)}', color: AppColors.green, key: const ValueKey('earn_incentive'), icon: Icons.emoji_events_rounded),
-      ]),
-    );
-  }
-
-  Widget _statGrid(PeriodStat p) {
-    final avg = p.rides > 0 ? p.amount / p.rides : 0;
-    return Row(children: [
-      Expanded(child: CapStatCard(icon: Icons.directions_car_filled_outlined, value: '${p.rides}', label: 'Rides'.tr, compact: true)),
-      const SizedBox(width: 10),
-      // Sum of the completed rides' durations — the server keeps no online time.
-      Expanded(child: CapStatCard(icon: Icons.timer_outlined, value: _dur(p.durationMin), label: 'Ride time'.tr, compact: true)),
-      const SizedBox(width: 10),
-      Expanded(child: CapStatCard(icon: Icons.trending_up_rounded, value: '₹${avg.toStringAsFixed(0)}', label: 'Avg / ride'.tr, compact: true)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          main('Earnings'.tr, inr(p.amount), const ValueKey('earn_earnings')),
+          main('Incentives'.tr, inr(incentive), const ValueKey('earn_incentive')),
+          Divider(height: 14, color: Cap.divider),
+          small('From cash rides'.tr, inr(p.cash), Icons.payments_rounded, key: const ValueKey('earn_cash'), color: AppColors.green),
+          small('From online / wallet rides'.tr, inr(p.online), Icons.account_balance_wallet_rounded,
+              key: const ValueKey('earn_online'), color: Cap.accent),
+          small('Tips'.tr, inr(p.tips), Icons.volunteer_activism_rounded, color: p.tips > 0 ? AppColors.green : null),
+          small('Gora commission'.tr, p.commission > 0 ? '- ${inr(p.commission)}' : inr(0), Icons.percent_rounded,
+              key: const ValueKey('earn_commission')),
+        ]),
+      ),
     ]);
   }
+}
+
+/// "Weekly breakup" and its kin, by how the period was chosen.
+String breakupTitle(EarningsMode m) => switch (m) {
+      EarningsMode.today || EarningsMode.day => 'Day breakup'.tr,
+      EarningsMode.week => 'Weekly breakup'.tr,
+      EarningsMode.month => 'Monthly breakup'.tr,
+      EarningsMode.custom => 'Breakup'.tr,
+    };
+
+/// "₹33,000", "₹1,23,456": whole rupees, Indian grouping.
+String inr(num v) {
+  final n = v.round();
+  var s = n.abs().toString();
+  if (s.length > 3) {
+    final last3 = s.substring(s.length - 3);
+    var rest = s.substring(0, s.length - 3);
+    final groups = <String>[];
+    while (rest.length > 2) {
+      groups.insert(0, rest.substring(rest.length - 2));
+      rest = rest.substring(0, rest.length - 2);
+    }
+    if (rest.isNotEmpty) groups.insert(0, rest);
+    s = '${groups.join(',')},$last3';
+  }
+  return '${n < 0 ? '-' : ''}₹$s';
 }
 
 /// "Today, 27 Nov" · "21 Nov – 27 Nov" · "November 2026" · "1 Nov – 15 Nov 2026".
@@ -400,59 +414,141 @@ String periodTitle(EarningsPeriod p, [DateTime? now]) {
   }
 }
 
-/// Earnings by day (or month): one bar each, the picked day highlighted.
+/// Earnings by day (or by month) as stacked bars — what the rides earned, the
+/// incentives on top — over a scale with three lines. Above: the period's
+/// best day. The picked day (else the best one) has its date in green; tap a
+/// day to open it.
 class EarningsBarChart extends StatelessWidget {
   final List<PeriodStat> bars;
   final int focus;
   final bool byMonth;
+  /// The server sent incentives by day: stack them, and name them in the key.
+  final bool incentives;
   final ValueChanged<PeriodStat>? onTap;
-  const EarningsBarChart({super.key, required this.bars, this.focus = -1, this.byMonth = false, this.onTap});
+  const EarningsBarChart({super.key, required this.bars, this.focus = -1, this.byMonth = false, this.incentives = false, this.onTap});
+
+  static Color get earningColor => AppColors.dark ? const Color(0xFF2FA36B) : const Color(0xFF1F6B45);
+  static const incentiveColor = Color(0xFF3DD68C);
+  static const barHeight = 150.0;
+  static const _labelsHeight = 46.0;
+
+  /// The top of the scale: three even steps of 1, 1.5, 2, 2.5, 3 or 5 × 10ⁿ,
+  /// at or above [max] (₹300 when there is nothing yet).
+  static double scaleTop(double max) {
+    if (max <= 0) return 300;
+    final raw = max / 3;
+    var p = 1.0;
+    while (p * 10 <= raw) {
+      p *= 10;
+    }
+    while (p > raw) {
+      p /= 10;
+    }
+    for (final m in const [1.0, 1.5, 2.0, 2.5, 3.0, 5.0, 10.0]) {
+      if (m * p >= raw) return m * p * 3;
+    }
+    return p * 30;
+  }
+
+  /// "1.5k", "600".
+  static String axisLabel(double v) {
+    String t(double x) => x == x.roundToDouble() ? x.round().toString() : x.toStringAsFixed(1);
+    return v >= 1000 ? '${t(v / 1000)}k' : t(v);
+  }
+
+  double _value(PeriodStat b) => b.amount + (incentives ? b.incentive : 0);
 
   @override
   Widget build(BuildContext context) {
-    final max = bars.fold<double>(0, (m, b) => b.amount > m ? b.amount : m);
-    final best = bars.isEmpty ? null : bars.reduce((a, b) => b.amount > a.amount ? b : a);
-    const chartH = 120.0;
+    final maxV = bars.fold<double>(0, (m, b) => _value(b) > m ? _value(b) : m);
+    final best = bars.isEmpty ? null : bars.reduce((a, b) => _value(b) > _value(a) ? b : a);
+    final hasBest = best != null && _value(best) > 0;
+    final top = scaleTop(maxV);
     final wide = bars.length > 10;
-    Widget bar(int i) {
+    final mark = focus >= 0 ? focus : (hasBest ? bars.indexOf(best) : -1);
+
+    Widget column(int i) {
       final b = bars[i];
-      final sel = i == focus;
-      final h = max <= 0 ? 3.0 : (b.amount / max * chartH).clamp(3.0, chartH);
+      final sel = i == mark;
+      final faded = focus >= 0 && i != focus;
+      final hEarn = (b.amount / top * barHeight).clamp(0.0, barHeight);
+      final hInc = incentives ? (b.incentive / top * barHeight).clamp(0.0, barHeight - hEarn) : 0.0;
+      final labelStyle = Cap.caption(size: 12, color: sel ? AppColors.green : Cap.muted)
+          .copyWith(fontWeight: sel ? FontWeight.w800 : FontWeight.w500);
+      final date = DateTime.tryParse(b.date);
       return GestureDetector(
         key: ValueKey('earn_bar_${b.date}'),
         behavior: HitTestBehavior.opaque,
         onTap: onTap == null ? null : () => onTap!(b),
         child: SizedBox(
-          width: wide ? 30 : null,
-          child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-            if (!wide || sel)
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(b.amount > 0 ? '₹${b.amount.toStringAsFixed(0)}' : '',
-                    style: Cap.caption(size: 10, color: sel ? Cap.accent : null).copyWith(fontWeight: FontWeight.w800)),
-              ),
-            const SizedBox(height: 3),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              height: h,
-              margin: EdgeInsets.symmetric(horizontal: wide ? 5 : 6),
-              decoration: BoxDecoration(
-                color: sel || focus < 0 ? Cap.accent : Cap.accent.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(6),
+          width: wide ? 34 : null,
+          child: Column(children: [
+            SizedBox(
+              height: _labelsHeight,
+              child: Column(mainAxisAlignment: MainAxisAlignment.start, children: [
+                Text(byMonth ? b.label.tr : b.sub.padLeft(2, '0'), maxLines: 1, style: labelStyle),
+                const SizedBox(height: 4),
+                if (!byMonth && date != null)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(L10n.isHindi ? b.label.tr : b.label.substring(0, 1), maxLines: 1, style: labelStyle),
+                  ),
+              ]),
+            ),
+            SizedBox(
+              height: barHeight,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: FractionallySizedBox(
+                  widthFactor: wide ? 0.62 : 0.5,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (hInc > 0)
+                      Container(
+                          key: ValueKey('earn_inc_${b.date}'),
+                          height: hInc,
+                          color: incentiveColor.withValues(alpha: faded ? 0.35 : 1)),
+                    Container(
+                        height: b.amount > 0 ? hEarn.clamp(2.0, barHeight) : 0,
+                        color: earningColor.withValues(alpha: faded ? 0.35 : 1)),
+                  ]),
+                ),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(byMonth ? b.label.tr : (wide ? b.sub : b.label.tr),
-                maxLines: 1, style: Cap.caption(size: 10.5, color: sel ? Cap.ink : null).copyWith(fontWeight: sel ? FontWeight.w900 : FontWeight.w600)),
-            if (!wide && !byMonth) Text(b.sub, maxLines: 1, style: Cap.caption(size: 10)),
           ]),
         ),
       );
     }
 
+    Widget swatch(Color c, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 10, height: 10, color: c),
+          const SizedBox(width: 6),
+          Text(label, style: Cap.body(size: 12.5, weight: FontWeight.w600)),
+        ]);
+
+    final plot = SizedBox(
+      height: _labelsHeight + barHeight,
+      child: Stack(children: [
+        Positioned(
+          left: 0, right: 0, bottom: 0, height: barHeight,
+          child: CustomPaint(painter: _ChartGrid(Cap.divider)),
+        ),
+        if (wide)
+          ListView.builder(
+            scrollDirection: Axis.horizontal,
+            reverse: true, // the latest day in view
+            itemCount: bars.length,
+            itemBuilder: (_, i) => column(bars.length - 1 - i),
+          )
+        else
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            for (var i = 0; i < bars.length; i++) Expanded(child: column(i)),
+          ]),
+      ]),
+    );
+
     return Container(
       key: const ValueKey('earn_chart'),
-      padding: const EdgeInsets.fromLTRB(10, 14, 10, 10),
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
       decoration: BoxDecoration(
         color: Cap.surface,
         borderRadius: BorderRadius.circular(Cap.radius + 2),
@@ -460,35 +556,66 @@ class EarningsBarChart extends StatelessWidget {
         boxShadow: Cap.softShadow,
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(children: [
-            Expanded(child: Text(byMonth ? 'BY MONTH'.tr : 'BY DAY'.tr, style: Cap.overline(size: 10.5))),
-            if (best != null && best.amount > 0)
-              Flexible(
-                child: Text('Best: {d} · ₹{a}'.trf({'d': byMonth ? best.label.tr : '${best.label.tr} ${best.sub}', 'a': best.amount.toStringAsFixed(0)}),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 11.5)),
-              ),
-          ]),
-        ),
+        Text(hasBest ? '{a} Highest earning'.trf({'a': inr(_value(best))}) : 'No earnings in this period'.tr,
+            key: const ValueKey('earn_best'), style: Cap.body(size: 16, weight: FontWeight.w800)),
+        if (hasBest) ...[
+          const SizedBox(height: 4),
+          Text(_bestWhen(best), key: const ValueKey('earn_best_when'), style: Cap.caption(size: 13)),
+        ],
         const SizedBox(height: 10),
-        // Bar + amount above + day / date below.
-        SizedBox(
-          height: chartH + 62,
-          child: wide
-              ? ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  reverse: true, // the latest day in view
-                  itemCount: bars.length,
-                  itemBuilder: (_, i) => bar(bars.length - 1 - i),
-                )
-              : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  for (var i = 0; i < bars.length; i++) Expanded(child: bar(i)),
-                ]),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          // The scale, beside the plot: its three lines.
+          SizedBox(
+            width: 32,
+            height: _labelsHeight + barHeight,
+            child: Stack(children: [
+              for (var k = 1; k <= 3; k++)
+                Positioned(
+                  left: 0,
+                  bottom: barHeight * k / 3 - 7,
+                  child: Text(axisLabel(top * k / 3), style: Cap.caption(size: 10.5)),
+                ),
+            ]),
+          ),
+          Expanded(child: plot),
+        ]),
+        const SizedBox(height: 10),
+        Center(
+          child: Wrap(spacing: 18, runSpacing: 6, children: [
+            swatch(earningColor, 'Earnings'.tr),
+            if (incentives) swatch(incentiveColor, 'Incentives'.tr),
+          ]),
         ),
       ]),
     );
   }
+
+  /// "On 03 Sep" / "In Sep 2026".
+  String _bestWhen(PeriodStat b) {
+    if (byMonth) return 'In {m}'.trf({'m': '${b.label.tr} ${b.sub}'});
+    final d = DateTime.tryParse(b.date);
+    if (d == null) return '';
+    return 'On {d}'.trf({'d': '${d.day.toString().padLeft(2, '0')} ${monthShort(d.month)}'});
+  }
+}
+
+/// The chart's three scale lines and its base line.
+class _ChartGrid extends CustomPainter {
+  final Color color;
+  _ChartGrid(this.color);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = 1;
+    for (var k = 0; k <= 3; k++) {
+      final y = size.height - size.height * k / 3;
+      canvas.drawLine(Offset(0, y.clamp(0.5, size.height - 0.5)), Offset(size.width, y.clamp(0.5, size.height - 0.5)), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ChartGrid old) => old.color != color;
 }
 
 /// One completed ride in the earnings list: time, service, route, what the

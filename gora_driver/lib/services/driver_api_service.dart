@@ -476,6 +476,45 @@ class DriverApiService {
       // The server takes the sender from the token; 409 CHAT_CLOSED once the trip is over.
       post('/rides/$rideId/messages', {'text': text}, auth: true);
 
+  /// Sends a recorded voice message (.m4a, at most 60 s) to the ride's chat:
+  /// {success, messages} like a text message; else {error, code, _status}
+  /// (409 CHAT_CLOSED, 429 RATE_LIMITED, 400 VOICE_TOO_SHORT / _TOO_LONG,
+  /// 413 VOICE_TOO_LARGE), or {offline: true} when there was no answer.
+  static Future<Map<String, dynamic>> sendRideVoice(String rideId, List<int> bytes, int durationMs) async {
+    final client = http.Client();
+    try {
+      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/rides/$rideId/messages/voice'));
+      final token = await getToken();
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.fields['durationMs'] = '$durationMs';
+      request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'voice.m4a'));
+      final res = await http.Response.fromStream(await client.send(request).timeout(uploadTimeout)).timeout(uploadTimeout);
+      return _decode(res, sentToken: token);
+    } catch (_) {
+      return {'offline': true, 'error': 'No connection'};
+    } finally {
+      client.close();
+    }
+  }
+
+  /// The bytes of a chat voice message — a private file the server gives
+  /// only to this ride's rider and driver — or null. Only our own
+  /// /api/files/ paths are fetched, so the token never goes anywhere else.
+  static Future<List<int>?> rideVoiceBytes(String audio) async {
+    if (!RegExp(r'^/api/files/[A-Za-z0-9._-]+$').hasMatch(audio)) return null;
+    final client = http.Client();
+    try {
+      final token = await getToken();
+      final res = await client.get(Uri.parse('${AppConfig.serverBaseUrl}$audio'),
+          headers: {if (token != null) 'Authorization': 'Bearer $token'}).timeout(requestTimeout);
+      return res.statusCode == 200 && res.bodyBytes.isNotEmpty ? res.bodyBytes : null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
   static Future<Map<String, dynamic>> getRide(String id) => get('/rides/$id');
 
   static Future<Map<String, dynamic>> rateRide(String id, int rating, String review) =>
@@ -654,14 +693,17 @@ class DriverApiService {
           {'orderId': orderId, 'paymentId': paymentId, 'signature': signature}, auth: true);
 
   // Create a Razorpay order for a subscription plan
-  static Future<Map<String, dynamic>> createSubscriptionOrder(String planId) =>
-      post('/auth/driver/subscription/order', {'planId': planId}, auth: true);
+  // [expectedTotal]: what the pay sheet showed (price + GST); with GST on the
+  // server takes nothing unless it matches (PASS_PRICE_CHANGED).
+  static Future<Map<String, dynamic>> createSubscriptionOrder(String planId, {num? expectedTotal}) =>
+      post('/auth/driver/subscription/order', {'planId': planId, if (expectedTotal != null) 'expectedTotal': expectedTotal}, auth: true);
 
   // Activate a plan. Pass Razorpay fields when paid via gateway; omit for wallet payment.
   static Future<Map<String, dynamic>> buySubscription(String planId,
-      {String? orderId, String? paymentId, String? signature}) =>
+      {String? orderId, String? paymentId, String? signature, num? expectedTotal}) =>
       post('/auth/driver/subscription/buy', {
         'planId': planId,
+        if (expectedTotal != null) 'expectedTotal': expectedTotal,
         if (orderId != null) 'orderId': orderId,
         if (paymentId != null) 'paymentId': paymentId,
         if (signature != null) 'signature': signature,
