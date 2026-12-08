@@ -23,6 +23,7 @@ import 'package:gora_driver/features/home/logic/home_sounds.dart';
 import 'package:gora_driver/features/home/logic/peak_areas.dart';
 import 'package:gora_driver/features/home/logic/ride_check.dart';
 import 'package:gora_driver/features/home/logic/screen_awake.dart';
+import 'package:gora_driver/features/home/logic/zone_border.dart';
 import 'package:gora_driver/features/home/logic/zone_map.dart';
 import 'package:gora_driver/features/home/pages/account_host_page.dart';
 import 'package:gora_driver/features/home/pages/home_page.dart';
@@ -728,11 +729,14 @@ void main() {
         await _home(tester);
         expect(find.byKey(const ValueKey('out_of_zone_banner')), findsNothing);
         final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
-        expect(map.polygons.map((p) => p.polygonId.value).toSet(), {'zone_own', 'zone_z2'});
-        final own = map.polygons.firstWhere((p) => p.polygonId.value == 'zone_own');
-        final next = map.polygons.firstWhere((p) => p.polygonId.value == 'zone_z2');
-        expect(own.points, hasLength(4));
-        expect(own.strokeWidth, greaterThan(next.strokeWidth), reason: 'own zone strong, neighbours lighter');
+        // Jagged border lines, no fill.
+        expect(map.polygons, isEmpty);
+        expect(map.polylines.map((p) => p.polylineId.value).toSet(), {'zone_own', 'zone_z2'});
+        final own = map.polylines.firstWhere((p) => p.polylineId.value == 'zone_own');
+        final next = map.polylines.firstWhere((p) => p.polylineId.value == 'zone_z2');
+        expect(own.points.length, greaterThan(zigzagMinTeeth), reason: 'the 4 corners became teeth');
+        expect(own.points.first, own.points.last, reason: 'a closed ring');
+        expect(own.width, greaterThan(next.width), reason: 'own zone strong, neighbours lighter');
         expect(_sent('GET', '/auth/driver/zone-map').any((r) => r.url.queryParameters['lat'] != null), isTrue,
             reason: 'fetched around the driver');
         await _teardown(tester);

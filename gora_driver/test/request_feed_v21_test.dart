@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,7 @@ import 'package:gora_driver/features/home/logic/feed_status.dart';
 import 'package:gora_driver/features/home/logic/home_map_feed.dart';
 import 'package:gora_driver/features/home/logic/home_sounds.dart';
 import 'package:gora_driver/features/home/logic/screen_awake.dart';
+import 'package:gora_driver/features/home/logic/zone_border.dart';
 import 'package:gora_driver/features/home/logic/zone_map.dart';
 import 'package:gora_driver/features/home/pages/home_page.dart';
 import 'package:gora_driver/features/home/pages/map_placeholder.dart';
@@ -1062,47 +1064,111 @@ void main() {
   });
 
   // ══ 31. The zone border ═══════════════════════════════════════════════════
+  // Like ride apps draw their zones: a bold jagged line, no fill.
   group('31 zone border', () {
     const sq = [LatLng(23.0, 72.5), LatLng(23.0, 72.6), LatLng(23.1, 72.6), LatLng(23.1, 72.5)];
     const map = ZoneMapData(zone: ZoneShape('z1', 'Ahmedabad', sq), neighbours: [ZoneShape('z2', 'Gandhinagar', sq)]);
 
-    test('own zone: brand line 3 px at 0.9, a 0.06 tint, a soft two-step glow; neighbours lighter', () {
+    // Metres from [p] to the nearest edge of [poly] (flat-earth, city size).
+    double toBorderM(LatLng p, List<LatLng> poly) {
+      final mLng = 111320.0 * math.cos(p.latitude * math.pi / 180);
+      var best = double.infinity;
+      for (var i = 0; i < poly.length; i++) {
+        final a = poly[i], b = poly[(i + 1) % poly.length];
+        final ax = (a.longitude - p.longitude) * mLng, ay = (a.latitude - p.latitude) * 110574;
+        final bx = (b.longitude - p.longitude) * mLng, by = (b.latitude - p.latitude) * 110574;
+        final dx = bx - ax, dy = by - ay;
+        final t = ((-ax * dx - ay * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        best = math.min(best, math.sqrt(math.pow(ax + t * dx, 2) + math.pow(ay + t * dy, 2)));
+      }
+      return best;
+    }
+
+    bool inside(LatLng p, List<LatLng> poly) {
+      var c = false;
+      for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        final a = poly[i], b = poly[j];
+        if ((a.latitude > p.latitude) != (b.latitude > p.latitude) &&
+            p.longitude < (b.longitude - a.longitude) * (p.latitude - a.latitude) / (b.latitude - a.latitude) + a.longitude) {
+          c = !c;
+        }
+      }
+      return c;
+    }
+
+    test('the jagged ring: closed, teeth alternate in/out, never far from the real border', () {
+      final ring = zigzagRing(sq);
+      expect(ring.first, ring.last, reason: 'closed');
+      final teeth = ring.length - 1;
+      expect(teeth.isEven, isTrue, reason: 'the last tooth meets the first');
+      final step = zigzagStepFor(11.1e3 * 10.2e3);
+      expect(teeth, inInclusiveRange(120, 160), reason: '≈ 42 km of border ÷ ≈ 304 m');
+      final reach = zigzagReach(step);
+      var alternated = 0;
+      for (var k = 0; k < teeth; k++) {
+        final d = toBorderM(ring[k], sq);
+        expect(d, lessThan(reach * 1.1), reason: 'tooth $k strays $d m');
+        // Away from the corners every tooth sits off the line, alternately.
+        final next = ring[(k + 1) % teeth];
+        if (d > reach * 0.9 && toBorderM(next, sq) > reach * 0.9) {
+          expect(inside(ring[k], sq), isNot(inside(next, sq)), reason: 'tooth $k');
+          alternated++;
+        }
+      }
+      expect(alternated, greaterThan(teeth * 0.9), reason: 'checked along the sides');
+      expect(reach, lessThan(100), reason: 'a driver near the edge is never shown far inside or outside');
+      // An open or closed input gives the same ring.
+      expect(zigzagRing([...sq, sq.first]), ring);
+      // Fixed step: the teeth follow it.
+      expect(zigzagRing(sq, stepM: 1000).length - 1, inInclusiveRange(40, 46));
+      // Whatever the step (≈ 42.6 km ÷ 900 m = 47 would be odd), the tooth
+      // count is even, so the seam has no two teeth on the same side.
+      for (var s = 900.0; s <= 1500; s += 37) {
+        expect((zigzagRing(sq, stepM: s).length - 1).isEven, isTrue, reason: 'step $s m');
+      }
+    });
+
+    test('step: a 35th of the zone\'s width, 150–800 m; tiny zones stay plain; junk is empty', () {
+      expect(zigzagStepFor(21e3 * 21e3), closeTo(600, 0.01));
+      expect(zigzagStepFor(1e3 * 1e3), 150);
+      expect(zigzagStepFor(100e3 * 100e3), 800);
+      expect(zigzagReach(800), lessThan(240), reason: 'even the biggest teeth stay close to the real border');
+      const tiny = [LatLng(23.0, 72.5), LatLng(23.0, 72.503), LatLng(23.003, 72.503)];
+      expect(zigzagRing(tiny), [...tiny, tiny.first], reason: 'too small for 12 teeth: the plain border');
+      expect(zigzagRing(const [LatLng(23, 72), LatLng(23.1, 72)]), isEmpty);
+      expect(zigzagRing(const []), isEmpty);
+      expect(zigzagRing(const [LatLng(23, 72), LatLng(23, 72), LatLng(23, 72)]), isEmpty, reason: 'no border to draw');
+    });
+
+    test('own zone bold black (near-white at night), neighbours thinner grey; no fill, no glow', () {
       for (final dark in [false, true]) {
         final c = zoneColors(dark: dark);
-        expect(c.own, dark ? AppColors.primaryLight : AppColors.primary, reason: 'the brand blue (lighter at night)');
-        // Never a harsh black line.
-        expect(c.own.computeLuminance(), greaterThan(0.03));
-        expect(c.other.computeLuminance(), greaterThan(0.1));
-        final polys = zonePolygons(map, own: c.own, other: c.other);
-        final own = polys.firstWhere((p) => p.polygonId.value == 'zone_own');
-        final next = polys.firstWhere((p) => p.polygonId.value == 'zone_z2');
-        expect(own.strokeWidth, 3);
-        expect(own.strokeColor.a, closeTo(0.9, 0.01));
-        expect(own.strokeColor.withValues(alpha: 1), c.own);
-        expect(own.fillColor.a, closeTo(0.06, 0.01));
-        expect(next.strokeWidth, lessThan(own.strokeWidth));
-        expect(next.strokeColor.a, lessThan(own.strokeColor.a));
-        expect(next.fillColor.a, lessThan(own.fillColor.a));
-
-        final glow = zoneGlow(map, own: c.own).toList()..sort((a, b) => b.width.compareTo(a.width));
-        expect(glow.map((g) => g.polylineId.value), ['zone_own_glow_outer', 'zone_own_glow']);
-        for (final g in glow) {
-          expect(g.width, greaterThan(own.strokeWidth), reason: 'wider than the line');
-          expect(g.color.a, lessThan(0.25), reason: 'see-through');
-          expect(g.color.withValues(alpha: 1), c.own);
-          expect(g.jointType, JointType.round);
-          expect(g.points.first, g.points.last, reason: 'a closed ring');
-          expect(g.points, hasLength(sq.length + 1));
-          expect(g.zIndex, lessThan(own.zIndex), reason: 'under the border');
-        }
-        expect(glow.first.color.a, lessThan(glow.last.color.a), reason: 'fades outwards');
+        expect(c.own.computeLuminance(), dark ? greaterThan(0.8) : lessThan(0.01), reason: dark ? 'visible on the night map' : 'black');
+        final lines = zoneBorders(map, own: c.own, other: c.other);
+        expect(lines.map((l) => l.polylineId.value).toSet(), {'zone_own', 'zone_z2'});
+        final own = lines.singleWhere((l) => l.polylineId.value == 'zone_own');
+        final next = lines.singleWhere((l) => l.polylineId.value == 'zone_z2');
+        expect(own.color, c.own);
+        expect(own.width, 4);
+        expect(own.jointType, JointType.mitered, reason: 'sharp teeth');
+        expect(own.points, zigzagRing(sq));
+        expect(own.zIndex, greaterThan(next.zIndex), reason: 'own zone on top');
+        expect(next.width, lessThan(own.width));
+        expect(next.color.withValues(alpha: 1), c.other);
+        expect(next.color.a, lessThan(1));
       }
-      expect(zoneGlow(null, own: AppColors.primary), isEmpty);
-      expect(zoneGlow(const ZoneMapData(), own: AppColors.primary), isEmpty);
+      expect(zoneBorders(null, own: Colors.black, other: Colors.grey), isEmpty);
+      expect(zoneBorders(const ZoneMapData(), own: Colors.black, other: Colors.grey), isEmpty);
+      // The own zone listed among the neighbours too is drawn once.
+      const dup = ZoneMapData(zone: ZoneShape('z1', 'Ahmedabad', sq), neighbours: [ZoneShape('z1', 'Ahmedabad', sq)]);
+      expect(zoneBorders(dup, own: Colors.black, other: Colors.grey).map((l) => l.polylineId.value), ['zone_own']);
+      // Worked out once per zone shape.
+      final z = map.zone!;
+      expect(identical(zoneBorderRing(z), zoneBorderRing(z)), isTrue);
     });
 
     for (final dark in [false, true]) {
-      testWidgets('on the home map (${dark ? 'dark' : 'light'}): the border, its glow and the peaks', (tester) async {
+      testWidgets('on the home map (${dark ? 'dark' : 'light'}): the jagged border, no zone polygons', (tester) async {
         _size(tester);
         final feed = HomeMapFeed(
           zoneMapApi: ({lat, lng}) async => {
@@ -1117,10 +1183,10 @@ void main() {
         ));
         await _pumpFor(tester, 300);
         final gmap = tester.widget<GoogleMap>(find.byType(GoogleMap));
-        final own = gmap.polygons.singleWhere((p) => p.polygonId.value == 'zone_own');
-        final c = zoneColors(dark: dark);
-        expect(own.strokeColor, c.own.withValues(alpha: 0.9));
-        expect(gmap.polylines.map((p) => p.polylineId.value).toSet(), {'zone_own_glow_outer', 'zone_own_glow'});
+        expect(gmap.polygons, isEmpty, reason: 'no fill');
+        final own = gmap.polylines.singleWhere((p) => p.polylineId.value == 'zone_own');
+        expect(own.color, zoneColors(dark: dark).own);
+        expect(own.points, zigzagRing(sq));
         await tester.pumpWidget(const SizedBox.shrink());
         feed.dispose();
         _errors(tester);
