@@ -190,7 +190,7 @@ class TaxInvoice {
   /// The trip's full total (fare − coupon + tolls, or the cancellation fee).
   final int invoiceTotal;
   /// The part of [invoiceTotal] that is not the company's taxable supply: the
-  /// tip (it all goes to the driver) and tolls (passed through at cost). The
+  /// tip (it all goes to the driver), tolls and parking (passed through at cost). The
   /// GST split is on the rest.
   final int outsideGst;
   final String paymentLine;

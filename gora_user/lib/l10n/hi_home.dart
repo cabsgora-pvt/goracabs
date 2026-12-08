@@ -115,8 +115,6 @@ const Map<String, String> hiHome = {
   "Your destination is outside the {zone} zone. Local taxi rides aren't available across cities — please switch to Outstation (Intercity) ride.":
       'आपकी मंज़िल {zone} ज़ोन से बाहर है। लोकल टैक्सी दूसरे शहर नहीं जाती — कृपया आउटस्टेशन (इंटरसिटी) राइड चुनें।',
   'Switch to Outstation': 'आउटस्टेशन चुनें',
-  'The final fare, with any coupon, is confirmed by Gora when you book.':
-      'कूपन समेत आखिरी किराया बुक करते समय गोरा तय करता है।',
   'Pickup (drag to adjust)': 'पिकअप (खिसकाकर ठीक करें)',
   'Confirm pickup': 'पिकअप कन्फ़र्म करें',
   'Double check your pickup point — press and hold the green pin, then drag to adjust.':

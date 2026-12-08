@@ -69,6 +69,7 @@ const kRideFiles = [
   'lib/widgets/ride_ui/ride_sheet.dart',
   'lib/widgets/ride_ui/driver_card.dart',
   'lib/widgets/ride_ui/driver_details_sheet.dart',
+  'lib/widgets/ride_ui/chat_ui.dart',
 ];
 
 /// English values the code keeps (they go to the server or drive logic) and

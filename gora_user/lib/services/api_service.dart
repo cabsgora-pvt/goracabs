@@ -686,6 +686,46 @@ class ApiService {
   static Future<Map<String, dynamic>> sendRideMessage(String rideId, String text) =>
       post('/rides/$rideId/messages', {'text': text}, auth: true);
 
+  /// Sends a recorded voice message (.m4a, at most 60 s) to the ride's chat:
+  /// {success, messages} like a text message; else {error, code, httpStatus}
+  /// (409 CHAT_CLOSED, 429 RATE_LIMITED, 400 VOICE_TOO_SHORT / _TOO_LONG,
+  /// 413 VOICE_TOO_LARGE), or {offline: true} when there was no answer.
+  static Future<Map<String, dynamic>> sendRideVoice(String rideId, List<int> bytes, int durationMs) async {
+    final client = http.Client();
+    try {
+      final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/rides/$rideId/messages/voice'));
+      final token = await getToken();
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.fields['durationMs'] = '$durationMs';
+      request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'voice.m4a'));
+      final streamed = await client.send(request).timeout(uploadTimeout);
+      final res = await http.Response.fromStream(streamed).timeout(uploadTimeout);
+      return _decode(res, sentToken: token != null);
+    } catch (_) {
+      return {'offline': true, 'error': 'No connection'};
+    } finally {
+      client.close();
+    }
+  }
+
+  /// The bytes of a chat voice message — a private file the server gives
+  /// only to this ride's rider and driver — or null. Only our own
+  /// /api/files/ paths are fetched, so the token never goes anywhere else.
+  static Future<List<int>?> rideVoiceBytes(String audio) async {
+    if (!RegExp(r'^/api/files/[A-Za-z0-9._-]+$').hasMatch(audio)) return null;
+    final client = http.Client();
+    try {
+      final token = await getToken();
+      final res = await client.get(Uri.parse('${AppConfig.serverBaseUrl}$audio'),
+          headers: {if (token != null) 'Authorization': 'Bearer $token'}).timeout(requestTimeout);
+      return res.statusCode == 200 && res.bodyBytes.isNotEmpty ? res.bodyBytes : null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
   // Report a toll the driver entered on an outstation trip; opens a support ticket.
   // reason: 'no_toll' | 'wrong_amount' | 'other'
   static Future<Map<String, dynamic>> reportToll(String rideId, String tollId, String reason, String note) =>

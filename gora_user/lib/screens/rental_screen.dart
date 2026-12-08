@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../config/app_config.dart';
 import '../services/api_service.dart';
+import '../utils/vehicle_art.dart';
 import '../utils/net_errors.dart';
 import '../services/location_service.dart';
 import '../utils/ride_booking.dart';
@@ -667,7 +668,7 @@ class _RentalScreenState extends State<RentalScreen>
     return VehicleOptionRow(
       selected: isSelected,
       onTap: () => setState(() { _selectedVehicle = vehicleName; _pickPackageForVehicle(vehicleName); }),
-      leading: VehicleThumb(networkUrl: imgUrl, fallbackIcon: Icons.directions_car),
+      leading: VehicleThumb(networkUrl: imgUrl, asset: vehicleArtAsset(vehicleName), fallbackIcon: Icons.directions_car),
       name: vehicleName.tr,
       seats: '$cap',
       subtitle: '{h} hr / {km} km'.trf({'h': pkgHours, 'km': totalDistance}),
@@ -736,7 +737,7 @@ class _RentalScreenState extends State<RentalScreen>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         SummaryVehicleTile(
-                          leading: VehicleThumb(networkUrl: raw.isEmpty ? '' : AppConfig.imageUrl(raw), fallbackIcon: Icons.directions_car, size: 48),
+                          leading: VehicleThumb(networkUrl: raw.isEmpty ? '' : AppConfig.imageUrl(raw), asset: vehicleArtAsset(_selectedVehicle), fallbackIcon: Icons.directions_car, size: 48),
                           name: (_selectedVehicle ?? '').tr,
                           caption: [
                             if (cap != null) '{n} seats'.trf({'n': cap}),

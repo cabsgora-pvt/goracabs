@@ -143,6 +143,7 @@ List<FareLine> liveFareLines(Map<String, dynamic> ride) {
   if (split > 0) lines.add(FareLine('Paid by co-riders'.tr, -split));
   if (rc.tip > 0) lines.add(FareLine('Tip'.tr, rc.tip));
   if (rc.autoToll > 0) lines.add(FareLine('Toll charges'.tr, rc.autoToll));
+  if (rc.parking > 0) lines.add(FareLine(rc.parkingLabel(), rc.parking));
   if (rc.couponOff > 0) {
     lines.add(FareLine(rc.couponCode.isEmpty ? 'Coupon'.tr : '${'Coupon'.tr} (${rc.couponCode})', -rc.couponOff));
   }

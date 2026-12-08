@@ -4,6 +4,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../config/app_config.dart';
 import '../services/api_service.dart';
 import '../widgets/booking_for.dart';
+import '../widgets/outstation_confirm.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import '../l10n/l10n.dart';
 import '../services/location_service.dart';
@@ -12,8 +13,10 @@ import '../utils/place_names.dart';
 import '../services/payment_service.dart';
 import '../utils/polyline_utils.dart';
 import '../utils/fare_lines.dart';
+import '../utils/parking_areas.dart';
 import '../utils/ride_booking.dart';
 import '../utils/service_fleet.dart';
+import '../utils/vehicle_art.dart';
 import '../widgets/ride_preferences.dart';
 import '../widgets/account_hold.dart';
 import '../providers/user_provider.dart';
@@ -53,6 +56,9 @@ class _OutstationScreenState extends State<OutstationScreen>
   final _returnDateController = TextEditingController();
   final _returnTimeController = TextEditingController();
   String _tripType = 'One Way';
+  // The airport / station parking areas the trip starts or ends in, outlined
+  // on the route map (the fare's inclusions name the charge).
+  List<ParkingArea> _parkingAreas = const [];
   bool _showTripDetails = false;
   // Open by default: the vehicles are cards the rider sees straight away (it
   // used to start collapsed, so Intercity looked like a dropdown).
@@ -544,6 +550,8 @@ class _OutstationScreenState extends State<OutstationScreen>
         final roundVehicles = (round['vehicles'] as List?) ?? [];
         final rtByName = {for (final v in roundVehicles) (v['name'] as String? ?? '').toLowerCase(): v};
 
+        // The same pickup and drop for both trip types: one-way's areas.
+        _parkingAreas = ParkingArea.fromEstimate(oneWay);
         _vehicles = oneWayVehicles.map<Map<String, dynamic>>((ow) {
           final name = (ow['name'] as String?) ?? 'Vehicle';
           final rt = rtByName[name.toLowerCase()];
@@ -564,11 +572,17 @@ class _OutstationScreenState extends State<OutstationScreen>
             'roundTripPrice':'₹${rt?['fare'] ?? (ow['fare'] ?? 0)}',
             'capacity': cap.toString(),
             'icon': Icons.directions_car,
-            'image': raw.isEmpty ? 'assets/images/economy.png' : '__network__',
+            // Gora's own picture of the kind: shown with no admin picture, or
+            // when it does not load.
+            'image': vehicleArtAsset(name) ?? vehicleArtAsset('cab'),
             'networkImage': raw.isEmpty ? '' : AppConfig.imageUrl(raw),
             'breakdown': bk ?? {},
             'owBreakdown': ow['breakdown'] ?? {},
             'rtBreakdown': rt?['breakdown'] ?? {},
+            // The airport / station parking areas charged on each trip type
+            // ({name, side, fee}), named in "Things to keep in mind".
+            'owParkingLines': ow['parkingLines'],
+            'rtParkingLines': rt?['parkingLines'],
             // The trip's terms as the estimate states them, per trip type
             // (see tripTermsOf): km limit, allowances, extra-km rate.
             'owTerms': tripTermsOf(ow),
@@ -738,6 +752,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                         width: 5,
                       ),
                   },
+                  polygons: parkingPolygons(_parkingAreas),
                 )),
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 10,
@@ -1129,7 +1144,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       onTap: () => setState(() => _selectedVehicle = v['name']),
       leading: VehicleThumb(
         networkUrl: img.isNotEmpty ? img : null,
-        asset: img.isNotEmpty ? null : (v['image'] as String? ?? 'assets/images/economy.png'),
+        asset: v['image'] as String?,
         fallbackIcon: (v['icon'] as IconData?) ?? Icons.directions_car,
       ),
       name: v['name'] as String,
@@ -1158,68 +1173,174 @@ class _OutstationScreenState extends State<OutstationScreen>
 
   static String _money(num v) => v < 0 ? '−₹${(-v).toStringAsFixed(0)}' : '₹${v.toStringAsFixed(0)}';
 
-  // Ola-style cab detail sheet — fleet, features, fare breakdown, inclusions
+  /// The fine print under the estimated fare (Ola's outstation sheet has a
+  /// list like it): what the fare leaves out, then the trip's own terms — the
+  /// same terms as the booking sheet's "Things to keep in mind".
+  List<String> _finePrint(Map<String, dynamic> v, Map bk) {
+    final rt = _tripType == 'Round Trip';
+    final terms = (v[rt ? 'rtTerms' : 'owTerms'] as TripTerms?) ?? TripTerms.none;
+    return [
+      outstationExclusionsLine(bk),
+      for (final t in outstationTermNotes(
+        perHour: (bk['perHour'] as num?) ?? 0,
+        extraKmRate: (bk['extraKmRate'] as num?) ?? 0,
+        driverAllowancePerDay: terms.driverAllowancePerDay,
+        nightHaltPerNight: rt ? terms.nightHaltCharge : 0,
+        dropCity: cityOf(_toController.text),
+      ))
+        t.title,
+    ];
+  }
+
+  // A tap on ⓘ: the vehicle's details, laid out like Ola's outstation sheet —
+  // the vehicle and what it is with its picture, three features, "Our fleet",
+  // the estimated fare (km and time, what it is made of, the fine print) and
+  // Done. Display only.
   void _showCabDetailSheet(Map<String, dynamic> v, Map bk) {
-    final currentPrice = _tripType == 'One Way' ? v['oneWayPrice'] : v['roundTripPrice'];
+    final rt = _tripType == 'Round Trip';
+    final currentPrice = rt ? v['roundTripPrice'] : v['oneWayPrice'];
     final img = (v['networkImage'] as String?) ?? '';
+    final name = v['name'] as String? ?? '';
     final cap = int.tryParse('${v['capacity']}') ?? 4;
-    final models = (v['models'] is List) ? (v['models'] as List).map((e) => '$e').where((e) => e.trim().isNotEmpty).toList() : const <String>[];
+    final models = FleetCard.modelsOf(v['models']);
     final fleetModels = models.isNotEmpty
-        ? models.join(', ')
-        : cap >= 6 ? 'Ertiga, Innova, Marazzo' : (cap >= 4 ? 'Swift Dzire, Etios, Aura' : 'WagonR, Celerio');
-    final fleet = '{models} or similar'.trf({'models': fleetModels});
+        ? models
+        : cap >= 6
+            ? const ['Ertiga', 'Innova', 'Marazzo']
+            : (cap >= 4 ? const ['Swift Dzire', 'Etios', 'Aura'] : const ['WagonR', 'Celerio']);
+    // How far and how long: the route one way; a round trip's whole distance
+    // as its fare counts it.
+    final num totalKm = (bk['totalKm'] as num?) ?? 0;
+    final dur = _durationMin >= 60
+        ? '{h}h {m}m'.trf({'h': _durationMin ~/ 60, 'm': (_durationMin % 60).toString().padLeft(2, '0')})
+        : '{n} min'.trf({'n': _durationMin});
+    final String trip = rt
+        ? (totalKm > 0 ? '{km} km'.trf({'km': totalKm.toStringAsFixed(0)}) : '')
+        : (_distanceKm > 0 ? '{km} km · {dur}'.trf({'km': _distanceKm.toStringAsFixed(0), 'dur': dur}) : '');
+    final fine = _finePrint(v, bk);
     showModalBottomSheet(
       context: context, isScrollControlled: true, backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.7, minChildSize: 0.5, maxChildSize: 0.92, expand: false,
-        builder: (ctx, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(16, 10, 16, 20), children: [
-          const SheetHandle(bottom: 14),
-          SummaryVehicleTile(
-            leading: VehicleThumb(
-              networkUrl: img.isNotEmpty ? img : null,
-              asset: img.isNotEmpty ? null : (v['image'] as String? ?? 'assets/images/economy.png'),
-              fallbackIcon: (v['icon'] as IconData?) ?? Icons.directions_car,
-              size: 56,
-            ),
-            name: v['name'] as String? ?? '',
-            caption: '{n} seats • AC • Outstation'.trf({'n': cap}),
-            price: currentPrice.toString(),
+      builder: (ctx) {
+        final dark = Theme.of(ctx).brightness == Brightness.dark;
+        Widget line(String label, String value) => Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Text(label, style: RideUi.caption(ctx, size: 13.5))),
+                const SizedBox(width: 8),
+                Text(value, style: RideUi.body(ctx, size: 13.5, weight: FontWeight.w600)),
+              ]),
+            );
+        return DraggableScrollableSheet(
+          initialChildSize: 0.85, minChildSize: 0.5, maxChildSize: 0.92, expand: false,
+          builder: (ctx, sc) => ListView(
+            controller: sc,
+            padding: EdgeInsets.fromLTRB(20, 10, 20, 20 + MediaQuery.paddingOf(ctx).bottom),
+            children: [
+              const SheetHandle(bottom: 14),
+              // The vehicle and what it is, its picture on the right.
+              Row(key: const ValueKey('os-sheet-header'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.title(ctx, size: 26)),
+                    const SizedBox(height: 4),
+                    Text(vehicleTagline(name, v['tagline'] as String?).tr, maxLines: 3, overflow: TextOverflow.ellipsis,
+                        style: RideUi.caption(ctx, size: 14).copyWith(height: 1.35)),
+                    const SizedBox(height: 2),
+                    Text('{n} seats • AC • Outstation'.trf({'n': cap}), maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: RideUi.caption(ctx, size: 13)),
+                  ]),
+                ),
+                const SizedBox(width: 12),
+                VehicleHeroTile(
+                  networkUrl: img.isNotEmpty ? img : null,
+                  asset: v['image'] as String?,
+                  fallbackIcon: (v['icon'] as IconData?) ?? Icons.directions_car,
+                ),
+              ]),
+              const SizedBox(height: 18),
+              PerkRow(key: const ValueKey('os-perks'), perks: [
+                PerkItem(Icons.ac_unit, 'Comfy ride'.tr),
+                PerkItem(Icons.account_balance_wallet_outlined, 'Pocket-friendly'.tr),
+                PerkItem(Icons.verified_user_outlined, 'Verified driver'.tr),
+              ]),
+              const SizedBox(height: 20),
+              FleetCard(
+                tileKey: const ValueKey('os-fleet'),
+                name: name,
+                networkUrl: img.isNotEmpty ? img : null,
+                asset: v['image'] as String?,
+                fallbackIcon: (v['icon'] as IconData?) ?? Icons.directions_car,
+                models: fleetModels,
+              ),
+              const SizedBox(height: 20),
+              // The estimated fare, what it is made of and its fine print.
+              Container(
+                key: const ValueKey('os-fare-card'),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                decoration: BoxDecoration(
+                  color: RideUi.surface(ctx),
+                  borderRadius: BorderRadius.circular(RideUi.radius),
+                  border: Border.all(color: RideUi.divider(ctx)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                  Row(children: [
+                    Expanded(child: Text('Estimated fare'.tr, style: RideUi.body(ctx, size: 16, weight: FontWeight.w800))),
+                    const SizedBox(width: 8),
+                    Text(currentPrice.toString(), key: const ValueKey('os-fare-total'), style: RideUi.title(ctx, size: 18)),
+                  ]),
+                  if (trip.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(trip, key: const ValueKey('os-fare-trip'), style: RideUi.caption(ctx, size: 13.5)),
+                  ],
+                  const SizedBox(height: 6),
+                  for (final l in _fareLines(v, bk)) line(l.label.tr, _money(l.amount)),
+                  const SizedBox(height: 12),
+                  Container(height: 1, color: RideUi.divider(ctx)),
+                  const SizedBox(height: 8),
+                  Column(
+                    key: const ValueKey('os-fine-print'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < fine.length; i++)
+                        Padding(
+                          key: ValueKey('os-fine-$i'),
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(fine[i], style: RideUi.caption(ctx, size: 12.5).copyWith(height: 1.35)),
+                        ),
+                    ],
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('os-inclusions'),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _showInclusionsSheet(bk);
+                  },
+                  style: TextButton.styleFrom(foregroundColor: RideUi.accent(ctx)),
+                  icon: const Icon(Icons.info_outline, size: 16),
+                  label: Text('View inclusions & exclusions'.tr),
+                ),
+              ),
+              const SizedBox(height: 6),
+              PrimaryRideButton(
+                key: const ValueKey('os-sheet-done'),
+                label: 'Done'.tr,
+                onPressed: () => Navigator.pop(ctx),
+                // Ola's black button on light; dark keeps the brand orange.
+                color: dark ? null : kBlackCta,
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          // Feature icons row
-          Row(children: [
-            Expanded(child: _featBig(Icons.ac_unit, 'Comfy ride'.tr)),
-            Expanded(child: _featBig(Icons.account_balance_wallet_outlined, 'Pocket-friendly'.tr)),
-            Expanded(child: _featBig(Icons.verified_user_outlined, 'Verified driver'.tr)),
-          ]),
-          const SizedBox(height: 16),
-          // Our fleet
-          InfoLine(Icons.directions_car_outlined, 'Our fleet'.tr, subtitle: fleet),
-          ServiceSection('Fare breakup'.tr, top: 12),
-          ..._fareLines(v, bk).map((l) => _bkRow(context, l.label.tr, _money(l.amount))),
-          const RideDivider(vertical: 6),
-          _bkRow(context, 'Estimated total'.tr, currentPrice.toString(), bold: true),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(onPressed: () { Navigator.pop(ctx); _showInclusionsSheet(bk); },
-              style: TextButton.styleFrom(foregroundColor: RideUi.accent(context)),
-              icon: const Icon(Icons.info_outline, size: 16), label: Text('View inclusions & exclusions'.tr)),
-          ),
-          const SizedBox(height: 6),
-          PrimaryRideButton(label: 'Done'.tr, onPressed: () => Navigator.pop(ctx)),
-        ]),
-      ),
+        );
+      },
     );
   }
-
-  Widget _featBig(IconData ic, String label) => Column(children: [
-    Container(width: 46, height: 46, decoration: BoxDecoration(color: RideUi.tile(context), shape: BoxShape.circle),
-      child: Icon(ic, color: RideUi.ink(context), size: 22)),
-    const SizedBox(height: 6),
-    Text(label, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: RideUi.body(context, size: 11, weight: FontWeight.w700)),
-  ]);
 
   // Ola-style inclusions & exclusions bottom sheet
   void _showInclusionsSheet(Map bk) {
@@ -1231,6 +1352,8 @@ class _OutstationScreenState extends State<OutstationScreen>
     // Toll per km set by the admin: already inside the fare.
     final num toll = (bk['toll'] as num?) ?? 0;
     final num tollPerKm = (bk['tollPerKm'] as num?) ?? 0;
+    // Airport / station parking set by the admin: inside the fare too.
+    final num parking = (bk['parking'] as num?) ?? 0;
     // Round trip minimum km per day (set by the admin, like Rapido).
     final num minKmPerDay = (bk['minKmPerDay'] as num?) ?? 0;
     final num chargeableKm = (bk['chargeableKm'] as num?) ?? 0;
@@ -1255,12 +1378,18 @@ class _OutstationScreenState extends State<OutstationScreen>
             _incRow(true, tollPerKm > 0
                 ? 'Toll charges ₹{n} (₹{r}/km)'.trf({'n': toll.toStringAsFixed(0), 'r': tollPerKm.toString()})
                 : 'Toll charges ₹{n}'.trf({'n': toll.toStringAsFixed(0)})),
+          if (parking > 0) _incRow(true, 'Airport / station parking ₹{n}'.trf({'n': parking.toStringAsFixed(0)})),
           _incRow(true, 'Pickup & drop at your chosen points'.tr),
           const SizedBox(height: 16),
           Text('Exclusions (pay extra)'.tr, style: RideUi.title(ctx, size: 18)),
           const SizedBox(height: 8),
           if (extraKmRate > 0) _incRow(false, 'Extra distance beyond limit — ₹{n}/km'.trf({'n': extraKmRate.toStringAsFixed(0)})),
-          _incRow(false, toll > 0 ? 'Parking & state permit charges'.tr : 'Toll, parking & state permit charges'.tr),
+          _incRow(false, switch ((toll > 0, parking > 0)) {
+            (true, true) => 'Other parking & state permit charges'.tr,
+            (true, false) => 'Parking & state permit charges'.tr,
+            (false, true) => 'Toll, other parking & state permit charges'.tr,
+            (false, false) => 'Toll, parking & state permit charges'.tr,
+          }),
           if (gstPercent == 0) _incRow(false, 'GST as applicable'.tr),
           _incRow(false, 'Any waiting beyond free time'.tr),
           const SizedBox(height: 18),
@@ -1288,6 +1417,14 @@ class _OutstationScreenState extends State<OutstationScreen>
         ? null
         : _vehicles.where((v) => v['name'] == _selectedVehicle).firstOrNull;
     final terms = (sel?[_tripType == 'Round Trip' ? 'rtTerms' : 'owTerms'] as TripTerms?) ?? TripTerms.none;
+    final rt = _tripType == 'Round Trip';
+    // Tolls, state charges and parking: the same words as the booking sheet's
+    // "Things to keep in mind", for the vehicle picked (toll per km and
+    // airport / station parking are in its fare).
+    final charges = outstationChargeNotes(
+      bk: (sel?[rt ? 'rtBreakdown' : 'owBreakdown'] as Map?) ?? const {},
+      parkingLines: sel?[rt ? 'rtParkingLines' : 'owParkingLines'],
+    );
     String n(num v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
     return CollapsibleInfo(
       // Re-created per trip type so the list matches the chosen trip.
@@ -1295,8 +1432,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       title: '{type} Trip Conditions'.trf({'type': _tripType.tr}),
       icon: Icons.info_outline,
       children: [
-        InfoLine(Icons.toll, 'Tolls and state taxi extra pay'.tr),
-        InfoLine(Icons.local_parking, 'Parking charges extra'.tr),
+        for (final c in charges) InfoLine(c.icon, c.title, subtitle: c.subtitle),
         if (_tripType != 'One Way') ...[
           if (terms.kmPerDay > 0)
             InfoLine(Icons.route, 'Minimum {km} km running per day'.trf({'km': n(terms.kmPerDay)})),
@@ -1315,27 +1451,38 @@ class _OutstationScreenState extends State<OutstationScreen>
     );
   }
 
+  /// The booking sheet, laid out like Uber's intercity confirm screen: the
+  /// vehicle, when the trip leaves (and returns), pick-up → drop-off, the
+  /// price breakdown (with "Your charges explained" → inclusions & exclusions
+  /// and the coupon taken off), "Things to keep in mind", then payment, coupon,
+  /// who is travelling and the button. Display only: what is booked and paid
+  /// is unchanged (_confirmOutstation).
   void _showBookingConfirmationDialog() {
     final selectedVehicleData = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
     final currentPrice = _tripType == 'One Way' ? selectedVehicleData['oneWayPrice'] : selectedVehicleData['roundTripPrice'];
-    // Fare breakdown for the chosen trip type → drives the Ola breakup + rules
-    final Map cbk = (_tripType == 'Round Trip' ? selectedVehicleData['rtBreakdown'] : selectedVehicleData['owBreakdown']) as Map? ?? {};
+    final rt = _tripType == 'Round Trip';
+    // Fare breakdown for the chosen trip type → drives the breakdown + notes
+    final Map cbk = (rt ? selectedVehicleData['rtBreakdown'] : selectedVehicleData['owBreakdown']) as Map? ?? {};
+    final num fare = ((rt ? selectedVehicleData['roundTripFare'] : selectedVehicleData['oneWayFare']) as num?) ?? 0;
     final num cPerHour = (cbk['perHour'] as num?) ?? 0;
-    // Per day / per night, as the rules below word them (the breakdown holds
-    // the trip's totals) — the same terms as the trip conditions.
-    final cTerms = (selectedVehicleData[_tripType == 'Round Trip' ? 'rtTerms' : 'owTerms'] as TripTerms?) ?? TripTerms.none;
+    // Per day / per night, as the notes word them (the breakdown holds the
+    // trip's totals) — the same terms as the trip conditions.
+    final cTerms = (selectedVehicleData[rt ? 'rtTerms' : 'owTerms'] as TripTerms?) ?? TripTerms.none;
     final num cDriverAllow = cTerms.driverAllowancePerDay;
-    final num cNightHalt = _tripType == 'Round Trip' ? cTerms.nightHaltCharge : 0;
+    final num cNightHalt = rt ? cTerms.nightHaltCharge : 0;
     final num cExtraKm = (cbk['extraKmRate'] as num?) ?? 0;
     final String cityTo = cityOf(_toController.text);
-    // Dynamic Rules & Restrictions (all values come from admin zone pricing)
-    final List<String> rules = [
-      'Excludes toll costs, parking, permits and state tax'.tr,
-      if (cPerHour > 0) '₹{n}/hr will be charged for additional hours'.trf({'n': cPerHour.toStringAsFixed(0)}),
-      if (cExtraKm > 0) '₹{n}/km will be charged for extra km'.trf({'n': cExtraKm.toStringAsFixed(0)}),
-      if (cDriverAllow > 0) 'Driver allowance per 24 hours - ₹{n}'.trf({'n': cDriverAllow.toStringAsFixed(0)}),
-      if (cNightHalt > 0) 'Night time allowance (11:00 PM - 06:00 AM) - ₹{n}/night'.trf({'n': cNightHalt.toStringAsFixed(0)}),
-      "Extra fare may apply if you don't end trip at {city}".trf({'city': cityTo.isEmpty ? 'drop city'.tr : cityTo}),
+    // Things to keep in mind: what the fare leaves out (or already has), then
+    // the trip's own terms (all values come from admin zone pricing).
+    final notes = [
+      ...outstationChargeNotes(bk: cbk, parkingLines: selectedVehicleData[rt ? 'rtParkingLines' : 'owParkingLines']),
+      ...outstationTermNotes(
+        perHour: cPerHour,
+        extraKmRate: cExtraKm,
+        driverAllowancePerDay: cDriverAllow,
+        nightHaltPerNight: cNightHalt,
+        dropCity: cityTo,
+      ),
     ];
     final img = (selectedVehicleData['networkImage'] as String?) ?? '';
     final dur = _durationMin >= 60 ? '{h}h {m}m'.trf({'h': _durationMin ~/ 60, 'm': (_durationMin % 60).toString().padLeft(2, '0')}) : '{n} min'.trf({'n': _durationMin});
@@ -1345,118 +1492,131 @@ class _OutstationScreenState extends State<OutstationScreen>
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (BuildContext context) {
+        final dark = Theme.of(context).brightness == Brightness.dark;
         return RideSheetContainer(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.92),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Header
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
-                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    const SheetHandle(),
-                    Row(children: [
-                      Expanded(child: Text('{type} Trip'.trf({'type': _tripType.tr}), style: RideUi.title(context, size: 22))),
-                      IconButton(
-                        tooltip: 'Close'.tr,
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close, size: 22),
-                      ),
+            // Rebuilt when the payment, coupon or rider changes: the price
+            // breakdown shows the coupon taken off.
+            child: StatefulBuilder(builder: (context, setSheet) {
+              // What the rider pays: the fare less the coupon, as _confirmOutstation works it out.
+              final total = (fare - _couponDiscount).clamp(0, fare);
+              final payLabel = _paymentMode == 'online' ? 'Online'.tr : (_paymentMode == 'wallet' ? 'Wallet'.tr : 'Cash'.tr);
+              final payIcon = _paymentMode == 'online' ? Icons.credit_card : (_paymentMode == 'wallet' ? Icons.account_balance_wallet_outlined : Icons.payments_outlined);
+              final green = dark ? Colors.green[300] : Colors.green[700];
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Header
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      const SheetHandle(),
+                      Row(children: [
+                        Expanded(child: Text('{type} Trip'.trf({'type': _tripType.tr}), style: RideUi.title(context, size: 22))),
+                        IconButton(
+                          tooltip: 'Close'.tr,
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close, size: 22),
+                        ),
+                      ]),
                     ]),
-                  ]),
-                ),
+                  ),
 
-                // Content
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Vehicle and price
-                        SummaryVehicleTile(
-                          leading: VehicleThumb(
-                            networkUrl: img.isNotEmpty ? img : null,
-                            asset: img.isNotEmpty ? null : (selectedVehicleData['image'] as String? ?? 'assets/images/economy.png'),
-                            fallbackIcon: Icons.directions_car,
-                            size: 48,
+                  // Content
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Vehicle and price
+                          SummaryVehicleTile(
+                            leading: VehicleThumb(
+                              networkUrl: img.isNotEmpty ? img : null,
+                              asset: selectedVehicleData['image'] as String?,
+                              fallbackIcon: Icons.directions_car,
+                              size: 48,
+                            ),
+                            name: _selectedVehicle!,
+                            caption: '{type} • {n} seats'.trf({'type': (selectedVehicleData['type'] ?? '').toString().tr, 'n': selectedVehicleData['capacity']}),
+                            price: currentPrice,
                           ),
-                          name: _selectedVehicle!,
-                          caption: '{type} • {n} seats'.trf({'type': (selectedVehicleData['type'] ?? '').toString().tr, 'n': selectedVehicleData['capacity']}),
-                          price: currentPrice,
-                        ),
-                        const SizedBox(height: 16),
-                        // Pickup and drop
-                        TripRouteSummary(
-                          pickup: _fromController.text.isEmpty ? 'Current Location'.tr : _fromController.text,
-                          drop: _toController.text.isEmpty ? 'Select destination'.tr : _toController.text,
-                          maxLines: 2,
-                          fontSize: 14,
-                        ),
-                        const SizedBox(height: 14),
-                        PickerPill(
-                          icon: Icons.event_outlined,
-                          label: 'Departure'.tr,
-                          value: '${_departureDateController.text.isEmpty ? 'Today'.tr : _departureDateController.text} • ${_departureTimeController.text.isEmpty ? 'Now'.tr : _departureTimeController.text}',
-                        ),
-                        if (_tripType == 'Round Trip') ...[
-                          const SizedBox(height: 8),
-                          PickerPill(
-                            icon: Icons.event_repeat,
-                            label: 'Return'.tr,
-                            value: '${_returnDateController.text.isEmpty ? 'Select date'.tr : _returnDateController.text} • ${_returnTimeController.text.isEmpty ? 'Select time'.tr : _returnTimeController.text}',
+                          const SizedBox(height: 6),
+                          // When: leave now or at the chosen time; a round trip's return.
+                          ScheduleLine(
+                            key: const ValueKey('os-leave'),
+                            Icons.event_outlined,
+                            _departureDateTime == null
+                                ? 'Leave now'.tr
+                                : 'Leave {when}'.trf({'when': _fmtDateShort(_departureDateTime!)}),
+                            subtitle: _departureDateTime != null && _durationMin > 0
+                                ? 'Reach destination by ~{time}'.trf({'time': _fmtTime(_departureDateTime!.add(Duration(minutes: _durationMin)))})
+                                : '',
                           ),
-                        ],
-                        // Estimated arrival at destination
-                        if (_departureDateTime != null && _durationMin > 0) ...[
+                          if (rt)
+                            ScheduleLine(
+                              key: const ValueKey('os-return'),
+                              Icons.event_repeat,
+                              _returnDateTime == null
+                                  ? '${'Return'.tr} · ${'Select date'.tr}'
+                                  : 'Return {when}'.trf({'when': _fmtDateShort(_returnDateTime!)}),
+                            ),
+                          const RideDivider(vertical: 6),
                           const SizedBox(height: 8),
-                          NoticeRow('Reach destination by ~{time}'.trf({'time': _fmtTime(_departureDateTime!.add(Duration(minutes: _durationMin)))}), icon: Icons.schedule),
-                        ],
-
-                        // Trip summary
-                        ServiceSection('Trip Summary'.tr, top: 20),
-                        SummaryRow('Trip Type'.tr, _tripType.tr),
-                        SummaryRow('Estimated Distance'.tr, '{km} km'.trf({'km': _distanceKm.toStringAsFixed(0)})),
-                        SummaryRow('Estimated Duration'.tr, dur),
-
-                        // ── Estimated fare + breakup (Ola-style) ──
-                        ServiceSection('Estimated fare'.tr,
-                            subtitle: _durationMin >= 60
-                                ? '{km} km, {h} hour'.trf({'km': _distanceKm.toStringAsFixed(0), 'h': _durationMin ~/ 60})
-                                : '{km} km, {n} min'.trf({'km': _distanceKm.toStringAsFixed(0), 'n': _durationMin}),
-                            top: 16),
-                        RideTile(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          child: Column(children: [
-                            ..._fareLines(selectedVehicleData, cbk).map((l) => _bkRow(context, l.label.tr, _money(l.amount))),
-                            const RideDivider(vertical: 6),
-                            _bkRow(context, 'Total Fare'.tr, currentPrice, bold: true),
+                          // Pick-up → (stops) → drop-off
+                          LabeledRoute(
+                            pickup: _fromController.text.isEmpty ? 'Current Location'.tr : _fromController.text,
+                            stops: [for (final s in _stops) (s['address'] as String?) ?? 'Stop'.tr],
+                            drop: _toController.text.isEmpty ? 'Select destination'.tr : _toController.text,
+                          ),
+                          const SizedBox(height: 10),
+                          Row(children: [
+                            Icon(Icons.route, size: 16, color: RideUi.muted(context)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text('{km} km · {dur}'.trf({'km': _distanceKm.toStringAsFixed(0), 'dur': dur}),
+                                  key: const ValueKey('os-distance'), style: RideUi.caption(context, size: 13)),
+                            ),
                           ]),
-                        ),
 
-                        const SizedBox(height: 16),
-                        // ── Rules & Restrictions (dynamic from admin) ──
-                        CollapsibleInfo(
-                          title: 'Rules & Restrictions'.tr,
-                          icon: Icons.gavel_outlined,
-                          initiallyExpanded: true,
-                          children: rules.map((r) => InfoLine(Icons.chevron_right, r)).toList(),
-                        ),
-                        const SizedBox(height: 10),
-                        // ── Terms and Conditions ──
-                        CollapsibleInfo(
-                          title: 'Terms and Conditions'.tr,
-                          icon: Icons.description_outlined,
-                          children: rules.map((r) => InfoLine(Icons.circle, r, iconColor: RideUi.muted(context))).toList(),
-                        ),
-                        const SizedBox(height: 16),
-                        // Payment · Coupon · Who's travelling
-                        StatefulBuilder(builder: (context, setSheet) {
-                          final payLabel = _paymentMode == 'online' ? 'Online'.tr : (_paymentMode == 'wallet' ? 'Wallet'.tr : 'Cash'.tr);
-                          final payIcon = _paymentMode == 'online' ? Icons.credit_card : (_paymentMode == 'wallet' ? Icons.account_balance_wallet_outlined : Icons.payments_outlined);
-                          return Row(children: [
+                          // ── Price breakdown ──
+                          const SizedBox(height: 22),
+                          Text('Price breakdown'.tr, style: RideUi.title(context, size: 20)),
+                          const SizedBox(height: 4),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: InkWell(
+                              key: const ValueKey('charges-explained'),
+                              onTap: () => _showInclusionsSheet(cbk),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Flexible(
+                                    child: Text('Your charges explained'.tr,
+                                        style: RideUi.body(context, size: 14, weight: FontWeight.w600)
+                                            .copyWith(decoration: TextDecoration.underline)),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(Icons.info, size: 16, color: RideUi.ink(context)),
+                                ]),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          ..._fareLines(selectedVehicleData, cbk).map((l) => _bkRow(context, l.label.tr, _money(l.amount))),
+                          if (_couponDiscount > 0)
+                            SummaryRow('Coupon'.tr, _money(-_couponDiscount), key: const ValueKey('price-coupon'), valueColor: green),
+                          const RideDivider(vertical: 6),
+                          SummaryRow('Total price'.tr, _money(total), key: const ValueKey('price-total'), bold: true),
+
+                          // ── Things to keep in mind ──
+                          const SizedBox(height: 22),
+                          ThingsToKeepInMind(key: const ValueKey('keep-in-mind'), items: notes),
+                          const SizedBox(height: 12),
+                          // Payment · Coupon · Who's travelling
+                          Row(children: [
                             Expanded(child: RidePillChip(icon: payIcon, label: payLabel, onTap: () async {
                               final m = await _pickPayment();
                               if (m != null) setSheet(() => _paymentMode = m);
@@ -1465,9 +1625,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                             Expanded(child: RidePillChip(
                               icon: Icons.local_offer_outlined,
                               label: _couponDiscount > 0 ? '−₹$_couponDiscount' : 'Coupon'.tr,
-                              labelColor: _couponDiscount > 0
-                                  ? (Theme.of(context).brightness == Brightness.dark ? Colors.green[300] : Colors.green[700])
-                                  : null,
+                              labelColor: _couponDiscount > 0 ? green : null,
                               onTap: () async {
                                 await _pickCoupon(selectedVehicleData);
                                 setSheet(() {});
@@ -1480,23 +1638,25 @@ class _OutstationScreenState extends State<OutstationScreen>
                                   riderPhone: riderPhoneOf(context));
                               if (who != null) setSheet(() => _bookingFor = who);
                             })),
-                          ]);
-                        }),
-                      ],
+                          ]),
+                        ],
+                      ),
                     ),
                   ),
-                ),
 
-                // Book button
-                PrimaryCtaBar(
-                  label: 'Confirm Booking'.tr,
-                  onPressed: () {
-                    Navigator.pop(context);
-                    _confirmOutstation();
-                  },
-                ),
-              ],
-            ),
+                  // Book button: Uber's black on light; dark keeps the brand orange.
+                  PrimaryCtaBar(
+                    key: const ValueKey('os-book'),
+                    label: 'Confirm Booking'.tr,
+                    color: dark ? null : kBlackCta,
+                    onPressed: () {
+                      Navigator.pop(context);
+                      _confirmOutstation();
+                    },
+                  ),
+                ],
+              );
+            }),
           ),
         );
       },

@@ -21,6 +21,8 @@ import 'package:customer_app/utils/geo.dart';
 import 'package:customer_app/utils/vehicle_marker.dart';
 import 'package:customer_app/widgets/booking_for.dart';
 import 'package:customer_app/widgets/payment_coupon_bar.dart';
+import 'package:customer_app/widgets/ride_fare_sheet.dart';
+import 'package:customer_app/widgets/ride_ui/ride_ui.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Item 14 — after "Choose", ONE confirm step (Rapido's "Confirm pickup"): the
@@ -44,6 +46,8 @@ class TaxiServer {
   LatLng placeAt = _drop;
   // Autocomplete finds nothing.
   bool noPlaces = false;
+  // The admin uploaded a picture for Auto (the test client cannot load it).
+  bool autoImage = false;
 
   List<Map<String, dynamic>> bodies(String suffix) => requests
       .where((r) => r.url.path.endsWith(suffix))
@@ -62,8 +66,9 @@ class TaxiServer {
             'distance': 8.1,
             'duration': 22,
             'vehicles': [
-              {'name': 'Bike', 'fare': 120, 'etaMin': 3, 'capacity': 1, 'quoteToken': 'q-bike'},
-              {'name': 'Auto', 'fare': 160, 'etaMin': 4, 'capacity': 3, 'quoteToken': 'q-auto'},
+              {'name': 'Bike', 'fare': 120, 'etaMin': 3, 'capacity': 1, 'quoteToken': 'q-bike', 'models': ['Activa', 'Splendor', ' ']},
+              {'name': 'Auto', 'fare': 160, 'etaMin': 4, 'capacity': 3, 'quoteToken': 'q-auto',
+                if (autoImage) 'imageUrl': '/uploads/vehicles/v2/auto.webp'},
             ],
           });
         }
@@ -178,6 +183,38 @@ void main() {
   });
 
   group('one confirm step', () {
+    testWidgets("an admin picture that does not load: Gora's own auto in its place (row, sheet)", (tester) async {
+      server.autoImage = true;
+      await open(tester, _trip(vehicle: 'Auto'));
+      await toConfirm(tester, vehicle: 'Auto');
+      final row = find.byKey(const ValueKey('confirm-vehicle'));
+      List<String> assetsIn(Finder f) => tester
+          .widgetList<Image>(find.descendant(of: f, matching: find.byType(Image)))
+          .map((i) => i.image)
+          .whereType<AssetImage>()
+          .map((a) => a.assetName)
+          .toList();
+      Future<void> settleImages(Finder f) async {
+        for (var i = 0; i < 10 && assetsIn(f).where((a) => a.endsWith('auto.webp')).isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+          await tester.pump();
+        }
+      }
+      expect(find.descendant(of: row, matching: find.byWidgetPredicate((w) => w is Image && w.image is NetworkImage)),
+          findsOneWidget, reason: "the admin's picture is asked for first");
+      await settleImages(row);
+      expect(assetsIn(row), ['assets/images/vehicles/auto.webp']);
+      await act(() async {
+        await tester.tap(find.descendant(of: row, matching: find.text('Auto')));
+        await advance(tester, const Duration(milliseconds: 600));
+      });
+      final hero = find.byType(VehicleHeroTile);
+      await settleImages(hero);
+      expect(assetsIn(hero), ['assets/images/vehicles/backdrop.webp', 'assets/images/vehicles/auto.webp']);
+      expect(assetsIn(find.byKey(const ValueKey('ride-fleet'))), ['assets/images/vehicles/fleet_auto.webp']);
+      await teardown(tester);
+    });
+
     testWidgets('pickup, the ride and its fare, payment, coupon, who for and Book — on one screen', (tester) async {
       await open(tester, _trip());
       await toConfirm(tester);
@@ -294,6 +331,85 @@ void main() {
         await advance(tester, const Duration(milliseconds: 500));
       });
       expect(find.text('Choose a ride'), findsOneWidget);
+      await teardown(tester);
+    });
+
+    testWidgets('a tap on the ride opens its sheet, Ola-style: the vehicle, features, fare card, fleet, Done', (tester) async {
+      await open(tester, _trip());
+      await toConfirm(tester);
+      await act(() async {
+        await tester.tap(find.descendant(of: find.byKey(const ValueKey('confirm-vehicle')), matching: find.text('Bike')));
+        await advance(tester, const Duration(milliseconds: 600));
+      });
+      final sheet = find.byType(RideFareSheet);
+      expect(sheet, findsOneWidget);
+      // The vehicle and its tagline (no admin tagline here: the app's default).
+      final header = find.byKey(const ValueKey('ride-sheet-header'));
+      expect(find.descendant(of: header, matching: find.text('Bike')), findsOneWidget);
+      expect(find.descendant(of: header, matching: find.text('Quick Rides')), findsOneWidget);
+      // Its picture stands in front of a few buildings (Ola's tile); no admin
+      // picture here, so Gora's own bike.
+      final hero = find.descendant(of: header, matching: find.byType(VehicleHeroTile));
+      expect(hero, findsOneWidget);
+      expect(
+          tester.widgetList<Image>(find.descendant(of: hero, matching: find.byType(Image)))
+              .map((i) => i.image).whereType<AssetImage>().map((a) => a.assetName),
+          containsAll(['assets/images/vehicles/backdrop.webp', 'assets/images/vehicles/bike.webp']));
+      for (final p in ['Doorstep\npickup', 'Live\ntracking', 'OTP\nride start']) {
+        expect(find.descendant(of: find.byKey(const ValueKey('ride-perks')), matching: find.text(p)), findsOneWidget, reason: p);
+      }
+      expect(find.text('Fare Breakdown'), findsNothing, reason: 'the vehicle heads the sheet now');
+      final card = find.byKey(const ValueKey('fare-card'));
+      expect(find.descendant(of: card, matching: find.text('Total fare')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('ride-fare-total'))).data, '₹120', reason: "the row's own figure");
+      // No toll or parking on this trip: the whole fare is the trip.
+      expect(tester.widget<Text>(find.byKey(const ValueKey('ride-fare-trip'))).data, '₹120');
+      expect(find.descendant(of: card, matching: find.textContaining(RegExp(r'^Your trip \(\d+\.\d km · \d+ min\)$'))), findsOneWidget);
+      expect(find.byKey(const ValueKey('ride-fare-toll')), findsNothing);
+      expect(find.byKey(const ValueKey('ride-fare-parking')), findsNothing);
+      // Our fleet: three bikes, then the admin's models for Bike.
+      expect(
+          (tester.widget<Image>(find.descendant(of: find.byKey(const ValueKey('ride-fleet')), matching: find.byKey(const ValueKey('fleet-picture'))))
+                  .image as AssetImage)
+              .assetName,
+          'assets/images/vehicles/fleet_bike.webp');
+      expect(find.descendant(of: find.byKey(const ValueKey('ride-fleet')), matching: find.text('Activa, Splendor or similar')),
+          findsOneWidget);
+      final note = find.descendant(of: card, matching: find.byKey(const ValueKey('fare-note')));
+      expect(note, findsOneWidget, reason: 'the fine print is inside the fare card');
+      final text = tester.widget<Text>(note).data!;
+      expect(text, FareNote.sentences().join(' '));
+      for (final s in [
+        'This fare, with any coupon, is fixed when you book.',
+        'distance and time of your route',
+        'already includes any toll and parking',
+        'A cancellation fee may apply once a driver has accepted.',
+        'The invoice is in Your trips after the trip.',
+      ]) {
+        expect(text, contains(s));
+      }
+      expect(text, isNot(contains('stop')), reason: 'no stops on this trip: no waiting charge to mention');
+      expect(find.textContaining('confirmed by Gora'), findsNothing, reason: 'the old one-liner is replaced');
+      // Done (black on light, like the reference) closes it, back on the confirm step.
+      final done = find.byKey(const ValueKey('ride-sheet-done'));
+      expect(tester.widget<PrimaryRideButton>(done).color, kBlackCta);
+      expect(find.descendant(of: done, matching: find.text('Done')), findsOneWidget);
+      await act(() async {
+        await tester.ensureVisible(done);
+        await tester.pump();
+        await tester.tap(done);
+        await advance(tester, const Duration(milliseconds: 600));
+      });
+      expect(sheet, findsNothing);
+      expect(find.text('Confirm pickup'), findsOneWidget);
+      // Nothing about the booking changed: Book still sends the same quote.
+      await act(() async {
+        await tester.tap(find.text('Book Bike'));
+        await advance(tester, const Duration(seconds: 1));
+      });
+      final book = server.bodies('/rides/book').single;
+      expect(book['quoteToken'], 'q-bike');
+      expect(book['vehicleType'], 'Bike');
       await teardown(tester);
     });
 
@@ -436,7 +552,9 @@ void main() {
 
     test('the new strings have Hindi', () {
       for (final k in ['Book {vehicle}', kSamePlaceMessage, 'Change drop', 'Confirm pickup', 'Total Fare',
-          '(₹{n} tip added)', 'Add Tip', 'Prefer a female driver']) {
+          '(₹{n} tip added)', 'Add Tip', 'Prefer a female driver',
+          // Every sentence the fare card's fine print can show (ride, ride with stops, parcel).
+          ...FareNote.sentences(withStops: true), ...FareNote.sentences(parcel: true)]) {
         expect(hiStrings[k], isNotNull, reason: k);
         expect(RegExp('[ऀ-ॿ]').hasMatch(hiStrings[k]!), isTrue, reason: k);
       }
@@ -454,6 +572,45 @@ void main() {
         expect(find.text('Book {vehicle}'.trf({'vehicle': 'Bike'.tr})), findsOneWidget);
         expect(find.text('Book Bike'), findsNothing, reason: 'no English left on the button');
         await expandSheet(tester);
+        // The fare card and its fine print fit too, all in Hindi.
+        await act(() async {
+          await tester.ensureVisible(find.byKey(const ValueKey('confirm-vehicle'), skipOffstage: false));
+          await tester.pump();
+          await tester.tap(find.descendant(of: find.byKey(const ValueKey('confirm-vehicle')), matching: find.text('Bike'.tr)));
+          await advance(tester, const Duration(milliseconds: 600));
+        });
+        final note = tester.widget<Text>(find.byKey(const ValueKey('fare-note'))).data!;
+        expect(note, FareNote.sentences().map((s) => hiStrings[s]!).join(' '));
+        expect(RegExp('[A-Za-z]{3,}').hasMatch(note), isFalse, reason: 'no English left: $note');
+        // The whole sheet in Hindi: the vehicle, its tagline, features, fare card, fleet, Done.
+        final sheetTexts = tester.widgetList<Text>(find.descendant(of: find.byType(RideFareSheet), matching: find.byType(Text)))
+            .map((t) => t.data ?? '').where((s) => s.isNotEmpty).toList();
+        for (final t in [hiStrings['Bike']!, hiStrings['Quick Rides']!, hiStrings['Doorstep\npickup']!,
+            hiStrings['Live\ntracking']!, hiStrings['OTP\nride start']!, hiStrings['Total fare']!, hiStrings['Our fleet']!,
+            hiStrings['Done']!]) {
+          expect(sheetTexts.contains(t), isTrue, reason: '"$t" missing in $sheetTexts');
+        }
+        for (final s in sheetTexts) {
+          // Only figures, model names and "OTP" may stay in Latin letters.
+          final latin = s.replaceAll('OTP', '').replaceAll(RegExp('Activa|Splendor'), '');
+          expect(RegExp('[A-Za-z]{3,}').hasMatch(latin), isFalse, reason: 'English left: "$s"');
+        }
+        if (dark) {
+          final ctx = tester.element(find.byKey(const ValueKey('fare-card')));
+          final card = tester.widget<Container>(find.byKey(const ValueKey('fare-card')));
+          expect((card.decoration as BoxDecoration).color, isNot(Colors.white), reason: 'the dark card colour');
+          expect(tester.widget<Text>(find.byKey(const ValueKey('fare-note'))).style!.color, RideUi.muted(ctx));
+          // Dark keeps the brand orange button, not the black one.
+          expect(tester.widget<PrimaryRideButton>(find.byKey(const ValueKey('ride-sheet-done'))).color, isNull);
+        }
+        // Done is reachable on a 568 px phone (the sheet scrolls).
+        await act(() async {
+          await tester.ensureVisible(find.byKey(const ValueKey('ride-sheet-done')));
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('ride-sheet-done')));
+          await advance(tester, const Duration(milliseconds: 600));
+        });
+        expect(find.byKey(const ValueKey('fare-card')), findsNothing, reason: 'OK closed it');
         // The pickup dragged onto the drop: the warning fits too.
         final pin = tester.widget<GoogleMap>(find.byType(GoogleMap)).markers.firstWhere((m) => m.markerId.value == 'pickup');
         await act(() async {

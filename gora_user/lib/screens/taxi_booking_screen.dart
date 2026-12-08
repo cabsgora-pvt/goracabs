@@ -4,6 +4,9 @@ import 'package:flutter/semantics.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../config/app_config.dart';
 import '../l10n/l10n.dart';
+import '../utils/vehicle_art.dart';
+import '../utils/receipt.dart';
+import '../utils/parking_areas.dart';
 import '../utils/duration_format.dart';
 import '../utils/geo.dart' show haversineMeters;
 import '../services/api_service.dart';
@@ -16,6 +19,7 @@ import '../widgets/booking_for.dart';
 import '../widgets/payment_coupon_bar.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import '../widgets/ride_preferences.dart';
+import '../widgets/ride_fare_sheet.dart';
 import '../utils/ride_booking.dart';
 import 'outstation_screen.dart';
 import '../utils/map_styles.dart';
@@ -142,6 +146,10 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   // pin, or passed in) rather than the stand-in that sits on the pickup until
   // a drop is chosen. Only then can pickup and drop be "the same place".
   bool _dropPicked = false;
+
+  /// The airport / station parking areas this trip starts or ends in (from
+  /// the estimate): their border on the map and a note in the sheet.
+  List<ParkingArea> _parkingAreas = const [];
 
   /// Pickup and drop are (nearly) the same spot: nothing to book.
   bool get _samePlace => _hasFix && _dropPicked && _dropController.text.trim().isNotEmpty &&
@@ -509,13 +517,13 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     if (n.contains('suv')) return Icons.airport_shuttle;
     return Icons.directions_car;
   }
-  String _assetFor(String name) {
-    final n = name.toLowerCase();
-    if (n.contains('bike')) return 'assets/images/bike.png';
-    if (n.contains('auto')) return 'assets/images/auto.jpg';
-    if (n.contains('suv')) return 'assets/images/texi.png';
-    return 'assets/images/economy.png';
-  }
+  /// Gora's own picture for the type (lib/utils/vehicle_art.dart); a name
+  /// that matches none gets the cab's, as it used to.
+  String _assetFor(String name) => vehicleArtAsset(name) ?? vehicleArtAsset('cab')!;
+
+  /// The bundled picture of a vehicle in the list: under the admin's picture
+  /// when there is one (shown if that does not load), else in its place.
+  String? _assetOf(Map v) => (v['asset'] as String?) ?? (v['image'] == '__net__' ? null : v['image'] as String?);
 
   @override
   void initState() {
@@ -777,11 +785,11 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   }
 
   List<Map<String, dynamic>> _vehicles = [
-    {'name': 'Bike', 'type': 'Quick Rides', 'price': '—', 'eta': '—', 'capacity': '1', 'icon': Icons.two_wheeler, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/bike.png'},
-    {'name': 'Auto', 'type': 'Affordable', 'price': '—', 'eta': '—', 'capacity': '3', 'icon': Icons.electric_rickshaw, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/auto.jpg'},
-    {'name': 'Cab Economy', 'type': 'Comfortable', 'price': '—', 'eta': '—', 'capacity': '4', 'icon': Icons.directions_car, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/economy.png'},
-    {'name': 'SUV', 'type': 'Spacious', 'price': '—', 'eta': '—', 'capacity': '6', 'icon': Icons.airport_shuttle, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/texi.png'},
-    {'name': 'Premium', 'type': 'Luxury Sedan', 'price': '—', 'eta': '—', 'capacity': '4', 'icon': Icons.directions_car, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/texi2.png'},
+    {'name': 'Bike', 'type': 'Quick Rides', 'price': '—', 'eta': '—', 'capacity': '1', 'icon': Icons.two_wheeler, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/vehicles/bike.webp'},
+    {'name': 'Auto', 'type': 'Affordable', 'price': '—', 'eta': '—', 'capacity': '3', 'icon': Icons.electric_rickshaw, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/vehicles/auto.webp'},
+    {'name': 'Cab Economy', 'type': 'Comfortable', 'price': '—', 'eta': '—', 'capacity': '4', 'icon': Icons.directions_car, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/vehicles/cab.webp'},
+    {'name': 'SUV', 'type': 'Spacious', 'price': '—', 'eta': '—', 'capacity': '6', 'icon': Icons.airport_shuttle, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/vehicles/suv.webp'},
+    {'name': 'Premium', 'type': 'Luxury Sedan', 'price': '—', 'eta': '—', 'capacity': '4', 'icon': Icons.directions_car, 'color': Color(0xFF0A3CC8), 'image': 'assets/images/vehicles/sedan.webp'},
   ];
 
   // Distance + duration from latest fare estimate (used at booking)
@@ -845,6 +853,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 'color': const Color(0xFF0A3CC8),
                 'image': raw.isEmpty ? _assetFor(name) : '__net__',
                 'networkImage': raw.isEmpty ? '' : AppConfig.imageUrl(raw),
+                'asset': _assetFor(name),
                 // Server-signed price — replayed at booking so the backend only
                 // ever accepts a fare it produced itself.
                 'quoteToken': a['quoteToken'],
@@ -853,6 +862,12 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 'surgeReason': surgeReason,
                 // ₹ of the fare that is the admin's toll per km (0 = none).
                 'toll': a['toll'] is num ? (a['toll'] as num).round() : 0,
+                // ₹ of the fare that is airport / station parking (0 = none).
+                'parking': a['parking'] is num ? (a['parking'] as num).round() : 0,
+                // Which areas and sides (the note under the trip names them).
+                'parkingLines': a['parkingLines'],
+                // The admin's allowed models ("Our fleet" on the ride's sheet).
+                'models': a['models'],
               };
             }).toList();
             // Keep selection valid. A home tile preselects by a loose name
@@ -866,6 +881,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   : null;
             }
             _vehiclesFromServer = true;
+            _parkingAreas = ParkingArea.fromEstimate(res);
             // The ride on the confirm step is no longer offered: back to the
             // list rather than a confirm step for nothing.
             if (_showPickupConfirmation && _selectedVehicleData == null) _showPickupConfirmation = false;
@@ -1126,50 +1142,38 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     });
   }
 
-  // Bottom sheet: show line-by-line fare breakdown
+  // A tap on the ride: its details sheet, Ola-style (the vehicle, three
+  // features, the fare card with its fine print, our fleet, Done). Before
+  // booking it shows the quote as the estimate gave it; the ride screen shows
+  // the server's own figures once it is booked.
   void _showFareBreakdown() {
+    final v = _selectedVehicleData;
+    if (v == null) return;
+    final name = (v['name'] ?? '').toString();
+    final net = (v['image'] == '__net__') ? (v['networkImage'] as String?) : null;
+    final price = (v['price'] ?? '').toString();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) {
-        Widget row(String label, String value, {bool bold = false, Color? color}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Text(label, style: TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.bold : FontWeight.w500, color: color ?? Theme.of(context).colorScheme.onSurface)),
-            Text(value, style: TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.bold : FontWeight.w500, color: color ?? Theme.of(context).colorScheme.onSurface)),
-          ]),
-        );
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Center(child: Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 16), decoration: BoxDecoration(color: RideUi.divider(context), borderRadius: BorderRadius.circular(2)))),
-            Text('Fare Breakdown'.tr, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 16),
-            // Before booking: what the quote is made of. The ride screen
-            // shows the server's own figures once it is booked.
-            row('Distance'.tr, '{km} km'.trf({'km': _rideDistance.toStringAsFixed(1)})),
-            row('Duration'.tr, formatMinutes(_displayTripMin)),
-            const Divider(height: 24),
-            row('Estimated fare'.tr, _selectedVehicle != null
-              ? (_vehicles.firstWhere((v) => v['name'] == _selectedVehicle, orElse: () => {'price': '—'})['price'] as String)
-              : '—', bold: true, color: RideUi.accent(context)),
-            const SizedBox(height: 8),
-            Text('The final fare, with any coupon, is confirmed by Gora when you book.'.tr,
-                style: TextStyle(fontSize: 11, color: RideUi.muted(context))),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context),
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0A3CC8), padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                child: Text('OK'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-              ),
-            ),
-          ]),
-        );
-      },
+      builder: (sheet) => RideFareSheet(
+        name: name,
+        tagline: (v['type'] ?? '').toString(),
+        // The row's own figure ("₹75"); none yet shows "—".
+        fare: num.tryParse(price.replaceAll('₹', '').trim()),
+        toll: v['toll'] is num ? v['toll'] as num : 0,
+        parking: v['parking'] is num ? v['parking'] as num : 0,
+        parkingLines: v['parkingLines'],
+        models: v['models'] is List ? v['models'] as List : null,
+        distanceKm: _rideDistance,
+        tripMin: _displayTripMin,
+        withStops: _stopControllers.any((c) => c.text.trim().isNotEmpty),
+        networkUrl: net,
+        asset: _assetOf(v),
+        fallbackIcon: v['icon'] as IconData? ?? Icons.directions_car,
+        onDone: () => Navigator.pop(sheet),
+      ),
     );
   }
 
@@ -1238,6 +1242,17 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   }
 
   /// The picked vehicle's row from the fare estimate, or null.
+  /// The parking lines the note shows: the chosen ride's, else the first
+  /// ride that has any (before one is chosen).
+  dynamic get _parkingLinesShown {
+    final sel = _selectedVehicleData;
+    if (sel != null) return sel['parkingLines'];
+    for (final v in _vehicles) {
+      if ((v['parking'] as num? ?? 0) > 0) return v['parkingLines'];
+    }
+    return null;
+  }
+
   Map<String, dynamic>? get _selectedVehicleData {
     for (final v in _vehicles) {
       if (v['name'] == _selectedVehicle) return v;
@@ -1313,6 +1328,8 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   ),
                   markers: _buildMapMarkers(fleet),
                   polylines: _buildMapPolylines(),
+                  // The airport / station the trip starts or ends in, outlined.
+                  polygons: parkingPolygons(_parkingAreas),
                 )),
                 // Back — same as the system back button.
                 Positioned(
@@ -1351,6 +1368,10 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                               // ── Pickup → Drop + Distance card ──
                               _buildTripSummaryCard(),
                               if (_samePlace) ...[const SizedBox(height: 10), _samePlaceBanner()],
+                              if (_parkingAreas.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                ParkingAreaNote(areas: _parkingAreas, lines: _parkingLinesShown),
+                              ],
                               const SizedBox(height: 18),
                               RideSectionTitle('Choose a ride'.tr, size: 20),
                               const SizedBox(height: 8),
@@ -1491,6 +1512,10 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
         ),
       ),
       if (_samePlace) ...[const SizedBox(height: 10), _samePlaceBanner()],
+      if (_parkingAreas.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        ParkingAreaNote(areas: _parkingAreas, lines: v['parkingLines']),
+      ],
       const SizedBox(height: 12),
       // The ride and its fare. A tap shows the breakdown; Change goes back to
       // the list.
@@ -1501,7 +1526,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
         child: Row(children: [
           VehicleThumb(
             networkUrl: net,
-            asset: net == null ? v['image'] as String? : null,
+            asset: _assetOf(v),
             fallbackIcon: v['icon'] as IconData? ?? Icons.directions_car,
             size: 48,
           ),
@@ -2336,11 +2361,11 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     } else {
       subtitle = noDriver ? 'No driver nearby'.tr : '';
     }
-    // The admin's toll per km is inside the price: say so.
-    final toll = v['toll'] is num ? (v['toll'] as num) : 0;
-    if (toll > 0) {
-      final t = 'incl. ₹{n} toll'.trf({'n': toll.round()});
-      subtitle = subtitle.isEmpty ? t : '$subtitle · $t';
+    // The admin's toll per km and airport / station parking are inside the
+    // price: say so.
+    final extras = includedExtrasNote(v['toll'] is num ? v['toll'] as num : 0, v['parking'] is num ? v['parking'] as num : 0);
+    if (extras != null) {
+      subtitle = subtitle.isEmpty ? extras : '$subtitle · $extras';
     }
     final net = (v['image'] == '__net__') ? (v['networkImage'] as String?) : null;
     return VehicleOptionRow(
@@ -2348,7 +2373,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       unavailable: noDriver,
       leading: VehicleThumb(
         networkUrl: net,
-        asset: net == null ? v['image'] as String? : null,
+        asset: _assetOf(v),
         fallbackIcon: v['icon'] as IconData,
       ),
       // Shown in the app's language where there is a translation (Bike →

@@ -50,6 +50,10 @@ List<FareLine> outstationFareLines(
   add(days > 1 ? 'Driver allowance ({n} days)'.trf({'n': days}) : 'Driver allowance'.tr, n('driverAllowance'));
   add('Tolls'.tr, n('tollCharge'));
   add(n('gstPercent') > 0 ? 'GST (${n('gstPercent').toStringAsFixed(0)}%)' : 'GST', n('gst'));
+  // After GST, as the server adds them: the admin's toll per km and airport /
+  // station parking (no GST on either).
+  add('Toll charges'.tr, n('toll'));
+  add('Parking charges'.tr, n('parking'));
 
   final sum = lines.fold<num>(0, (a, l) => a + l.amount);
   final rest = total - sum;

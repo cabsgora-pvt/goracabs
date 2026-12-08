@@ -265,6 +265,7 @@ class TripDetailScreen extends StatelessWidget {
     if (receipt.waiting > 0) rows.add(_fareRow(context, 'Waiting charge'.tr, '₹${receipt.waiting}'));
     if (_n(ride['tip']) > 0) rows.add(_fareRow(context, 'Tip'.tr, '₹${_n(ride['tip'])}', color: Colors.green));
     if (receipt.autoToll > 0) rows.add(_fareRow(context, 'Toll charges'.tr, '₹${receipt.autoToll}'));
+    if (receipt.parking > 0) rows.add(_fareRow(context, receipt.parkingLabel(), '₹${receipt.parking}'));
     if (receipt.couponDiscount > 0) {
       final code = receipt.couponCode.isEmpty ? '' : ' (${receipt.couponCode})';
       // A rental's fare already has the coupon off: shown, not subtracted again.
@@ -354,6 +355,7 @@ class TripDetailScreen extends StatelessWidget {
       '',
       if (receipt.waiting > 0) 'Waiting charge: ₹{n}'.trf({'n': receipt.waiting}),
       if (receipt.autoToll > 0) 'Toll charges: ₹{n}'.trf({'n': receipt.autoToll}),
+      if (receipt.parking > 0) 'Parking charges: ₹{n}'.trf({'n': receipt.parking}),
       if (receipt.couponOff > 0) 'Coupon: -₹{n}'.trf({'n': receipt.couponOff}),
       '${receipt.totalLabel().tr}: ₹${receipt.totalValue}',
       'Payment: {line}'.trf({'line': _paymentLine(receipt)}),

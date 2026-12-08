@@ -63,6 +63,8 @@ class PrimaryCtaBar extends StatelessWidget {
   final Widget? leading;
   final Widget? top;
   final IconData? icon;
+  /// The button's colour; null keeps the brand orange.
+  final Color? color;
   const PrimaryCtaBar({
     super.key,
     required this.label,
@@ -70,6 +72,7 @@ class PrimaryCtaBar extends StatelessWidget {
     this.leading,
     this.top,
     this.icon,
+    this.color,
   });
 
   @override
@@ -88,10 +91,10 @@ class PrimaryCtaBar extends StatelessWidget {
                 Row(children: [
                   leading!,
                   const SizedBox(width: 10),
-                  Expanded(child: PrimaryRideButton(label: label, onPressed: onPressed, icon: icon)),
+                  Expanded(child: PrimaryRideButton(label: label, onPressed: onPressed, icon: icon, color: color)),
                 ])
               else
-                PrimaryRideButton(label: label, onPressed: onPressed, icon: icon),
+                PrimaryRideButton(label: label, onPressed: onPressed, icon: icon, color: color),
             ]),
           ),
         ),

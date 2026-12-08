@@ -5,6 +5,7 @@ import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import 'trip_detail_screen.dart';
 import '../services/api_service.dart';
+import '../utils/vehicle_art.dart';
 import '../utils/fare_lines.dart';
 import '../utils/map_markers.dart';
 import '../utils/receipt.dart';
@@ -206,6 +207,11 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
             'nightHaltCharge': _numOf(r['nightHaltCharge'])?.toInt() ?? 0,
             'emptyReturnCharge': _numOf(r['emptyReturnCharge'])?.toInt() ?? 0,
             'tollCharge': _numOf(r['tollCharge'])?.toInt() ?? 0,
+            // Admin's toll per km and airport / station parking: inside the
+            // total, each its own line on the bill (utils/receipt.dart).
+            'autoToll': _numOf(r['autoToll'])?.toInt() ?? 0,
+            'parkingCharge': _numOf(r['parkingCharge'])?.toInt() ?? 0,
+            'parkingLines': (r['parkingLines'] is List ? r['parkingLines'] as List : null) ?? const [],
             'tolls': (r['tolls'] is List ? r['tolls'] as List : null) ?? const [],
             // Hire extras
             'hireTotalHours': _numOf(r['hireTotalHours'])?.toInt() ?? 0,
@@ -634,7 +640,7 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
             width: 56, height: 56,
             decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(14)),
             child: img.isNotEmpty
-                ? VehicleThumb(networkUrl: AppConfig.imageUrl(img), fallbackIcon: icon, size: 56)
+                ? VehicleThumb(networkUrl: AppConfig.imageUrl(img), asset: vehicleArtAsset(vehicle), fallbackIcon: icon, size: 56)
                 : Icon(icon, color: RideUi.ink(context), size: 26),
           ),
           const SizedBox(width: 14),

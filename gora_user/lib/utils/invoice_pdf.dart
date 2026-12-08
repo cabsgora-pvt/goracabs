@@ -138,7 +138,7 @@ class InvoicePdf {
               fareRow('SGST @ ${_pct(gst.halfRate)}%', money(gst.sgstPaise)),
               fareRow('Ride fare (GST ${_pct(gst.ratePercent)}% included)', money(gst.totalPaise), style: _bold),
               if (inv.outsideGst > 0) ...[
-                fareRow('Tip & tolls (not subject to GST)', money(inv.outsideGst * 100)),
+                fareRow('Tip, tolls & parking (not subject to GST)', money(inv.outsideGst * 100)),
                 fareRow('Invoice total', money(inv.invoiceTotal * 100), style: _bold),
               ],
             ],

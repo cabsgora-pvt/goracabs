@@ -10,6 +10,16 @@ String localized(String en, {bool english = false, Map<String, Object?> args = c
   return s;
 }
 
+/// The note on a vehicle card for what the quoted price already holds: the
+/// admin's toll per km and airport / station parking. Null when neither.
+String? includedExtrasNote(num toll, num parking) {
+  final t = toll.round(), p = parking.round();
+  if (t > 0 && p > 0) return 'incl. ₹{t} toll + ₹{p} parking'.trf({'t': t, 'p': p});
+  if (t > 0) return 'incl. ₹{n} toll'.trf({'n': t});
+  if (p > 0) return 'incl. ₹{n} parking'.trf({'n': p});
+  return null;
+}
+
 /// The money on one trip's receipt, read from the ride record (display only:
 /// nothing here is ever charged).
 ///
@@ -25,6 +35,8 @@ String localized(String en, {bool english = false, Map<String, Object?> args = c
 ///  * outstation tolls are paid to the driver outside the fare and added;
 ///  * the admin's toll per km (`autoToll`) is inside totalFare, outside the
 ///    fare (no GST, no coupon on it) — shown as its own "Toll charges" line;
+///  * airport / station parking (`parkingCharge`, server lib/parking) the
+///    same: inside totalFare, outside the fare, its own "Parking charges" line;
 ///  * a cancelled trip owes only its cancellation fee.
 class TripReceipt {
   final String service;
@@ -40,6 +52,10 @@ class TripReceipt {
   final int tolls;
   /// Toll per km set by the admin (server lib/toll): part of [recordedTotal].
   final int autoToll;
+  /// Airport / station parking (server lib/parking): part of [recordedTotal].
+  final int parking;
+  /// Where the parking was charged, e.g. "Jaipur Airport" (one per area).
+  final List<String> parkingPlaces;
   final int cancellationFee;
   final String cancellationReason;
   final String cancelledBy;
@@ -58,6 +74,8 @@ class TripReceipt {
     required this.couponCode,
     required this.tolls,
     this.autoToll = 0,
+    this.parking = 0,
+    this.parkingPlaces = const [],
     required this.cancellationFee,
     required this.cancellationReason,
     required this.cancelledBy,
@@ -77,6 +95,18 @@ class TripReceipt {
   }
 
   static String _s(dynamic v) => (v ?? '').toString().trim();
+
+  /// The area names on `parkingLines`, each once, in order.
+  static List<String> parkingPlacesOf(Map<String, dynamic> ride) {
+    final out = <String>[];
+    final list = ride['parkingLines'];
+    if (list is! List) return out;
+    for (final l in list) {
+      final name = l is Map ? _s(l['name']) : '';
+      if (name.isNotEmpty && !out.contains(name)) out.add(name);
+    }
+    return out;
+  }
 
   /// Stop addresses from `stops` (taxi / outstation / rental) and
   /// `deliveryStops` (parcel), as maps or as already-extracted strings.
@@ -113,6 +143,8 @@ class TripReceipt {
       couponCode: _s(ride['couponCode']),
       tolls: service == 'outstation' ? _n(ride['tollCharge']) : 0,
       autoToll: _n(ride['autoToll']),
+      parking: _n(ride['parkingCharge']),
+      parkingPlaces: parkingPlacesOf(ride),
       cancellationFee: _n(ride['cancellationFee']),
       cancellationReason: _s(ride['cancellationReason']),
       cancelledBy: _s(ride['cancelledBy']),
@@ -127,7 +159,7 @@ class TripReceipt {
   bool get isPaid => paymentStatus == 'paid';
 
   /// The fare before the coupon: what the server recorded, else its parts.
-  int get gross => recordedTotal > 0 ? recordedTotal : billable + waiting + tip + autoToll;
+  int get gross => recordedTotal > 0 ? recordedTotal : billable + waiting + tip + autoToll + parking;
 
   /// The coupon actually taken off what the rider pays (0 on a rental, whose
   /// fare already has it off).
@@ -163,6 +195,12 @@ class TripReceipt {
   /// "Cancelled by you · Driver not moving" style line, or '' (in the app's
   /// language; the reason as the record has it).
   String get cancellationLine => cancellationLineIn();
+
+  /// "Parking charges", or "Parking charges (Jaipur Airport)" when the record
+  /// names the areas — in the app's language, or in English with [english].
+  String parkingLabel({bool english = false}) => parkingPlaces.isEmpty
+      ? localized('Parking charges', english: english)
+      : localized('Parking charges ({place})', english: english, args: {'place': parkingPlaces.join(', ')});
 
   /// [cancellationLine], in English with [english] (the PDF).
   String cancellationLineIn({bool english = false}) {

@@ -57,9 +57,49 @@ class SurgeChip extends StatelessWidget {
   }
 }
 
-/// Vehicle image for a row: a network image when the admin uploaded one, else
-/// the bundled asset, else an icon — the same fallback chain every booking
-/// screen already used.
+/// A vehicle's picture: the admin's ([networkUrl]) when there is one, else —
+/// or when it does not load — the bundled [asset], else [fallbackIcon].
+class VehiclePicture extends StatelessWidget {
+  final String? networkUrl;
+  final String? asset;
+  final IconData fallbackIcon;
+  final double width;
+  final double height;
+  final Alignment alignment;
+  const VehiclePicture({
+    super.key,
+    this.networkUrl,
+    this.asset,
+    this.fallbackIcon = Icons.directions_car,
+    required this.width,
+    required this.height,
+    this.alignment = Alignment.center,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget icon() => SizedBox(
+          width: width,
+          height: height,
+          child: Align(
+            alignment: alignment,
+            child: Icon(fallbackIcon, color: RideUi.accent(context), size: (width < height ? width : height) * 0.5),
+          ),
+        );
+    Widget fromAsset() => asset == null || asset!.isEmpty
+        ? icon()
+        : Image.asset(asset!, width: width, height: height, fit: BoxFit.contain, alignment: alignment,
+            errorBuilder: (_, _, _) => icon());
+    if (networkUrl != null && networkUrl!.isNotEmpty) {
+      return Image.network(networkUrl!, width: width, height: height, fit: BoxFit.contain, alignment: alignment,
+          errorBuilder: (_, _, _) => fromAsset());
+    }
+    return fromAsset();
+  }
+}
+
+/// Vehicle image for a row, in a square: see [VehiclePicture] for which
+/// picture shows.
 class VehicleThumb extends StatelessWidget {
   final String? networkUrl;
   final String? asset;
@@ -74,24 +114,17 @@ class VehicleThumb extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    Widget icon() => Icon(fallbackIcon, color: RideUi.accent(context), size: size * 0.5);
-    Widget img;
-    if (networkUrl != null && networkUrl!.isNotEmpty) {
-      img = Image.network(networkUrl!, width: size, height: size, fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => icon());
-    } else if (asset != null && asset!.isNotEmpty) {
-      img = Image.asset(asset!, width: size, height: size, fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => icon());
-    } else {
-      img = icon();
-    }
-    return SizedBox(
-      width: size,
-      height: size,
-      child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Center(child: img)),
-    );
-  }
+  Widget build(BuildContext context) => SizedBox(
+        width: size,
+        height: size,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Center(
+            child: VehiclePicture(
+                networkUrl: networkUrl, asset: asset, fallbackIcon: fallbackIcon, width: size, height: size),
+          ),
+        ),
+      );
 }
 
 /// One option in a "Choose a ride" list (Uber style):

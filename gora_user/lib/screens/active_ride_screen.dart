@@ -2109,21 +2109,21 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     final trips = (dr['totalRides'] as num?)?.toInt();
     final years = (dr['yearsActive'] as num?)?.toInt() ?? 0;
     final photo = pic.isNotEmpty ? AppConfig.imageUrl(pic) : '';
-    // Chat was not reachable from this screen at all — RideChatScreen was
-    // linked from five booking screens but not from the one a rider actually
-    // sits on during the ride, so "I'm at gate 2" had nowhere to go.
-    void chat() {
-      _markChatRead();
-      Navigator.push(context, MaterialPageRoute(
-        builder: (_) => RideChatScreen(rideId: widget.rideId, otherName: name),
-      ));
-    }
     // This used to show the number in a snackbar, leaving the rider to read it
     // and dial by hand. It now opens the dialer, and falls back to copying the
     // number when a dialer is not available. The live Driver record first; the
     // copy stamped on the ride at accept time only as a fallback.
     final phone = (dr['phone'] ?? r['driverPhone'] ?? '').toString();
     void call() => dialPhone(phone, context: context);
+    // Chat was not reachable from this screen at all — RideChatScreen was
+    // linked from five booking screens but not from the one a rider actually
+    // sits on during the ride, so "I'm at gate 2" had nowhere to go.
+    void chat() {
+      _markChatRead();
+      Navigator.push(context, MaterialPageRoute(
+        builder: (_) => RideChatScreen(rideId: widget.rideId, otherName: name, phone: phone),
+      ));
+    }
     // Every detail of the driver, in full, in every phase of the ride (the
     // client asked for it on booking, on the way to pickup and on the trip):
     // the card shows them all, and a tap opens the big photo + vehicle sheet.

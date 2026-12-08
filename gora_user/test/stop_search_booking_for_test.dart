@@ -13,6 +13,7 @@ import 'package:customer_app/providers/user_provider.dart';
 import 'package:customer_app/screens/taxi_booking_screen.dart';
 import 'package:customer_app/theme/app_theme.dart';
 import 'package:customer_app/utils/vehicle_marker.dart';
+import 'package:customer_app/widgets/ride_ui/ride_ui.dart';
 
 import 'taxi_ride_flow_test.dart' show FakeServer, advance;
 
@@ -124,6 +125,30 @@ void main() {
     expect(stops.first['lng'], 70.76);
     expect(body['bookingFor'], 'self');
     expect(body.containsKey('passengerName'), isFalse);
+    await teardown(tester);
+  });
+
+  testWidgets('with a stop, the fare card also says waiting there past 5 free minutes is extra', (tester) async {
+    await open(tester);
+    await act(() async {
+      await tester.tap(find.text('Add stop'));
+      await advance(tester, const Duration(milliseconds: 300));
+      await tester.enterText(stopField(), 'Kalavad');
+      await advance(tester, const Duration(milliseconds: 600));
+      await tester.tap(find.text('Kalavad Road'));
+      await advance(tester, const Duration(milliseconds: 600));
+      await pickDrop(tester);
+      await tester.tap(find.text('Confirm Location'));
+      await advance(tester, const Duration(seconds: 1));
+      await tester.tap(find.text('Choose Bike'));
+      await advance(tester, const Duration(milliseconds: 600));
+      await tester.tap(find.descendant(of: find.byKey(const ValueKey('confirm-vehicle')), matching: find.text('Bike')));
+      await advance(tester, const Duration(milliseconds: 600));
+    });
+    final note = tester.widget<Text>(find.descendant(
+        of: find.byKey(const ValueKey('fare-card')), matching: find.byKey(const ValueKey('fare-note')))).data!;
+    expect(note, FareNote.sentences(withStops: true).join(' '));
+    expect(note, contains('Waiting at a stop beyond 5 free minutes is charged extra.'));
     await teardown(tester);
   });
 

@@ -147,6 +147,10 @@ void main() {
         await wait(tester, 800);
         await tester.tap(find.widgetWithText(ListTile, 'Ahmedabad'));
         await wait(tester, 800);
+        // Both points set: the route view. "Change" brings the fields back.
+        expect(find.byType(TextField), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('parcel-route-change')));
+        await wait(tester, 300);
         await tester.enterText(find.byType(TextField).at(1), 'Rajkot');
         await wait(tester, 800);
       }, () => client);

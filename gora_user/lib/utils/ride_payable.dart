@@ -23,7 +23,8 @@ bool hasServerAmountDue(Map<String, dynamic> ride) => ride['amountDue'] is num;
 /// server's own fields are added up the way the server settles them
 /// (lib/settlement.ts riderAmountDue): the service's final amount, else the
 /// booked fare, plus waiting charges, less what co-riders already paid, plus
-/// the tip and the admin's toll per km (`autoToll`), less the server's coupon
+/// the tip, the admin's toll per km (`autoToll`) and airport / station parking
+/// (`parkingCharge`), less the server's coupon
 /// discount (already inside a rental's fare) and anything prepaid at booking. That figure is for display only; nothing
 /// is ever charged from it.
 num rideAmountDue(Map<String, dynamic> ride) {
@@ -42,7 +43,7 @@ num rideAmountDue(Map<String, dynamic> ride) {
   final coupon = service == 'rental' ? 0 : _n(ride['couponDiscount']).clamp(0, remaining);
   final mode = '${ride['paymentMode'] ?? ''}';
   final prepaid = service == 'outstation' && (mode == 'wallet' || mode == 'online') ? _n(ride['prepaidAmount']) : 0;
-  final due = remaining + _n(ride['tip']) + _n(ride['autoToll']) - coupon - prepaid;
+  final due = remaining + _n(ride['tip']) + _n(ride['autoToll']) + _n(ride['parkingCharge']) - coupon - prepaid;
   return due < 0 ? 0 : due.round();
 }
 

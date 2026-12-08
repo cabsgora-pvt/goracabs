@@ -9,7 +9,11 @@ import '../config/app_config.dart';
 import '../providers/user_provider.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
+import '../utils/vehicle_art.dart';
 import '../utils/app_contact.dart' show rupees;
+import '../utils/duration_format.dart';
+import '../utils/map_markers.dart';
+import '../utils/polyline_utils.dart';
 import '../utils/map_start.dart';
 import '../utils/map_styles.dart';
 import '../utils/net_errors.dart';
@@ -20,6 +24,8 @@ import '../utils/service_fleet.dart';
 import '../widgets/payment_coupon_bar.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import '../l10n/l10n.dart';
+import '../utils/receipt.dart';
+import '../utils/parking_areas.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Parcel, Rapido style: one page, four steps, one button.
@@ -31,6 +37,12 @@ import '../l10n/l10n.dart';
 //   ──────────────
 //   Cash ▾ | Coupon ▾
 //   ₹84   [ Book Bike ]
+//
+// Once both points are chosen the page turns into the route view: the map
+// with the route on top, and a sheet with the parcel header, the route
+// ("Change" goes back to the fields), what the service gives, the size,
+// photo and vehicle, the bill of the chosen vehicle and its fleet. Same
+// estimate, same booking — only the layout differs.
 //
 // There is no receiver: the rider gets the drop OTP on the live ride screen
 // and shares it with whoever takes the parcel. No item type, fragile switch,
@@ -89,6 +101,9 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   // ── Prices ──
   String? _selectedVehicle;
   List<Map<String, dynamic>> _vehicles = [];
+  // The airport / station parking areas the pickup or drop is in (the note
+  // above the vehicles).
+  List<ParkingArea> _parkingAreas = const [];
   /// The size the last estimate was ASKED for, and the one [_vehicles] were
   /// PRICED for. The quote is signed over the weight, so the parcel is only
   /// booked when the priced size is the chosen one.
@@ -112,6 +127,21 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   LatLng _center = MapStart.point;
   GoogleMapController? _mapCtrl;
   String _mapAddr = '';
+
+  // ── Route view (both points chosen) ──
+  /// The rider went back to the fields ("Change", back) with both points set.
+  bool _editingRoute = false;
+  List<LatLng> _routePoints = const [];
+  String _routeKey = '';
+  GoogleMapController? _routeMap;
+  /// The route view's size and top inset (status bar), for the camera fit.
+  Size _routeBox = Size.zero;
+  double _routeTop = 0;
+  /// The estimate's trip distance (km) and time (min), for the route card.
+  num? _tripKm, _tripMin;
+
+  /// How much of the route view the sheet covers at rest.
+  static const double _sheetRest = 0.6;
 
   // A parcel booked here is tracked on ActiveRideScreen (see bookAndTrack),
   // so this screen holds no live ride state.
@@ -222,7 +252,11 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       if (pickup) { _pLat = lat; _pLng = lng; _pickupCtrl.text = '${d['address'] ?? ''}'; _pickSug = []; }
       else { _dLat = lat; _dLng = lng; _dropCtrl.text = '${d['address'] ?? ''}'; _dropSug = []; }
       _searched = ''; _searchProblem = null;
+      // A place chosen: with both points set, the route view comes back.
+      _editingRoute = false;
     });
+    // The route view has nothing to type: the keyboard goes.
+    if (_routeView) FocusManager.instance.primaryFocus?.unfocus();
     _loadFares();
   }
 
@@ -239,6 +273,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     // Reached after awaits (location, geocode, place details): the rider may
     // already have left the screen, and setState on it then throws.
     if (_pLat == null || !mounted) return;
+    _loadRoute();
     final seq = ++_faresSeq;
     final size = _size;
     _askedSize = size;
@@ -264,6 +299,9 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         _vehicles = (res['vehicles'] as List).whereType<Map>()
             .map((v) => {...Map<String, dynamic>.from(v), 'surgeReason': reason}).toList();
         _quotedSize = size;
+        _parkingAreas = ParkingArea.fromEstimate(res);
+        _tripKm = res['distance'] is num ? res['distance'] as num : null;
+        _tripMin = res['duration'] is num ? res['duration'] as num : null;
         // Rapido style: a vehicle is always chosen — the rider's, while it is
         // still offered, else the first — so the price is on show at once.
         if (!_vehicles.any((v) => v['name'] == _selectedVehicle)) {
@@ -272,6 +310,8 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         _loading = false;
         _error = _vehicles.isEmpty ? 'No delivery pricing configured for this zone'.tr : null;
       });
+      // The station / airport border is part of the view now.
+      _fitRoute();
     } catch (e) {
       if (!mounted || seq != _faresSeq) return;
       final f = classifyFailure(e);
@@ -366,71 +406,338 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   Widget build(BuildContext context) {
     if (_showMap) return _buildMapPicker();
     final fare = _vehicle?['fare'];
-    return Scaffold(
-      backgroundColor: RideUi.surface(context),
-      body: Column(children: [
-        const ServiceBackBar(),
-        Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-          ServiceTitle(title: 'Send a parcel'.tr, subtitle: 'Door-to-door delivery within the city'.tr),
-
-          // ── 1 · Pickup & drop ──
-          ParcelStepTitle(step: 1, title: 'Pickup & drop'.tr, top: 0),
-          RouteInputBlock(rows: [
-            RouteFieldRow(
-              marker: RouteMarkerKind.pickup,
-              trailing: MapPickAction(tooltip: 'Pick pickup on map'.tr, onTap: () => _openMap(pickup: true)),
-              child: _locField('Pickup'.tr, _pickupCtrl, 'Where should we pick it up?'.tr, pickup: true),
+    final routeView = _routeView;
+    return PopScope(
+      // In the route view, back returns to the fields first (as "Change").
+      canPop: !routeView,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _routeView) _editRoute();
+      },
+      child: Scaffold(
+        backgroundColor: RideUi.surface(context),
+        // The route view has no field: a keyboard still closing must not
+        // squeeze the map (its camera is worked out from its size).
+        resizeToAvoidBottomInset: !routeView,
+        body: Column(children: [
+          if (routeView)
+            Expanded(child: _routeViewBody())
+          else ...[
+            const ServiceBackBar(),
+            Expanded(child: _form()),
+          ],
+          PrimaryCtaBar(
+            top: PaymentCouponBar(
+              baseFare: (fare as num?) ?? 0,
+              // The discount shown is the server's preview (/promos/preview) for
+              // this parcel; the booking applies the same rules.
+              service: 'delivery',
+              pickupLat: _pLat, pickupLng: _pLng,
+              onChanged: (pm, cc, discount) => setState(() { _paymentMode = pm; _couponCode = cc; _couponDiscount = discount; }),
             ),
-            RouteFieldRow(
-              marker: RouteMarkerKind.drop,
-              trailing: MapPickAction(tooltip: 'Pick drop on map'.tr, onTap: () => _openMap(pickup: false)),
-              child: _locField('Drop'.tr, _dropCtrl, 'Where should it go?'.tr, pickup: false),
-            ),
-          ]),
-          ..._pickSug.map((s) => _sugTile(s, pickup: true)),
-          ..._dropSug.map((s) => _sugTile(s, pickup: false)),
-          _searchStatus(),
-
-          // ── 2 · Package size ──
-          ParcelStepTitle(step: 2, title: 'Package size'.tr),
-          ParcelSizeGrid(sizes: _sizes, selected: _size, onChanged: _chooseSize),
-
-          // ── 3 · Photo (optional) ──
-          ParcelStepTitle(step: 3, title: 'Parcel photo'.tr, trailing: const _OptionalTag()),
-          _photos(),
-
-          // ── 4 · Vehicle & fare ──
-          ParcelStepTitle(step: 4, title: 'Vehicle & fare'.tr),
-          if (_dLat == null)
-            NoticeRow('Add a drop location to see vehicles and prices'.tr, icon: Icons.route_outlined)
-          else if (_loading)
-            const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
-          else if (_error != null)
-            NoticeRow(_error!, tone: NoticeTone.warning,
-                icon: _errorOffline ? Icons.wifi_off_rounded : Icons.info_outline, onRetry: _loadFares)
-          else
-            ..._vehicles.map(_vehicleCard),
-          const SizedBox(height: 14),
-          Row(children: [
-            Icon(Icons.block_rounded, size: 15, color: RideUi.muted(context)),
-            const SizedBox(width: 6),
-            Expanded(child: Text('No illegal, alcohol or restricted items'.tr, style: RideUi.caption(context, size: 12))),
-          ]),
-        ])),
-        PrimaryCtaBar(
-          top: PaymentCouponBar(
-            baseFare: (fare as num?) ?? 0,
-            // The discount shown is the server's preview (/promos/preview) for
-            // this parcel; the booking applies the same rules.
-            service: 'delivery',
-            pickupLat: _pLat, pickupLng: _pLng,
-            onChanged: (pm, cc, discount) => setState(() { _paymentMode = pm; _couponCode = cc; _couponDiscount = discount; }),
+            leading: _dLat != null && fare is num ? _fareBlock(fare) : null,
+            label: _ctaLabel(),
+            // The big dark button of the parcel sheet (the brand orange on the
+            // dark theme, where a black button would not show).
+            color: Theme.of(context).brightness == Brightness.dark ? null : kParcelCtaColor,
+            onPressed: _ready ? _book : null,
           ),
-          leading: _dLat != null && fare is num ? _fareBlock(fare) : null,
-          label: _ctaLabel(),
-          onPressed: _ready ? _book : null,
+        ]),
+      ),
+    );
+  }
+
+  /// Both points chosen and the rider is not changing them.
+  bool get _routeView => _pLat != null && _dLat != null && !_editingRoute;
+
+  void _editRoute() => setState(() { _editingRoute = true; _routeMap = null; });
+
+  /// The four steps, as typed before both points are chosen (and on "Change").
+  Widget _form() => ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+        ServiceTitle(title: 'Send a parcel'.tr, subtitle: 'Door-to-door delivery within the city'.tr),
+
+        // ── 1 · Pickup & drop ──
+        ParcelStepTitle(step: 1, title: 'Pickup & drop'.tr, top: 0),
+        RouteInputBlock(rows: [
+          RouteFieldRow(
+            marker: RouteMarkerKind.pickup,
+            trailing: MapPickAction(tooltip: 'Pick pickup on map'.tr, onTap: () => _openMap(pickup: true)),
+            child: _locField('Pickup'.tr, _pickupCtrl, 'Where should we pick it up?'.tr, pickup: true),
+          ),
+          RouteFieldRow(
+            marker: RouteMarkerKind.drop,
+            trailing: MapPickAction(tooltip: 'Pick drop on map'.tr, onTap: () => _openMap(pickup: false)),
+            child: _locField('Drop'.tr, _dropCtrl, 'Where should it go?'.tr, pickup: false),
+          ),
+        ]),
+        ..._pickSug.map((s) => _sugTile(s, pickup: true)),
+        ..._dropSug.map((s) => _sugTile(s, pickup: false)),
+        _searchStatus(),
+        // Back from "Change" without a new place: the route view again.
+        if (_editingRoute && _pLat != null && _dLat != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: const ValueKey('parcel-route-done'),
+              onPressed: () => setState(() => _editingRoute = false),
+              style: TextButton.styleFrom(foregroundColor: RideUi.accent(context)),
+              icon: const Icon(Icons.map_outlined, size: 18),
+              label: Text('See route on map'.tr),
+            ),
+          ),
+
+        // ── 2 · Package size ──
+        ParcelStepTitle(step: 2, title: 'Package size'.tr),
+        ParcelSizeGrid(sizes: _sizes, selected: _size, onChanged: _chooseSize),
+
+        // ── 3 · Photo (optional) ──
+        ParcelStepTitle(step: 3, title: 'Parcel photo'.tr, trailing: const _OptionalTag()),
+        _photos(),
+
+        // ── 4 · Vehicle & fare ──
+        ParcelStepTitle(step: 4, title: 'Vehicle & fare'.tr),
+        ..._vehicleBlock(),
+        const SizedBox(height: 14),
+        _restrictedItems(),
+      ]);
+
+  /// The prices for the size on show: the drop still missing, loading, the
+  /// problem, or the parking note and one row per vehicle.
+  List<Widget> _vehicleBlock() {
+    if (_dLat == null) return [NoticeRow('Add a drop location to see vehicles and prices'.tr, icon: Icons.route_outlined)];
+    if (_loading) return const [Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))];
+    if (_error != null) {
+      return [NoticeRow(_error!, tone: NoticeTone.warning,
+          icon: _errorOffline ? Icons.wifi_off_rounded : Icons.info_outline, onRetry: _loadFares)];
+    }
+    return [
+      if (_parkingAreas.isNotEmpty) ...[
+        ParkingAreaNote(areas: _parkingAreas, lines: _selectedParkingLines),
+        const SizedBox(height: 10),
+      ],
+      ..._vehicles.map(_vehicleCard),
+    ];
+  }
+
+  Widget _restrictedItems() => Row(children: [
+        Icon(Icons.block_rounded, size: 15, color: RideUi.muted(context)),
+        const SizedBox(width: 6),
+        Expanded(child: Text('No illegal, alcohol or restricted items'.tr, style: RideUi.caption(context, size: 12))),
+      ]);
+
+  // ── Route view ──
+
+  /// The road route for the chosen points, once per pair of points.
+  Future<void> _loadRoute() async {
+    final pLat = _pLat, pLng = _pLng, dLat = _dLat, dLng = _dLng;
+    if (pLat == null || pLng == null || dLat == null || dLng == null) return;
+    final key = '$pLat,$pLng,$dLat,$dLng';
+    if (key == _routeKey) return;
+    _routeKey = key;
+    if (_routePoints.isNotEmpty) setState(() => _routePoints = const []);
+    try {
+      final d = await ApiService.getDirections(originLat: pLat, originLng: pLng, destLat: dLat, destLng: dLng);
+      if (!mounted || key != _routeKey) return;
+      final enc = d['polyline'];
+      if (enc is String && enc.isNotEmpty) setState(() => _routePoints = decodePolyline(enc));
+    } catch (_) {
+      // No route line: the two markers still show the trip.
+    }
+    _fitRoute();
+  }
+
+  /// What the route view's map frames: pickup, drop, the route and any
+  /// airport / station border.
+  List<LatLng> _routeFitPoints() => [
+        if (_pLat != null && _pLng != null) LatLng(_pLat!, _pLng!),
+        if (_dLat != null && _dLng != null) LatLng(_dLat!, _dLng!),
+        ..._routePoints,
+        for (final a in _parkingAreas) ...a.path,
+      ];
+
+  /// The camera the route view's map is built with: the trip in the band the
+  /// sheet and the back button leave open. Worked out by hand because a map
+  /// that is just being built has no size and no padding yet — its target is
+  /// drawn in the middle of the whole map, so it is moved for the band.
+  CameraPosition? _routeCamera() {
+    final h = _routeBox.height, bandTop = _routeTop + 56, bandBottom = h * (1 - _sheetRest);
+    return cameraToFit(_routeFitPoints(), Size(_routeBox.width, bandBottom - bandTop),
+        margin: 36, viewCentre: Offset(0, (bandTop + bandBottom) / 2 - h / 2));
+  }
+
+  /// Fits the built map to the trip with its padding (the band above the
+  /// sheet): once it has a size, and again when the route, a border or the
+  /// map's size arrives. A map not laid out yet refuses: tried once more.
+  Future<void> _fitRoute({int tries = 2}) async {
+    final c = _routeMap, b = boundsFromPoints(_routeFitPoints());
+    if (c == null || b == null || !mounted) return;
+    final tiny = (b.northeast.latitude - b.southwest.latitude).abs() < 0.0005
+        && (b.northeast.longitude - b.southwest.longitude).abs() < 0.0005;
+    try {
+      await c.animateCamera(tiny
+          ? CameraUpdate.newLatLngZoom(LatLng((b.northeast.latitude + b.southwest.latitude) / 2,
+              (b.northeast.longitude + b.southwest.longitude) / 2), 16)
+          : CameraUpdate.newLatLngBounds(b, 48));
+    } catch (_) {
+      if (tries > 1 && mounted) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        return _fitRoute(tries: tries - 1);
+      }
+    }
+  }
+
+  Widget _routeViewBody() => LayoutBuilder(builder: (context, box) {
+        final top = MediaQuery.paddingOf(context).top;
+        if (box.biggest != _routeBox || top != _routeTop) {
+          _routeBox = box.biggest;
+          _routeTop = top;
+          // A map already built is moved to fit its new size.
+          if (_routeMap != null) WidgetsBinding.instance.addPostFrameCallback((_) => _fitRoute());
+        }
+        final pickup = LatLng(_pLat!, _pLng!), drop = LatLng(_dLat!, _dLng!);
+        return Stack(children: [
+          Positioned.fill(
+            child: PlaceGlyphs(builder: (context, glyphs) => GoogleMap(
+              key: const ValueKey('parcel-route-map'),
+              style: mapStyleFor(context),
+              // Built already framing the trip: no wait for the map's size.
+              initialCameraPosition: _routeCamera() ?? CameraPosition(target: pickup, zoom: 13),
+              onMapCreated: (c) {
+                _routeMap = c;
+                // Its padding is on once it has drawn: fit then.
+                Future<void>.delayed(const Duration(milliseconds: 600), () { if (_routeMap == c) _fitRoute(); });
+              },
+              myLocationEnabled: false,
+              myLocationButtonEnabled: false,
+              zoomControlsEnabled: false,
+              mapToolbarEnabled: false,
+              // The fit lands above the sheet, under the back button.
+              padding: EdgeInsets.only(top: top + 56, bottom: box.maxHeight * _sheetRest),
+              markers: {
+                Marker(markerId: const MarkerId('pickup'), position: pickup,
+                    anchor: glyphs.pickupAnchor, icon: glyphs.pickup,
+                    infoWindow: InfoWindow(title: 'Pickup'.tr, snippet: _pickupCtrl.text)),
+                Marker(markerId: const MarkerId('drop'), position: drop,
+                    anchor: glyphs.dropAnchor, icon: glyphs.drop,
+                    infoWindow: InfoWindow(title: 'Drop'.tr, snippet: _dropCtrl.text)),
+              },
+              polylines: {
+                if (_routePoints.isNotEmpty)
+                  Polyline(polylineId: const PolylineId('parcel-route'), points: _routePoints,
+                      color: kParkingAreaColor, width: 5),
+              },
+              polygons: parkingPolygons(_parkingAreas),
+            )),
+          ),
+          Positioned(
+            top: top + 10,
+            left: 12,
+            child: MapCircleButton(icon: Icons.arrow_back, tooltip: 'Back'.tr, onTap: _editRoute),
+          ),
+          DraggableScrollableSheet(
+            initialChildSize: _sheetRest,
+            minChildSize: 0.4,
+            maxChildSize: 0.92,
+            builder: (context, scroll) => RideSheetContainer(
+              child: Column(children: [
+                const Padding(padding: EdgeInsets.only(top: 10), child: SheetHandle(bottom: 6)),
+                Expanded(
+                  child: ListView(
+                    key: const ValueKey('parcel-sheet'),
+                    controller: scroll,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                    children: _sheet(),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ]);
+      });
+
+  /// The sheet under the route: header, route, perks, size, vehicle, the
+  /// chosen vehicle's bill and fleet, then the optional photo.
+  List<Widget> _sheet() {
+    final v = _vehicle;
+    final priced = !_loading && _error == null && v != null && v['fare'] is num && _quotedSize == _size;
+    return [
+      _parcelHeader(),
+      const SizedBox(height: 14),
+      _routeCard(),
+      const SizedBox(height: 16),
+      const ParcelPerks(),
+      ServiceSection('Package size'.tr, top: 20),
+      ParcelSizeGrid(sizes: _sizes, selected: _size, onChanged: _chooseSize),
+      ServiceSection('Vehicle & fare'.tr),
+      ..._vehicleBlock(),
+      if (priced) ...[
+        const SizedBox(height: 16),
+        ParcelBillCard(vehicle: v, couponDiscount: _couponDiscount, couponCode: _couponCode),
+        const SizedBox(height: 20),
+        ParcelFleetCard(vehicle: v),
+      ],
+      ServiceSection('Parcel photo'.tr, trailing: const _OptionalTag()),
+      _photos(),
+      const SizedBox(height: 16),
+      _restrictedItems(),
+    ];
+  }
+
+  Widget _parcelHeader() => Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('Parcel'.tr, maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.title(context, size: 26)),
+            const SizedBox(height: 2),
+            Text('Door-to-door delivery within the city'.tr, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: RideUi.caption(context, size: 13)),
+          ]),
         ),
-      ]),
+        const SizedBox(width: 8),
+        Image.asset('assets/images/services/parcel.png', key: const ValueKey('parcel-art'),
+            width: 82, height: 64, fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => Icon(Icons.inventory_2_outlined, size: 40, color: RideUi.accent(context))),
+      ]);
+
+  /// Pickup → drop as chosen, the trip's distance and time, and "Change".
+  Widget _routeCard() {
+    Widget place(String text, String empty) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          child: Text(text.trim().isEmpty ? empty : text.trim(), maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: RideUi.body(context, size: 14, weight: FontWeight.w600)),
+        );
+    final km = _tripKm, min = _tripMin;
+    final trip = km != null && km > 0
+        ? '{km} km · {dur}'.trf({'km': km < 10 ? km.toStringAsFixed(1) : km.toStringAsFixed(0), 'dur': formatMinutes((min ?? 0).round())})
+        : '';
+    return RouteInputBlock(
+      key: const ValueKey('parcel-route'),
+      rows: [
+        RouteFieldRow(marker: RouteMarkerKind.pickup, child: place(_pickupCtrl.text, 'Pickup'.tr)),
+        RouteFieldRow(marker: RouteMarkerKind.drop, child: place(_dropCtrl.text, 'Drop'.tr)),
+      ],
+      footer: Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: Row(children: [
+          Icon(Icons.route, size: 16, color: RideUi.ink(context)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(trip, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: RideUi.body(context, size: 13, weight: FontWeight.w700)),
+          ),
+          Flexible(
+            child: TextButton.icon(
+              key: const ValueKey('parcel-route-change'),
+              onPressed: _editRoute,
+              style: TextButton.styleFrom(
+                foregroundColor: RideUi.accent(context),
+                visualDensity: VisualDensity.compact,
+                textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              ),
+              icon: const Icon(Icons.edit_location_alt_outlined, size: 18),
+              label: Text('Change'.tr, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 
@@ -547,6 +854,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
           if (_pickingPickup) { _pLat = _center.latitude; _pLng = _center.longitude; _pickupCtrl.text = _mapAddr; }
           else { _dLat = _center.latitude; _dLng = _center.longitude; _dropCtrl.text = _mapAddr; }
           _showMap = false;
+          _editingRoute = false;
         });
         _loadFares();
       },
@@ -569,14 +877,21 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     subtitle: s['secondaryText']?.toString(),
     onTap: () => _pick(s, pickup: pickup));
 
-  // "Pickup in ~4 min", plus "incl. ₹9 toll" when the admin's toll per km is
-  // inside the fare.
+  // "Pickup in ~4 min", plus "incl. ₹9 toll" / "incl. ₹50 parking" when the
+  // admin's toll per km or airport / station parking is inside the fare.
   String? _vehicleSubtitle(Map<String, dynamic> v) {
     final eta = v['etaMin'] != null ? 'Pickup in ~{n} min'.trf({'n': v['etaMin']}) : null;
-    final toll = v['toll'] is num ? (v['toll'] as num) : 0;
-    final tollText = toll > 0 ? 'incl. ₹{n} toll'.trf({'n': toll.round()}) : null;
+    final tollText = includedExtrasNote(v['toll'] is num ? v['toll'] as num : 0, v['parking'] is num ? v['parking'] as num : 0);
     if (eta != null && tollText != null) return '$eta · $tollText';
     return eta ?? tollText;
+  }
+
+  /// The chosen vehicle's parking lines (the note's ₹ figure).
+  dynamic get _selectedParkingLines {
+    for (final v in _vehicles) {
+      if (v['name'] == _selectedVehicle) return v['parkingLines'];
+    }
+    return null;
   }
 
   Widget _vehicleCard(Map<String, dynamic> v) {
@@ -585,7 +900,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     return VehicleOptionRow(
       selected: _selectedVehicle == v['name'],
       onTap: () => setState(() => _selectedVehicle = v['name']?.toString()),
-      leading: VehicleThumb(networkUrl: img, fallbackIcon: Icons.local_shipping),
+      leading: VehicleThumb(networkUrl: img, asset: vehicleArtAsset(v['name']?.toString()), fallbackIcon: Icons.local_shipping),
       name: v['name']?.toString() ?? '',
       subtitle: _vehicleSubtitle(v),
       price: v['fare'] is num ? rupees(v['fare'] as num) : '₹${v['fare'] ?? 0}',
@@ -698,6 +1013,112 @@ class ParcelSizeGrid extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The parcel button on the light theme: the near-black of the reference sheet.
+const kParcelCtaColor = kBlackCta;
+
+/// What the service gives, three across: the doorstep, live tracking on the
+/// ride screen, and the drop OTP the rider shares with whoever takes it.
+class ParcelPerks extends StatelessWidget {
+  const ParcelPerks({super.key});
+
+  @override
+  Widget build(BuildContext context) => PerkRow(
+        key: const ValueKey('parcel-perks'),
+        perks: [
+          PerkItem(Icons.door_front_door_outlined, 'Doorstep\nDelivery'.tr),
+          PerkItem(Icons.my_location_rounded, 'Live\ntracking'.tr),
+          PerkItem(Icons.pin_outlined, 'OTP\nhandover'.tr),
+        ],
+      );
+}
+
+/// The chosen vehicle's bill, from its estimate row: the delivery charge, the
+/// toll and airport / station parking already inside the fare, the coupon the
+/// server previewed, and the total the rider pays. Display only — the lines
+/// are the fare split as the server quoted it, nothing is added.
+class ParcelBillCard extends StatelessWidget {
+  final Map<String, dynamic> vehicle;
+  final int couponDiscount;
+  final String couponCode;
+  const ParcelBillCard({super.key, required this.vehicle, this.couponDiscount = 0, this.couponCode = ''});
+
+  static num _n(dynamic v) => v is num ? v : 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final fare = _n(vehicle['fare']);
+    final toll = _n(vehicle['toll']), parking = _n(vehicle['parking']);
+    final delivery = math.max<num>(0, fare - toll - parking);
+    final off = math.min<num>(math.max(0, couponDiscount), fare);
+    final places = <String>[
+      if (vehicle['parkingLines'] is List)
+        for (final l in vehicle['parkingLines'] as List)
+          if (l is Map && _n(l['fee']) > 0 && '${l['name'] ?? ''}'.trim().isNotEmpty) '${l['name']}'.trim(),
+    ];
+    Widget line(String label, String value, {Key? key}) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text(label, style: RideUi.caption(context, size: 13))),
+            const SizedBox(width: 8),
+            Text(value, key: key, style: RideUi.body(context, size: 13, weight: FontWeight.w600)),
+          ]),
+        );
+    return Container(
+      key: const ValueKey('parcel-bill'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: RideUi.surface(context),
+        borderRadius: BorderRadius.circular(RideUi.radius),
+        border: Border.all(color: RideUi.divider(context)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Expanded(child: Text('Total bill'.tr, style: RideUi.body(context, size: 15.5, weight: FontWeight.w800))),
+          const SizedBox(width: 8),
+          Text(rupees(fare - off), key: const ValueKey('parcel-bill-total'), style: RideUi.title(context, size: 18)),
+        ]),
+        const SizedBox(height: 4),
+        line('Delivery charge'.tr, rupees(delivery), key: const ValueKey('parcel-bill-delivery')),
+        if (toll > 0) line('Toll charges'.tr, rupees(toll), key: const ValueKey('parcel-bill-toll')),
+        if (parking > 0)
+          line(places.isEmpty ? 'Parking charges'.tr : 'Parking charges ({place})'.trf({'place': places.join(', ')}),
+              rupees(parking), key: const ValueKey('parcel-bill-parking')),
+        if (off > 0)
+          line(couponCode.isEmpty ? 'Coupon'.tr : 'Coupon ({code})'.trf({'code': couponCode}), '−${rupees(off)}',
+              key: const ValueKey('parcel-bill-coupon')),
+        const SizedBox(height: 10),
+        Container(height: 1, color: RideUi.divider(context)),
+        const SizedBox(height: 8),
+        // What the price is and what can still come on top (Ola's fare card
+        // has a paragraph like it).
+        const FareNote(parcel: true),
+      ]),
+    );
+  }
+}
+
+/// "Our fleet": three of the chosen vehicle's kind (Gora's own picture; the
+/// vehicle's own picture for a kind without one) and the admin's allowed
+/// models ("Activa, Splendor or similar") or tagline, when set.
+class ParcelFleetCard extends StatelessWidget {
+  final Map<String, dynamic> vehicle;
+  const ParcelFleetCard({super.key, required this.vehicle});
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = (vehicle['imageUrl'] as String?) ?? '';
+    return FleetCard(
+      tileKey: const ValueKey('parcel-fleet'),
+      name: '${vehicle['name'] ?? ''}',
+      networkUrl: raw.isEmpty ? '' : AppConfig.imageUrl(raw),
+      asset: vehicleArtAsset('${vehicle['name'] ?? ''}'),
+      fallbackIcon: Icons.local_shipping,
+      models: vehicle['models'] is List ? vehicle['models'] as List : null,
+      subtitle: '${vehicle['tagline'] ?? ''}',
     );
   }
 }

@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
@@ -18,6 +20,7 @@ import 'package:customer_app/providers/user_provider.dart';
 import 'package:customer_app/screens/parcel_booking_screen.dart';
 import 'package:customer_app/theme/app_theme.dart';
 import 'package:customer_app/utils/parcel_sizes.dart';
+import 'package:customer_app/widgets/ride_ui/ride_ui.dart';
 
 import 'active_ride_screen_test.dart' as live;
 
@@ -38,6 +41,7 @@ http.Response _json(Object body, [int status = 200]) => http.Response(jsonEncode
 
 const _rajkot = 'Guruprasad Appartment, Sadar, Rajkot, Gujarat 360001, India';
 const _ahmedabad = 'Ahmedabad, Gujarat, India';
+const _surat = 'Surat, Gujarat, India';
 
 const _adminSizes = {
   'sizes': [
@@ -56,6 +60,12 @@ class _Server {
   int uploads = 0;
   /// While set, /fare/estimate answers only once it completes.
   Completer<void>? hold;
+  /// Merged into the Bike row of every estimate: the part of its fare that is
+  /// toll / parking, its models …
+  Map<String, dynamic> bikeExtras = const {};
+  /// /directions answers this encoded polyline when set.
+  String? polyline;
+  final directions = <Uri>[];
 
   late final MockClient client = MockClient((req) async {
     final p = req.url.path;
@@ -64,19 +74,32 @@ class _Server {
     }
     if (p.endsWith('/places/reverse')) return _json({'address': _rajkot});
     if (p.endsWith('/places/autocomplete')) {
+      // "Sur…" finds Surat; anything else Ahmedabad.
+      if ((req.url.queryParameters['q'] ?? '').startsWith('Sur')) {
+        return _json({'predictions': [
+          {'placeId': 'srt', 'description': _surat, 'mainText': 'Surat', 'secondaryText': 'Gujarat, India'},
+        ]});
+      }
       return _json({'predictions': [
         {'placeId': 'amd', 'description': _ahmedabad, 'mainText': 'Ahmedabad', 'secondaryText': 'Gujarat, India'},
       ]});
     }
-    if (p.endsWith('/places/details')) return _json({'lat': 23.0225, 'lng': 72.5714, 'address': _ahmedabad});
+    if (p.endsWith('/places/details')) {
+      if (req.url.queryParameters['placeId'] == 'srt') return _json({'lat': 21.1702, 'lng': 72.8311, 'address': _surat});
+      return _json({'lat': 23.0225, 'lng': 72.5714, 'address': _ahmedabad});
+    }
+    if (p.endsWith('/directions')) {
+      directions.add(req.url);
+      return _json({'polyline': ?polyline, 'distanceKm': 214, 'durationMin': 230});
+    }
     if (p.endsWith('/fare/estimate')) {
       final b = jsonDecode(req.body) as Map<String, dynamic>;
       estimates.add(b);
       final h = hold;
       if (h != null) await h.future;
       final kg = (b['weightKg'] as num?) ?? 0;
-      return _json({'available': true, 'vehicles': [
-        {'name': 'Bike', 'fare': 80 + 3 * kg, 'etaMin': 4, 'imageUrl': '', 'quoteToken': 'q-Bike-$kg'},
+      return _json({'available': true, 'distance': 12.4, 'duration': 31, 'vehicles': [
+        {'name': 'Bike', 'fare': 80 + 3 * kg, 'etaMin': 4, 'imageUrl': '', 'quoteToken': 'q-Bike-$kg', ...bikeExtras},
         {'name': 'Tempo', 'fare': 300, 'etaMin': 9, 'imageUrl': '', 'quoteToken': 'q-Tempo-$kg'},
       ]});
     }
@@ -467,22 +490,38 @@ void main() {
     testWidgets('nothing about a receiver, an item type, COD or more options', (tester) async {
       _size(tester, const Size(412, 1400));
       final server = _Server();
+      final seen = <String>[];
       await http.runWithClient(() async {
         await tester.pumpWidget(_app(const ParcelBookingScreen()));
         await _wait(tester, 1200);
         await _setDrop(tester);
+        // The route view: its sheet, top to bottom.
+        expect(find.byType(TextField), findsNothing, reason: 'nothing is typed on the route view');
+        for (final t in ['Package size', 'Vehicle & fare']) {
+          expect(find.text(t), findsOneWidget, reason: t);
+        }
+        seen.addAll(_texts(tester));
         await _scrollThrough(tester);
+        seen.addAll(_texts(tester));
+        expect(find.text('Parcel photo'), findsOneWidget);
+        // "Change": the fields again — the only things typed are pickup and drop.
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000), warnIfMissed: false);
+        await _wait(tester, 300);
+        await tester.tap(find.byKey(const ValueKey('parcel-route-change')));
+        await _wait(tester, 300);
+        expect(find.byType(TextField), findsNWidgets(2), reason: 'only pickup and drop are typed');
+        for (final t in ['Pickup & drop', 'Package size', 'Parcel photo', 'Vehicle & fare']) {
+          expect(find.text(t), findsOneWidget, reason: t);
+        }
+        seen.addAll(_texts(tester));
+        await _scrollThrough(tester);
+        seen.addAll(_texts(tester));
       }, () => server.client);
-      final all = _texts(tester).join(' | ');
+      final all = seen.join(' | ');
       for (final word in ['receiver', 'recipient', 'cod', 'fragile', 'more options', 'what are you sending',
           'receive parcel', 'schedule', 'item value', 'item type']) {
         expect(RegExp(r'\b' '$word' r'\b', caseSensitive: false).hasMatch(all), isFalse, reason: '"$word" in: $all');
       }
-      expect(find.byType(TextField), findsNWidgets(2), reason: 'only pickup and drop are typed');
-      expect(find.text('Pickup & drop'), findsOneWidget);
-      expect(find.text('Package size'), findsOneWidget);
-      expect(find.text('Parcel photo'), findsOneWidget);
-      expect(find.text('Vehicle & fare'), findsOneWidget);
       await _teardown(tester);
     });
 
@@ -522,8 +561,15 @@ void main() {
       final o = await _overflows(() => http.runWithClient(() async {
         await tester.pumpWidget(_app(const ParcelBookingScreen()));
         await _wait(tester, 1200);
+        // The fields, before a drop: the steps.
+        seen.addAll(_texts(tester));
+        await _scrollThrough(tester);
+        seen.addAll(_texts(tester));
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000), warnIfMissed: false);
+        await _wait(tester, 300);
         await _setDrop(tester);
-        // The list is lazy: the top scrolls out of the tree on the way down.
+        // The route view's sheet. The list is lazy: the top scrolls out of the
+        // tree on the way down.
         seen.addAll(_texts(tester));
         await _scrollThrough(tester);
         seen.addAll(_texts(tester));
@@ -534,6 +580,12 @@ void main() {
         hiRide['Send a parcel']!, hiRide['Pickup & drop']!, hiRide['Package size']!, 'छोटा', '5 किलो तक',
         hiRide['Documents, keys, phone']!, 'Envelope', 'Big box', 'Letters and papers', hiRide['Parcel photo']!,
         hiRide['Optional']!, hiRide['Vehicle & fare']!, '{vehicle} बुक करें'.replaceAll('{vehicle}', 'Bike'),
+        // The route view
+        hiRide['Parcel']!, hiRide['Door-to-door delivery within the city']!, 'बदलें',
+        hiRide['Doorstep\nDelivery']!, hiRide['Live\ntracking']!, hiRide['OTP\nhandover']!,
+        hiRide['Total bill']!, hiRide['Delivery charge']!, hiRide['Our fleet']!,
+        // The fare card's fine print, every sentence in Hindi.
+        FareNote.sentences(parcel: true).map((s) => hiRide[s]!).join(' '),
       ]) {
         expect(all.contains(t), isTrue, reason: '"$t" missing in: $all');
       }
@@ -542,6 +594,341 @@ void main() {
   });
 
   // ── Live: the rider holds the drop OTP ──
+  // ── The route view: both points chosen ──
+  group('route view', () {
+    // Rajkot → Ahmedabad in three points: (22.3039, 70.8022), (22.66, 71.6),
+    // (23.0225, 72.5714).
+    const poly = 'kfcgCwpcoLspdAgyzCsxeAgv|D';
+    const extras = {
+      'toll': 5, 'parking': 20,
+      'parkingLines': [{'name': 'Rajkot Junction', 'side': 'pickup', 'fee': 20}],
+      'models': ['Activa', 'Splendor', ' '],
+    };
+
+    String textOf(WidgetTester tester, String key) =>
+        tester.widget<Text>(find.byKey(ValueKey(key), skipOffstage: false)).data!;
+
+    /// Scrolls the route view's sheet until [f] is on screen.
+    Future<void> showInSheet(WidgetTester tester, Finder f, {bool up = false}) async {
+      await tester.scrollUntilVisible(f, up ? -150 : 150, maxScrolls: 40,
+          scrollable: find.descendant(of: find.byKey(const ValueKey('parcel-sheet')), matching: find.byType(Scrollable)).first);
+      await _wait(tester, 300);
+    }
+
+    Future<void> openWithDrop(WidgetTester tester, _Server server) async {
+      await tester.pumpWidget(_app(const ParcelBookingScreen()));
+      await _wait(tester, 1200);
+      await _setDrop(tester);
+    }
+
+    testWidgets('the map with the route and both markers on top, the sheet below — nothing typed', (tester) async {
+      _size(tester, const Size(412, 900));
+      final server = _Server()..polyline = poly;
+      await http.runWithClient(() => openWithDrop(tester, server), () => server.client);
+      final map = tester.widget<GoogleMap>(find.byKey(const ValueKey('parcel-route-map')));
+      expect(map.markers.map((m) => m.position).toSet(),
+          {const LatLng(22.3039, 70.8022), const LatLng(23.0225, 72.5714)}, reason: 'the pickup and the drop');
+      expect(map.polylines.single.points, hasLength(3), reason: 'the road route from /directions');
+      // Built already framing the trip, above the sheet: no fit waits on the map.
+      final cam = map.initialCameraPosition;
+      expect(cam.zoom, greaterThan(5), reason: 'not the world view');
+      final lat = [22.3039, 23.0225], lng = [70.8022, 72.5714];
+      expect(cam.target.longitude, closeTo((lng[0] + lng[1]) / 2, 0.01));
+      expect(cam.target.latitude, lessThan(lat[0]),
+          reason: 'the camera looks south of the trip, so the trip sits above the sheet');
+      // Both markers land in the strip the sheet leaves open: below the back
+      // button's row (56 px), above the sheet (60% of the map from the bottom).
+      final mapBox = tester.getSize(find.byKey(const ValueKey('parcel-route-map')));
+      double y(double la) {
+        final s = math.sin(la * math.pi / 180);
+        return 0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi);
+      }
+      final scale = 256 * math.pow(2, cam.zoom);
+      for (final m in map.markers) {
+        final px = mapBox.width / 2 + (m.position.longitude - cam.target.longitude) / 360 * scale;
+        final py = mapBox.height / 2 + (y(m.position.latitude) - y(cam.target.latitude)) * scale;
+        expect(px, inInclusiveRange(0, mapBox.width), reason: '${m.markerId.value} x');
+        expect(py, inInclusiveRange(56, mapBox.height * 0.4), reason: '${m.markerId.value} y');
+      }
+      final d = server.directions.single.queryParameters;
+      expect([d['originLat'], d['originLng'], d['destLat'], d['destLng']], ['22.3039', '70.8022', '23.0225', '72.5714']);
+      expect(find.byType(TextField), findsNothing);
+      final route = find.byKey(const ValueKey('parcel-route'));
+      // 12.4 km is shown whole from 10 km up.
+      for (final t in [_rajkot, _ahmedabad, '12 km · 31 min', 'Change']) {
+        expect(find.descendant(of: route, matching: find.text(t)), findsOneWidget, reason: t);
+      }
+      for (final t in ['Parcel', 'Door-to-door delivery within the city', 'Doorstep\nDelivery', 'Live\ntracking', 'OTP\nhandover']) {
+        expect(find.text(t), findsOneWidget, reason: t);
+      }
+      expect(find.byKey(const ValueKey('parcel-art')), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
+      await _teardown(tester);
+    });
+
+    testWidgets("the bill is the chosen vehicle's fare as quoted, split into its parts; the fleet follows the vehicle", (tester) async {
+      _size(tester, const Size(412, 900));
+      final server = _Server()..bikeExtras = extras;
+      await http.runWithClient(() async {
+        await openWithDrop(tester, server);
+        await showInSheet(tester, find.byKey(const ValueKey('parcel-fleet')));
+        // Bike at 5 kg: ₹95, of which ₹5 toll and ₹20 parking.
+        expect(textOf(tester, 'parcel-bill-total'), '₹95');
+        expect(textOf(tester, 'parcel-bill-total'), _fare(tester), reason: 'the bill and the button agree');
+        expect(textOf(tester, 'parcel-bill-delivery'), '₹70');
+        expect(textOf(tester, 'parcel-bill-toll'), '₹5');
+        expect(textOf(tester, 'parcel-bill-parking'), '₹20');
+        expect(find.text('Parking charges (Rajkot Junction)'), findsOneWidget);
+        expect(find.byKey(const ValueKey('parcel-bill-coupon')), findsNothing);
+        // The fine print inside the bill card (Ola's fare card has one).
+        final note = find.descendant(of: find.byKey(const ValueKey('parcel-bill')), matching: find.byKey(const ValueKey('fare-note')));
+        expect(textOf(tester, 'fare-note'), FareNote.sentences(parcel: true).join(' '));
+        expect(note, findsOneWidget);
+        for (final s in [
+          'This price is fixed when you book.',
+          'already includes any toll and parking',
+          'A cancellation fee may apply once a driver has accepted.',
+          'The invoice is in Your trips after delivery.',
+        ]) {
+          expect(textOf(tester, 'fare-note'), contains(s));
+        }
+        expect(textOf(tester, 'fare-note'), isNot(contains('stop')), reason: 'a parcel has no stops to wait at');
+        expect(find.textContaining('convenience'), findsNothing, reason: 'there is no convenience fee');
+        final fleet = find.byKey(const ValueKey('parcel-fleet'));
+        String fleetPicture() => (tester
+                .widget<Image>(find.descendant(of: find.byKey(const ValueKey('parcel-fleet'), skipOffstage: false),
+                    matching: find.byKey(const ValueKey('fleet-picture'), skipOffstage: false)))
+                .image as AssetImage)
+            .assetName;
+        expect(fleetPicture(), 'assets/images/vehicles/fleet_bike.webp', reason: 'three bikes, as Ola shows its fleet');
+        expect(find.descendant(of: fleet, matching: find.text('Bike')), findsNothing, reason: 'the picture, then the models');
+        expect(find.descendant(of: fleet, matching: find.text('Activa, Splendor or similar')), findsOneWidget);
+
+        // Another size: the bill waits for its price, then follows it.
+        server.hold = Completer<void>();
+        await showInSheet(tester, _size$('medium'), up: true);
+        await tester.tap(_size$('medium'));
+        await _wait(tester, 400);
+        expect(find.byKey(const ValueKey('parcel-bill'), skipOffstage: false), findsNothing, reason: 'no bill for a size not priced yet');
+        server.hold!.complete();
+        server.hold = null;
+        await _wait(tester, 600);
+        expect(textOf(tester, 'parcel-bill-total'), '₹110');
+        expect(textOf(tester, 'parcel-bill-delivery'), '₹85');
+        expect(server.directions, hasLength(1), reason: 'a new size is a new price, not a new route');
+
+        // Another vehicle: its own bill and fleet.
+        await _tapVisible(tester, find.text('Tempo'));
+        expect(textOf(tester, 'parcel-bill-total'), '₹300');
+        expect(textOf(tester, 'parcel-bill-delivery'), '₹300');
+        expect(find.byKey(const ValueKey('parcel-bill-toll'), skipOffstage: false), findsNothing);
+        expect(find.byKey(const ValueKey('parcel-bill-parking'), skipOffstage: false), findsNothing);
+        expect(fleetPicture(), 'assets/images/vehicles/fleet_truck.webp', reason: 'a tempo: the trucks');
+        expect(find.textContaining('or similar', skipOffstage: false), findsNothing, reason: 'Tempo has no models');
+        expect(_fare(tester), '₹300');
+      }, () => server.client);
+      await _teardown(tester);
+    });
+
+    testWidgets('"Change": the fields with both places; "See route on map" goes back as it was; a new drop, a new route and price', (tester) async {
+      _size(tester, const Size(412, 900));
+      final server = _Server()..polyline = poly;
+      await http.runWithClient(() async {
+        await openWithDrop(tester, server);
+        final asked = server.estimates.length;
+        await tester.tap(find.byKey(const ValueKey('parcel-route-change')));
+        await _wait(tester, 300);
+        final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+        expect(fields.map((f) => f.controller!.text), [_rajkot, _ahmedabad]);
+        expect(find.byKey(const ValueKey('parcel-route-map')), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('parcel-route-done')));
+        await _wait(tester, 300);
+        expect(find.byKey(const ValueKey('parcel-route-map')), findsOneWidget);
+        expect(server.estimates, hasLength(asked), reason: 'nothing changed: no new price');
+        expect(server.directions, hasLength(1), reason: 'nor a new route');
+        expect(_cta(tester, 'Book Bike').onPressed, isNotNull);
+
+        await tester.tap(find.byKey(const ValueKey('parcel-route-change')));
+        await _wait(tester, 300);
+        await tester.enterText(find.byType(TextField).at(1), 'Surat');
+        await _wait(tester, 800);
+        await tester.tap(find.widgetWithText(ListTile, 'Surat'));
+        await _wait(tester, 1000);
+        expect(find.byKey(const ValueKey('parcel-route-map')), findsOneWidget, reason: 'a place chosen: the route view');
+        expect(server.estimates.last['dropLat'], 21.1702);
+        expect(server.directions, hasLength(2));
+        expect(server.directions.last.queryParameters['destLat'], '21.1702');
+        expect(find.descendant(of: find.byKey(const ValueKey('parcel-route')), matching: find.text(_surat)), findsOneWidget);
+        final map = tester.widget<GoogleMap>(find.byKey(const ValueKey('parcel-route-map')));
+        expect(map.markers.map((m) => m.position), contains(const LatLng(21.1702, 72.8311)));
+      }, () => server.client);
+      await _teardown(tester);
+    });
+
+    testWidgets('a new drop: the old bill is not shown while its price loads', (tester) async {
+      // Tall enough for the whole sheet to be built at rest.
+      _size(tester, const Size(412, 2400));
+      final server = _Server()..bikeExtras = extras;
+      await http.runWithClient(() async {
+        await openWithDrop(tester, server);
+        expect(find.byKey(const ValueKey('parcel-bill')), findsOneWidget, reason: 'the bill is on show');
+        await tester.tap(find.byKey(const ValueKey('parcel-route-change')));
+        await _wait(tester, 300);
+        await tester.enterText(find.byType(TextField).at(1), 'Surat');
+        await _wait(tester, 800);
+        server.hold = Completer<void>();
+        await tester.tap(find.widgetWithText(ListTile, 'Surat'));
+        await _wait(tester, 600);
+        expect(find.byKey(const ValueKey('parcel-route-map')), findsOneWidget);
+        expect(find.byKey(const ValueKey('parcel-bill'), skipOffstage: false), findsNothing,
+            reason: "Ahmedabad's bill must not stand for Surat");
+        server.hold!.complete();
+        server.hold = null;
+        await _wait(tester, 600);
+        expect(find.byKey(const ValueKey('parcel-bill')), findsOneWidget);
+      }, () => server.client);
+      await _teardown(tester);
+    });
+
+    testWidgets('back on the route view (the map arrow or the phone) returns to the fields; back again leaves', (tester) async {
+      _size(tester, const Size(412, 900));
+      final server = _Server();
+      await http.runWithClient(() async {
+        await tester.pumpWidget(_app(Builder(builder: (ctx) => Scaffold(body: Center(child: TextButton(
+          onPressed: () => Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => const ParcelBookingScreen())),
+          child: const Text('open'),
+        ))))));
+        await tester.tap(find.text('open'));
+        await _wait(tester, 1200);
+        await _setDrop(tester);
+        expect(find.byKey(const ValueKey('parcel-route-map')), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Back'));
+        await _wait(tester, 300);
+        expect(find.byType(TextField), findsNWidgets(2), reason: 'the map arrow: the fields');
+
+        await tester.tap(find.byKey(const ValueKey('parcel-route-done')));
+        await _wait(tester, 300);
+        await tester.binding.handlePopRoute();
+        await _wait(tester, 600);
+        expect(find.byType(ParcelBookingScreen), findsOneWidget, reason: 'the phone back stays on the screen');
+        expect(find.byType(TextField), findsNWidgets(2), reason: 'the phone back: the fields');
+
+        await tester.binding.handlePopRoute();
+        await _wait(tester, 600);
+        expect(find.byType(ParcelBookingScreen), findsNothing, reason: 'back on the fields leaves');
+        expect(find.text('open'), findsOneWidget);
+      }, () => server.client);
+      await _teardown(tester);
+    });
+
+    testWidgets('the big button is near-black on the light theme, the brand orange on the dark', (tester) async {
+      for (final dark in [false, true]) {
+        _size(tester, const Size(412, 900));
+        final server = _Server();
+        await http.runWithClient(() async {
+          await tester.pumpWidget(_app(const ParcelBookingScreen(), dark: dark));
+          await _wait(tester, 1200);
+          await _setDrop(tester);
+        }, () => server.client);
+        final bg = _cta(tester, 'Book Bike').style!.backgroundColor!.resolve(<WidgetState>{});
+        expect(bg, dark ? RideUi.cta : kParcelCtaColor, reason: dark ? 'dark' : 'light');
+        await _teardown(tester);
+      }
+    });
+
+    for (final dark in [false, true]) {
+      testWidgets('320 px, Hindi, ${dark ? 'dark' : 'light'}: the whole sheet fits${dark ? ', nothing white or dark-on-dark' : ''}', (tester) async {
+        L10n.debugSet('hi');
+        _size(tester, const Size(320, 568));
+        final server = _Server()
+          ..polyline = poly
+          ..bikeExtras = {
+            ...extras,
+            'parkingLines': [{'name': 'Rajkot Junction Railway Station Main Gate Parking', 'side': 'pickup', 'fee': 20}],
+            'models': ['Honda Activa 6G', 'Hero Splendor Plus', 'TVS Jupiter Classic', 'Bajaj Pulsar 150'],
+            'tagline': 'Two-wheelers for small parcels and documents across the city',
+          };
+        final seen = <String>[];
+        final o = await _overflows(() => http.runWithClient(() async {
+          await tester.pumpWidget(_app(const ParcelBookingScreen(), dark: dark));
+          await _wait(tester, 1200);
+          await _setDrop(tester);
+          final page = find.byType(ParcelBookingScreen);
+          for (var i = 0; i < 8; i++) {
+            seen.addAll(_texts(tester));
+            if (dark) {
+              // The route's pickup dot and drop square are ink-coloured on
+              // purpose (white on the dark tile), as on every route block.
+              final markers = [..._whiteSurfaces(find.byType(RouteDot)), ..._whiteSurfaces(find.byType(RouteSquare))];
+              final white = [..._whiteSurfaces(page)];
+              for (final m in markers) {
+                white.remove(m);
+              }
+              expect(white, isEmpty, reason: 'white surfaces on the dark theme');
+              expect(_darkTexts(page), isEmpty, reason: 'dark text on the dark theme');
+            }
+            await tester.drag(find.byKey(const ValueKey('parcel-sheet')), const Offset(0, -250), warnIfMissed: false);
+            await _wait(tester, 200);
+          }
+        }, () => server.client));
+        expect(o, isEmpty, reason: 'overflowed at 320 px');
+        final all = seen.join(' | ');
+        for (final t in [
+          hiRide['Parcel']!, hiRide['Doorstep\nDelivery']!, hiRide['Live\ntracking']!, hiRide['OTP\nhandover']!,
+          hiRide['Total bill']!, hiRide['Delivery charge']!, hiRide['Toll charges']!, hiRide['Our fleet']!,
+          'पार्किंग शुल्क (Rajkot Junction Railway Station Main Gate Parking)',
+          '12 किमी · 31 मिनट',
+        ]) {
+          expect(all.contains(t), isTrue, reason: '"$t" missing in: $all');
+        }
+        await _teardown(tester);
+      });
+    }
+  });
+
+  group('ParcelBillCard', () {
+    Future<void> pump(WidgetTester tester, Map<String, dynamic> v, {int off = 0, String code = ''}) async {
+      await tester.pumpWidget(MaterialApp(theme: AppTheme.lightTheme,
+          home: Scaffold(body: ParcelBillCard(vehicle: v, couponDiscount: off, couponCode: code))));
+    }
+
+    String text(WidgetTester tester, String key) => tester.widget<Text>(find.byKey(ValueKey(key))).data!;
+
+    testWidgets('a coupon: its line and the total the rider pays', (tester) async {
+      await pump(tester, {'fare': 95, 'toll': 5, 'parking': 20,
+        'parkingLines': [{'name': 'Rajkot Junction', 'fee': 20}, {'name': 'Free Gate', 'fee': 0}]}, off: 10, code: 'GORA10');
+      expect(text(tester, 'parcel-bill-total'), '₹85');
+      expect(text(tester, 'parcel-bill-delivery'), '₹70');
+      expect(text(tester, 'parcel-bill-coupon'), '−₹10');
+      expect(find.text('Coupon (GORA10)'), findsOneWidget);
+      expect(find.text('Parking charges (Rajkot Junction)'), findsOneWidget, reason: 'a free area is not named');
+    });
+
+    testWidgets('a coupon bigger than the fare comes off only down to ₹0', (tester) async {
+      await pump(tester, {'fare': 60}, off: 100);
+      expect(text(tester, 'parcel-bill-total'), '₹0');
+      expect(text(tester, 'parcel-bill-coupon'), '−₹60');
+      expect(find.text('Coupon'), findsOneWidget, reason: 'no code: the plain label');
+    });
+
+    testWidgets('no toll, no parking: one delivery line, the whole fare', (tester) async {
+      await pump(tester, {'fare': 84});
+      expect(text(tester, 'parcel-bill-total'), '₹84');
+      expect(text(tester, 'parcel-bill-delivery'), '₹84');
+      for (final k in ['parcel-bill-toll', 'parcel-bill-parking', 'parcel-bill-coupon']) {
+        expect(find.byKey(ValueKey(k)), findsNothing, reason: k);
+      }
+    });
+
+    testWidgets('parking with no area named: the plain label', (tester) async {
+      await pump(tester, {'fare': 120, 'parking': 30});
+      expect(find.text('Parking charges'), findsOneWidget);
+      expect(text(tester, 'parcel-bill-delivery'), '₹90');
+    });
+  });
+
   group('live parcel', () {
     testWidgets('the rider is shown the drop OTP to share; no receiver is assumed', (tester) async {
       await live.pumpRide(tester, live.parcel(status: 'ongoing', uiPhase: 'ongoing', deliveryPhase: 'in_transit'), live.kSmall);

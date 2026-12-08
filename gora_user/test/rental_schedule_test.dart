@@ -143,9 +143,19 @@ void main() {
       expect(find.byKey(const ValueKey('rental-date')), findsNothing);
       expect(find.byKey(const ValueKey('rental-time')), findsNothing);
       await pickCab(tester);
+      // No admin picture for the type: Gora's own cab, in the row and the summary.
+      List<String> cabs() => tester
+          .widgetList<Image>(find.byType(Image))
+          .map((i) => i.image)
+          .whereType<AssetImage>()
+          .map((a) => a.assetName)
+          .where((n) => n == 'assets/images/vehicles/cab.webp')
+          .toList();
+      expect(cabs(), hasLength(1));
       await tester.tap(find.text('Book Package · ₹848'));
       await wait(tester, 600);
       expect(find.text('Starting now'), findsOneWidget);
+      expect(cabs(), hasLength(2), reason: 'the booking summary shows it too');
       await tester.ensureVisible(find.text('Confirm Booking'));
       await tester.tap(find.text('Confirm Booking'));
       await wait(tester, 1000);

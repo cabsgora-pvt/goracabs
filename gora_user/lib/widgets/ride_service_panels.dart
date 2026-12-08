@@ -3,6 +3,7 @@ import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../utils/place_names.dart';
+import '../utils/receipt.dart';
 import '../utils/ride_payable.dart';
 import 'ride_ui/ride_tokens.dart';
 
@@ -448,12 +449,18 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
   // the driver in hand, so they are listed for the record, not charged here.
   final tollRows = <Widget>[];
   num tolls = 0;
+  // The admin's toll per km and airport / station parking: inside what the
+  // rider pays (and what was prepaid), kept apart from the fare.
+  final receipt = TripReceipt.from(ride);
+  final num inFare = receipt.autoToll + receipt.parking;
 
   if (isOutstation) {
     final mode = '${ride['paymentMode'] ?? 'cash'}';
     final prepaid = mode != 'cash' && mode != 'cod';
     rows = [
       _billRow(prepaid ? 'Fare (paid at booking)'.tr : 'Fare'.tr, _money(base)),
+      if (receipt.autoToll > 0) _billRow('Toll charges'.tr, _money(receipt.autoToll)),
+      if (receipt.parking > 0) _billRow(receipt.parkingLabel(), _money(receipt.parking)),
     ];
     final list = tollsOf(ride);
     final rideId = '${ride['_id'] ?? ride['id'] ?? ''}';
@@ -514,7 +521,7 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
   // what was paid, plus the tolls handed to the driver.
   final num prepaid = _n(ride['prepaidAmount']) > 0
       ? _n(ride['prepaidAmount'])
-      : (base - couponDiscount).clamp(0, base);
+      : (base - couponDiscount).clamp(0, base) + inFare;
   final total = (paidAtBooking ? prepaid : rideAmountDue(ride)) + tolls;
   final showCoupon = !isRental && couponDiscount > 0;
 
