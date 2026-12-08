@@ -16,6 +16,7 @@ import { auditAdmin } from '@/lib/admin-audit'
 import { cancelRide } from '@/lib/refunds'
 import { refundSummaryFor, adminRefundRide } from '@/lib/ride-admin-refund'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
+import { chatView } from '@/lib/ride-chat'
 
 // Admin ride detail (the /rides/{id} page).
 //
@@ -52,6 +53,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       refundSummaryFor(ride),
       AdminAudit.find({ target: { $in: [id, `ride:${id}`] } }).sort({ at: -1 }).limit(50).select('email action summary details at path').lean(),
     ])
+    // A live location in the chat says whether it is live now.
+    ride.messages = chatView(ride.messages, ride.status)
     return NextResponse.json({ ride, rider, driver, zone, walletTx, driverTx, refund, audit })
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })

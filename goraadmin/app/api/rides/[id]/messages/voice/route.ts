@@ -10,7 +10,7 @@ import { PRIVATE_DIR, PRIVATE_PREFIX } from '@/lib/private-files'
 import Upload from '@/models/Upload'
 import {
   CHAT_RATE, VOICE_MAX_BYTES, VOICE_MAX_MS, VOICE_MIN_MS, VOICE_RATE, VOICE_SLACK_MS, VOICE_TEXT,
-  appendChatMessage, chatWriteRefusal, isM4a, loadChatRide, m4aDurationMs, notifyChat, senderOf,
+  appendChatMessage, chatView, chatWriteRefusal, isM4a, loadChatRide, m4aDurationMs, notifyChat, senderOf,
 } from '@/lib/ride-chat'
 
 export async function OPTIONS() {
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const ride = await appendChatMessage(params.id, msg)
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
     notifyChat(ride, params.id, sender, VOICE_TEXT)
-    return withCors({ success: true, messages: ride.messages || [] })
+    return withCors({ success: true, messages: chatView(ride.messages, ride.status) })
   } catch (error: any) {
     return withCors({ error: error.message || 'Server error' }, 500)
   }

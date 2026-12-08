@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
-import { CHAT_RATE, appendChatMessage, chatWriteRefusal, loadChatRide, notifyChat, senderOf } from '@/lib/ride-chat'
+import { CHAT_RATE, appendChatMessage, chatView, chatWriteRefusal, loadChatRide, notifyChat, senderOf } from '@/lib/ride-chat'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -14,7 +14,9 @@ export async function OPTIONS() {
 // ignored — so neither side can write as the other.
 // GET  → { messages: [{ sender, text, createdAt, kind?, audio?, durationMs? }] }
 //        (a voice message — POST ./voice — has kind 'voice', its private
-//        audio URL and a text line for apps that cannot play it)
+//        audio URL and a text line for apps that cannot play it; a live
+//        location — ./location — has kind 'location', lat/lng/locAt/liveUntil
+//        and `live`, worked out here)
 // POST { text } → appends a message as 'user' (rider token) or 'driver'.
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
@@ -22,7 +24,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     await connectDB()
     const r = await loadChatRide(req, params.id)
     if (r.res) return r.res
-    return withCors({ messages: r.ride.messages || [] })
+    return withCors({ messages: chatView(r.ride.messages, r.ride.status) })
   } catch (error: any) {
     return withCors({ error: error.message || 'Server error' }, 500)
   }
@@ -45,7 +47,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const ride = await appendChatMessage(params.id, msg)
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
     notifyChat(ride, params.id, sender, msg.text)
-    return withCors({ success: true, messages: ride.messages || [] })
+    return withCors({ success: true, messages: chatView(ride.messages, ride.status) })
   } catch (error: any) {
     return withCors({ error: error.message || 'Server error' }, 500)
   }

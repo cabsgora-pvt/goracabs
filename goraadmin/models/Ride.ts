@@ -463,9 +463,17 @@ const RideSchema = new Schema({
     // A voice message also has a text ('🎤 Voice message'), so an app that
     // predates voice shows that line instead of an empty bubble.
     text: String,
-    kind: { type: String, enum: ['text', 'voice'] },   // missing = text
+    kind: { type: String, enum: ['text', 'voice', 'location'] },   // missing = text
     audio: String,       // voice: private file URL /api/files/<name>.m4a
     durationMs: Number,  // voice: length read from the file
+    // location: the rider's live location for the pickup (lib/ride-chat.ts).
+    // Its text is a Google Maps link, for apps that predate it.
+    lat: Number,
+    lng: Number,
+    accuracy: Number,    // metres, as the phone reported it
+    locAt: Date,         // when the phone last sent it (the bubble's "Updated")
+    liveUntil: Date,     // it stops updating then at the latest
+    ended: Boolean,      // stopped by the rider, or replaced by a new share
     createdAt: { type: Date, default: Date.now },
   }],
 }, { timestamps: true })

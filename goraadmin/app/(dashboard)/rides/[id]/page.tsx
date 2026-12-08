@@ -313,6 +313,17 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                             <audio controls preload="none" src={m.audio} className="h-9 max-w-full" />
                             {m.durationMs ? <p className="text-[11px] opacity-70 mt-0.5">Voice message · {Math.max(1, Math.round(m.durationMs / 1000))} s</p> : null}
                           </div>
+                        ) : m.kind === 'location' && m.lat != null && m.lng != null ? (
+                          // The rider's live location for the pickup.
+                          <div className="mt-1">
+                            <a href={`https://maps.google.com/?q=${m.lat},${m.lng}`} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
+                              📍 Live location ({Number(m.lat).toFixed(5)}, {Number(m.lng).toFixed(5)})
+                            </a>
+                            <p className="text-[11px] opacity-70 mt-0.5">
+                              {m.live ? 'Live' : 'Ended'} · updated {fmtIST(m.locAt || m.createdAt)}
+                              {m.accuracy != null ? ` · ±${m.accuracy} m` : ''}
+                            </p>
+                          </div>
                         ) : (
                           <p className="whitespace-pre-wrap break-words">{m.text}</p>
                         )}

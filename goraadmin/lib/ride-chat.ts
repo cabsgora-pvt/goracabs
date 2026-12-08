@@ -25,6 +25,50 @@ export const VOICE_MAX_BYTES = 1_500_000
 /** What a voice message says to an app that cannot play it, and in the push. */
 export const VOICE_TEXT = '🎤 Voice message'
 
+/**
+ * Live location: the rider shows the driver where they are, for the pickup
+ * only (it stops when the ride starts), for at most LIVE_LOCATION_MS. The
+ * rider's app sends a fresh fix every ~10 s while it is open; the bubble says
+ * when the last one came.
+ */
+export const LOCATION_STATUSES = ['accepted', 'arrived']
+export const LIVE_LOCATION_MS = 30 * 60_000
+/** Location updates per minute per rider (the app sends one every ~10 s). */
+export const LOCATION_RATE = { LIMIT: 30, WINDOW_MS: 60_000 }
+/** What the push says. */
+export const LOCATION_PUSH = '📍 Live location'
+
+/** A location message's text: what an app that predates it shows (a map link). */
+export function locationText(lat: number, lng: number): string {
+  return `📍 Live location: https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`
+}
+
+/** { lat, lng, accuracy? } from a request body, or null when it is not a real place. */
+export function readPoint(body: any): { lat: number; lng: number; accuracy?: number } | null {
+  const lat = Number(body?.lat), lng = Number(body?.lng)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null
+  if (lat === 0 && lng === 0) return null // no fix
+  const acc = Number(body?.accuracy)
+  const accuracy = Number.isFinite(acc) && acc >= 0 ? Math.min(Math.round(acc), 100_000) : undefined
+  return { lat, lng, ...(accuracy !== undefined ? { accuracy } : {}) }
+}
+
+/**
+ * The messages as the apps get them: a location share says whether it is
+ * live now (not stopped, not past its time, and the ride still at pickup).
+ */
+export function chatView(messages: any[] | undefined, status: string, now = Date.now()): any[] {
+  return (messages || []).map((m: any) =>
+    m?.kind === 'location'
+      ? {
+          ...m,
+          live: !m.ended && LOCATION_STATUSES.includes(status) &&
+            m.liveUntil != null && new Date(m.liveUntil).getTime() > now,
+        }
+      : m)
+}
+
 export type ChatSender = 'user' | 'driver'
 
 export async function loadChatRide(req: NextRequest, id: string):
@@ -54,7 +98,7 @@ export async function appendChatMessage(rideId: string, msg: Record<string, any>
     rideId,
     { $push: { messages: { $each: [msg], $slice: -500 } } },
     { new: true }
-  ).select('messages riderId driverId riderName driverName').lean() as any
+  ).select('messages riderId driverId riderName driverName status').lean() as any
 }
 
 /**
