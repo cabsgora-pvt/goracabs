@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
+import '../services/api_service.dart';
+import '../utils/duration_format.dart';
 import 'ride_ui/ride_ui.dart';
 
 /// The one "why are you cancelling?" sheet, shared by the booking screen and the
@@ -15,17 +17,20 @@ import 'ride_ui/ride_ui.dart';
 ///
 /// [cancelFee] above zero shows what the server will actually take, and from
 /// where ([chargedFrom], see [cancelFeeNotice]), before the rider commits.
+/// [freeNotice] (see [cancelFreeNotice]) says when cancelling costs nothing.
 Future<String?> showCancelReasonsSheet(
   BuildContext context, {
   required List<String> reasons,
   num cancelFee = 0,
   String? chargedFrom,
+  String? freeNotice,
 }) =>
     showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheet) => CancelReasonsSheet(reasons: reasons, cancelFee: cancelFee, chargedFrom: chargedFrom),
+      builder: (sheet) => CancelReasonsSheet(
+          reasons: reasons, cancelFee: cancelFee, chargedFrom: chargedFrom, freeNotice: freeNotice),
     );
 
 /// The fee line of the cancel sheet, or null for none.
@@ -46,11 +51,46 @@ String? cancelFeeNotice(num fee, String? chargedFrom) {
   };
 }
 
+/// The "free" line of the cancel sheet, from the same GET
+/// /rides/{id}/cancel-fee answer, or null for none:
+///  * no fee now, free until [`freeUntil`] (still ahead):
+///    "Free cancellation until 4:05 PM";
+///  * no fee although one is set (`waived`: true, or why — 'driver_late',
+///    'free_window'): says no fee will be charged. A free window already
+///    over by the time the sheet opens promises nothing;
+///  * a fee that applies now, but not once the driver is late (`lateAt`,
+///    still ahead): "Free to cancel if your driver has not arrived by 4:12 PM."
+/// Times are judged by the server's clock ([now] in tests).
+String? cancelFreeNotice(Map<String, dynamic> feeRes, {DateTime? now}) {
+  if (feeRes['error'] != null) return null;
+  final n = now ?? ApiService.serverNow();
+  DateTime? ahead(String key) {
+    final t = DateTime.tryParse('${feeRes[key] ?? ''}');
+    return t != null && t.isAfter(n) ? t : null;
+  }
+  final feeNow = feeRes['appliesNow'] == true;
+  final until = ahead('freeUntil');
+  if (!feeNow && until != null) return 'Free cancellation until {time}'.trf({'time': clockTime(until)});
+  final waived = feeRes['waived'];
+  if (!feeNow && (waived == true || (waived is String && waived.isNotEmpty))) {
+    if (waived == 'driver_late') return 'Your driver is late, so no cancellation fee will be charged.'.tr;
+    // The free window, already over: nothing promised.
+    if (waived == 'free_window' && feeRes['freeUntil'] != null) return null;
+    return 'No cancellation fee will be charged.'.tr;
+  }
+  final lateAt = ahead('lateAt');
+  if (feeNow && lateAt != null) {
+    return 'Free to cancel if your driver has not arrived by {time}.'.trf({'time': clockTime(lateAt)});
+  }
+  return null;
+}
+
 class CancelReasonsSheet extends StatefulWidget {
   final List<String> reasons;
   final num cancelFee;
   final String? chargedFrom;
-  const CancelReasonsSheet({super.key, required this.reasons, this.cancelFee = 0, this.chargedFrom});
+  final String? freeNotice;
+  const CancelReasonsSheet({super.key, required this.reasons, this.cancelFee = 0, this.chargedFrom, this.freeNotice});
 
   @override
   State<CancelReasonsSheet> createState() => _CancelReasonsSheetState();
@@ -94,6 +134,26 @@ class _CancelReasonsSheetState extends State<CancelReasonsSheet> {
                       Expanded(child: Text(
                         feeNotice,
                         style: const TextStyle(fontSize: 12.5, color: Colors.orange, fontWeight: FontWeight.w600),
+                      )),
+                    ]),
+                  ),
+                ],
+                if (widget.freeNotice != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    key: const ValueKey('cancel-free-notice'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.green.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.green.withValues(alpha: 0.3)),
+                    ),
+                    child: Row(children: [
+                      Icon(Icons.check_circle_outline, size: 18, color: Colors.green.shade700),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(
+                        widget.freeNotice!,
+                        style: TextStyle(fontSize: 12.5, color: Colors.green.shade700, fontWeight: FontWeight.w600),
                       )),
                     ]),
                   ),

@@ -669,7 +669,8 @@ void main() {
       await tester.runAsync(() => VehicleMarkers.descriptorFor('Bike'));
       await act(() async {
         await tester.pumpWidget(_app(const TaxiBookingScreen(
-            fromLocation: 'Navrangpura', toLocation: 'Bodakdev', hideLocationInputs: true)));
+            fromLocation: 'Navrangpura', toLocation: 'Bodakdev', hideLocationInputs: true,
+            initialPickupLat: 23.0225, initialPickupLng: 72.5714)));
         await wait(tester, 1200);
       });
       // With the estimate's reason (surge.reason) on the chip.

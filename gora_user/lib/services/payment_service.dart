@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
+import '../l10n/l10n.dart';
 import 'api_service.dart';
 
 /// Razorpay success proofs not yet confirmed by Gora.
@@ -62,6 +63,10 @@ class PendingPaymentProofs {
     final kept = list.where((p) => p['paymentId'] != paymentId).toList();
     if (kept.length != list.length) await _save(kept);
   }
+
+  /// Forgets every proof (log out: they belong to this rider's session; the
+  /// Razorpay webhook settles any the app could not).
+  static Future<void> clear() => _save(const []);
 }
 
 class PaymentResult {
@@ -212,14 +217,14 @@ class PaymentService {
     });
     rzp.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
       rzp.clear();
-      if (!completer.isCompleted) completer.complete(CheckoutOutcome.failed(r.message ?? 'Payment cancelled'));
+      if (!completer.isCompleted) completer.complete(CheckoutOutcome.failed(r.message ?? 'Payment cancelled'.tr));
     });
     rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {});
     try {
       rzp.open(options);
     } catch (e) {
       rzp.clear();
-      if (!completer.isCompleted) completer.complete(CheckoutOutcome.failed('Could not open payment: $e'));
+      if (!completer.isCompleted) completer.complete(CheckoutOutcome.failed('Could not open payment: {error}'.trf({'error': '$e'})));
     }
     return completer.future;
   }
@@ -296,7 +301,7 @@ class PaymentService {
   }) async {
     final order = await ApiService.createRazorpayOrder(amount: amount, purpose: purpose, rideId: rideId);
     if (order['orderId'] == null) {
-      return (orderError: order['error']?.toString() ?? 'Could not start payment', checkout: null, verify: null);
+      return (orderError: order['error']?.toString() ?? 'Could not start payment'.tr, checkout: null, verify: null);
     }
     final out = await openCheckout(checkoutOptions(order,
         contact: contact, email: email, description: description, method: method));
@@ -328,12 +333,12 @@ class PaymentService {
         method: method);
     if (r.orderError != null) return PaymentResult(false, error: r.orderError);
     final out = r.checkout!;
-    if (!out.success) return PaymentResult(false, error: out.error ?? 'Payment cancelled');
+    if (!out.success) return PaymentResult(false, error: out.error ?? 'Payment cancelled'.tr);
     final v = r.verify!;
     if (v['success'] == true) {
       return PaymentResult(true, balance: v['balance'] as num?, paymentId: out.paymentId, orderId: out.orderId, signature: out.signature);
     }
-    return PaymentResult(false, error: verifyIsFinal(v) ? (v['error']?.toString() ?? 'Verification failed') : confirmingLater);
+    return PaymentResult(false, error: verifyIsFinal(v) ? (v['error']?.toString() ?? 'Verification failed'.tr) : confirmingLater.tr);
   }
 
   /// Pays an online ride. The order names the ride and the server charges its
@@ -351,7 +356,7 @@ class PaymentService {
       if (r.orderError != null) return RidePaymentResult(success: false, error: r.orderError);
       final out = r.checkout!;
       if (!out.success) {
-        return RidePaymentResult(success: false, cancelled: true, error: out.error ?? 'Payment cancelled');
+        return RidePaymentResult(success: false, cancelled: true, error: out.error ?? 'Payment cancelled'.tr);
       }
       final v = r.verify!;
       num n(dynamic x) => x is num ? x : 0;
@@ -365,10 +370,10 @@ class PaymentService {
         refundedToWallet: n(v['refundedToWallet']),
         error: v['success'] == true
             ? null
-            : (verifyIsFinal(v) ? (v['error']?.toString() ?? 'Payment could not be confirmed') : confirmingLater),
+            : (verifyIsFinal(v) ? (v['error']?.toString() ?? 'Payment could not be confirmed'.tr) : confirmingLater.tr),
       );
     } catch (_) {
-      return const RidePaymentResult(success: false, error: 'Could not reach Gora. Check your connection.');
+      return RidePaymentResult(success: false, error: 'Could not reach Gora. Check your connection.'.tr);
     }
   }
 
@@ -381,16 +386,18 @@ class PaymentService {
     try {
       r = await ApiService.walletPayRide(rideId);
     } catch (_) {
-      return 'Could not reach Gora. Check your connection.';
+      return 'Could not reach Gora. Check your connection.'.tr;
     }
     if (r['success'] == true) return null;
-    if (r['code'] == 'notPayableYet') return 'Pay after the trip ends.';
+    if (r['code'] == 'notPayableYet') return 'Pay after the trip ends.'.tr;
     if (r['httpStatus'] == 402) {
       final rupee = String.fromCharCode(0x20B9);
-      final bal = r['balance'] is num ? ' (balance $rupee${(r['balance'] as num).round()})' : '';
-      return 'Not enough money in your Gora wallet$bal. Add money and try again.';
+      return r['balance'] is num
+          ? 'Not enough money in your Gora wallet (balance {amount}). Add money and try again.'.trf(
+              {'amount': '$rupee${(r['balance'] as num).round()}'})
+          : 'Not enough money in your Gora wallet. Add money and try again.'.tr;
     }
-    return r['error']?.toString() ?? 'Wallet payment failed';
+    return r['error']?.toString() ?? 'Wallet payment failed'.tr;
   }
 
   /// Prepays an outstation trip, before it is booked, by [method]:
@@ -399,6 +406,32 @@ class PaymentService {
   ///   online → Razorpay, purpose 'outstation_prepay'; [PaymentResult.bookingProof]
   ///            goes with the booking as `prepaid`.
   /// Shows a snackbar on failure.
+  /// After a wallet prepayment that got no answer: did the debit happen?
+  /// True when the wallet shows a debit of [amount] for a trip that no ride
+  /// has claimed yet (source 'ride', no ref), made since [since] (less two
+  /// minutes of clock slack); false when the wallet shows none; null when the
+  /// wallet could not be read either.
+  static Future<bool?> walletPrepayLanded(num amount, {required DateTime since}) async {
+    try {
+      final w = await ApiService.getWallet();
+      final list = w['transactions'];
+      if (w['error'] != null || list is! List) return null;
+      final from = since.subtract(const Duration(minutes: 2));
+      for (final t in list) {
+        if (t is! Map) continue;
+        if (t['type'] != 'debit' || t['source'] != 'ride') continue;
+        if ((t['ref'] ?? '').toString().isNotEmpty) continue;
+        final a = t['amount'];
+        if (a is! num || (a - amount).abs() > 0.01) continue;
+        final at = DateTime.tryParse('${t['createdAt'] ?? ''}');
+        if (at != null && !at.isBefore(from)) return true;
+      }
+      return false;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<PaymentResult> prepayOutstation(
     BuildContext context, {
     required String method,
@@ -410,9 +443,24 @@ class PaymentService {
     final messenger = ScaffoldMessenger.maybeOf(context);
 
     if (method == 'wallet') {
-      final r = await ApiService.walletPrepay(amount: amount, note: 'Outstation trip');
+      final startedAt = ApiService.serverNow();
+      Map<String, dynamic> r;
+      try {
+        r = await ApiService.walletPrepay(amount: amount, note: 'Outstation trip');
+      } catch (_) {
+        // No answer. The debit may have gone through all the same, and paying
+        // again would take the money twice: the wallet is read first. A debit
+        // found there is this payment — the booking links it to the trip.
+        final landed = await walletPrepayLanded(amount, since: startedAt);
+        if (landed == true) return const PaymentResult(true);
+        final err = landed == false
+            ? 'Could not reach Gora. No money was taken from your wallet. Please try again.'.tr
+            : 'Could not confirm the wallet payment. Check your wallet before you try again: money not used for a trip comes back to it by itself after about 15 minutes.'.tr;
+        messenger?.showSnackBar(SnackBar(content: Text(err)));
+        return PaymentResult(false, error: err);
+      }
       if (r['success'] == true) return PaymentResult(true, balance: r['balance'] as num?);
-      final err = r['error']?.toString() ?? 'Wallet payment failed';
+      final err = r['error']?.toString().tr ?? 'Wallet payment failed'.tr;
       messenger?.showSnackBar(SnackBar(content: Text(err)));
       return PaymentResult(false, error: err);
     }
@@ -424,15 +472,15 @@ class PaymentService {
     if (err == null) {
       final out = r.checkout!;
       if (!out.success) {
-        err = out.error ?? 'Payment cancelled';
+        err = out.error ?? 'Payment cancelled'.tr;
       } else if (r.verify!['success'] == true) {
         ok = PaymentResult(true, paymentId: out.paymentId, orderId: out.orderId, signature: out.signature);
       } else {
-        err = verifyIsFinal(r.verify!) ? (r.verify!['error']?.toString() ?? 'Verification failed') : confirmingLater;
+        err = verifyIsFinal(r.verify!) ? (r.verify!['error']?.toString() ?? 'Verification failed'.tr) : confirmingLater.tr;
       }
     }
     if (ok != null) return ok;
-    messenger?.showSnackBar(SnackBar(content: Text(err ?? 'Payment failed')));
+    messenger?.showSnackBar(SnackBar(content: Text(err ?? 'Payment failed'.tr)));
     return PaymentResult(false, error: err);
   }
 }

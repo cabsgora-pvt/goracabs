@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../services/api_service.dart';
 import '../utils/driver_rating.dart';
+import '../utils/rating_prompt.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'home_screen.dart';
 
@@ -48,6 +49,15 @@ class _RatingScreenState extends State<RatingScreen> {
       });
 
   @override
+  void initState() {
+    super.initState();
+    // Home asks once about a trip that ended while the app was closed; a
+    // rating screen seen here (from the ride screen or from home) settles it.
+    final id = widget.rideId;
+    if (id != null) RatingPrompts.mark(id);
+  }
+
+  @override
   void dispose() {
     _feedbackController.dispose();
     super.dispose();
@@ -55,25 +65,66 @@ class _RatingScreenState extends State<RatingScreen> {
 
   static const _labels = ['', 'Terrible', 'Bad', 'Okay', 'Good', 'Excellent'];
 
+  // The rating is on its way: Submit is off, so a second tap cannot send it
+  // twice.
+  bool _submitting = false;
+  // The last try did not reach Gora or was refused: "Skip for now" shows.
+  bool _failed = false;
+
   Future<void> _submit() async {
+    if (_submitting || selectedRating == 0) return;
     String? notice;
     if (widget.rideId != null) {
+      setState(() => _submitting = true);
+      Map<String, dynamic> res;
       try {
-        final res = await ApiService.rateRide(
+        res = await ApiService.rateRide(
           widget.rideId!,
           selectedRating,
           _feedbackController.text.trim(),
           tags: driverRatingTagsToSend(selectedRating, _tags),
         );
-        // A ride can be rated once, and only once it is complete. Neither is
-        // worth stopping the rider for; say so and carry on home.
-        final code = (res['code'] ?? '').toString();
-        if (code == 'ALREADY_RATED') notice = 'You have already rated this trip.'.tr;
-        if (code == 'NOT_COMPLETED') notice = 'This trip can be rated once it is complete.'.tr;
-      } catch (_) {}
+      } catch (_) {
+        res = {'offline': true};
+      }
+      if (!mounted) return;
+      // A ride can be rated once, and only once it is complete. Neither is
+      // worth stopping the rider for; say so and carry on home.
+      final code = (res['code'] ?? '').toString();
+      if (code == 'ALREADY_RATED') {
+        notice = 'You have already rated this trip.'.tr;
+      } else if (code == 'NOT_COMPLETED') {
+        notice = 'This trip can be rated once it is complete.'.tr;
+      } else if (res['offline'] == true || res['error'] != null) {
+        // It used to go home as if sent, and the rating was lost. The rider
+        // stays, with what they wrote, and can send it again (or skip).
+        setState(() {
+          _submitting = false;
+          _failed = true;
+        });
+        final msg = res['offline'] == true
+            ? ApiService.offlineMessage.tr
+            : 'Could not send your rating: {error}'.trf({'error': res['error'].toString().tr});
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            key: const ValueKey('rating-failed'),
+            content: Text(msg),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 8),
+            persist: false,
+            action: SnackBarAction(label: 'Retry'.tr, textColor: Colors.white, onPressed: _submit),
+          ));
+        return;
+      }
     }
     if (!mounted) return;
     if (notice != null) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(notice)));
+    _goHome();
+  }
+
+  void _goHome() {
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (context) => const HomeScreen()),
@@ -229,10 +280,19 @@ class _RatingScreenState extends State<RatingScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: PrimaryRideButton(
-                label: 'Submit Rating'.tr,
-                onPressed: selectedRating == 0 ? null : _submit,
-              ),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                PrimaryRideButton(
+                  key: const ValueKey('rating-submit'),
+                  label: _submitting ? 'Sending…'.tr : 'Submit Rating'.tr,
+                  onPressed: selectedRating == 0 || _submitting ? null : _submit,
+                ),
+                if (_failed && !_submitting)
+                  TextButton(
+                    key: const ValueKey('rating-skip'),
+                    onPressed: _goHome,
+                    child: Text('Skip for now'.tr),
+                  ),
+              ]),
             ),
           ],
         ),

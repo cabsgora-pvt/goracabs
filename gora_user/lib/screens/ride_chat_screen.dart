@@ -124,8 +124,9 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
       final res = await ApiService.getRideMessages(widget.rideId);
       final list = _listOf(res);
       if (!mounted) return;
-      // A message still on its way stays on screen until the server has it.
-      final pending = _messages.where((m) => m['createdAt'] == '').toList();
+      // A message still on its way stays on screen until the server has it,
+      // and so does one that did not go.
+      final pending = _stillUnsent(list);
       final grew = list.length != _messages.length - pending.length;
       if (res['error'] == null) setState(() => _messages = [...list, ...pending]);
       if (grew) _scrollToEnd();
@@ -158,6 +159,19 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
     return 'Message not sent: {error}'.trf({'error': res['error']});
   }
 
+  /// The rider's own messages with text [t] the server already has.
+  static int _serverCopies(List<Map<String, dynamic>> list, Object? t) =>
+      list.where((m) => m['sender'] == 'user' && m['text'] == t && m['createdAt'] != '').length;
+
+  /// The bubbles of ours the server does not have yet: on their way, or not
+  /// sent. A "not sent" one that turns up in [server] after all (the answer
+  /// was lost, not the message) is dropped, so it does not show twice.
+  List<Map<String, dynamic>> _stillUnsent(List<Map<String, dynamic>> server) => _messages.where((m) {
+        if (m['createdAt'] != '') return false;
+        if (m['failed'] != true) return true;
+        return _serverCopies(server, m['text']) <= ((m['copiesBefore'] as int?) ?? 0);
+      }).toList();
+
   void _say(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -165,27 +179,39 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _send(String text) async {
+  /// Sends [text]. [again]: the "not sent" bubble being retried, replaced by
+  /// this attempt's.
+  Future<void> _send(String text, {Map<String, dynamic>? again}) async {
     final t = text.trim();
     if (t.isEmpty || _sending) return;
+    // optimistic — with how many copies of this text the server had before,
+    // so a lost answer can be told from a lost message later.
+    final bubble = <String, dynamic>{
+      'sender': 'user', 'text': t, 'createdAt': '', 'copiesBefore': _serverCopies(_messages, t),
+    };
     setState(() {
       _sending = true;
-      // optimistic
-      _messages = [..._messages, {'sender': 'user', 'text': t, 'createdAt': ''}];
+      _messages = [..._messages.where((m) => !identical(m, again)), bubble];
     });
-    _controller.clear();
+    if (again == null) _controller.clear();
     _scrollToEnd();
     try {
       final res = await ApiService.sendRideMessage(widget.rideId, t);
       final list = _listOf(res);
-      if (mounted && list.isNotEmpty) setState(() => _messages = list);
+      if (mounted && list.isNotEmpty) {
+        setState(() => _messages = [...list, ..._stillUnsent(list).where((m) => m['failed'] == true)]);
+      }
       if (mounted && res['error'] != null) {
         // Not sent: take the optimistic bubble back and say why. Chat is open
         // only while the ride is live (409 CHAT_CLOSED otherwise).
-        setState(() => _messages = _messages.where((m) => !(m['createdAt'] == '' && m['text'] == t)).toList());
+        setState(() => _messages = _messages.where((m) => !identical(m, bubble)).toList());
         _say(_sendError(res));
       }
-    } catch (_) {}
+    } catch (_) {
+      // No answer (offline, timed out). The bubble used to sit there as if
+      // on its way, forever. It stays, marked "Not sent · Tap to retry".
+      if (mounted) setState(() => bubble['failed'] = true);
+    }
     if (mounted) setState(() => _sending = false);
   }
 
@@ -237,7 +263,21 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
     final rec = _recorder ??= ChatVoiceKit.recorder();
     try {
       if (!await rec.hasPermission()) {
-        _say('Allow the microphone to send a voice message.'.tr);
+        // Refused for good, Android asks no more: the snack bar alone left
+        // the rider no way to turn it back on. Settings is one tap away.
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            key: const ValueKey('mic-denied'),
+            content: Text('Allow the microphone to send a voice message.'.tr),
+            duration: const Duration(seconds: 8),
+            persist: false,
+            action: SnackBarAction(
+              label: 'Open settings'.tr,
+              onPressed: () => ChatVoiceKit.openSettings(),
+            ),
+          ));
         return;
       }
       await _audio.stopAll();
@@ -496,6 +536,29 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
   }
 
   Widget _bubble(Map<String, dynamic> m) {
+    final bubble = _bubbleBody(m);
+    if (m['failed'] != true) return bubble;
+    // Did not go: tap to send it again.
+    return GestureDetector(
+      key: const ValueKey('msg-not-sent'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _send((m['text'] ?? '').toString(), again: m),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Opacity(opacity: 0.6, child: bubble),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4, right: 2),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.error_outline_rounded, size: 14, color: Color(0xFFDC2626)),
+            const SizedBox(width: 4),
+            Text('Not sent · Tap to retry'.tr,
+                style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12, fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _bubbleBody(Map<String, dynamic> m) {
     final mine = m['sender'] == 'user';
     final accent = RideUi.accent(context);
     final voice = isVoiceMessage(m);

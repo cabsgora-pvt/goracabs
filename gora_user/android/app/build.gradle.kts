@@ -53,12 +53,13 @@ android {
 
     buildTypes {
         release {
-            // Use the upload keystore when key.properties is present; otherwise fall back
-            // to debug keys so `flutter run --release` still works without the keystore.
-            signingConfig = if (keystorePropertiesFile.exists())
-                signingConfigs.getByName("release")
-            else
-                signingConfigs.getByName("debug")
+            // Signed with the upload keystore only. It used to fall back to the
+            // debug key when key.properties was missing, so a release APK could
+            // ship debug-signed without anyone noticing; now such a build stops
+            // (see requireReleaseKeystore below). Debug builds are unchanged.
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
 
             isMinifyEnabled = true
             isShrinkResources = true
@@ -69,4 +70,22 @@ android {
 
 flutter {
     source = "../.."
+}
+
+// Every release build (assemble / bundle / install) runs preReleaseBuild
+// first: without android/key.properties it fails here, with a clear reason,
+// instead of producing an APK signed with the debug key.
+val requireReleaseKeystore by tasks.registering {
+    val keyFile = keystorePropertiesFile
+    doFirst {
+        if (!keyFile.exists()) {
+            throw GradleException(
+                "android/key.properties is missing: a release build must be signed with the " +
+                    "upload keystore. Add key.properties (see its keys in this file) or build debug."
+            )
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(requireReleaseKeystore)
 }

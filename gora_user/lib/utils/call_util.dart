@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../l10n/l10n.dart';
+
 /// Opens the phone dialer pre-filled with [phone]. Does not auto-dial.
 ///
 /// Returns true when the dialer opened.
@@ -25,7 +27,7 @@ Future<bool> dialPhone(String phone, {BuildContext? context}) async {
   if (cleaned.isEmpty) {
     if (context != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Phone number is not available yet')),
+        SnackBar(content: Text('Phone number is not available yet'.tr)),
       );
     }
     return false;
@@ -42,7 +44,7 @@ Future<bool> dialPhone(String phone, {BuildContext? context}) async {
     await Clipboard.setData(ClipboardData(text: cleaned));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open the dialer. $cleaned copied to clipboard.')),
+        SnackBar(content: Text('Could not open the dialer. {number} copied to clipboard.'.trf({'number': cleaned}))),
       );
     }
   }

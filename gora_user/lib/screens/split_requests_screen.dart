@@ -16,6 +16,8 @@ class SplitRequestsScreen extends StatefulWidget {
 class _SplitRequestsScreenState extends State<SplitRequestsScreen> {
   List<Map<String, dynamic>> _requests = [];
   bool _loading = true;
+  // Why the list could not be read (shown with Retry), or null.
+  String? _loadError;
   final Set<String> _paying = {};
 
   @override
@@ -25,26 +27,48 @@ class _SplitRequestsScreenState extends State<SplitRequestsScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final r = await ApiService.getSplitRequests();
-      final list = ((r['requests'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      if (mounted) setState(() { _requests = list; _loading = false; });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+    setState(() { _loading = true; _loadError = null; });
+    final r = await ApiService.orOffline(ApiService.getSplitRequests);
+    if (!mounted) return;
+    final raw = r['requests'];
+    // A failed read used to show "No pending split requests" — as if nothing
+    // were owed — rather than saying the list could not be loaded.
+    if (raw is! List) {
+      setState(() {
+        _loading = false;
+        _loadError = r['offline'] == true
+            ? ApiService.offlineMessage.tr
+            : (r['error'] ?? 'Could not load your split requests'.tr).toString();
+      });
+      return;
     }
+    final list = raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    setState(() { _requests = list; _loading = false; });
   }
 
   Future<void> _pay(Map<String, dynamic> req) async {
     final rideId = req['rideId'].toString();
+    if (_paying.contains(rideId)) return;
     setState(() => _paying.add(rideId));
-    final res = await ApiService.paySplitShare(rideId);
+    // No answer at all threw here, and the button spun for good.
+    final res = await ApiService.orOffline(() => ApiService.paySplitShare(rideId));
     if (!mounted) return;
     setState(() => _paying.remove(rideId));
     if (res['success'] == true) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Paid — thanks for splitting the fare!'.tr), backgroundColor: Colors.green),
       );
+      _load();
+    } else if (res['offline'] == true) {
+      // The payment may or may not have gone through: read the list again
+      // (a paid share leaves it) before the rider pays again. The server
+      // never takes one share twice (409 alreadyPaid).
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('split-pay-offline'),
+        content: Text(ApiService.offlineMessage.tr),
+        action: SnackBarAction(label: 'Retry'.tr, onPressed: _load),
+        persist: false,
+      ));
       _load();
     } else {
       final lowBalance = res['balance'] != null;
@@ -62,6 +86,20 @@ class _SplitRequestsScreenState extends State<SplitRequestsScreen> {
       appBar: AppBar(title: Text('Split Requests'.tr)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.wifi_off_rounded, size: 48, color: RideUi.muted(context)),
+                  const SizedBox(height: 12),
+                  Text(_loadError!, key: const ValueKey('split-load-error'), textAlign: TextAlign.center,
+                      style: TextStyle(color: RideUi.ink(context))),
+                  const SizedBox(height: 14),
+                  OutlinedButton(onPressed: _load, child: Text('Retry'.tr)),
+                ]),
+              ),
+            )
           : RefreshIndicator(
               onRefresh: _load,
               child: _requests.isEmpty

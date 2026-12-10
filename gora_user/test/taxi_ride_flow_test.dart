@@ -131,8 +131,12 @@ Widget app() => MultiProvider(
   ],
   child: MaterialApp(
     theme: AppTheme.lightTheme,
+    // GPS is off in these tests: the pickup is one the rider set (as the
+    // home pin passes it). Without one the screen no longer prices or books
+    // from the map's starting point.
     home: const TaxiBookingScreen(
       fromLocation: 'Navrangpura', toLocation: 'Bodakdev',
+      initialPickupLat: 23.0225, initialPickupLng: 72.5714,
       hideLocationInputs: true, preselectedVehicle: 'Bike'),
   ),
 );

@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../l10n/l10n.dart';
 import '../widgets/ride_ui/ride_tokens.dart';
 import '../providers/user_provider.dart';
+import '../utils/rider_local_data.dart';
 import '../utils/sms_otp.dart';
 import 'signup_screen.dart';
 import 'home_screen.dart';
@@ -116,7 +117,14 @@ class _OtpScreenState extends State<OtpScreen> {
 
       if (res['token'] != null) {
         await ApiService.saveToken(res['token']);
-        final isNewUser = res['isNewUser'] == true;
+        // Another account's emergency contacts, places and lists stay out
+        // of this one (see RiderLocalData).
+        await RiderLocalData.signedIn(RiderLocalData.idOf(res['user']));
+        // A rider who left the sign-up form last time has an account with no
+        // name: show the form again instead of the home screen.
+        final user = res['user'];
+        final isNewUser = res['isNewUser'] == true ||
+            (user is Map && UserProvider.nameMissing(user));
         if (!mounted) return;
         if (!isNewUser && res['user'] != null) {
           context.read<UserProvider>().setUser(res['user'] as Map<String, dynamic>);

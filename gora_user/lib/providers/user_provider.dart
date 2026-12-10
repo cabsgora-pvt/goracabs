@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/session_refresh.dart';
+import '../utils/rider_local_data.dart';
 
 class UserProvider extends ChangeNotifier {
   Map<String, dynamic>? _user;
   bool _loading = false;
   bool _accountDeleted = false;
+  bool _needsSignup = false;
 
   Map<String, dynamic>? get user => _user;
   bool get loading => _loading;
@@ -14,6 +16,13 @@ class UserProvider extends ChangeNotifier {
   /// deletion request). The token has already been cleared; the home screen
   /// listens for this and sends the rider back to the welcome screen.
   bool get accountDeleted => _accountDeleted;
+
+  /// The server's profile has no name: this rider verified the OTP but left
+  /// before finishing the sign-up form. Set only from a real profile answer
+  /// (never from a failed call); the home screen then shows the form again.
+  bool get needsSignup => _needsSignup;
+
+  static bool nameMissing(Map? user) => '${user?['name'] ?? ''}'.trim().isEmpty;
 
   /// The admin's hold on this account, or null: {kind, reason, message}.
   /// A held rider cannot book; the home screen shows [message] in a banner.
@@ -48,6 +57,9 @@ class UserProvider extends ChangeNotifier {
         _accountDeleted = true;
       } else if (res['user'] != null) {
         _user = Map<String, dynamic>.from(res['user']);
+        _needsSignup = nameMissing(_user);
+        // What the phone holds is this rider's, if nobody is on record yet.
+        await RiderLocalData.adopt(RiderLocalData.idOf(_user));
         // When the token may be swapped for a fresh one (sliding session).
         SessionRefresher.noteRefreshAfter(res['refreshAfter']);
         SessionRefresher.maybeRefresh();
@@ -59,6 +71,7 @@ class UserProvider extends ChangeNotifier {
 
   void setUser(Map<String, dynamic> userData) {
     _user = Map<String, dynamic>.from(userData);
+    if (!nameMissing(_user)) _needsSignup = false;
     notifyListeners();
   }
 
@@ -79,6 +92,7 @@ class UserProvider extends ChangeNotifier {
       );
       if (res['success'] == true && res['user'] != null) {
         _user = Map<String, dynamic>.from(res['user']);
+        if (!nameMissing(_user)) _needsSignup = false;
         notifyListeners();
         return true;
       }
@@ -91,6 +105,7 @@ class UserProvider extends ChangeNotifier {
   void clear() {
     _user = null;
     _accountDeleted = false;
+    _needsSignup = false;
     notifyListeners();
   }
 }

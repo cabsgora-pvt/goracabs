@@ -318,4 +318,25 @@ const Map<String, String> hiHome = {
   'Book {vehicle}': '{vehicle} बुक करें',
   "Pickup and drop can't be the same place": 'पिकअप और ड्रॉप एक ही जगह नहीं हो सकते',
   'Change drop': 'ड्रॉप बदलें',
+
+  // ── Rider fixes, Dec 2026: set pickup, fares, logout, location ──
+  'You have a ride in progress. Finish or cancel it before you log out.':
+      'आपकी एक राइड चल रही है। लॉग आउट करने से पहले उसे पूरा या रद्द करें।',
+  'Logging out…': 'लॉग आउट हो रहा है…',
+  'Set your pickup first: use your current location or search for it.':
+      'पहले अपना पिकअप चुनें: अपनी मौजूदा लोकेशन इस्तेमाल करें या उसे खोजें।',
+  'Getting fares…': 'किराया पता किया जा रहा है…',
+  'Set your pickup': 'अपना पिकअप चुनें',
+  "We couldn't find where you are. Turn on location, or search for your pickup.":
+      'हम आपकी लोकेशन नहीं ढूँढ सके। लोकेशन चालू करें, या अपना पिकअप खोजें।',
+  'Search pickup': 'पिकअप खोजें',
+  'Rides are not available here right now.': 'यहाँ अभी राइड उपलब्ध नहीं हैं।',
+  'No rides are available here right now.': 'यहाँ अभी कोई राइड उपलब्ध नहीं है।',
+  'Service not available here': 'यहाँ यह सेवा उपलब्ध नहीं है',
+  'Turn on location': 'लोकेशन चालू करें',
+  'Allow location access': 'लोकेशन की अनुमति दें',
+  "Your phone's location is off. Gora needs it to set your pickup and show drivers near you.":
+      'आपके फ़ोन की लोकेशन बंद है। आपका पिकअप सेट करने और पास के ड्राइवर दिखाने के लिए गोरा को इसकी ज़रूरत है।',
+  'Location access for Gora is turned off. Allow it in Settings to set your pickup automatically.':
+      'गोरा के लिए लोकेशन की अनुमति बंद है। पिकअप अपने-आप सेट करने के लिए सेटिंग्स में इसकी अनुमति दें।',
 };

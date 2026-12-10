@@ -24,6 +24,7 @@ import 'package:customer_app/utils/vehicle_marker.dart';
 import 'package:customer_app/widgets/cancel_reasons_sheet.dart';
 import 'package:customer_app/widgets/finding_driver_view.dart';
 import 'package:customer_app/widgets/no_driver_found.dart';
+import 'package:customer_app/widgets/ride_cancelled_dialog.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Hindi and dark mode on the booking / live ride / trips / service screens.
@@ -70,6 +71,7 @@ const kRideFiles = [
   'lib/widgets/ride_ui/driver_card.dart',
   'lib/widgets/ride_ui/driver_details_sheet.dart',
   'lib/widgets/ride_ui/chat_ui.dart',
+  'lib/widgets/ride_cancelled_dialog.dart',
 ];
 
 /// English values the code keeps (they go to the server or drive logic) and
@@ -111,6 +113,10 @@ const kShownWithTr = [
   'Cab', 'Bike', 'Auto', 'PIN',
   // Server reasons / messages shown as they are.
   'No driver found', kNoDriverMessage,
+  // Report-driver option details.
+  'Driver late or not moving? We cancel for free.', 'Our team will check on your ride.', 'Tell us what happened.',
+  // Why a driver cancelled (their app's reasons), in the cancel popup.
+  ...kDriverCancelReasons,
 ];
 
 /// The `.tr` keys in a Dart source file: string literals directly followed

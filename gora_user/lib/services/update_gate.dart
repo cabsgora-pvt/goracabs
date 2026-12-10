@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_version.dart';
@@ -85,6 +86,30 @@ class UpdateGate {
   /// Replaceable in tests.
   static String currentVersion = kAppVersion;
 
+  // Who reports a live ride: each open ride screen, and home's active ride.
+  static final Set<String> _liveRides = {};
+
+  /// A ride is live on this phone. A required update never covers it — the
+  /// rider would lose the driver's position, the OTP, payment and SOS in the
+  /// middle of a trip (the check re-runs on every return to the app) — and
+  /// shows the moment the ride is over.
+  static final ValueNotifier<bool> rideLive = ValueNotifier<bool>(false);
+
+  /// [key] (a ride screen, home) reports whether it has a live ride.
+  static void setRideLive(String key, bool live) {
+    final changed = live ? _liveRides.add(key) : _liveRides.remove(key);
+    if (!changed) return;
+    // Called from initState / dispose too, inside a frame: the overlay above
+    // the navigator cannot be rebuilt then, so it hears of it after the frame.
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks || phase == SchedulerPhase.midFrameMicrotasks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => rideLive.value = _liveRides.isNotEmpty);
+      SchedulerBinding.instance.ensureVisualUpdate();
+    } else {
+      rideLive.value = _liveRides.isNotEmpty;
+    }
+  }
+
   /// Fetches the version settings and updates [state]. At most every
   /// [minGap] unless [force]; a failed fetch leaves the state as it was.
   static Future<void> check({bool force = false, Duration minGap = const Duration(minutes: 10)}) async {
@@ -117,6 +142,8 @@ class UpdateGate {
     _lastCheck = null;
     currentVersion = kAppVersion;
     state.value = (level: UpdateLevel.none, policy: null);
+    _liveRides.clear();
+    rideLive.value = false;
   }
 
   static Future<void> openStore(AppVersionPolicy? p) async {
@@ -129,24 +156,30 @@ class UpdateGate {
 
 /// Sits above every screen (MaterialApp.builder): a required update covers the
 /// app — it is above the navigator, so no route change can take it away — and
-/// an optional one shows a banner at the top that the rider can close.
+/// an optional one shows a banner at the top that the rider can close. Neither
+/// shows while a ride is live ([UpdateGate.rideLive]): the required screen
+/// comes up once the ride is over.
 class UpdateOverlay extends StatelessWidget {
   final Widget child;
   const UpdateOverlay({super.key, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<({UpdateLevel level, AppVersionPolicy? policy})>(
-      valueListenable: UpdateGate.state,
-      builder: (context, s, _) => Stack(children: [
-        child,
-        if (s.level == UpdateLevel.optional)
-          Positioned(
-            top: 0, left: 0, right: 0,
-            child: SafeArea(bottom: false, child: _UpdateBanner(policy: s.policy)),
-          ),
-        if (s.level == UpdateLevel.required) Positioned.fill(child: _UpdateRequired(policy: s.policy)),
-      ]),
+    return ListenableBuilder(
+      listenable: Listenable.merge([UpdateGate.state, UpdateGate.rideLive]),
+      builder: (context, _) {
+        final s = UpdateGate.state.value;
+        final riding = UpdateGate.rideLive.value;
+        return Stack(children: [
+          child,
+          if (s.level == UpdateLevel.optional && !riding)
+            Positioned(
+              top: 0, left: 0, right: 0,
+              child: SafeArea(bottom: false, child: _UpdateBanner(policy: s.policy)),
+            ),
+          if (s.level == UpdateLevel.required && !riding) Positioned.fill(child: _UpdateRequired(policy: s.policy)),
+        ]);
+      },
     );
   }
 }

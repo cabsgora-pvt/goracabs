@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../screens/welcome_screen.dart';
 import 'api_service.dart';
 
@@ -78,10 +79,10 @@ class SessionGuard {
 
   /// What the rider reads for [reason].
   static String messageFor(SignOutReason reason) => switch (reason) {
-        SignOutReason.expired => 'Your session has expired. Please sign in again.',
-        SignOutReason.revoked => 'Your session has ended. Please sign in again.',
-        SignOutReason.blocked => 'Your account is blocked, contact support',
-        SignOutReason.deleted => 'This account has been deleted. You have been signed out.',
+        SignOutReason.expired => 'Your session has expired. Please sign in again.'.tr,
+        SignOutReason.revoked => 'Your session has ended. Please sign in again.'.tr,
+        SignOutReason.blocked => 'Your account is blocked, contact support'.tr,
+        SignOutReason.deleted => 'This account has been deleted. You have been signed out.'.tr,
       };
 
   /// The server refused the rider's token. Runs its effect once.
@@ -108,9 +109,9 @@ class SessionGuard {
           key: const ValueKey('account-blocked-dialog'),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           icon: const Icon(Icons.block_rounded, color: Color(0xFFD32F2F), size: 36),
-          title: const Text('Account blocked', style: TextStyle(fontWeight: FontWeight.w800)),
+          title: Text('Account blocked'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
           content: Text(text, textAlign: TextAlign.center),
-          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text('OK'.tr))],
         ),
       );
       return;

@@ -40,20 +40,40 @@ class _RentalStopsPanelState extends State<RentalStopsPanel> {
           .toList();
 
   Future<void> _add(String address, double lat, double lng) async {
+    if (_adding) return;
     setState(() => _adding = true);
     final messenger = ScaffoldMessenger.of(context);
-    final res = await ApiService.rentalAction(
-        widget.rideId, {'action': 'addStop', 'address': address, 'lat': lat, 'lng': lng});
+    // The booking screen's version reported success whatever the server said.
+    // An error ANSWER (401, 400) comes back as {error}; no answer at all (no
+    // network, a timeout) makes post() throw, which left the button spinning
+    // for good. Both now end here, with the reason and a Retry.
+    final res = await ApiService.orOffline(() => ApiService.rentalAction(
+        widget.rideId, {'action': 'addStop', 'address': address, 'lat': lat, 'lng': lng}));
     if (!mounted) return;
     setState(() => _adding = false);
-    // The booking screen's version reported success whatever the server said:
-    // post() never throws, so a 401 or 400 still showed "driver notified".
     final error = res['error'];
+    final String text;
+    if (error == null) {
+      text = 'Destination added — driver notified'.tr;
+    } else if (res['offline'] == true) {
+      text = ApiService.offlineMessage.tr;
+    } else {
+      text = 'Could not add destination: {error}'.trf({'error': error});
+    }
+    messenger.hideCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
-      content: Text(error == null ? 'Destination added — driver notified'.tr : 'Could not add destination: {error}'.trf({'error': error})),
+      key: ValueKey(error == null ? 'stop-added' : 'stop-failed'),
+      content: Text(text),
       backgroundColor: error == null ? Colors.green : Colors.red,
+      action: error == null
+          ? null
+          : SnackBarAction(label: 'Retry'.tr, textColor: Colors.white, onPressed: () => _add(address, lat, lng)),
+      persist: false,
+      duration: Duration(seconds: error == null ? 4 : 8),
     ));
-    if (error == null) widget.onAdded();
+    // No answer may still mean the stop arrived: the ride is read again, so a
+    // stop that did get through shows up before the rider retries it.
+    if (error == null || res['offline'] == true) widget.onAdded();
   }
 
   void _openSearch() {

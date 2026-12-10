@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:customer_app/services/api_service.dart';
 import 'package:customer_app/services/app_foreground.dart';
+import 'package:customer_app/services/location_service.dart';
 import 'package:customer_app/services/session_guard.dart';
 import 'package:customer_app/services/session_refresh.dart';
 import 'package:customer_app/services/update_gate.dart';
@@ -34,6 +35,8 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     SessionGuard.reset();
     // Every test is a fresh app start for the app-open popup.
     AppOpenPopups.reset();
+    // The location explanation dialog is the real one unless a test swaps it.
+    LocationService.reset();
   });
   await testMain();
 }

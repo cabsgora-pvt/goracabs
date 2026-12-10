@@ -1,3 +1,4 @@
+import 'dart:io' show HttpDate;
 import 'dart:math';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'dart:convert';
@@ -7,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
+import '../utils/parcel_sizes.dart' show kMaxParcelKg;
+import '../utils/server_errors.dart';
 import 'session_guard.dart';
 
 class ApiService {
@@ -91,7 +94,7 @@ class ApiService {
     if (query.trim().length < 2) return const PlacesResult([]);
     try {
       final res = await http.get(Uri.parse(placesAutocompleteUrl(query,
-              lat: lat, lng: lng, sessionToken: sessionToken)))
+              lat: lat, lng: lng, sessionToken: sessionToken)), headers: await _tokenHeader())
           .timeout(requestTimeout);
       if (res.statusCode == 429) return const PlacesResult([], rateLimited: true);
       final data = jsonDecode(res.body);
@@ -123,7 +126,8 @@ class ApiService {
   static final RegExp _plusCodeRe = RegExp(r'^[A-Z0-9]{4,8}\+[A-Z0-9]{2,4}\b', caseSensitive: false);
   static Future<String> reverseGeocode(double lat, double lng) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/places/reverse?lat=$lat&lng=$lng')).timeout(requestTimeout);
+      final res = await http.get(Uri.parse('$baseUrl/places/reverse?lat=$lat&lng=$lng'),
+          headers: await _tokenHeader()).timeout(requestTimeout);
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       var addr = ((data['address'] as String?) ?? '').trim();
       if (addr.isEmpty) return '';
@@ -145,7 +149,8 @@ class ApiService {
     try {
       final st = (sessionToken != null && sessionToken.isNotEmpty)
           ? '&sessiontoken=${Uri.encodeQueryComponent(sessionToken)}' : '';
-      final res = await http.get(Uri.parse('$baseUrl/places/details?placeId=${Uri.encodeQueryComponent(placeId)}$st')).timeout(requestTimeout);
+      final res = await http.get(Uri.parse('$baseUrl/places/details?placeId=${Uri.encodeQueryComponent(placeId)}$st'),
+          headers: await _tokenHeader()).timeout(requestTimeout);
       final raw = jsonDecode(res.body);
       if (raw is! Map) return null;
       final data = Map<String, dynamic>.from(raw);
@@ -161,6 +166,50 @@ class ApiService {
       data['address'] = addr;
       return data;
     } catch (_) { return null; }
+  }
+
+  /// The rider's token as an Authorization header, or none when signed out.
+  /// The server counts its rate limits per account when a token comes with
+  /// the call (fare estimates, nearby drivers, places, directions), so riders
+  /// behind one mobile network's shared IP no longer use up each other's.
+  static Future<Map<String, String>> _tokenHeader() async {
+    try {
+      final t = await getToken();
+      return t == null || t.isEmpty ? const {} : {'Authorization': 'Bearer $t'};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// What a rider reads when a call got no answer at all (offline, timeout).
+  static const offlineMessage = 'Could not reach Gora. Check your connection.';
+
+  /// The answer of [call], or `{offline: true, error}` when it threw — no
+  /// network, a timeout — instead of the exception. For callers that keep a
+  /// busy flag or a spinner up while the call is out: it always comes back.
+  static Future<Map<String, dynamic>> orOffline(Future<Map<String, dynamic>> Function() call) async {
+    try {
+      return await call();
+    } catch (_) {
+      return {'offline': true, 'error': offlineMessage};
+    }
+  }
+
+  /// How far the phone's clock is from the server's, from the `Date` header
+  /// of the last answer (null until one carried it). Lets a server time such
+  /// as the driver's last location fix be aged without trusting the phone's
+  /// clock, which is often minutes off.
+  static Duration? serverClockOffset;
+
+  /// The server's "now", as near as the phone can tell.
+  static DateTime serverNow() => DateTime.now().add(serverClockOffset ?? Duration.zero);
+
+  static void _noteServerDate(http.Response res) {
+    final raw = res.headers['date'];
+    if (raw == null || raw.isEmpty) return;
+    try {
+      serverClockOffset = HttpDate.parse(raw).difference(DateTime.now());
+    } catch (_) {}
   }
 
   /// A finite double from a JSON value (number or numeric string), else null.
@@ -218,8 +267,11 @@ class ApiService {
   /// rider's ride, an account hold, the driver must end the trip, ...) answers
   /// that one request and leaves the rider signed in.
   static Map<String, dynamic> _decode(http.Response res, {bool sentToken = false}) {
+    _noteServerDate(res);
     final out = _decodeBody(res);
     if (res.statusCode >= 400) out['httpStatus'] = res.statusCode;
+    // A known refusal in the rider's language (Hindi): see server_errors.dart.
+    localizeServerError(out);
     if (sentToken) {
       final reason = SessionGuard.signOutReasonFor(res.statusCode, out);
       if (reason != null) SessionGuard.onUnauthorized(reason: reason);
@@ -389,10 +441,12 @@ class ApiService {
     return _paymentConfigCache ?? Map<String, dynamic>.from(_paymentConfigFallback);
   }
 
-  /// Forgets the cached payment and app configs (sign-in change, tests).
+  /// Forgets the cached payment and app configs and the server clock offset
+  /// (sign-in change, tests).
   static void resetConfigCaches() {
     _paymentConfigCache = null;
     _appConfigCache = null;
+    serverClockOffset = null;
   }
 
   // purpose: 'wallet' (top-up), 'outstation_prepay' (before booking, no ride),
@@ -511,12 +565,67 @@ class ApiService {
     required double pickupLat, required double pickupLng,
     double? dropLat, double? dropLng, String service = 'taxi', double weightKg = 0,
     num totalHours = 0, String tripType = 'one_way', List<Map<String, dynamic>>? stops,
-  }) => post('/fare/estimate', {
+  }) => fareEstimate({
         'pickupLat': pickupLat, 'pickupLng': pickupLng,
         'dropLat': dropLat, 'dropLng': dropLng, 'service': service, 'weightKg': weightKg,
         'totalHours': totalHours, 'tripType': tripType,
         if (stops != null && stops.isNotEmpty) 'stops': stops,
       });
+
+  /// POST /fare/estimate with [body], and the rider's token when signed in
+  /// (the server's rate limit is then the rider's own, not the IP's).
+  ///
+  /// A parcel weight the server refuses (400) is never sent: not a number or
+  /// below 0 (INVALID_WEIGHT), or above [kMaxParcelKg] (WEIGHT_TOO_HIGH). The
+  /// answer is the server's own shape, in the app's words. Missing or 0 is
+  /// "no weight given", which the server accepts.
+  static Future<Map<String, dynamic>> fareEstimate(Map<String, dynamic> body) async {
+    if (body['service'] == 'delivery') {
+      final refused = parcelWeightProblem(body['weightKg']);
+      if (refused != null) return refused;
+    }
+    return post('/fare/estimate', body, auth: true);
+  }
+
+  /// The server's answer to parcel weight [kg] when it refuses it, or null —
+  /// on the server's own rule (a number, or a number in a string; none or
+  /// '' is no weight): {error, code: INVALID_WEIGHT | WEIGHT_TOO_HIGH, maxKg,
+  /// httpStatus: 400}.
+  static Map<String, dynamic>? parcelWeightProblem(Object? kg) {
+    if (kg == null || kg == '') return null;
+    final n = kg is num ? kg : (kg is String && kg.trim().isNotEmpty ? num.tryParse(kg.trim()) : null);
+    final String code;
+    if (n == null || !n.isFinite || n < 0) {
+      code = 'INVALID_WEIGHT';
+    } else if (n > kMaxParcelKg) {
+      code = 'WEIGHT_TOO_HIGH';
+    } else {
+      return null;
+    }
+    final res = <String, dynamic>{'code': code, 'maxKg': kMaxParcelKg, 'httpStatus': 400};
+    res['error'] = serverErrorText(res);
+    return res;
+  }
+
+  /// Ends this session on the server too (POST /auth/logout with the token),
+  /// before the phone forgets the token. Best effort: never throws, never
+  /// waits long, and a refusal (401, an older server that only signs admins
+  /// out) changes nothing — it must not trigger the "session expired"
+  /// sign-out, so the answer is not run through [_decode].
+  static Future<bool> logout({Duration timeout = const Duration(seconds: 6)}) async {
+    try {
+      final token = await getToken();
+      if (token == null || token.isEmpty) return false;
+      final res = await http.post(
+        Uri.parse('$baseUrl/auth/logout'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+        body: '{}',
+      ).timeout(timeout);
+      return res.statusCode < 400;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Books a ride. [data] carries a `clientRequestId` — one per booking
   /// attempt, reused when a timed-out request is retried — so a retry gets the
@@ -542,8 +651,12 @@ class ApiService {
   /// Tells Gora something is wrong with the driver of a live ride.
   /// kind: 'driver_unreachable' | 'driver_not_arrived' | 'other'.
   /// -> {success, needsReview, cancelled?, cancellationFee?, status}. A
-  /// driver_unreachable report on an accepted / arrived ride also cancels it,
-  /// with no fee. 429 RATE_LIMITED, 409 NOT_ACTIVE.
+  /// driver_unreachable report on an accepted / arrived ride cancels it with
+  /// no fee when the driver is late or their location has gone stale; a
+  /// driver who is moving or already at the pickup is not cancelled:
+  /// {success, needsReview, cancelled: false, code: 'DRIVER_ON_THE_WAY' |
+  /// 'DRIVER_AT_PICKUP', message, etaMin?}. (An older server cancelled every
+  /// such report.) 429 RATE_LIMITED, 409 NOT_ACTIVE.
   static Future<Map<String, dynamic>> reportRideIssue(String rideId, String kind, {String note = ''}) =>
       post('/rides/$rideId/report-issue', {'kind': kind, if (note.trim().isNotEmpty) 'note': note.trim()}, auth: true);
 

@@ -10,11 +10,17 @@ import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import '../providers/user_provider.dart';
 import '../services/api_service.dart';
+import '../services/live_location_share.dart';
+import '../services/payment_service.dart';
+import '../services/session_refresh.dart';
 import '../services/route_observer.dart';
 import '../services/update_gate.dart';
 import '../utils/active_ride.dart';
 import '../utils/geo.dart';
 import '../utils/home_services.dart';
+import '../utils/pending_coupon.dart';
+import '../utils/rating_prompt.dart';
+import '../utils/ride_payable.dart';
 import '../utils/recent_places.dart';
 import '../utils/saved_places.dart';
 import '../utils/vehicle_marker.dart';
@@ -24,6 +30,8 @@ import '../widgets/premium.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'active_ride_screen.dart';
 import 'welcome_screen.dart';
+import 'signup_screen.dart';
+import 'rating_screen.dart';
 import 'taxi_booking_screen.dart';
 import 'outstation_screen.dart';
 import 'rental_screen.dart';
@@ -445,6 +453,15 @@ class _HomeScreenState extends State<HomeScreen>
     return ModalRoute.of(context)?.isCurrent ?? false;
   }
 
+  /// A ride under way or about to be: a ride booked for later (pickup more
+  /// than an hour off) does not hold a required update back.
+  static bool _rideIsLive(Map<String, dynamic>? ride) {
+    if (ride == null) return false;
+    if ((ride['status'] ?? '').toString() != 'pending') return true;
+    final at = DateTime.tryParse('${ride['scheduledAt'] ?? ''}');
+    return at == null || at.difference(DateTime.now()) < const Duration(hours: 1);
+  }
+
   Future<void> _checkActiveRideOnce() async {
     try {
       // The one current ride, from the server — pending / accepted / arrived /
@@ -461,6 +478,9 @@ class _HomeScreenState extends State<HomeScreen>
         _activeRide = st.ride;
         _blocksBooking = st.blocksBooking;
       });
+      UpdateGate.setRideLive('home', _rideIsLive(st.ride));
+      _maybeAskForSignup();
+      _maybeAskToRate();
       // The ride just ended: the recent drops move on.
       if (hadRide && st.ride == null) _loadRecentHistory();
       // Auto-resume a ride that was already active when the app was opened —
@@ -488,7 +508,46 @@ class _HomeScreenState extends State<HomeScreen>
       if (list is! List || !mounted) return;
       final recent = recentPlacesFrom(list);
       setState(() => _recentPlaces = recent);
+      _toRate = RatingPrompts.candidate(list);
+      _maybeAskToRate();
     } catch (_) {}
+  }
+
+  // A trip that ended while the app was closed, still to rate (see
+  // RatingPrompts); asked about once home is on top with no ride live.
+  Map<String, dynamic>? _toRate;
+  bool _askingToRate = false;
+
+  Future<void> _maybeAskToRate() async {
+    final r = _toRate;
+    if (r == null || _askingToRate || !mounted || _signingOut || _sentToSignup) return;
+    if (!_activeKnown || _activeRide != null || ActiveRideScreen.open.isNotEmpty) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    _askingToRate = true;
+    try {
+      _toRate = null;
+      final id = RatingPrompts.idOf(r);
+      if (await RatingPrompts.asked(id) || !mounted) return;
+      // Marked by the rating screen itself once it shows: a prompt that
+      // cannot show now (something opened over home meanwhile) is asked next time.
+      if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      final dr = r['driver'] is Map ? Map<String, dynamic>.from(r['driver'] as Map) : null;
+      final photo = '${dr?['profilePicUrl'] ?? ''}';
+      // What happened to the money, never a "please pay" about a cash trip
+      // that is long over (the driver took the cash when it ended).
+      final cash = const {'cash', 'cod'}.contains('${r['paymentMode'] ?? ''}');
+      final paidCash = r['paymentSwitchedToCash'] == true && r['cashCollectedAt'] != null;
+      Navigator.push(context, MaterialPageRoute(builder: (_) => RatingScreen(
+        driverName: '${dr?['name'] ?? r['driverName'] ?? 'Driver'.tr}',
+        vehicleName: '${r['vehicleType'] ?? ''}',
+        selectedTip: 0,
+        rideId: id,
+        driverPhotoUrl: photo.isNotEmpty ? AppConfig.imageUrl(photo) : '',
+        paymentNote: cash && !paidCash ? null : paymentOutcome(r),
+      )));
+    } finally {
+      _askingToRate = false;
+    }
   }
 
   // Returns true if a new booking is allowed; otherwise shows a blocker dialog
@@ -523,7 +582,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// the welcome screen — from wherever in the app the rider is — and say why.
   void _onUserChanged() {
     final u = _userProv;
-    if (u == null || !u.accountDeleted || _signingOut || !mounted) return;
+    if (u == null || _signingOut || !mounted) return;
+    if (!u.accountDeleted) {
+      _maybeAskForSignup();
+      return;
+    }
     _signingOut = true;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final nav = Navigator.of(context);
@@ -537,8 +600,29 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  // Sent to the sign-up form already (see _maybeAskForSignup).
+  bool _sentToSignup = false;
+
+  /// A rider who verified the OTP but left before finishing the sign-up form
+  /// has an account with no name, and used to land on home for good. When
+  /// the server's profile says so, show the form again: once the ride check
+  /// has answered, and never over a ride.
+  void _maybeAskForSignup() {
+    final u = _userProv;
+    if (u == null || !u.needsSignup || _sentToSignup || _signingOut || !mounted) return;
+    if (!_activeKnown || _activeRide != null || ActiveRideScreen.open.isNotEmpty) return;
+    _sentToSignup = true;
+    final nav = Navigator.of(context);
+    final phone = u.phone;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      nav.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => SignupScreen(phone: phone)), (route) => false);
+    });
+  }
+
   @override
   void dispose() {
+    UpdateGate.setRideLive('home', false);
     WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
     _userProv?.removeListener(_onUserChanged);
@@ -1679,19 +1763,66 @@ class _HomeScreenState extends State<HomeScreen>
           TextButton(onPressed: () => Navigator.pop(dctx), child: Text('Cancel'.tr)),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () async {
+            onPressed: () {
               Navigator.pop(dctx);
-              await ApiService.clearToken();
-              if (!mounted) return;
-              context.read<UserProvider>().clear();
-              Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const WelcomeScreen()), (route) => false);
+              _logout();
             },
             child: Text('Logout'.tr, style: const TextStyle(color: Colors.white)),
           ),
         ],
       ),
     );
+  }
+
+  /// Logs out for real. Not during a ride (its screen, payment and SOS need
+  /// the session). Otherwise: sends any payment proof still waiting, ends the
+  /// session on the server, forgets this rider's state in the app (a live
+  /// location share, cached configs, the session refresher, waiting proofs,
+  /// the coupon picked on Offers, hidden recents) and opens the welcome screen.
+  Future<void> _logout() async {
+    if (_signingOut || !mounted) return;
+    if (_rideIsLive(_activeRide) || ActiveRideScreen.open.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('logout-ride-live'),
+        content: Text('You have a ride in progress. Finish or cancel it before you log out.'.tr),
+      ));
+      return;
+    }
+    _signingOut = true;
+    final nav = Navigator.of(context);
+    final users = context.read<UserProvider>();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          key: const ValueKey('logging-out'),
+          content: Row(children: [
+            const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+            const SizedBox(width: 16),
+            Expanded(child: Text('Logging out…'.tr)),
+          ]),
+        ),
+      ),
+    );
+    try {
+      await PaymentService.retryPendingProofs().timeout(const Duration(seconds: 8), onTimeout: () => 0);
+    } catch (_) {}
+    try {
+      await LiveLocationShare.stop().timeout(const Duration(seconds: 5));
+    } catch (_) {}
+    await ApiService.logout();
+    await ApiService.clearToken();
+    await PendingPaymentProofs.clear();
+    await PendingCoupon.clear();
+    await HiddenRecents.save(const []);
+    ApiService.resetConfigCaches();
+    SessionRefresher.reset();
+    UpdateGate.setRideLive('home', false);
+    users.clear();
+    if (!nav.mounted) return;
+    nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const WelcomeScreen()), (route) => false);
   }
 
   Widget _buildProfileMenuItem(IconData icon, String title, VoidCallback onTap, {Color? color}) {

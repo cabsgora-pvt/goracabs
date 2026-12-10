@@ -59,6 +59,11 @@ const kDefaultParcelSizes = <ParcelSize>[
 /// The most sizes the admin may save (and the app shows).
 const kMaxParcelSizes = 6;
 
+/// The heaviest parcel the server quotes or books (its MAX_PARCEL_WEIGHT_KG);
+/// above it a quote or booking is refused (400 WEIGHT_TOO_HIGH). A size over
+/// it is never offered.
+const int kMaxParcelKg = 500;
+
 // The English the server's defaults use. Translated with `.tr` — the Hindi is
 // in hiRide; anything else the admin wrote is shown as written.
 const _builtInLabels = {'Small', 'Medium', 'Large'};
@@ -68,7 +73,8 @@ const _builtInNotes = {'Documents, keys, phone', 'Shoebox, laptop, bag'};
 String kgText(num kg) => kg == kg.roundToDouble() ? kg.round().toString() : kg.toString();
 
 /// The sizes in the app config [cfg] (`config.parcel.sizes`), in the admin's
-/// order. An entry needs a key and a positive maxKg; the label falls back to
+/// order. An entry needs a key and a positive maxKg of at most [kMaxParcelKg]
+/// (one the server would refuse to price is left out); the label falls back to
 /// the key. A repeated key counts once, and at most [kMaxParcelSizes] are
 /// kept. No usable entry (an older server, a broken list) gives
 /// [kDefaultParcelSizes].
@@ -81,7 +87,7 @@ List<ParcelSize> parcelSizesFrom(Map? cfg) {
   for (final e in list.whereType<Map>()) {
     final key = (e['key'] ?? '').toString().trim();
     final kg = e['maxKg'] is num ? e['maxKg'] as num : num.tryParse('${e['maxKg'] ?? ''}');
-    if (key.isEmpty || kg == null || !kg.isFinite || kg <= 0 || !seen.add(key)) continue;
+    if (key.isEmpty || kg == null || !kg.isFinite || kg <= 0 || kg > kMaxParcelKg || !seen.add(key)) continue;
     final label = (e['label'] ?? '').toString().trim();
     out.add(ParcelSize(
       key: key,

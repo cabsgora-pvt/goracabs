@@ -153,6 +153,26 @@ void main() {
     await _drain(tester);
   });
 
+  // The server's contract: 429 {error, code: BOOKING_LIMIT, limit, windowMin}
+  // and 409 {error, code: SCHEDULED_LIMIT, limit}.
+  testWidgets('a booking limit (429 / 409): the server sentence alone, no "Booking failed:"', (tester) async {
+    for (final res in [
+      {'error': 'Too many bookings in a short time. Please wait a few minutes and try again.',
+          'code': 'BOOKING_LIMIT', 'limit': 10, 'windowMin': 10, 'httpStatus': 429},
+      {'error': 'You already have 3 rides booked for later. Cancel one to book another.',
+          'code': 'SCHEDULED_LIMIT', 'limit': 3, 'httpStatus': 409},
+    ]) {
+      await tester.pumpWidget(_app(_BookingForm(book: () async => res)));
+      await tester.tap(find.text('Confirm Booking'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text(res['error'] as String), findsOneWidget, reason: '${res['code']}');
+      expect(find.textContaining('Booking failed'), findsNothing);
+      expect(find.byType(ActiveRideScreen), findsNothing);
+      await _drain(tester);
+    }
+  });
+
   // post() throws, rather than returning an error map, with no connection at all.
   testWidgets('no connection is reported, not swallowed', (tester) async {
     await tester.pumpWidget(_app(_BookingForm(book: () async => throw Exception('SocketException'))));

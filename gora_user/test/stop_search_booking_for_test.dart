@@ -33,8 +33,11 @@ Widget screen() => MultiProvider(
   ],
   child: MaterialApp(
     theme: AppTheme.lightTheme,
+    // GPS is off in these tests: the pickup is one the rider set (the home
+    // pin). Without one the screen no longer books from the map's start.
     home: const TaxiBookingScreen(
-        fromLocation: 'Current Location', hideLocationInputs: false, preselectedVehicle: 'Bike'),
+        fromLocation: 'Current Location', hideLocationInputs: false, preselectedVehicle: 'Bike',
+        initialPickupLat: 22.30, initialPickupLng: 70.80),
   ),
 );
 
@@ -69,8 +72,16 @@ Future<void> pickDrop(WidgetTester tester) async {
   await advance(tester, const Duration(milliseconds: 600));
 }
 
+/// With a pickup set, picking the drop already opens the vehicle list; only
+/// otherwise is there a "Confirm Location" to tap.
+Future<void> confirmLocationIfShown(WidgetTester tester) async {
+  if (find.text('Confirm Location').evaluate().isNotEmpty) {
+    await tester.tap(find.text('Confirm Location'));
+  }
+}
+
 Future<void> toConfirm(WidgetTester tester, {Future<void> Function()? beforeConfirm}) async {
-  await tester.tap(find.text('Confirm Location'));
+  await confirmLocationIfShown(tester);
   await advance(tester, const Duration(seconds: 1));
   await tester.tap(find.text('Choose Bike'));
   await advance(tester, const Duration(milliseconds: 600));
@@ -138,7 +149,7 @@ void main() {
       await tester.tap(find.text('Kalavad Road'));
       await advance(tester, const Duration(milliseconds: 600));
       await pickDrop(tester);
-      await tester.tap(find.text('Confirm Location'));
+      await confirmLocationIfShown(tester);
       await advance(tester, const Duration(seconds: 1));
       await tester.tap(find.text('Choose Bike'));
       await advance(tester, const Duration(milliseconds: 600));
@@ -194,7 +205,7 @@ void main() {
     await open(tester);
     await act(() async {
       await pickDrop(tester);
-      await tester.tap(find.text('Confirm Location'));
+      await confirmLocationIfShown(tester);
       await advance(tester, const Duration(seconds: 1));
       await tester.tap(find.byKey(const ValueKey('booking-for-chip')));
       await advance(tester, const Duration(milliseconds: 600));

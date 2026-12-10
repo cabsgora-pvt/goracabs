@@ -121,6 +121,30 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   // placeholder list shown before the first estimate.
   bool _vehiclesFromServer = false;
 
+  // ── The fare estimate ──
+  // The first list is on its way ("Getting fares…" over the placeholders).
+  bool _faresLoading = false;
+  // Why there is nothing to book: the server's "not available here" /
+  // "service off" message, or an error answer. Shown with Retry, instead of
+  // placeholder rows priced "—" that could be chosen and booked at ₹0.
+  String? _fareProblem;
+  // The estimate got no answer at all (offline / timed out).
+  bool _faresOffline = false;
+
+  /// A real pickup: a GPS fix, a place the rider picked, the pin they
+  /// dragged, or the home pin — never the map's starting point (New Delhi),
+  /// which is what a ride was priced and booked from when GPS failed.
+  bool get _pickupKnown => _hasFix || _pickupChosen;
+
+  static num _fareOf(Map<String, dynamic> v) =>
+      num.tryParse('${v['price'] ?? ''}'.replaceAll('₹', '').trim()) ?? 0;
+
+  /// The picked vehicle comes from a real, priced estimate for this pickup.
+  bool get _canChoose {
+    final v = _selectedVehicleData;
+    return _pickupKnown && _vehiclesFromServer && _fareProblem == null && v != null && _fareOf(v) > 0;
+  }
+
   // Flat pickup dot and drop square, as on every other ride map. The pickup is
   // drawn larger here because the rider presses and drags it.
   BitmapDescriptor? _pickupGlyph, _dropGlyph;
@@ -806,6 +830,15 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
 
   // Fetch real fares from admin zone pricing — uses drop coords if available
   Future<void> _loadRealFares() async {
+    // No pickup yet: an estimate from the map's starting point would price a
+    // trip that is not the rider's. The list asks them to set one instead.
+    if (!_pickupKnown) return;
+    if (!_vehiclesFromServer && mounted && !_faresLoading) {
+      setState(() {
+        _faresLoading = true;
+        _faresOffline = false;
+      });
+    }
     try {
       // Only send drop coords if a real drop was picked (not equal to pickup)
       final hasDrop = _dropController.text.trim().isNotEmpty &&
@@ -825,6 +858,22 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
         return;
       }
       if (!mounted) return;
+      if (res['available'] == false) {
+        // Switched off, or no zone here: nothing to book, and the server says
+        // why. A list already on screen is no longer bookable.
+        setState(() {
+          _fareProblem = (res['message'] ?? res['error'] ?? 'Rides are not available here right now.').toString();
+          _vehiclesFromServer = false;
+          _showPickupConfirmation = false;
+        });
+        return;
+      }
+      if (res['error'] != null && res['available'] != true) {
+        // An error answer (too many requests, a server fault). Before any
+        // list it is said, with Retry; a failed refresh keeps the list.
+        if (!_vehiclesFromServer) setState(() => _fareProblem = res['error'].toString());
+        return;
+      }
       if (res['available'] == true && res['vehicles'] is List) {
         final apiVehicles = res['vehicles'] as List;
         final sel = _selectedVehicle;
@@ -881,10 +930,14 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   : null;
             }
             _vehiclesFromServer = true;
+            _fareProblem = _vehicles.isEmpty ? 'No rides are available here right now.' : null;
+            _faresOffline = false;
             _parkingAreas = ParkingArea.fromEstimate(res);
             // The ride on the confirm step is no longer offered: back to the
             // list rather than a confirm step for nothing.
             if (_showPickupConfirmation && _selectedVehicleData == null) _showPickupConfirmation = false;
+          } else {
+            _fareProblem = 'No rides are available here right now.';
           }
         });
         // A home tile's pick now has its real type name: narrow the map to it.
@@ -896,7 +949,35 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       if (hasDrop) await _loadDirections();
       // Keep ETAs/fares fresh while the user is picking a vehicle (until ride is booked)
       _startFareRefresh();
-    } catch (_) {/* keep default prices */}
+    } catch (_) {
+      // No answer. Before any list: said, with Retry (no "—" rows to book).
+      // A failed refresh keeps the list it had.
+      if (mounted && !_vehiclesFromServer) setState(() => _faresOffline = true);
+    } finally {
+      if (mounted && _faresLoading) setState(() => _faresLoading = false);
+    }
+  }
+
+  /// Retry on the "no fares" card.
+  void _retryFares() {
+    setState(() {
+      _fareProblem = null;
+      _faresOffline = false;
+    });
+    _loadRealFares();
+  }
+
+  /// No pickup yet (GPS failed or is off): say so, with the way out.
+  void _askForPickup() {
+    final m = ScaffoldMessenger.of(context);
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(
+      key: const ValueKey('set-pickup-snack'),
+      content: Text('Set your pickup first: use your current location or search for it.'.tr),
+      persist: false,
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(label: 'Use current location'.tr, onPressed: _useCurrentLocationForPickup),
+    ));
   }
 
   // Refresh fare estimate every 20s so driver ETA stays current. Stops once a ride is booked.
@@ -1060,6 +1141,13 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   /// the live ride screen's.
   Future<void> _startBooking() async {
     if (_bookingLocked) return;
+    if (!_pickupKnown) {
+      _askForPickup();
+      return;
+    }
+    // Never a placeholder row ("—", booked at ₹0) or a list the server has
+    // since said is not available.
+    if (!_canChoose) return;
     // The pickup pin dragged onto the drop (or a drop passed in that is where
     // the rider stands): no trip to book.
     if (_samePlace) {
@@ -1199,6 +1287,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       onDragEnd: (LatLng p) async {
         setState(() {
           _myLocation = p;
+          _hasFix = true;
           _pickupChosen = true;
           _pickupEdited = false;
         });
@@ -1268,6 +1357,11 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
 
   /// Vehicle list → the confirm step.
   void _toConfirmStep() {
+    if (!_pickupKnown) {
+      _askForPickup();
+      return;
+    }
+    if (!_canChoose) return;
     if (_samePlace) {
       _saySamePlace();
       return;
@@ -1375,7 +1469,14 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                               const SizedBox(height: 18),
                               RideSectionTitle('Choose a ride'.tr, size: 20),
                               const SizedBox(height: 8),
-                              ..._displayVehicles.map((v) => _buildVehicleCard(v)),
+                              if (!_pickupKnown)
+                                _setPickupCard()
+                              else if (_fareProblem != null || _faresOffline)
+                                _fareProblemCard()
+                              else ...[
+                                if (!_vehiclesFromServer) _gettingFares(),
+                                ..._displayVehicles.map((v) => _buildVehicleCard(v)),
+                              ],
                               const SizedBox(height: 12),
                             ],
                           ],
@@ -1428,7 +1529,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
               // The vehicle's name as shown (Bike → बाइक); the booking still
               // sends the admin's own name.
               label: 'Book {vehicle}'.trf({'vehicle': (picked['name'] as String).tr}),
-              onPressed: _bookingLocked ? null : _startBooking,
+              onPressed: _bookingLocked || !_canChoose ? null : _startBooking,
             )
           : PrimaryCtaBar(
               // The method and coupon are picked on the confirm step (where the
@@ -1446,9 +1547,89 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   // The vehicle's name as shown (Bike → बाइक); the booking
                   // still sends the admin's own name.
                   : 'Choose {vehicle}'.trf({'vehicle': _selectedVehicle!.tr}),
-              onPressed: _selectedVehicle == null || _bookingLocked ? null : _toConfirmStep,
+              // Only a real, priced ride from this pickup's estimate.
+              onPressed: _selectedVehicle == null || _bookingLocked || !_canChoose ? null : _toConfirmStep,
             ),
     ),
+    );
+  }
+
+  /// "Getting fares…" above the placeholder rows until the estimate lands.
+  Widget _gettingFares() => Padding(
+    key: const ValueKey('fares-loading'),
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Row(children: [
+      SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: RideUi.accent(context))),
+      const SizedBox(width: 10),
+      Text('Getting fares…'.tr, style: RideUi.caption(context, size: 13)),
+    ]),
+  );
+
+  /// No GPS fix and no pickup picked: nothing can be priced until there is one.
+  Widget _setPickupCard() => Container(
+    key: const ValueKey('set-pickup'),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: RideUi.accent(context).withValues(alpha: 0.07),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: RideUi.accent(context).withValues(alpha: 0.25)),
+    ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Icon(Icons.location_searching_rounded, color: RideUi.accent(context), size: 22),
+        const SizedBox(width: 10),
+        Expanded(child: Text('Set your pickup'.tr, style: RideUi.body(context, size: 15, weight: FontWeight.w800))),
+      ]),
+      const SizedBox(height: 6),
+      Text("We couldn't find where you are. Turn on location, or search for your pickup.".tr,
+          style: RideUi.caption(context, size: 13)),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 4, children: [
+        OutlinedButton.icon(
+          key: const ValueKey('set-pickup-gps'),
+          onPressed: _useCurrentLocationForPickup,
+          icon: const Icon(Icons.my_location_rounded, size: 18),
+          label: Text('Use current location'.tr),
+        ),
+        TextButton(
+          key: const ValueKey('set-pickup-search'),
+          onPressed: () => setState(() => _locationConfirmed = false),
+          child: Text('Search pickup'.tr),
+        ),
+      ]),
+    ]),
+  );
+
+  /// The estimate said no (not here, service off, an error) or got no answer.
+  Widget _fareProblemCard() {
+    final offline = _fareProblem == null;
+    final msg = offline ? ApiService.offlineMessage.tr : _fareProblem!.tr;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fg = dark ? Colors.orange[200]! : Colors.orange[900]!;
+    return Container(
+      key: const ValueKey('fare-problem'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 6, 6),
+      decoration: BoxDecoration(
+        color: Colors.orange.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.orange.withValues(alpha: 0.35)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(offline ? Icons.wifi_off_rounded : Icons.info_outline_rounded, color: fg, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(msg, key: const ValueKey('fare-problem-text'),
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: fg))),
+        ]),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: const ValueKey('fare-retry'),
+            onPressed: _retryFares,
+            child: Text('Retry'.tr),
+          ),
+        ),
+      ]),
     );
   }
 
@@ -1849,6 +2030,12 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                   return;
                 }
               }
+              // No GPS fix and no pickup picked: there is nowhere to price
+              // from (the map's starting point is not the rider's).
+              if (!_pickupKnown) {
+                _askForPickup();
+                return;
+              }
               final dropText = _dropController.text.trim();
               if (dropText.isEmpty || dropText == 'Select Destination') {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -2154,6 +2341,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 if (!mounted) return;
                 setState(() {
                   _myLocation = ll;
+                  _hasFix = true;
                   _selectedMapLocation = ll;
                 });
                 _mapController?.animateCamera(CameraUpdate.newLatLngZoom(ll, 16));

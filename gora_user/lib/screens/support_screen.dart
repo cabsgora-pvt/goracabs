@@ -431,14 +431,17 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
       _snack('A screenshot did not upload. Retry it or remove it.'.tr);
       return;
     }
+    if (_sending) return;
     setState(() => _sending = true);
-    final res = await ApiService.createSupportTicket(
+    // No answer (offline, a timeout) throws in post(): caught here, so the
+    // Submit button comes back instead of spinning for good.
+    final res = await ApiService.orOffline(() => ApiService.createSupportTicket(
       subject: subject,
       message: message,
       category: kTicketCategories[_selectedCategory] ?? 'general',
       rideId: widget.rideId,
       attachments: [for (final s in _shots) s.url!],
-    );
+    ));
     if (!mounted) return;
     setState(() => _sending = false);
     if (res['success'] == true) {
@@ -447,7 +450,12 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
       messenger.showSnackBar(SnackBar(content: Text('Ticket sent. Our team will reply in My Tickets.'.tr)));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text((res['error'] ?? 'Could not send the ticket. Please try again.'.tr).toString()),
+        key: const ValueKey('ticket-send-failed'),
+        content: Text(res['offline'] == true
+            ? ApiService.offlineMessage.tr
+            : (res['error'] ?? 'Could not send the ticket. Please try again.'.tr).toString()),
+        action: SnackBarAction(label: 'Retry'.tr, onPressed: _submit),
+        persist: false,
       ));
     }
   }
@@ -855,7 +863,7 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
-    final res = await ApiService.getSupportTickets();
+    final res = await ApiService.orOffline(ApiService.getSupportTickets);
     if (!mounted) return;
     final list = res['tickets'];
     setState(() {
@@ -863,7 +871,9 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
       if (list is List) {
         _tickets = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       } else {
-        _error = (res['error'] ?? 'Could not load your tickets'.tr).toString();
+        _error = res['offline'] == true
+            ? ApiService.offlineMessage.tr
+            : (res['error'] ?? 'Could not load your tickets'.tr).toString();
       }
     });
   }
@@ -1020,14 +1030,20 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   }
 
   Future<void> _load() async {
-    final res = await ApiService.getSupportTicket(widget.ticketId);
+    // Back to the spinner while a Retry is out.
+    if (_error != null) setState(() => _error = null);
+    // A request with no answer threw here and left the spinner up for good —
+    // the Retry below never showed.
+    final res = await ApiService.orOffline(() => ApiService.getSupportTicket(widget.ticketId));
     if (!mounted) return;
     setState(() {
       if (res['ticket'] is Map) {
         _ticket = Map<String, dynamic>.from(res['ticket'] as Map);
         _error = null;
       } else {
-        _error = (res['error'] ?? 'Could not load this ticket'.tr).toString();
+        _error = res['offline'] == true
+            ? ApiService.offlineMessage.tr
+            : (res['error'] ?? 'Could not load this ticket'.tr).toString();
       }
     });
   }
@@ -1036,14 +1052,20 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     final text = _reply.text.trim();
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
-    final res = await ApiService.replySupportTicket(widget.ticketId, text);
+    final res = await ApiService.orOffline(() => ApiService.replySupportTicket(widget.ticketId, text));
     if (!mounted) return;
     setState(() => _sending = false);
     if (res['ticket'] is Map) {
       _reply.clear();
       setState(() => _ticket = Map<String, dynamic>.from(res['ticket'] as Map));
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['error'] ?? 'Could not send'.tr).toString())));
+      // The reply stays in the box, ready to send again.
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('reply-failed'),
+        content: Text(res['offline'] == true ? ApiService.offlineMessage.tr : (res['error'] ?? 'Could not send'.tr).toString()),
+        action: SnackBarAction(label: 'Retry'.tr, onPressed: _send),
+        persist: false,
+      ));
     }
   }
 
@@ -1176,12 +1198,13 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
       if (_phoneController.text.trim().isNotEmpty) 'Phone: ${_phoneController.text.trim()}',
       if (_emailController.text.trim().isNotEmpty) 'Email: ${_emailController.text.trim()}',
     ].join('\n');
+    if (_sending) return;
     setState(() => _sending = true);
-    final res = await ApiService.createSupportTicket(
+    final res = await ApiService.orOffline(() => ApiService.createSupportTicket(
       subject: 'Enquiry',
       message: contact.isEmpty ? msg : '$msg\n\n$contact',
       category: 'general',
-    );
+    ));
     if (!mounted) return;
     setState(() => _sending = false);
     if (res['success'] == true) {
@@ -1189,8 +1212,14 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
       Navigator.pop(context);
       messenger.showSnackBar(SnackBar(content: Text('Enquiry sent. We will reply in My Tickets.'.tr)));
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((res['error'] ?? 'Could not send. Please try again.'.tr).toString())));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('enquiry-failed'),
+        content: Text(res['offline'] == true
+            ? ApiService.offlineMessage.tr
+            : (res['error'] ?? 'Could not send. Please try again.'.tr).toString()),
+        action: SnackBarAction(label: 'Retry'.tr, onPressed: _sendEnquiry),
+        persist: false,
+      ));
     }
   }
 

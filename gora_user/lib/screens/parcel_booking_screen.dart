@@ -279,17 +279,22 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     _askedSize = size;
     setState(() { _loading = true; _error = null; _errorOffline = false; });
     try {
-      final res = await ApiService.post('/fare/estimate', _estimateBody(size));
+      final res = await ApiService.fareEstimate(_estimateBody(size));
       // A newer pickup / drop / size owns the list now.
       if (!mounted || seq != _faresSeq) return;
       if (res['available'] != true || res['vehicles'] is! List) {
         // An error answer (offline page, 5xx) is not "not available here".
         final failed = res['error'] != null && res['available'] == null;
+        // A weight the server refuses (INVALID_WEIGHT / WEIGHT_TOO_HIGH) is
+        // said as such, not as a server fault.
+        final weight = const {'INVALID_WEIGHT', 'WEIGHT_TOO_HIGH'}.contains(res['code']);
         final f = classifyResponse(res);
         setState(() {
           _loading = false;
-          _errorOffline = failed && f == LoadFailure.offline;
-          _error = failed ? loadFailureMessage(f, what: 'delivery prices') : (res['message'] ?? 'Delivery not available here'.tr).toString();
+          _errorOffline = failed && !weight && f == LoadFailure.offline;
+          _error = weight
+              ? (res['error'] ?? 'This parcel is too heavy to send.'.tr).toString()
+              : failed ? loadFailureMessage(f, what: 'delivery prices') : (res['message'] ?? 'Delivery not available here'.tr).toString();
         });
         return;
       }

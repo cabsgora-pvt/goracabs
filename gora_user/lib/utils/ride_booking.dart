@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../screens/active_ride_screen.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service.dart';
 import '../widgets/account_hold.dart';
 import '../widgets/booking_for.dart' show passengerErrorMessage;
@@ -33,7 +34,7 @@ String newClientRequestId() {
 /// entry ({fare, quoteToken, ...}), or null when it is no longer offered.
 Future<Map<String, dynamic>?> freshQuoteFor(Map<String, dynamic> estimate, String? vehicleType) async {
   try {
-    final res = await ApiService.post('/fare/estimate', estimate);
+    final res = await ApiService.fareEstimate(estimate);
     final list = res['vehicles'];
     if (list is! List) return null;
     for (final v in list) {
@@ -110,7 +111,7 @@ Future<String?> bookAndTrack(
       // timed out or there is no connection at all. The server may or may not
       // have made the ride.
       unreachable = true;
-      res = const {'error': 'Could not reach Gora. Check your connection and try again.'};
+      res = {'error': 'Could not reach Gora. Check your connection and try again.'.tr};
     }
     dialogs.pop();
     if (!unreachable) break;
@@ -137,16 +138,16 @@ Future<String?> bookAndTrack(
     // A live ride already exists: open it rather than report an error.
     final activeId = (res['activeRideId'] ?? '').toString();
     if (res['code'] == 'activeRide' && activeId.isNotEmpty) {
-      messenger.showSnackBar(const SnackBar(
-        content: Text('You already have a ride in progress — here it is.'),
-        duration: Duration(seconds: 5),
+      messenger.showSnackBar(SnackBar(
+        content: Text('You already have a ride in progress — here it is.'.tr),
+        duration: const Duration(seconds: 5),
       ));
       navigator.pushReplacement(MaterialPageRoute(builder: (_) => ActiveRideScreen(rideId: activeId)));
       return activeId;
     }
 
     onFailed?.call(res);
-    final error = (res['error'] ?? 'Please try again.').toString();
+    final error = (res['error'] ?? 'Please try again.'.tr).toString();
     // A payment taken before booking (outstation) that the server gave back
     // because the booking was refused: tell the rider where the money is,
     // instead of "contact support, do not pay again".
@@ -160,7 +161,11 @@ Future<String?> bookAndTrack(
             ? passenger
             : res['code'] == 'prepaymentRequired'
             ? error
-            : (failureMessage?.call(error) ?? 'Booking failed: $error');
+            // Too many bookings / tries (429): the server's sentence says
+            // what to do; "Booking failed: …" in front only muddles it.
+            : failureMessage == null && isBookingLimit(res)
+            ? error
+            : (failureMessage?.call(error) ?? 'Booking failed: {error}'.trf({'error': error}));
     // A held account is not a failure worth retrying: say so plainly.
     if (isAccountHoldResponse(res)) {
       // A rider who has already paid must be told what happened to the money.
@@ -194,12 +199,14 @@ void _announceCoupon(ScaffoldMessengerState messenger, Map<String, dynamic> res)
   if (discount is num && discount > 0) {
     final rupees = discount == discount.roundToDouble() ? discount.toInt().toString() : discount.toStringAsFixed(2);
     messenger.showSnackBar(SnackBar(
-      content: Text('Coupon ${code.isNotEmpty ? '$code ' : ''}applied: ₹$rupees off'),
+      content: Text(code.isNotEmpty
+          ? 'Coupon {code} applied: ₹{amount} off'.trf({'code': code, 'amount': rupees})
+          : 'Coupon applied: ₹{amount} off'.trf({'amount': rupees})),
       backgroundColor: Colors.green[700],
     ));
   } else if (promo is Map && promo['applied'] != true && (promo['reason'] ?? '').toString().isNotEmpty) {
     messenger.showSnackBar(SnackBar(
-      content: Text('Coupon not applied: ${promo['reason']}'),
+      content: Text('Coupon not applied: {reason}'.trf({'reason': promo['reason'].toString().tr})),
       backgroundColor: Colors.orange,
     ));
   }
@@ -224,19 +231,18 @@ void _announceExcessRefund(ScaffoldMessengerState messenger, Map<String, dynamic
 String? excessRefundMessage(dynamic amount) {
   if (amount is! num || amount <= 0) return null;
   final rupees = amount == amount.roundToDouble() ? amount.toInt().toString() : amount.toStringAsFixed(2);
-  return '₹$rupees extra refunded to wallet';
+  return '₹{amount} extra refunded to wallet'.trf({'amount': rupees});
 }
 
 Future<bool?> _askRetry(BuildContext context) => showDialog<bool>(
   context: context,
   barrierDismissible: false,
   builder: (ctx) => AlertDialog(
-    title: const Text('Could not confirm your booking'),
-    content: const Text('The connection dropped before Gora answered. '
-        'Retrying is safe — it will not book a second ride.'),
+    title: Text('Could not confirm your booking'.tr),
+    content: Text('The connection dropped before Gora answered. Retrying is safe — it will not book a second ride.'.tr),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-      ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Retry')),
+      TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
+      ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Retry'.tr)),
     ],
   ),
 );
@@ -245,6 +251,11 @@ Future<bool?> _askRetry(BuildContext context) => showDialog<bool>(
 /// the server put the money back in their Gora wallet.
 String refundedMessage(String error, num amount) {
   final rupees = amount == amount.roundToDouble() ? amount.toInt().toString() : amount.toStringAsFixed(2);
-  return 'The trip could not be booked ($error). '
-      'Your payment of ₹$rupees has been returned to your Gora wallet.';
+  const text = 'The trip could not be booked ({error}). Your payment of ₹{amount} has been returned to your Gora wallet.';
+  return text.trf({'error': error, 'amount': rupees});
 }
+
+/// The server refused a booking for coming too often: 429 (BOOKING_LIMIT,
+/// RATE_LIMITED) or too many rides booked for later (SCHEDULED_LIMIT).
+bool isBookingLimit(Map<String, dynamic> res) =>
+    res['httpStatus'] == 429 || const {'BOOKING_LIMIT', 'RATE_LIMITED', 'SCHEDULED_LIMIT'}.contains(res['code']);

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
@@ -99,6 +100,9 @@ class ChatVoiceKit {
   static Future<String> Function() newRecordingPath = () async =>
       '${(await getTemporaryDirectory()).path}/chat_${DateTime.now().millisecondsSinceEpoch}.m4a';
   static Future<List<int>> Function(String path) readFile = (p) => File(p).readAsBytes();
+  /// Opens this app's page in the phone's Settings, where a microphone
+  /// permission denied for good can be turned back on.
+  static Future<bool> Function() openSettings = Geolocator.openAppSettings;
   static Future<void> Function(String path) deleteFile = (p) async {
     try {
       await File(p).delete();
@@ -116,6 +120,7 @@ class ChatVoiceKit {
     now = DateTime.now;
     recorder = _RecordChatRecorder.new;
     player = _AudioChatPlayer.new;
+    openSettings = Geolocator.openAppSettings;
   }
 }
 

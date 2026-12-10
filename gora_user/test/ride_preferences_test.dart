@@ -172,7 +172,8 @@ void main() {
       _size(tester);
       await tester.runAsync(() => VehicleMarkers.descriptorFor('Bike'));
       await tester.pumpWidget(_app(const TaxiBookingScreen(
-          fromLocation: 'Navrangpura', toLocation: 'Bodakdev', hideLocationInputs: true, preselectedVehicle: 'Bike')));
+          fromLocation: 'Navrangpura', toLocation: 'Bodakdev', hideLocationInputs: true, preselectedVehicle: 'Bike',
+          initialPickupLat: 23.0225, initialPickupLng: 72.5714)));
       await wait(tester, 1000);
       tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).removeCurrentSnackBar();
       await wait(tester, 300);

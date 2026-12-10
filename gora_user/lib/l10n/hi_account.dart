@@ -350,4 +350,15 @@ const Map<String, String> hiAccount = {
   'delivery prices': 'डिलीवरी का किराया',
   'rental packages': 'रेंटल पैकेज',
   'your wallet': 'आपका वॉलेट',
+
+  // ── Rider fixes, Dec 2026: sign-out reasons, dialer ──
+  'Your session has expired. Please sign in again.': 'आपका सेशन खत्म हो गया है। कृपया फिर से साइन इन करें।',
+  'Your session has ended. Please sign in again.': 'आपका सेशन समाप्त कर दिया गया है। कृपया फिर से साइन इन करें।',
+  'Your account is blocked, contact support': 'आपका अकाउंट ब्लॉक है, सपोर्ट से संपर्क करें',
+  'This account has been deleted. You have been signed out.':
+      'यह अकाउंट हटा दिया गया है। आपको साइन आउट कर दिया गया है।',
+  'Account blocked': 'अकाउंट ब्लॉक है',
+  'Phone number is not available yet': 'फ़ोन नंबर अभी उपलब्ध नहीं है',
+  'Could not open the dialer. {number} copied to clipboard.':
+      'डायलर नहीं खुल सका। {number} क्लिपबोर्ड पर कॉपी किया गया।',
 };

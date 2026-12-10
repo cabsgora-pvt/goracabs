@@ -12,6 +12,7 @@ import '../utils/polyline_utils.dart';
 import '../utils/map_styles.dart';
 import '../utils/map_markers.dart';
 import '../services/payment_service.dart';
+import '../services/update_gate.dart';
 import '../providers/user_provider.dart';
 import 'package:provider/provider.dart';
 import '../utils/ride_booking.dart';
@@ -25,10 +26,12 @@ import '../utils/ride_payable.dart';
 import '../utils/active_ride.dart';
 import '../utils/geo.dart' show haversineMeters;
 import '../utils/driver_distance.dart';
-import '../widgets/booking_for.dart' show passengerLine;
+import '../widgets/booking_for.dart' show passengerLine, riderPhoneOf;
 import '../widgets/rental_stops_panel.dart';
 import '../widgets/cancel_reasons_sheet.dart';
 import '../widgets/no_driver_found.dart';
+import '../widgets/ride_cancelled_dialog.dart';
+import '../utils/book_again.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'emergency_actions_screen.dart';
 import 'live_trip_details_screen.dart';
@@ -211,9 +214,14 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   // all while the ride stays 'ongoing'.
   String? _target;
 
+  // This screen's own route. Closing the ride closes this route — not
+  // whatever happens to be on top of it (the SOS screen, the chat, a sheet).
+  ModalRoute<dynamic>? _route;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _route ??= ModalRoute.of(context);
     // The glyphs are drawn at the screen's pixel density, which is only
     // available from MediaQuery — hence here, not initState. Redrawn only if the
     // density actually changes (moving the app to another display).
@@ -224,10 +232,14 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     PlaceMarkers.drop(dpr).then((d) { if (mounted) setState(() => _dropIcon = d); });
   }
 
+  late final String _liveKey = 'ride-screen:${identityHashCode(this)}';
+
   @override
   void initState() {
     super.initState();
     ActiveRideScreen.open.add(widget.rideId);
+    // No required-update screen over a live ride (it shows once this closes).
+    UpdateGate.setRideLive(_liveKey, true);
     // Keep the map's bottom padding and the recenter button riding on top of
     // the sheet as it is dragged or auto-collapses. Only rebuild when the
     // extent moves meaningfully — this fires every frame during a drag.
@@ -278,7 +290,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     }
     if (state != AppLifecycleState.resumed) return;
     _inBackground = false;
-    if (!mounted || _finishing || _closing || _noDriver) return;
+    if (!mounted || _finishing || _closing || _ended) return;
     _startTimers();
     _poll();
     _loc();
@@ -289,6 +301,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   @override
   void dispose() {
     ActiveRideScreen.open.remove(widget.rideId);
+    UpdateGate.setRideLive(_liveKey, false);
     WidgetsBinding.instance.removeObserver(this);
     _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel(); _vehicle.dispose(); _sheet.dispose();
     _nearbyPoll?.cancel();
@@ -303,13 +316,13 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   bool get _wantsNearby {
     final r = _ride;
     return r != null && _phase == 'finding' && _scheduledFor(r) == null &&
-        !_inBackground && !_finishing && !_closing && !_noDriver;
+        !_inBackground && !_finishing && !_closing && !_ended;
   }
 
   void _syncNearby() {
     if (!mounted) return;
     if (!_wantsNearby) {
-      _stopNearby(clear: _phase != 'finding' || _noDriver || _closing || _finishing);
+      _stopNearby(clear: _phase != 'finding' || _ended || _closing || _finishing);
       return;
     }
     if (_nearbyPoll != null) return;
@@ -384,7 +397,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (_inBackground) return;
     try {
       final r = await ApiService.getRide(widget.rideId, lite: _fullLoaded);
-      if (!mounted || _finishing || _closing || _noDriver) return;
+      if (!mounted || _finishing || _closing || _ended) return;
       // Not this rider's ride any more, or signed out: nothing to show.
       if (r['error'] != null && r['status'] == null) {
         // No answer at all (dropped link, a 5xx / gateway page) is a failed
@@ -402,10 +415,18 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         return;
       }
       if (status == 'cancelled') {
-        if (isNoDriverFound(Map<String, dynamic>.from(r))) {
+        final ride = Map<String, dynamic>.from(r);
+        if (isNoDriverFound(ride)) {
           _onNoDriverFound();
-        } else {
+        } else if (_reporting) {
+          // "I can't reach my driver" is out and may be what cancelled it:
+          // its answer says so. Should that answer never come, the next poll
+          // after it explains the cancel.
+        } else if (_cancelSending || cancelledByOther(ride) == null) {
+          // The rider's own cancel (here, or from another phone).
           _close();
+        } else {
+          _onCancelledByOthers(ride);
         }
         return;
       }
@@ -474,6 +495,10 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     final p = pendingExtensionOf(r);
     if (p == null || !mounted) return;
     if (_extensionAsked == _extensionKey(p)) return;
+    // Not over the SOS screen, the chat or Trip details: the sheet would open
+    // on top of whatever the rider is in. It opens when they come back (the
+    // card in the ride sheet has the same request meanwhile).
+    if (!(_route?.isCurrent ?? true)) return;
     _askExtension(r, p);
   }
 
@@ -687,15 +712,25 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     if (res['success'] == true && res['cancelled'] == true) {
-      // Cancelled by Gora: no fee, and anything prepaid is refunded. Home.
-      _closing = true;
-      _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
+      // Cancelled by Gora: no fee, and anything prepaid is refunded. Leaves
+      // the ride screen only — an SOS screen over it stays.
       messenger.showSnackBar(SnackBar(
         key: const ValueKey('unreachable-cancelled'),
         content: Text('Your ride was cancelled with no cancellation fee. Anything you paid upfront is refunded. Sorry about that!'.tr),
         duration: const Duration(seconds: 7),
       ));
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      _close();
+      return;
+    }
+    // The server cancels free of charge only when the driver is late or their
+    // location has stopped updating. A driver who is on the way, or already
+    // at the pickup, is not cancelled: the rider is told so, with "Call
+    // driver" one tap away. An older server always cancelled (above).
+    final code = (res['code'] ?? '').toString();
+    if (res['success'] == true && res['cancelled'] != true &&
+        (code == 'DRIVER_ON_THE_WAY' || code == 'DRIVER_AT_PICKUP')) {
+      _poll();
+      await _showDriverStillComing(code, res);
       return;
     }
     final String text;
@@ -712,6 +747,75 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       duration: const Duration(seconds: 5),
     ));
     if (res['success'] == true) _poll();
+  }
+
+  /// "I can't reach my driver", answered with: the driver is on the way (and
+  /// their location is live), or already at the pickup — so nothing was
+  /// cancelled. Says so, with "Call driver".
+  Future<void> _showDriverStillComing(String code, Map<String, dynamic> res) async {
+    if (!mounted) return;
+    final r = _ride;
+    final dr = r?['driver'] is Map ? Map<String, dynamic>.from(r!['driver'] as Map) : null;
+    final phone = (dr?['phone'] ?? r?['driverPhone'] ?? '').toString();
+    final atPickup = code == 'DRIVER_AT_PICKUP';
+    final eta = res['etaMin'];
+    // From when a free cancel is possible if the driver has still not come
+    // (the server's lateAt), while that is still ahead.
+    final lateAt = DateTime.tryParse('${res['lateAt'] ?? ''}');
+    final freeFrom = lateAt != null && lateAt.isAfter(ApiService.serverNow()) ? lateAt : null;
+    final body = atPickup
+        ? 'Your driver is at the pickup point. Call them to find each other.'.tr
+        : (eta is num && eta > 0
+            ? 'Your driver is coming to you and should reach in about {min} min. Call them if you need to.'.trf({'min': eta.round()})
+            : 'Your driver is coming to you. Call them if you need to.'.tr);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('driver-still-coming'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(atPickup ? Icons.where_to_vote_rounded : Icons.directions_car_rounded, size: 40, color: RideUi.accent(ctx)),
+          const SizedBox(height: 12),
+          Text(atPickup ? 'Your driver is at the pickup'.tr : 'Your driver is on the way'.tr,
+              textAlign: TextAlign.center, style: RideUi.title(ctx, size: 18)),
+          const SizedBox(height: 8),
+          Text(body, textAlign: TextAlign.center, style: RideUi.body(ctx, size: 14)),
+          const SizedBox(height: 8),
+          Text(
+              atPickup
+                  ? 'Your ride is not cancelled.'.tr
+                  : freeFrom != null
+                      ? 'Your ride is not cancelled. If your driver has not come by {time}, you can cancel free of charge.'.trf({'time': clockTime(freeFrom)})
+                      : 'Your ride is not cancelled. If your driver still has not come after that, you can cancel free of charge.'.tr,
+              key: const ValueKey('still-coming-note'),
+              textAlign: TextAlign.center, style: RideUi.caption(ctx, size: 12.5)),
+        ]),
+        actions: [
+          if (phone.isNotEmpty) ...[
+            PrimaryRideButton(
+              key: const ValueKey('still-coming-call'),
+              label: 'Call driver'.tr,
+              height: 48,
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                dialPhone(phone, context: context);
+              },
+            ),
+            const SizedBox(height: 6),
+          ],
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              key: const ValueKey('still-coming-ok'),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text('OK'.tr),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _reportIssueRow() => Padding(
@@ -743,6 +847,40 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       Expanded(child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _dark ? Colors.green[300] : Colors.green[800]))),
     ]),
   );
+
+  /// "Driver location may be outdated": the driver's phone has not sent a
+  /// position for over [kStaleDriverFix], so the car on the map is where they
+  /// were, not where they are.
+  Widget _staleLocationNote() => Container(
+    key: const ValueKey('driver-location-stale'),
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: Colors.orange.withValues(alpha: 0.10),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(children: [
+      Icon(Icons.location_disabled_rounded, size: 18, color: _dark ? Colors.orange[300] : Colors.orange[800]),
+      const SizedBox(width: 8),
+      Expanded(child: Text('Driver location may be outdated'.tr,
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _dark ? Colors.orange[200] : Colors.orange[900]))),
+    ]),
+  );
+
+  // When the driver's phone last sent its position (driver-location's
+  // updatedAt); null until known, or from a server that does not say.
+  DateTime? _driverFixAt;
+  static const Duration kStaleDriverFix = Duration(seconds: 60);
+
+  /// The last position is over a minute old, by the server's clock (the
+  /// phone's own clock may be off by minutes).
+  bool get _driverLocationStale {
+    final at = _driverFixAt;
+    if (at == null || _phase == 'finding' || _phase == 'payment') return false;
+    final st = (_ride?['status'] ?? '').toString();
+    if (!(st == 'accepted' || st == 'arrived' || st == 'ongoing')) return false;
+    return ApiService.serverNow().difference(at) > kStaleDriverFix;
+  }
 
   /// "Our team is checking this ride" — the server flagged it (needsReview):
   /// a report, a stuck trip, a dispute.
@@ -876,8 +1014,13 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
     _stopNearby(clear: true);
     // The bill and the rating screen take over from the ride screen itself,
-    // not from a Trip details page left open over it.
+    // not from a Trip details page, the chat or a sheet left open over it —
+    // and never from an SOS screen: they wait until the rider leaves it.
+    // (The rating screen used to REPLACE whatever was on top, SOS included.)
     _dismissTripDetails();
+    await _untilSosClosed();
+    if (!mounted) return;
+    _clearAbove();
     // A "driver added a toll" alert still up, or queued, is news about a trip
     // that is over; the bill lists every toll.
     final messenger = ScaffoldMessenger.of(context);
@@ -902,7 +1045,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     }
 
     final dr = r['driver'] as Map<String, dynamic>?;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => RatingScreen(
+    _replaceWith(MaterialPageRoute(builder: (_) => RatingScreen(
       driverName: (dr?['name'] ?? r['driverName'] ?? 'Driver'.tr).toString(),
       vehicleName: (r['vehicleType'] ?? '').toString(),
       selectedTip: 0,
@@ -1004,6 +1147,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       if (d is! Map || _ride == null) return;
       final la = ApiService.toDoubleOrNull(d['lat']), ln = ApiService.toDoubleOrNull(d['lng']);
       if (la == null || ln == null || !mounted) return;
+      _driverFixAt = DateTime.tryParse('${d['updatedAt'] ?? ''}');
       final firstFix = _driverLatLng == null;
       _vehicle.moveTo(LatLng(la, ln), heading: (d['heading'] as num?)?.toDouble());
       // Once per fix (not per frame): the sheet's "arriving now" and the
@@ -1154,18 +1298,67 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// it and leaving the rider on a black screen.
   bool _closing = false;
 
+  /// The server ended this ride for the rider — no driver took it, or the
+  /// driver / Gora cancelled it — and a dialog says so. Every poll stops.
+  bool _ended = false;
+
+  /// Stops every poll and brings the ride screen to the front for a dialog
+  /// about the ride ending. An SOS screen is never covered or closed: this
+  /// waits until the rider leaves it. Anything else over the ride screen (the
+  /// chat, Trip details, a sheet) closes. False when the screen went away.
+  Future<bool> _endAndSurface() async {
+    _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
+    _stopNearby(clear: true);
+    _dismissTripDetails();
+    await _untilSosClosed();
+    if (!mounted) return false;
+    _clearAbove();
+    return true;
+  }
+
+  /// Completes once no SOS screen is open (at once when none is).
+  Future<void> _untilSosClosed() async {
+    if (!EmergencyActionsScreen.isOpen) return;
+    final done = Completer<void>();
+    void check() {
+      if (!EmergencyActionsScreen.isOpen && !done.isCompleted) done.complete();
+    }
+    EmergencyActionsScreen.openCount.addListener(check);
+    try {
+      await done.future;
+    } finally {
+      EmergencyActionsScreen.openCount.removeListener(check);
+    }
+  }
+
+  /// Closes whatever is over the ride screen (a sheet, a dialog, the chat),
+  /// so what comes next opens from the ride screen itself. Never an SOS screen.
+  void _clearAbove() {
+    final route = _route;
+    if (route == null || !route.isActive || route.isCurrent || EmergencyActionsScreen.isOpen) return;
+    Navigator.of(context).popUntil((r) => r == route);
+  }
+
+  /// Puts [next] in the ride screen's place, wherever the ride screen is.
+  void _replaceWith(Route<void> next) {
+    final route = _route;
+    final nav = Navigator.of(context);
+    if (route != null && route.isActive && !route.isCurrent) {
+      nav.replace(oldRoute: route, newRoute: next);
+    } else {
+      nav.pushReplacement(next);
+    }
+  }
+
   /// The server closed this ride: no driver took it in time. Stop every poll
   /// and say so plainly. "Try again" books the same trip again, with a fresh
   /// quote, and tracks the new ride here; "Change ride" leaves for where the
   /// rider came from — the same exit as a cancel. Only reacts to server state;
   /// no client timer.
-  bool _noDriver = false;
   Future<void> _onNoDriverFound() async {
-    if (_noDriver || _closing || !mounted) return;
-    _noDriver = true;
-    _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
-    _stopNearby(clear: true);
-    _dismissTripDetails();
+    if (_ended || _closing || !mounted) return;
+    _ended = true;
+    if (!await _endAndSurface() || !mounted) return;
     final rebook = widget.rebook;
     final choice = await showNoDriverFoundDialog(context, canTryAgain: rebook != null);
     if (!mounted) return;
@@ -1177,6 +1370,24 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     _close();
   }
 
+  /// The driver, Gora support or the system cancelled this ride. The screen
+  /// used to just close, leaving the rider on home with no idea why. Now it
+  /// says who cancelled (and why, when the server says) and offers "Book
+  /// again" — the same trip on its booking screen, ready to book — or "OK".
+  Future<void> _onCancelledByOthers(Map<String, dynamic> ride) async {
+    if (_ended || _closing || !mounted) return;
+    _ended = true;
+    if (!await _endAndSurface() || !mounted) return;
+    final choice = await showRideCancelledDialog(context, ride);
+    if (!mounted || _closing) return;
+    if (choice == RideCancelledChoice.bookAgain) {
+      _closing = true;
+      _replaceWith(MaterialPageRoute<void>(builder: (_) => bookAgainScreenFor(ride)));
+      return;
+    }
+    _close();
+  }
+
   void _close() {
     if (_closing || !mounted) return;
     _closing = true;
@@ -1184,7 +1395,32 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     _stopNearby(clear: true);
     // Closing pops the ride screen: a Trip details page over it goes first.
     _dismissTripDetails();
-    Navigator.pop(context);
+    _leave();
+  }
+
+  /// Takes the ride screen off the stack — only the ride screen. It used to
+  /// pop whatever was on top: an SOS screen the rider had open, or the chat,
+  /// with the ride screen left behind under it.
+  ///
+  /// The ride screen in front: popped. An SOS screen over it: the SOS screen
+  /// stays and the ride screen is removed from under it. Anything else over it
+  /// (the chat, a sheet, a dialog): closed along with it.
+  void _leave() {
+    final nav = Navigator.of(context);
+    final route = _route;
+    if (route == null) {
+      nav.pop();
+      return;
+    }
+    if (!route.isActive) return;
+    if (route.isCurrent) {
+      nav.pop();
+    } else if (EmergencyActionsScreen.isOpen) {
+      nav.removeRoute(route);
+    } else {
+      nav.popUntil((r) => r == route);
+      nav.pop();
+    }
   }
 
   /// Closes the Trip details page if it is open.
@@ -1248,7 +1484,24 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// server applies when the cancel actually goes through (see
   /// /rides/{id}/cancel-fee) — so a rider cancelling after the driver has
   /// already committed sees the cost before they confirm, not only after.
+  // The cancel flow is open (fee read, reasons sheet, request), so a second
+  // tap does not open a second one.
+  bool _cancelOpen = false;
+  // The cancel request itself is out: a poll that sees the ride cancelled
+  // now is seeing the rider's own cancel.
+  bool _cancelSending = false;
+
   Future<void> _cancel() async {
+    if (_cancelOpen || _closing || _ended) return;
+    _cancelOpen = true;
+    try {
+      await _cancelFlow();
+    } finally {
+      _cancelOpen = false;
+    }
+  }
+
+  Future<void> _cancelFlow() async {
     final searching = _phase == 'finding';
     final reasons = searching
         ? const ['Taking too long', 'Booked by mistake', 'Plan changed', 'Found another ride', 'Other']
@@ -1260,6 +1513,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     // shows a fee line only for a fee above 0.
     num cancelFee = 0;
     String? chargedFrom;
+    // When cancelling is free (waived, free until a time, or once the driver
+    // is late): said in the sheet too.
+    String? freeNotice;
     try {
       final feeRes = await ApiService.getCancelFee(widget.rideId);
       if (feeRes['error'] == null && feeRes['appliesNow'] == true) {
@@ -1268,16 +1524,40 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         final from = feeRes['chargedFrom'];
         chargedFrom = from is String ? from : null;
       }
+      freeNotice = cancelFreeNotice(feeRes);
     } catch (_) {/* best effort: reasons sheet still works without it */}
     if (!mounted) return;
 
     // The shared reasons sheet (same as the booking screen): pick a reason,
     // then confirm. A reason used to cancel the moment it was tapped.
     final reason = await showCancelReasonsSheet(context,
-        reasons: reasons, cancelFee: cancelFee, chargedFrom: chargedFrom);
-    if (reason == null || !mounted || _closing) return;
-    final res = await ApiService.cancelRide(widget.rideId, reason);
-    if (!mounted) return;
+        reasons: reasons, cancelFee: cancelFee, chargedFrom: chargedFrom, freeNotice: freeNotice);
+    if (reason == null || !mounted || _closing || _ended) return;
+    Map<String, dynamic> res;
+    _cancelSending = true;
+    try {
+      res = await ApiService.cancelRide(widget.rideId, reason);
+    } catch (_) {
+      res = const {'offline': true};
+    } finally {
+      _cancelSending = false;
+    }
+    if (!mounted || _closing) return;
+    if (res['offline'] == true) {
+      // No answer at all. Nothing closes: whether the cancel reached Gora,
+      // the next poll shows. "Retry" starts over — the fee is read again, so
+      // the rider never confirms a fee that has changed meanwhile.
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('cancel-offline'),
+        content: Text('Could not reach Gora to cancel. Check your connection and try again.'.tr),
+        backgroundColor: Colors.red,
+        duration: const Duration(seconds: 8),
+        persist: false,
+        action: SnackBarAction(label: 'Retry'.tr, textColor: Colors.white, onPressed: _cancel),
+      ));
+      _poll();
+      return;
+    }
     final error = res['error'];
     if (error != null) {
       // Previously ignored: the screen closed as if cancelled while the ride
@@ -1341,8 +1621,40 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// charge shrinks as shares get paid. Once set up it can't be edited from
   /// here (the server refuses once anyone has paid), so this just shows
   /// status when a split already exists.
+  bool _splitBusy = false;
+
   Future<void> _splitFareDialog(Map<String, dynamic> r) async {
-    final res = await ApiService.getSplit(widget.rideId);
+    if (_splitBusy) return;
+    _splitBusy = true;
+    try {
+      await _splitFare(r);
+    } finally {
+      _splitBusy = false;
+    }
+  }
+
+  /// No answer from Gora, with "Retry" running [retry].
+  void _offlineSnack(String key, VoidCallback retry) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      key: ValueKey(key),
+      content: Text(ApiService.offlineMessage.tr),
+      backgroundColor: Colors.red,
+      duration: const Duration(seconds: 8),
+      persist: false,
+      action: SnackBarAction(label: 'Retry'.tr, textColor: Colors.white, onPressed: retry),
+    ));
+  }
+
+  Future<void> _splitFare(Map<String, dynamic> r) async {
+    final Map<String, dynamic> res;
+    try {
+      res = await ApiService.getSplit(widget.rideId);
+    } catch (_) {
+      // It used to fail silently: the button did nothing at all.
+      _offlineSnack('split-offline', () => _splitFareDialog(r));
+      return;
+    }
     if (!mounted) return;
     final existing = ((res['splitRequests'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
     final fare = (res['fare'] as num?) ?? (r['fare'] as num?) ?? 0;
@@ -1378,85 +1690,33 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       return;
     }
 
-    final fields = <({TextEditingController name, TextEditingController phone})>[
-      (name: TextEditingController(), phone: TextEditingController()),
-    ];
-    final go = await showModalBottomSheet<bool>(
+    final contacts = await showModalBottomSheet<List<Map<String, String>>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheetState) {
-        final people = fields.length + 1;
-        final each = fare / people;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _sheetHandle(),
-              _splitHeader('Split this fare'.tr,
-                  "{fare} split {n} ways — {each} each, from each person's own Gora wallet.".trf({
-                    'fare': '₹${fare.toStringAsFixed(0)}',
-                    'n': people,
-                    'each': '₹${each.toStringAsFixed(0)}',
-                  })),
-              const SizedBox(height: 20),
-              for (int i = 0; i < fields.length; i++) ...[
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Column(children: [
-                    TextField(controller: fields[i].name, decoration: _splitFieldDecoration('Name'.tr, Icons.person_outline)),
-                    const SizedBox(height: 10),
-                    TextField(controller: fields[i].phone, keyboardType: TextInputType.phone,
-                        decoration: _splitFieldDecoration('Phone number'.tr, Icons.phone_outlined)),
-                  ])),
-                  if (fields.length > 1)
-                    IconButton(
-                      icon: Icon(Icons.close_rounded, color: RideUi.muted(context), size: 20),
-                      onPressed: () => setSheetState(() => fields.removeAt(i)),
-                    ),
-                ]),
-                const SizedBox(height: 14),
-              ],
-              if (fields.length < 3)
-                TextButton.icon(
-                  onPressed: () => setSheetState(
-                      () => fields.add((name: TextEditingController(), phone: TextEditingController()))),
-                  icon: const Icon(Icons.add_circle_outline, size: 18),
-                  label: Text('Add another friend'.tr),
-                  style: TextButton.styleFrom(foregroundColor: RideUi.accent(context)),
-                ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryBlue,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: Text('Split fare'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5)),
-                ),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
-              ),
-            ]),
-          ),
-        );
-      }),
+      builder: (_) => _SplitFareSheet(
+        fare: fare,
+        ownPhone: riderPhoneOf(context),
+        handle: _sheetHandle,
+        header: _splitHeader,
+        field: _splitFieldDecoration,
+      ),
     );
-    if (go != true) return;
+    if (contacts == null || contacts.isEmpty || !mounted) return;
+    await _sendSplit(contacts);
+  }
 
-    final contacts = fields
-        .where((f) => f.phone.text.trim().isNotEmpty)
-        .map((f) => {'name': f.name.text.trim().isEmpty ? 'Friend' : f.name.text.trim(), 'phone': f.phone.text.trim()})
-        .toList();
-    if (contacts.isEmpty || !mounted) return;
-
-    final res2 = await ApiService.createSplit(widget.rideId, contacts);
+  /// POST /rides/{id}/split. The server replaces the split with what is sent,
+  /// so sending the same people again after a dropped answer is safe.
+  Future<void> _sendSplit(List<Map<String, String>> contacts) async {
+    final Map<String, dynamic> res2;
+    try {
+      res2 = await ApiService.createSplit(widget.rideId, contacts);
+    } catch (_) {
+      _offlineSnack('split-send-offline', () => _sendSplit(contacts));
+      return;
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
       res2['success'] == true
@@ -1533,6 +1793,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// — no call, and no alert to the safety team. Every booking screen's SOS went
   /// to EmergencyActionsScreen, which raises the alert with the ride and the
   /// rider's location the moment it opens, and dials police in one tap.
+  ///
+  /// Nothing this screen does closes it: a ride that ends or is cancelled
+  /// while it is open waits for the rider to leave it (see [_leave]).
   void _sos() => Navigator.push(context, MaterialPageRoute(
       builder: (_) => EmergencyActionsScreen(rideId: widget.rideId)));
 
@@ -1751,6 +2014,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                 ...(() {
                   final kids = _sheetChildren(r, dr, pic, otp, status);
                   if (r['needsReview'] == true && kids.isNotEmpty) kids.insert(1, _reviewBanner());
+                  if (_driverLocationStale && kids.isNotEmpty) kids.insert(1, _staleLocationNote());
                   if (_reconnecting && kids.isNotEmpty) kids.insert(1, _reconnectBanner());
                   // Prepaid more than the booking needed: the server put the
                   // difference back in the wallet (ride.prepaidExcessRefunded).
@@ -2693,64 +2957,232 @@ typedef DriverIssue = ({String kind, String note});
 
 /// Asks what is wrong with the driver; null when the rider backs out.
 Future<DriverIssue?> showReportDriverIssueSheet(BuildContext context) {
-  const options = [
-    ('driver_unreachable', "I can't reach my driver", 'Your ride is cancelled with no cancellation fee.'),
-    ('driver_not_arrived', "Driver isn't coming to the pickup", 'Our team will check on your ride.'),
-    ('other', 'Something else', 'Tell us what happened.'),
-  ];
-  var kind = 'driver_unreachable';
-  final note = TextEditingController();
   return showModalBottomSheet<DriverIssue>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Theme.of(context).cardColor,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-    builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => Padding(
+    builder: (_) => const _ReportIssueSheet(),
+  );
+}
+
+/// The "Problem with your driver?" sheet. A widget of its own so the note's
+/// controller is disposed with it (it used to be created per open and never
+/// disposed).
+class _ReportIssueSheet extends StatefulWidget {
+  const _ReportIssueSheet();
+  @override
+  State<_ReportIssueSheet> createState() => _ReportIssueSheetState();
+}
+
+class _ReportIssueSheetState extends State<_ReportIssueSheet> {
+  // The server cancels free of charge only when the driver is late or their
+  // location has stopped updating; a driver on the way is not cancelled.
+  static const _options = [
+    ('driver_unreachable', "I can't reach my driver", 'Driver late or not moving? We cancel for free.'),
+    ('driver_not_arrived', "Driver isn't coming to the pickup", 'Our team will check on your ride.'),
+    ('other', 'Something else', 'Tell us what happened.'),
+  ];
+  String _kind = 'driver_unreachable';
+  final TextEditingController _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext ctx) => Padding(
+    padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+    child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SheetHandle(bottom: 14),
+      Text('Problem with your driver?'.tr, style: RideUi.title(ctx, size: 18)),
+      const SizedBox(height: 4),
+      Text('Tell us and we will sort it out.'.tr, style: RideUi.caption(ctx, size: 13)),
+      const SizedBox(height: 14),
+      for (final o in _options)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: RideTile(
+            key: ValueKey('issue-${o.$1}'),
+            onTap: () => setState(() => _kind = o.$1),
+            child: Row(children: [
+              Icon(_kind == o.$1 ? Icons.radio_button_checked : Icons.radio_button_off,
+                  size: 20, color: _kind == o.$1 ? RideUi.accent(ctx) : RideUi.muted(ctx)),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(o.$2.tr, style: RideUi.body(ctx, size: 14, weight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(o.$3.tr, style: RideUi.caption(ctx, size: 12)),
+              ])),
+            ]),
+          ),
+        ),
+      const SizedBox(height: 4),
+      TextField(
+        controller: _note,
+        maxLength: 500,
+        maxLines: 2,
+        decoration: InputDecoration(
+          hintText: 'Add a note (optional)'.tr,
+          isDense: true,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      const SizedBox(height: 8),
+      PrimaryRideButton(
+        key: const ValueKey('issue-send'),
+        onPressed: () => Navigator.pop(ctx, (kind: _kind, note: _note.text.trim())),
+        label: 'Send to Gora'.tr,
+      ),
+    ])),
+  );
+}
+
+/// Up to three friends to split the fare with. Pops the people to send
+/// ({name, phone}), or null when the rider backs out. Owns its text
+/// controllers, and disposes them — the old sheet never did.
+class _SplitFareSheet extends StatefulWidget {
+  final num fare;
+  // The rider's own number: a split is with other people.
+  final String? ownPhone;
+  final Widget Function() handle;
+  final Widget Function(String title, String subtitle) header;
+  final InputDecoration Function(String label, IconData icon) field;
+  const _SplitFareSheet({required this.fare, this.ownPhone, required this.handle, required this.header, required this.field});
+  @override
+  State<_SplitFareSheet> createState() => _SplitFareSheetState();
+}
+
+class _SplitFareSheetState extends State<_SplitFareSheet> {
+  final _fields = <({TextEditingController name, TextEditingController phone})>[
+    (name: TextEditingController(), phone: TextEditingController()),
+  ];
+
+  @override
+  void dispose() {
+    for (final f in _fields) {
+      f.name.dispose();
+      f.phone.dispose();
+    }
+    super.dispose();
+  }
+
+  void _remove(int i) {
+    final f = _fields[i];
+    setState(() => _fields.removeAt(i));
+    // Disposed once the row's text fields have let go of them.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      f.name.dispose();
+      f.phone.dispose();
+    });
+  }
+
+  // Why the list cannot be sent as it is, or null.
+  String? _error;
+
+  void _submit() {
+    final contacts = _fields
+        .where((f) => f.phone.text.trim().isNotEmpty)
+        .map((f) => {'name': f.name.text.trim().isEmpty ? 'Friend' : f.name.text.trim(), 'phone': f.phone.text.trim()})
+        .toList();
+    // What the server refuses (400 OWN_NUMBER / DUPLICATE_NUMBER) is said
+    // here, before anything is sent.
+    final problem = splitContactsProblem(contacts.map((c) => c['phone']!).toList(), ownPhone: widget.ownPhone);
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    Navigator.pop(context, contacts);
+  }
+
+  @override
+  Widget build(BuildContext ctx) {
+    final fare = widget.fare;
+    final people = _fields.length + 1;
+    final each = fare / people;
+    return Padding(
       padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
-      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const SheetHandle(bottom: 14),
-        Text('Problem with your driver?'.tr, style: RideUi.title(ctx, size: 18)),
-        const SizedBox(height: 4),
-        Text('Tell us and we will sort it out.'.tr, style: RideUi.caption(ctx, size: 13)),
-        const SizedBox(height: 14),
-        for (final o in options)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: RideTile(
-              key: ValueKey('issue-${o.$1}'),
-              onTap: () => setS(() => kind = o.$1),
-              child: Row(children: [
-                Icon(kind == o.$1 ? Icons.radio_button_checked : Icons.radio_button_off,
-                    size: 20, color: kind == o.$1 ? RideUi.accent(ctx) : RideUi.muted(ctx)),
-                const SizedBox(width: 10),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(o.$2.tr, style: RideUi.body(ctx, size: 14, weight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(o.$3.tr, style: RideUi.caption(ctx, size: 12)),
-                ])),
-              ]),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          widget.handle(),
+          widget.header('Split this fare'.tr,
+              "{fare} split {n} ways — {each} each, from each person's own Gora wallet.".trf({
+                'fare': '₹${fare.toStringAsFixed(0)}',
+                'n': people,
+                'each': '₹${each.toStringAsFixed(0)}',
+              })),
+          const SizedBox(height: 20),
+          for (int i = 0; i < _fields.length; i++) ...[
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Column(children: [
+                TextField(controller: _fields[i].name, decoration: widget.field('Name'.tr, Icons.person_outline)),
+                const SizedBox(height: 10),
+                TextField(controller: _fields[i].phone, keyboardType: TextInputType.phone,
+                    decoration: widget.field('Phone number'.tr, Icons.phone_outlined)),
+              ])),
+              if (_fields.length > 1)
+                IconButton(
+                  icon: Icon(Icons.close_rounded, color: RideUi.muted(ctx), size: 20),
+                  onPressed: () => _remove(i),
+                ),
+            ]),
+            const SizedBox(height: 14),
+          ],
+          if (_fields.length < 3)
+            TextButton.icon(
+              onPressed: () => setState(
+                  () => _fields.add((name: TextEditingController(), phone: TextEditingController()))),
+              icon: const Icon(Icons.add_circle_outline, size: 18),
+              label: Text('Add another friend'.tr),
+              style: TextButton.styleFrom(foregroundColor: RideUi.accent(ctx)),
+            ),
+          if (_error != null) ...[
+            Text(_error!, key: const ValueKey('split-error'),
+                style: const TextStyle(color: Color(0xFFD32F2F), fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+          ],
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _submit,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryBlue,
+                padding: const EdgeInsets.symmetric(vertical: 15),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text('Split fare'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5)),
             ),
           ),
-        const SizedBox(height: 4),
-        TextField(
-          controller: note,
-          maxLength: 500,
-          maxLines: 2,
-          decoration: InputDecoration(
-            hintText: 'Add a note (optional)'.tr,
-            isDense: true,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Cancel'.tr)),
           ),
-        ),
-        const SizedBox(height: 8),
-        PrimaryRideButton(
-          key: const ValueKey('issue-send'),
-          onPressed: () => Navigator.pop(ctx, (kind: kind, note: note.text.trim())),
-          label: 'Send to Gora'.tr,
-        ),
-      ])),
-    )),
-  );
+        ]),
+      ),
+    );
+  }
+}
+
+/// The last 10 digits of [phone], as the server compares numbers.
+String _last10(String phone) {
+  final d = phone.replaceAll(RegExp(r'\D'), '');
+  return d.length <= 10 ? d : d.substring(d.length - 10);
+}
+
+/// Why a split with [phones] would be refused, in the app's language, or
+/// null: the rider's own number ([ownPhone]) or one number twice — the
+/// server's OWN_NUMBER / DUPLICATE_NUMBER, compared on the last 10 digits.
+@visibleForTesting
+String? splitContactsProblem(List<String> phones, {String? ownPhone}) {
+  final nums = phones.map(_last10).toList();
+  final mine = ownPhone == null ? '' : _last10(ownPhone);
+  if (mine.isNotEmpty && nums.contains(mine)) return "You can't split a ride with your own number.".tr;
+  if (nums.toSet().length != nums.length) return 'The same number is added more than once.'.tr;
+  return null;
 }
 
 /// Closer than this, two points are framed at a fixed street-level zoom

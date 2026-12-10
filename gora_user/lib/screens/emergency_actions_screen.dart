@@ -27,6 +27,13 @@ const kSosCountdown = Duration(seconds: 5);
 class EmergencyActionsScreen extends StatefulWidget {
   final String? rideId; // optional — which ride this SOS is for
   const EmergencyActionsScreen({super.key, this.rideId});
+
+  /// SOS screens open right now. A ride screen that has to close (its ride
+  /// ended or was cancelled) never takes an SOS screen with it, and waits for
+  /// this to drop to 0 before it puts a dialog or the rating screen up.
+  static final ValueNotifier<int> openCount = ValueNotifier<int>(0);
+  static bool get isOpen => openCount.value > 0;
+
   @override
   State<EmergencyActionsScreen> createState() => _EmergencyActionsScreenState();
 }
@@ -60,6 +67,7 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
   @override
   void initState() {
     super.initState();
+    EmergencyActionsScreen.openCount.value++;
     _shareRideId = widget.rideId;
     _loadSafetyNumber();
     _where = _locate();
@@ -70,6 +78,7 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
 
   @override
   void dispose() {
+    EmergencyActionsScreen.openCount.value--;
     _countdownTimer?.cancel();
     _recordTimer?.cancel();
     _recorder.dispose();

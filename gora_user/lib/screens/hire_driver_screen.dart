@@ -167,7 +167,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
     }
     setState(() { _loading = true; _error = null; _errorOffline = false; });
     try {
-      final res = await ApiService.post('/fare/estimate', _estimateBody());
+      final res = await ApiService.fareEstimate(_estimateBody());
       if (!mounted || seq != _faresSeq) return;
       if (res['available'] != true) {
         // An error answer (offline page, 5xx) is not "not available here".

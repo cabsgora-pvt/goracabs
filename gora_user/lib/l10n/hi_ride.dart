@@ -1091,4 +1091,116 @@ const Map<String, String> hiRide = {
       'इस राइड का भुगतान माँगा जा चुका है, इसलिए अब तरीका बदला नहीं जा सकता।',
   'That payment method is not available for this ride.': 'यह भुगतान तरीका इस राइड के लिए उपलब्ध नहीं है।',
   'Could not change the payment method. Please try again.': 'भुगतान का तरीका नहीं बदल सका। कृपया फिर से कोशिश करें।',
+
+  // ── Rider fixes, Dec 2026: ride screen, cancel popup, payments, booking, server errors ──
+  'Your driver is at the pickup point. Call them to find each other.':
+      'आपका ड्राइवर पिकअप पॉइंट पर है। एक-दूसरे को ढूँढने के लिए उन्हें कॉल करें।',
+  'Your driver is coming to you and should reach in about {min} min. Call them if you need to.':
+      'आपका ड्राइवर आपकी ओर आ रहा है और लगभग {min} मिनट में पहुँच जाना चाहिए। ज़रूरत हो तो उन्हें कॉल करें।',
+  'Your driver is coming to you. Call them if you need to.':
+      'आपका ड्राइवर आपकी ओर आ रहा है। ज़रूरत हो तो उन्हें कॉल करें।',
+  'Your driver is at the pickup': 'आपका ड्राइवर पिकअप पर है',
+  'Your driver is on the way': 'आपका ड्राइवर रास्ते में है',
+  'Your ride is not cancelled.': 'आपकी राइड रद्द नहीं हुई है।',
+  'Your ride is not cancelled. If your driver still has not come after that, you can cancel free of charge.':
+      'आपकी राइड रद्द नहीं हुई है। अगर उसके बाद भी ड्राइवर नहीं आता, तो आप बिना किसी शुल्क के रद्द कर सकते हैं।',
+  'Driver location may be outdated': 'ड्राइवर की लोकेशन पुरानी हो सकती है',
+  'Could not reach Gora to cancel. Check your connection and try again.':
+      'रद्द करने के लिए गोरा से संपर्क नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।',
+  'Driver late or not moving? We cancel for free.': 'ड्राइवर लेट है या आगे नहीं बढ़ रहा? हम मुफ़्त में रद्द करेंगे।',
+  'Paying from your Gora wallet…': 'आपके गोरा वॉलेट से भुगतान हो रहा है…',
+  'Could not send your rating: {error}': 'आपकी रेटिंग नहीं भेजी जा सकी: {error}',
+  'Skip for now': 'अभी छोड़ें',
+  'Not sent · Tap to retry': 'नहीं भेजा गया · फिर से भेजने के लिए टैप करें',
+  'Open settings': 'सेटिंग्स खोलें',
+  'Could not load your split requests': 'किराया बाँटने के अनुरोध लोड नहीं हो सके',
+  'Your driver cancelled the ride': 'आपके ड्राइवर ने राइड रद्द कर दी',
+  'Ride cancelled by Gora support': 'गोरा सपोर्ट ने राइड रद्द की',
+  'Your ride was cancelled': 'आपकी राइड रद्द हो गई',
+  'Your driver did not pass a safety check.': 'आपका ड्राइवर सुरक्षा जाँच में पास नहीं हुआ।',
+  'You told us you could not reach your driver.': 'आपने बताया था कि आपके ड्राइवर से संपर्क नहीं हो पा रहा।',
+  'Reason: {reason}': 'कारण: {reason}',
+  'No cancellation fee was charged.': 'कोई रद्दीकरण शुल्क नहीं लिया गया।',
+  'Book again': 'फिर से बुक करें',
+  'Unsafe pickup area': 'पिकअप की जगह सुरक्षित नहीं',
+  'Heavy traffic': 'भारी ट्रैफ़िक',
+  'Unable to swipe Arrived': '“पहुँच गया” स्वाइप नहीं हो सका',
+  'Asked to buy items': 'सामान खरीदने को कहा गया',
+  'Long pickup': 'पिकअप बहुत दूर',
+  'Asked to send parcel': 'पार्सल भेजने को कहा गया',
+  'Vehicle issue': 'गाड़ी में खराबी',
+  'Payment cancelled': 'भुगतान रद्द किया गया',
+  'Could not open payment: {error}': 'भुगतान नहीं खुल सका: {error}',
+  'Could not start payment': 'भुगतान शुरू नहीं हो सका',
+  'Verification failed': 'पुष्टि नहीं हो सकी',
+  'Payment could not be confirmed': 'भुगतान की पुष्टि नहीं हो सकी',
+  'Pay after the trip ends.': 'यात्रा खत्म होने के बाद भुगतान करें।',
+  'Not enough money in your Gora wallet. Add money and try again.':
+      'आपके गोरा वॉलेट में पर्याप्त पैसे नहीं हैं। पैसे जोड़ें और फिर से कोशिश करें।',
+  'Not enough money in your Gora wallet (balance {amount}). Add money and try again.':
+      'आपके गोरा वॉलेट में पर्याप्त पैसे नहीं हैं (बैलेंस {amount})। पैसे जोड़ें और फिर से कोशिश करें।',
+  'Wallet payment failed': 'वॉलेट से भुगतान नहीं हो पाया',
+  'Could not reach Gora. No money was taken from your wallet. Please try again.':
+      'गोरा से संपर्क नहीं हो सका। आपके वॉलेट से कोई पैसा नहीं कटा। कृपया फिर से कोशिश करें।',
+  'Could not confirm the wallet payment. Check your wallet before you try again: money not used for a trip comes back to it by itself after about 15 minutes.':
+      'वॉलेट भुगतान की पुष्टि नहीं हो सकी। फिर से कोशिश करने से पहले अपना वॉलेट देखें: जो पैसा किसी यात्रा में इस्तेमाल नहीं होता, वह लगभग 15 मिनट बाद अपने-आप वापस आ जाता है।',
+  'Payment received. We could not confirm it with Gora yet — it will be confirmed automatically; please do not pay again.':
+      'भुगतान मिल गया। अभी गोरा से इसकी पुष्टि नहीं हो पाई — यह अपने-आप हो जाएगी; कृपया दोबारा भुगतान न करें।',
+  'You already have a ride in progress — here it is.': 'आपकी एक राइड पहले से चल रही है — यह रही।',
+  'Please try again.': 'कृपया फिर से कोशिश करें।',
+  'Booking failed: {error}': 'बुकिंग नहीं हो सकी: {error}',
+  'Coupon {code} applied: ₹{amount} off': 'कूपन {code} लगा: ₹{amount} की छूट',
+  'Coupon applied: ₹{amount} off': 'कूपन लगा: ₹{amount} की छूट',
+  '₹{amount} extra refunded to wallet': '₹{amount} अतिरिक्त राशि वॉलेट में वापस',
+  'Could not confirm your booking': 'आपकी बुकिंग की पुष्टि नहीं हो सकी',
+  'The connection dropped before Gora answered. Retrying is safe — it will not book a second ride.':
+      'गोरा का जवाब आने से पहले कनेक्शन टूट गया। फिर से कोशिश करना सुरक्षित है — इससे दूसरी राइड बुक नहीं होगी।',
+  'The trip could not be booked ({error}). Your payment of ₹{amount} has been returned to your Gora wallet.':
+      'यात्रा बुक नहीं हो सकी ({error})। आपका ₹{amount} का भुगतान आपके गोरा वॉलेट में वापस कर दिया गया है।',
+  'Hire a Driver not available here': 'यहाँ ड्राइवर किराये पर लेने की सेवा उपलब्ध नहीं है',
+  'Too many tries. Please wait a moment and try again.':
+      'बहुत ज़्यादा कोशिशें हुईं। कृपया थोड़ा रुककर फिर से कोशिश करें।',
+  'Too many bookings in a short time. Please wait a few minutes and try again.':
+      'कम समय में बहुत ज़्यादा बुकिंग। कृपया कुछ मिनट रुककर फिर से कोशिश करें।',
+  'You already have the most rides booked for later. Cancel one to book another.':
+      'बाद के लिए आपकी अधिकतम राइड पहले से बुक हैं। नई बुक करने के लिए एक रद्द करें।',
+  'This service is not available right now. Please try another service.':
+      'यह सेवा अभी उपलब्ध नहीं है। कृपया कोई दूसरी सेवा चुनें।',
+  'You can rate once the ride is completed.': 'राइड पूरी होने के बाद आप रेटिंग दे सकते हैं।',
+  'This ride is no longer active. Contact support from Help.':
+      'यह राइड अब चालू नहीं है। मदद में जाकर सपोर्ट से संपर्क करें।',
+  'This ride was cancelled.': 'यह राइड रद्द हो गई थी।',
+  'This is not your ride.': 'यह आपकी राइड नहीं है।',
+  'Live location is for the pickup only. Your ride has started.':
+      'लाइव लोकेशन सिर्फ़ पिकअप के लिए है। आपकी राइड शुरू हो चुकी है।',
+  'This live location has ended.': 'यह लाइव लोकेशन खत्म हो चुकी है।',
+  'Voice message is too short.': 'वॉइस मैसेज बहुत छोटा है।',
+  'Voice message is too long (60 seconds at most).': 'वॉइस मैसेज बहुत लंबा है (ज़्यादा से ज़्यादा 60 सेकंड)।',
+  'Voice message is too large.': 'वॉइस मैसेज बहुत बड़ा है।',
+  'Not a voice recording.': 'यह वॉइस रिकॉर्डिंग नहीं है।',
+  "You can't split a ride with your own number.": 'आप अपने ही नंबर के साथ किराया नहीं बाँट सकते।',
+  'The same number is added more than once.': 'एक ही नंबर एक से ज़्यादा बार जोड़ा गया है।',
+  'Enter a valid 10-digit mobile number.': 'सही 10 अंकों का मोबाइल नंबर डालें।',
+  "This ride was paid when you booked it, so the payment method can't be changed.":
+      'इस राइड का भुगतान बुकिंग के समय हो चुका है, इसलिए भुगतान का तरीका बदला नहीं जा सकता।',
+  'Subject and message are required.': 'विषय और संदेश दोनों ज़रूरी हैं।',
+  'This trip changed. Refresh and try again.': 'यह यात्रा बदल गई है। रीफ़्रेश करके फिर से कोशिश करें।',
+
+  // ── Backend contracts: cancel window, limits, parcel weight, split ──
+  'Free cancellation until {time}': '{time} तक मुफ़्त कैंसिलेशन',
+  'Your driver is late, so no cancellation fee will be charged.':
+      'आपका ड्राइवर देर से है, इसलिए कोई कैंसिलेशन फ़ीस नहीं ली जाएगी।',
+  'No cancellation fee will be charged.': 'कोई कैंसिलेशन फ़ीस नहीं ली जाएगी।',
+  'Free to cancel if your driver has not arrived by {time}.':
+      'अगर आपका ड्राइवर {time} तक नहीं पहुँचता, तो आप मुफ़्त में कैंसिल कर सकते हैं।',
+  'Your ride is not cancelled. If your driver has not come by {time}, you can cancel free of charge.':
+      'आपकी राइड कैंसिल नहीं हुई है। अगर आपका ड्राइवर {time} तक नहीं आता, तो आप बिना किसी फ़ीस के कैंसिल कर सकते हैं।',
+  'You pay your part at the end of the ride.': 'अपना हिस्सा आप राइड के अंत में चुकाते हैं।',
+  'The parcel weight is not valid. Choose a parcel size.': 'पार्सल का वज़न सही नहीं है। पार्सल का साइज़ चुनें।',
+  'This parcel is too heavy to send.': 'यह पार्सल भेजने के लिए बहुत भारी है।',
+  'A parcel can weigh at most {maxKg} kg.': 'पार्सल का वज़न ज़्यादा से ज़्यादा {maxKg} किलो हो सकता है।',
+  'You can book up to {limit} rides in {windowMin} minutes. Please wait a few minutes and try again.':
+      'आप {windowMin} मिनट में ज़्यादा से ज़्यादा {limit} राइड बुक कर सकते हैं। कृपया कुछ मिनट रुककर फिर से कोशिश करें।',
+  'You can have up to {limit} rides booked for later. Cancel one to book another.':
+      'आप बाद के लिए ज़्यादा से ज़्यादा {limit} राइड बुक रख सकते हैं। दूसरी बुक करने के लिए एक कैंसिल करें।',
 };

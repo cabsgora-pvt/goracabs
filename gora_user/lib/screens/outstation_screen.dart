@@ -361,7 +361,7 @@ class _OutstationScreenState extends State<OutstationScreen>
             onTap: () async {
               final date = await showDatePicker(context: ctx, initialDate: dt ?? DateTime.now(),
                 firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
-              if (date == null) return;
+              if (date == null || !ctx.mounted) return;
               final time = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(dt ?? DateTime.now()));
               if (time == null) return;
               final picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
@@ -507,8 +507,8 @@ class _OutstationScreenState extends State<OutstationScreen>
     setState(() => _loadingFares = true);
 
     // Fetch both one-way and round-trip in parallel so user can switch trip type freely
-    final oneWayF = ApiService.post('/fare/estimate', _estimateBody(roundTrip: false));
-    final roundF = ApiService.post('/fare/estimate', _estimateBody(roundTrip: true));
+    final oneWayF = ApiService.fareEstimate(_estimateBody(roundTrip: false));
+    final roundF = ApiService.fareEstimate(_estimateBody(roundTrip: true));
 
     try {
       // Together, so a failed one-way never leaves the round-trip error unhandled.
@@ -1670,7 +1670,50 @@ class _OutstationScreenState extends State<OutstationScreen>
   /// rider who had just paid was left on "Finding your driver" for a trip that
   /// did not exist, with nothing to tell support. They are now told plainly,
   /// told not to pay again, and stay on this screen.
+  // Confirm is running (coupon check, payment, booking): a second tap is
+  // ignored. A wallet payment can take up to 20 s on a slow link, and each
+  // tap used to start another one.
+  bool _confirming = false;
+
   Future<void> _confirmOutstation() async {
+    if (_confirming) return;
+    _confirming = true;
+    try {
+      await _confirmOutstationOnce();
+    } finally {
+      _confirming = false;
+    }
+  }
+
+  /// Runs [pay] under a "Paying from your Gora wallet…" spinner the rider
+  /// cannot dismiss — for the wallet, which has no checkout screen of its own.
+  Future<PaymentResult> _payWithSpinner(Future<PaymentResult> Function() pay) async {
+    if (_paymentMode != 'wallet') return pay();
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          key: const ValueKey('os-paying'),
+          content: Row(children: [
+            const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+            const SizedBox(width: 16),
+            Expanded(child: Text('Paying from your Gora wallet…'.tr)),
+          ]),
+        ),
+      ),
+    );
+    final nav = Navigator.of(context);
+    nav.push(route);
+    try {
+      return await pay();
+    } finally {
+      if (route.isActive) nav.removeRoute(route);
+    }
+  }
+
+  Future<void> _confirmOutstationOnce() async {
     var paidUpfront = false;
     _prepaidProof = null;
     // Set when the booking answers 402 prepaymentRequired: the exact
@@ -1733,7 +1776,9 @@ class _OutstationScreenState extends State<OutstationScreen>
         // with the booking. The server checks it covers fare + tip − ITS
         // coupon, and answers 402 prepaymentRequired {amountDue} (refunding a
         // short payment) if not.
-        final paid = await PaymentService.prepayOutstation(context, method: _paymentMode, amount: payable);
+        final amount = payable;
+        final paid = await _payWithSpinner(
+            () => PaymentService.prepayOutstation(context, method: _paymentMode, amount: amount));
         if (!mounted || !paid.success) return;
         paidUpfront = _paymentMode != 'cash' && payable > 0;
         // Sent with the booking so the server can tie this payment to the ride

@@ -251,19 +251,28 @@ class _InquiryScreenState extends State<InquiryScreen> {
       'Mobile: ${_mobileController.text.trim()}',
       if (_emailController.text.trim().isNotEmpty) 'Email: ${_emailController.text.trim()}',
     ];
+    if (_sending) return;
     setState(() => _sending = true);
-    final res = await ApiService.createSupportTicket(
+    // No answer (offline, a timeout) used to throw out of here with the
+    // button still spinning.
+    final res = await ApiService.orOffline(() => ApiService.createSupportTicket(
       subject: 'Inquiry: ${_selectedPurpose ?? 'General'}',
       message: lines.join('\n'),
       category: 'general',
-    );
+    ));
     if (!mounted) return;
     setState(() => _sending = false);
     if (res['success'] == true) {
       _showSuccessDialog();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((res['error'] ?? 'Could not send. Please try again.'.tr).toString())));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('inquiry-failed'),
+        content: Text(res['offline'] == true
+            ? ApiService.offlineMessage.tr
+            : (res['error'] ?? 'Could not send. Please try again.'.tr).toString()),
+        action: SnackBarAction(label: 'Retry'.tr, onPressed: _submit),
+        persist: false,
+      ));
     }
   }
 

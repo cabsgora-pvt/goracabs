@@ -1367,7 +1367,7 @@ void main() {
       await teardown(tester);
     });
 
-    testWidgets('a system cancel for another reason closes without the no-driver message', (tester) async {
+    testWidgets('a system cancel for another reason is explained without the no-driver message', (tester) async {
       final ride = rideJson(status: 'ongoing', uiPhase: 'ongoing', uiPhaseLabel: 'On trip');
       await pumpRide(tester, ride, kCommon, pushed: true);
       await act(() async {
@@ -1378,6 +1378,15 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
       });
       expect(find.text('No driver found'), findsNothing);
+      // It used to close without a word; now it says what happened, and OK
+      // closes the ride screen only.
+      expect(find.text('Your ride was cancelled'), findsOneWidget);
+      expect(find.text('Reason: Your driver did not pass a safety check.'), findsOneWidget);
+      await act(() async {
+        await tester.tap(find.byKey(const ValueKey('ride-cancelled-ok')));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      });
       expect(find.byType(ActiveRideScreen), findsNothing);
       expect(find.text('HOME'), findsOneWidget);
       await teardown(tester);
