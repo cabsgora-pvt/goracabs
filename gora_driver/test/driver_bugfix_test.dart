@@ -449,10 +449,16 @@ void main() {
           return _json({'_id': 'ride-1', 'service': 'delivery', 'status': 'ongoing', 'paymentMode': 'cash',
             'deliveryPhase': 'delivered', 'totalFare': 150, 'codCollected': 500});
         }
+        if (p.endsWith('/complete')) {
+          return _json({'success': true, 'paymentMode': 'cash', 'cashToCollect': 120, 'amountDue': 120});
+        }
         return _json({});
       });
+      // The COD the server recorded first; the fare follows from /complete
+      // (driver_fixes_ride_test covers the whole chain).
       expect(find.byType(CollectFarePage), findsOneWidget);
-      expect(find.text('₹650'), findsOneWidget);
+      expect(find.text('₹500'), findsOneWidget);
+      expect(find.text('Collect the COD from the receiver'), findsOneWidget);
       await _teardown(tester);
     });
 
@@ -531,6 +537,9 @@ void main() {
 
   // ── N. The "New Ride Request" heads-up comes down once the request is dealt with
   group('N the incoming-ride notification is cancelled', () {
+    bool cancels1001(List<MethodCall> c) =>
+        c.any((m) => (m.arguments is Map ? (m.arguments as Map)['id'] : m.arguments) == 1001);
+
     Future<List<MethodCall>> run(WidgetTester tester, String path, Future<void> Function() act) async {
       _setSize(tester);
       final calls = <MethodCall>[];
@@ -548,7 +557,12 @@ void main() {
         ))));
         await tester.tap(find.text('HOME'));
         await _pumpFor(tester, const Duration(milliseconds: 500));
-        expect(calls.where((c) => c.method == 'cancel'), isEmpty, reason: 'nothing cancelled before the driver acts');
+        // The page rings by itself: the notification (whose sound repeats
+        // until it is taken down) comes down as it opens. What the driver's
+        // action cancels is counted from here.
+        expect(cancels1001(calls.where((c) => c.method == 'cancel').toList()), isTrue,
+            reason: 'the repeating alert does not ring over the open page');
+        calls.clear();
         await act();
         await _teardown(tester);
       }, () => MockClient((req) async {
@@ -561,9 +575,6 @@ void main() {
       }));
       return calls.where((c) => c.method == 'cancel').toList();
     }
-
-    bool cancels1001(List<MethodCall> c) =>
-        c.any((m) => (m.arguments is Map ? (m.arguments as Map)['id'] : m.arguments) == 1001);
 
     testWidgets('on accept', (tester) async {
       final c = await run(tester, 'accept', () async {

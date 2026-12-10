@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +10,7 @@ import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../widgets/online_bubble.dart';
 import '../../../providers/driver_provider.dart';
 import '../../account/service_prefs.dart' show servicesSummaryOf;
+import '../../../services/alert_launch.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../services/ride_alert_service.dart';
@@ -27,6 +29,7 @@ import '../../../models/models.dart';
 import '../../wallet/pages/wallet_page.dart';
 import '../../wallet/widgets/add_balance_sheet.dart';
 import '../../wallet/online_gate.dart';
+import '../widgets/alert_permission_dialogs.dart';
 import '../widgets/driver_island.dart';
 import '../widgets/home_overlays.dart';
 import '../widgets/home_popup.dart';
@@ -126,10 +129,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   // ── Actions shared by the tabs ────────────────────────────────────────────
 
+  // GO tapped, its background-location explanation not answered yet.
+  bool _goAsking = false;
+
   Future<void> _toggleOnline(bool online) async {
+    // A GO / "Go offline" already on its way: the tap is ignored (a double
+    // tap used to start two flows at once).
+    if (_goAsking || _bloc.toggling.value) return;
     // Before going online: explain why location is used in the background and
     // only then show Android's "Allow all the time" prompt (Play policy).
-    if (online) await maybeAskBackgroundLocation(context);
+    if (online) {
+      _goAsking = true;
+      try {
+        await maybeAskBackgroundLocation(context);
+      } finally {
+        _goAsking = false;
+      }
+      if (!mounted) return;
+    }
     if (!online) feedBlock.value = null;
     _bloc.add(ToggleOnlineEvent(online));
   }
@@ -214,6 +231,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           await _feed.refreshZone();
           return (status: _feed.zoneStatus, map: _feed.zoneMap, hasPosition: _feed.position != null);
         },
+        // Notifications, full-screen alerts, battery, location all the time:
+        // read on an Android phone only.
+        alertSettings: rideCheckAlertsApply() ? probeAlertSettings : null,
       ),
       actions: RideCheckActions(
         goOnline: () {
@@ -230,6 +250,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _showServerOffline(BuildContext context, String message) => showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          key: const ValueKey('server_offline_dialog'),
+          title: Text("You're offline".tr),
+          content: Text(message),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: Text('OK'.tr)),
+            FilledButton(
+              key: const ValueKey('server_offline_go'),
+              onPressed: () {
+                Navigator.pop(d);
+                _toggleOnline(true);
+              },
+              child: Text('Go online'.tr),
+            ),
+          ],
+        ),
+      );
+
   void _onState(BuildContext context, HomeState state) {
     if (state is FaceVerificationLockedState) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => FaceReverifyPage(reason: state.reason)));
@@ -241,10 +281,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // Low wallet / Captain Pass only: add balance (then GO again) or get a pass.
       showOnlineGateSheet(context, state.gate,
           phone: context.read<DriverProvider>().phone, goOnline: () => _toggleOnline(true));
+    } else if (state is GoOnlineFailedState && state.code == notificationsOffCode) {
+      // Notifications blocked: no request could ring. Why, and the way there.
+      unawaited(showNotificationsOffDialog(context, state.message));
     } else if (state is GoOnlineFailedState && state.code != null) {
       // About the vehicle (shared with another driver who is online with it,
       // or taken back by its owner): the server's own words, and the way out.
       showVehicleOnlineRefusal(context, state.message);
+    } else if (state is ServerOfflineState) {
+      // Taken offline by the server: why, and GO from right here.
+      unawaited(OnlineBubbleController.hide());
+      unawaited(_showServerOffline(context, state.message));
     } else if (state is GoOnlineFailedState) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         key: const ValueKey('go_online_failed'),
@@ -279,6 +326,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (state is OnlineStatusChanged && state.isOnline) {
       unawaited(() async {
         await BatteryOptimisation.askOnce(context);
+        // Android 14+: full-screen alerts switched off for the app — a
+        // request on a locked phone is then only a small banner.
+        if (context.mounted) await maybeAskFullScreenAlerts(context);
         if (context.mounted) await OnlineBubbleController.askOnce(context);
       }());
     }
@@ -445,12 +495,14 @@ class _HomeTabState extends State<_HomeTab> {
                   feed: widget.feed,
                   follow: widget.follow,
                   online: isOnline,
+                  busy: widget.homeBloc.toggling,
                   onGo: () => widget.onToggleOnline(true),
                   onSos: widget.onSos,
                 ),
                 const SizedBox(height: 12),
                 _StatusSheet(
                   online: isOnline,
+                  busy: widget.homeBloc.toggling,
                   onGoOffline: () => widget.onToggleOnline(false),
                   onPrefs: () => Navigator.pushNamed(context, '/preferences'),
                   onCheck: widget.onOpenCheck,
@@ -564,9 +616,11 @@ class _MapControls extends StatelessWidget {
   final HomeMapFeed feed;
   final MapFollow follow;
   final bool online;
+  /// GO / "Go offline" on its way (HomeBloc.toggling).
+  final ValueListenable<bool> busy;
   final VoidCallback onGo;
   final VoidCallback onSos;
-  const _MapControls({required this.feed, required this.follow, required this.online, required this.onGo, required this.onSos});
+  const _MapControls({required this.feed, required this.follow, required this.online, required this.busy, required this.onGo, required this.onSos});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -585,7 +639,10 @@ class _MapControls extends StatelessWidget {
           ),
           if (!online) ...[
             const SizedBox(width: 8),
-            _GoButton(onTap: onGo),
+            ValueListenableBuilder<bool>(
+              valueListenable: busy,
+              builder: (context, b, _) => _GoButton(onTap: onGo, busy: b),
+            ),
             const SizedBox(width: 8),
           ],
           Expanded(
@@ -630,11 +687,14 @@ class _AvatarButton extends StatelessWidget {
 /// Big round "GO" button — the one thing to do while offline.
 class _GoButton extends StatelessWidget {
   final VoidCallback onTap;
-  const _GoButton({required this.onTap});
+  /// Going online: a spinner in place of "GO", and taps do nothing.
+  final bool busy;
+  const _GoButton({required this.onTap, this.busy = false});
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    label: 'Go online'.tr,
+    enabled: !busy,
+    label: busy ? 'Going online…'.tr : 'Go online'.tr,
     excludeSemantics: true,
     child: Container(
       padding: const EdgeInsets.all(6),
@@ -658,12 +718,19 @@ class _GoButton extends StatelessWidget {
             ),
           ),
           child: InkWell(
+            key: const ValueKey('go_button'),
             customBorder: const CircleBorder(),
-            onTap: onTap,
-            child: const SizedBox(
+            onTap: busy ? null : onTap,
+            child: SizedBox(
               width: 82, height: 82,
               child: Center(
-                child: Text('GO', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                child: busy
+                    ? const SizedBox(
+                        key: ValueKey('go_busy'),
+                        width: 30, height: 30,
+                        child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
+                      )
+                    : const Text('GO', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: 1)),
               ),
             ),
           ),
@@ -676,10 +743,12 @@ class _GoButton extends StatelessWidget {
 /// White bottom sheet: online/offline state + ride preferences.
 class _StatusSheet extends StatelessWidget {
   final bool online;
+  /// GO / "Go offline" on its way (HomeBloc.toggling).
+  final ValueListenable<bool> busy;
   final VoidCallback onGoOffline;
   final VoidCallback onPrefs;
   final VoidCallback onCheck;
-  const _StatusSheet({required this.online, required this.onGoOffline, required this.onPrefs, required this.onCheck});
+  const _StatusSheet({required this.online, required this.busy, required this.onGoOffline, required this.onPrefs, required this.onCheck});
 
   @override
   Widget build(BuildContext context) {
@@ -714,19 +783,31 @@ class _StatusSheet extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           if (online)
-            Material(
-              color: Cap.red.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(22),
-              child: InkWell(
+            ValueListenableBuilder<bool>(
+              valueListenable: busy,
+              builder: (context, b, _) => Material(
+                color: Cap.red.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(22),
-                onTap: onGoOffline,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.power_settings_new_rounded, size: 17, color: Cap.red),
-                    const SizedBox(width: 6),
-                    Text('Go offline'.tr, style: Cap.body(size: 13, weight: FontWeight.w800, color: Cap.red)),
-                  ]),
+                child: InkWell(
+                  key: const ValueKey('go_offline_button'),
+                  borderRadius: BorderRadius.circular(22),
+                  // Going offline: a spinner, and no second tap.
+                  onTap: b ? null : onGoOffline,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (b)
+                        const SizedBox(
+                          key: ValueKey('go_offline_busy'),
+                          width: 17, height: 17,
+                          child: CircularProgressIndicator(strokeWidth: 2.2, color: Cap.red),
+                        )
+                      else
+                        Icon(Icons.power_settings_new_rounded, size: 17, color: Cap.red),
+                      const SizedBox(width: 6),
+                      Text('Go offline'.tr, style: Cap.body(size: 13, weight: FontWeight.w800, color: Cap.red)),
+                    ]),
+                  ),
                 ),
               ),
             )
@@ -773,7 +854,7 @@ class _ActiveRideResumer extends StatefulWidget {
   State<_ActiveRideResumer> createState() => _ActiveRideResumerState();
 }
 
-class _ActiveRideResumerState extends State<_ActiveRideResumer> {
+class _ActiveRideResumerState extends State<_ActiveRideResumer> with WidgetsBindingObserver {
   static bool _autoResumed = false; // once per app launch
   Map<String, dynamic>? _ride;
   Timer? _t;
@@ -782,8 +863,19 @@ class _ActiveRideResumerState extends State<_ActiveRideResumer> {
   void initState() {
     super.initState();
     _check();
-    _t = Timer.periodic(const Duration(seconds: 10), (_) => _check());
+    // Only while the app is on screen: minimised, this read every 10 s cost
+    // data and battery for a banner nobody could see.
+    _t = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (appInFront) _check();
+    });
     RideShell.openNotifier.addListener(_onRideScreens);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back in front: up to date at once, not on the next tick.
+    if (state == AppLifecycleState.resumed) _check();
   }
 
   // Back on home after a ride screen closed (cancelled, finished): check now,
@@ -796,6 +888,7 @@ class _ActiveRideResumerState extends State<_ActiveRideResumer> {
   void dispose() {
     _t?.cancel();
     RideShell.openNotifier.removeListener(_onRideScreens);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -930,6 +1023,12 @@ class _HoldBanner extends StatelessWidget {
   );
 }
 
+/// True while the app is in front (or the platform has not said otherwise).
+bool get appInFront {
+  final st = WidgetsBinding.instance.lifecycleState;
+  return st == null || st == AppLifecycleState.resumed;
+}
+
 /// The wait before the next request-feed poll after [failures] failed ones in
 /// a row: 4 s normally, doubling on each failure up to 30 s, so a server or
 /// network outage is not hammered every 4 s by every online phone.
@@ -946,26 +1045,55 @@ class _RidePoller extends StatefulWidget {
   State<_RidePoller> createState() => _RidePollerState();
 }
 
-class _RidePollerState extends State<_RidePoller> {
+class _RidePollerState extends State<_RidePoller> with WidgetsBindingObserver {
   Timer? _pollTimer;
   Timer? _locTimer;
   bool _navigating = false;
   int _failures = 0;
   bool _disposed = false;
+  bool _polling = false;
 
   @override
   void initState() {
     super.initState();
-    _schedulePoll();
+    // Opened from the "New ride request" alert: the feed is read at once,
+    // not after the usual first wait.
+    _schedulePoll(AlertLaunch.take() ? Duration.zero : null);
     _locTimer = Timer.periodic(const Duration(seconds: 15), (_) => _pushLocation());
+    AlertLaunch.taps.addListener(_onAlertTap);
+    WidgetsBinding.instance.addObserver(this);
   }
 
-  void _schedulePoll() {
+  void _schedulePoll([Duration? after]) {
     if (_disposed) return;
-    _pollTimer = Timer(feedPollDelay(_failures), () async {
-      await _poll();
+    _pollTimer?.cancel();
+    _pollTimer = Timer(after ?? feedPollDelay(_failures), () async {
+      _polling = true;
+      try {
+        await _poll();
+      } finally {
+        _polling = false;
+      }
       _schedulePoll();
     });
+  }
+
+  /// Reads the feed now (a read already on its way will do).
+  void _pollNow() {
+    if (_disposed || _polling) return;
+    _schedulePoll(Duration.zero);
+  }
+
+  // The alert was tapped while the app was running. The tap often arrives
+  // before the app is back in front, when a poll would be skipped: then it
+  // waits for the resume below.
+  void _onAlertTap() {
+    if (appInFront && AlertLaunch.take()) _pollNow();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && AlertLaunch.take()) _pollNow();
   }
 
   @override
@@ -973,6 +1101,8 @@ class _RidePollerState extends State<_RidePoller> {
     _disposed = true;
     _pollTimer?.cancel();
     _locTimer?.cancel();
+    AlertLaunch.taps.removeListener(_onAlertTap);
+    WidgetsBinding.instance.removeObserver(this);
     feedBlock.value = null;
     super.dispose();
   }
@@ -993,25 +1123,37 @@ class _RidePollerState extends State<_RidePoller> {
     } catch (_) {}
   }
 
-  DateTime? _lastReonline;
+  /// "Offline" answers from the feed in a row, while the app says online.
+  int _offlineAnswers = 0;
+  bool _bringingBack = false;
 
-  /// The server has this driver offline while the app says online (it timed
-  /// them out). Put them back, at most once a minute.
-  Future<void> _reonline() async {
-    final now = DateTime.now();
-    if (_lastReonline != null && now.difference(_lastReonline!) < const Duration(minutes: 1)) return;
-    _lastReonline = now;
+  /// The feed says the server has this driver offline while the app says
+  /// online. Set offline for sending no location (autoOffline): a fresh
+  /// position goes first — within the hour it brings them back by itself.
+  /// Still offline on the next answer (or offline for another reason): the
+  /// app goes offline too and says why; GO puts them back. Never on one
+  /// answer alone (one read just before a position landed). Automatic, so it
+  /// never opens Settings or a permission dialog.
+  void _onServerOffline(Map<String, dynamic> res) {
+    if (_bringingBack) return;
+    final auto = res['autoOffline'] == true;
+    if (++_offlineAnswers == 1) {
+      if (auto) unawaited(_bringBack());
+      return;
+    }
+    _offlineAnswers = 0;
+    if (mounted) context.read<HomeBloc>().add(ServerOfflineEvent(auto: auto));
+  }
+
+  Future<void> _bringBack() async {
+    _bringingBack = true;
     try {
-      final pos = await LocationService.getCurrentLocation();
-      final fresh = isFreshFix(pos);
-      final res = await DriverApiService.setOnline(true, fresh ? pos!.latitude : null, fresh ? pos!.longitude : null);
-      // A shared vehicle another driver went online with meanwhile (or one
-      // its owner took back): retrying every minute cannot help — offline,
-      // and the driver is told why.
-      if (mounted && (vehicleOnlineRefusal(res) != null || OnlineGate.fromResponse(res) != null)) {
-        context.read<HomeBloc>().add(OnlineRefusedEvent(res));
-      }
-    } catch (_) {}
+      final res = await sendLocationNow(await LocationService.fixForPing());
+      if (res?['backOnline'] == true) _offlineAnswers = 0;
+    } catch (_) {
+    } finally {
+      _bringingBack = false;
+    }
   }
 
   Future<void> _poll() async {
@@ -1036,7 +1178,11 @@ class _RidePollerState extends State<_RidePoller> {
         // that reason instead of nothing.
         final block = feedBlockFrom(res);
         if (feedBlock.value != block) feedBlock.value = block;
-        if (block?.kind == 'offline') unawaited(_reonline());
+        if (block?.kind == 'offline') {
+          _onServerOffline(res);
+        } else {
+          _offlineAnswers = 0;
+        }
       }
       // Every service alike (taxi, rental, outstation, parcel, hire): the same
       // rule as the page's cards. Requests whose countdown just ran out on

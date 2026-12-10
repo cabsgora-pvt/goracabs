@@ -1,4 +1,6 @@
 import '../../../l10n/l10n.dart';
+import '../../../utils/server_text.dart';
+import '../../../utils/when_text.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // What a refused "accept" means for the request screen.
@@ -42,6 +44,20 @@ class AcceptOutcome {
 /// so the driver can add money and slide again.
 const lowWalletCode = 'LOW_WALLET';
 
+/// 403: a ride for now needs a position from the last 2 minutes, and the
+/// server has none from this phone (GPS off, no fix). The card stays: the
+/// request page sends a fresh position, and the driver can slide again.
+const locationStaleCode = 'LOCATION_STALE';
+
+/// 409 OVERLAPPING_BOOKING {overlapDueAt}: when the booking this one clashes
+/// with is due, in the driver's language ("Tomorrow, 9:00 AM").
+String overlappingBookingText(Map<String, dynamic> r, {DateTime? now}) {
+  final at = DateTime.tryParse((r['overlapDueAt'] ?? '').toString());
+  if (at == null) return acceptMessages['OVERLAPPING_BOOKING']!.tr;
+  return 'This ride overlaps your booking at {when}. You cannot take both.'
+      .trf({'when': scheduledWhen(at.toLocal(), now: now)});
+}
+
 /// The driver-facing line for each refusal code (English; shown through
 /// `.tr`). The server's own text is used for a code not listed here.
 const acceptMessages = <String, String>{
@@ -62,18 +78,25 @@ const acceptMessages = <String, String>{
   'NOT_OPEN_YET': 'This scheduled ride is not open for accepting yet.',
   'DRIVER_BUSY': 'Finish your current ride before accepting another.',
   'RIDE_TAKEN': 'Another captain took this ride.',
+  // 409: an advance booking whose time clashes with one already accepted.
+  'OVERLAPPING_BOOKING': 'You already have a booking at this time, so this one cannot be accepted.',
   'ACCEPT_IN_PROGRESS': 'Still confirming this ride — try again in a moment.',
+  'LOCATION_STALE': 'Your location is not updating. Turn on location (GPS) and wait a moment for it to find you, then slide again.',
 };
 
 const _closeAll = {'NOT_APPROVED', 'FACE_VERIFICATION_REQUIRED', 'ACCOUNT_HOLD', 'OFFLINE', 'WALLET_BLOCKED', 'DRIVER_BUSY'};
-const _keep = {'ACCEPT_IN_PROGRESS'};
+const _keep = {'ACCEPT_IN_PROGRESS', locationStaleCode};
 const _dismiss = {'NOT_OPEN_YET'};
 
 AcceptOutcome acceptOutcome(Map<String, dynamic> r) {
   if (r['success'] == true || r['repeated'] == true) return const AcceptOutcome(AcceptAction.open);
   final code = (r['code'] ?? '').toString();
-  final server = (r['error'] ?? '').toString();
-  final msg = acceptMessages[code]?.tr ?? (server.isNotEmpty ? server : 'Could not accept this ride'.tr);
+  final server = (r['error'] ?? r['message'] ?? '').toString();
+  // A code with no line of its own: the server's words, in the driver's
+  // language when they are a common one ("Ride not found" …).
+  final msg = code == 'OVERLAPPING_BOOKING'
+      ? overlappingBookingText(r)
+      : acceptMessages[code]?.tr ?? (server.isNotEmpty ? serverText(server) : 'Could not accept this ride'.tr);
   final status = r['_status'];
   if (code == lowWalletCode) {
     // The server's own words: it names the service and the amount.
@@ -86,7 +109,7 @@ AcceptOutcome acceptOutcome(Map<String, dynamic> r) {
   // here; the app signs out on its own (DriverApiService.onUnauthorized).
   if (status == 401) return AcceptOutcome(AcceptAction.closeAll, msg, code);
   if (r['accountHold'] == true || _closeAll.contains(code)) return AcceptOutcome(AcceptAction.closeAll, msg);
-  if (_keep.contains(code)) return AcceptOutcome(AcceptAction.keepCard, msg);
+  if (_keep.contains(code)) return AcceptOutcome(AcceptAction.keepCard, msg, code);
   if (_dismiss.contains(code)) return AcceptOutcome(AcceptAction.dismissCard, msg);
   // A 5xx or an unreadable reply is not a refusal of this ride.
   if (code.isEmpty && status is int && status >= 500) {

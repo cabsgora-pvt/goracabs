@@ -506,8 +506,8 @@ Future<void> finishPricedJob(BuildContext context, RideRequestModel ride) async 
   }
   // Priced, not yet ended: collect any cash, then end it here — the driver
   // ends every job now, an online one included. Rental and hire take the
-  // amount from the server's repeated 'end' (cashToCollect); a parcel's comes
-  // from its saved fare + the COD it handed over.
+  // amount from the server's repeated 'end' (cashToCollect); a parcel's from
+  // the server too (see finishPricedDelivery).
   if (ride.service == 'rental' || ride.service == 'hire_driver') {
     final bill = await reEndBill(ride);
     if (!context.mounted) return;
@@ -524,7 +524,62 @@ Future<void> finishPricedJob(BuildContext context, RideRequestModel ride) async 
         usage: lines.isEmpty ? '' : (ride.service == 'rental' ? rentalUsage(lines) : hireUsage(lines)));
     return;
   }
+  if (ride.service == 'delivery') {
+    await finishPricedDelivery(context, ride, r);
+    return;
+  }
   await collectAndSettle(context, ride: ride, cashDue: cashDueFor(r));
+}
+
+/// The amount due at the door in a /delivery reply (fare after coupon, split
+/// and prepayment, plus COD on a handover), or null when it carries none.
+num? deliveryAmountDue(Map<String, dynamic>? res) {
+  final v = res?['amountDue'];
+  if (v is num) return v;
+  return v == null ? null : num.tryParse('$v');
+}
+
+/// "COD ₹500 recorded — …" after a delivery with cash-on-delivery settles.
+String? codRecordedNote(num cod) => cod > 0
+    ? 'COD ₹{n} recorded — deducted from your wallet and paid to the sender'.trf({'n': cod.toStringAsFixed(0)})
+    : null;
+
+/// Finishes a parcel delivered (or returned) before this screen opened.
+///
+/// The cash to take is the SERVER's: the app used to add the ride's totalFare
+/// and COD itself, so a parcel with a coupon, a split or a prepayment asked
+/// the driver for more than the rider owed. The server is asked for the bill
+/// (/delivery's amountDue); a server that does not answer it on a finished
+/// delivery bills through /complete instead (its cashToCollect), after the
+/// COD it recorded (codCollected) is taken.
+Future<void> finishPricedDelivery(BuildContext context, RideRequestModel ride, Map<String, dynamic> doc) async {
+  Map<String, dynamic>? bill;
+  try {
+    bill = await DriverApiService.deliveryAction(ride.id, {'action': 'ping'});
+  } catch (_) {
+    bill = null;
+  }
+  if (!context.mounted) return;
+  final due = deliveryAmountDue(bill);
+  if (due != null) {
+    final cod = _n(bill!['codDue']);
+    await collectAndSettle(context, ride: ride, cashDue: due, afterSettleNote: codRecordedNote(cod));
+    return;
+  }
+  final cod = doc['deliveryPhase'] == 'delivered' ? _n(doc['codCollected']) : 0;
+  if (cod > 0) {
+    final taken = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
+        amount: cod.toDouble(), title: 'Collect the COD from the receiver'.tr)));
+    if (taken != true || !context.mounted) return;
+  }
+  // cashCollected false: /complete's cashToCollect is the fare to take.
+  final settled = await settleForInvoice(context, ride);
+  if (settled == null || !context.mounted) return;
+  final note = codRecordedNote(cod);
+  if (note != null) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(note), backgroundColor: AppColors.primary));
+  }
+  Navigator.pushReplacementNamed(context, InvoicePage.route, arguments: settled);
 }
 
 /// Whether the DRIVER ends (settles) this service. Always, now: the server

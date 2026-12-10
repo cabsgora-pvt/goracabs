@@ -30,6 +30,22 @@ DateTime? _lastPingAt;
 @visibleForTesting
 void resetLocationThrottle() => _lastPingAt = null;
 
+/// Sends [pos] now when it is fresh, whatever the last ping was: the server
+/// said it has no recent position from this phone (an accept refused with
+/// LOCATION_STALE, or the feed saying the driver was set offline for sending
+/// none). Returns the server's reply — {backOnline: true} when this position
+/// put an auto-offlined driver back online — or null when there was no fresh
+/// fix to send.
+Future<Map<String, dynamic>?> sendLocationNow(Position? pos) async {
+  if (!isFreshFix(pos)) return null;
+  _lastPingAt = DateTime.now();
+  try {
+    return await DriverApiService.updateLocation(pos!.latitude, pos.longitude);
+  } catch (_) {
+    return const {'error': 'No connection'};
+  }
+}
+
 /// Sends [pos] as the driver's location only when it is fresh, and not within
 /// [minPingGap] of the last ping. Returns whether it was sent. A refused point
 /// (400 INVALID_LOCATION / 422 LOCATION_JUMP) or a {throttled: true} reply is

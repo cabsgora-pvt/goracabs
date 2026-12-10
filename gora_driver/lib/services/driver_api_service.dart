@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' show IOClient;
 import 'package:image_picker/image_picker.dart';
 import '../config/app_config.dart';
 import 'token_store.dart';
@@ -116,8 +119,78 @@ class DriverApiService {
       }
     }
     if (!ok) out['_status'] = res.statusCode;
+    noteServerDate(res.headers['date']);
     unawaited(_checkUnauthorized(res.statusCode, sentToken, out));
     return out;
+  }
+
+  /// How far the server's clock is ahead of this phone's (negative: behind).
+  ///
+  /// Offer countdowns run to the server's `offerExpiresAt`. A phone whose
+  /// clock is a minute slow showed a full ring on an offer the server had
+  /// already taken back (and a fast one timed requests out early), so every
+  /// reply's HTTP `Date` header is used to measure the difference.
+  static Duration serverClockOffset = Duration.zero;
+
+  /// Differences this small are the header's one-second resolution and the
+  /// network trip, not a wrong clock: they are ignored.
+  static const clockSkewIgnored = Duration(seconds: 2);
+
+  /// The server's time now, as best this phone knows it.
+  static DateTime serverNow() => DateTime.now().add(serverClockOffset);
+
+  /// Records the clock difference from a reply's `Date` header (RFC 1123,
+  /// whole seconds). A missing or unreadable header changes nothing.
+  static void noteServerDate(String? date, {DateTime? receivedAt}) {
+    if (date == null || date.isEmpty) return;
+    DateTime server;
+    try {
+      server = HttpDate.parse(date);
+    } catch (_) {
+      return;
+    }
+    // The header is truncated to the second: the reply was sent somewhere in
+    // that second, on average half way through.
+    final diff = server.add(const Duration(milliseconds: 500)).difference(receivedAt ?? DateTime.now());
+    serverClockOffset = diff.abs() <= clockSkewIgnored ? Duration.zero : diff;
+  }
+
+  @visibleForTesting
+  static void resetServerClock() => serverClockOffset = Duration.zero;
+
+  /// The one connection pool every API call shares, so a request reuses the
+  /// open (keep-alive) connection instead of a fresh DNS + TCP + TLS
+  /// handshake each time — on a weak 4G link that handshake was most of the
+  /// time an "Accept" took. Each isolate (the app, the background ride
+  /// alert) has its own.
+  static http.Client? _shared;
+
+  /// Builds the shared client (a test seam).
+  @visibleForTesting
+  static http.Client Function() sharedClientFactory = () => IOClient();
+
+  /// Runs [call] on the shared client. Inside `http.runWithClient` (tests,
+  /// or any caller that supplies its own client) that client is used instead,
+  /// once, and closed after.
+  static Future<T> _withClient<T>(Future<T> Function(http.Client c) call) async {
+    final probe = http.Client();
+    if (probe is IOClient) {
+      // No client supplied: the default one, which would open its own
+      // connections. Use the shared pool instead.
+      probe.close();
+      return call(_shared ??= sharedClientFactory());
+    }
+    try {
+      return await call(probe);
+    } finally {
+      probe.close();
+    }
+  }
+
+  /// Drops the shared connection pool (sign-out, or a test).
+  static void closeSharedClient() {
+    _shared?.close();
+    _shared = null;
   }
 
   static Future<Map<String, String>> _headers({bool auth = true}) async {
@@ -141,29 +214,29 @@ class DriverApiService {
 
   static Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body, {bool auth = false}) async {
     final headers = await _headers(auth: auth);
-    final res = await http.post(
+    final res = await _withClient((c) => c.post(
       Uri.parse('$baseUrl$path'),
       headers: headers,
       body: jsonEncode(body),
-    ).timeout(requestTimeout);
+    ).timeout(requestTimeout));
     return _decode(res, sentToken: _tokenOf(headers));
   }
 
   static Future<Map<String, dynamic>> delete(String path) async {
     final headers = await _headers();
-    final res = await http.delete(Uri.parse('$baseUrl$path'), headers: headers).timeout(requestTimeout);
+    final res = await _withClient((c) => c.delete(Uri.parse('$baseUrl$path'), headers: headers).timeout(requestTimeout));
     return _decode(res, sentToken: _tokenOf(headers));
   }
 
   static Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) async {
     final headers = await _headers();
-    final res = await http.put(Uri.parse('$baseUrl$path'), headers: headers, body: jsonEncode(body)).timeout(requestTimeout);
+    final res = await _withClient((c) => c.put(Uri.parse('$baseUrl$path'), headers: headers, body: jsonEncode(body)).timeout(requestTimeout));
     return _decode(res, sentToken: _tokenOf(headers));
   }
 
   static Future<Map<String, dynamic>> get(String path) async {
     final headers = await _headers();
-    final res = await http.get(Uri.parse('$baseUrl$path'), headers: headers).timeout(requestTimeout);
+    final res = await _withClient((c) => c.get(Uri.parse('$baseUrl$path'), headers: headers).timeout(requestTimeout));
     return _decode(res, sentToken: _tokenOf(headers));
   }
 
@@ -528,6 +601,10 @@ class DriverApiService {
   }
 
   static Future<Map<String, dynamic>> getRide(String id) => get('/rides/$id');
+
+  /// The ride without its chat (?lite=1) — the open trip screen's 5 s status
+  /// check: {status, cancelledBy, cancellationDriverCredit, paymentMode, …}.
+  static Future<Map<String, dynamic>> getRideLite(String id) => get('/rides/$id?lite=1');
 
   static Future<Map<String, dynamic>> rateRide(String id, int rating, String review) =>
       // Who rates is taken from the token. Completed rides only, once

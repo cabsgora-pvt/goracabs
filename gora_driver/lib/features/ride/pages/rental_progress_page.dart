@@ -28,6 +28,17 @@ class RentalProgressPage extends StatefulWidget {
 }
 
 class _RentalProgressPageState extends State<RentalProgressPage> {
+  // How the rider pays, as the server last said (they can switch while the
+  // rental is open — RideShell re-reads the ride every 5 s).
+  late String _payMode = widget.ride.paymentMode;
+
+  void _onRideDoc(Map<String, dynamic> doc) {
+    final mode = changedPaymentMode(doc, _payMode);
+    if (!mounted || mode == null) return;
+    setState(() => _payMode = mode);
+    showPaymentModeChanged(context, mode);
+  }
+
   Timer? _tick;       // 1s UI timer
   Timer? _pingTimer;  // 15s location ping
   // Background stream keeps the odometer running when the app is not on screen.
@@ -137,7 +148,8 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
 
   Future<void> _ping() async {
     if (!_started) return _start();
-    final pos = await LocationService.getCurrentLocation();
+    // Every 15 s: never a prompt or a settings screen from a timer.
+    final pos = await LocationService.getCurrentLocation(ask: false);
     if (pos == null) return;
     try {
       final res = await DriverApiService.rentalAction(widget.ride.id, {
@@ -172,23 +184,41 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
     });
   }
 
+  // A waiting toggle is on its way: the button is off until it lands. Two
+  // quick taps used to send "wait" and "resume" racing each other, and the
+  // screen could end up showing the opposite of what the server counts.
+  bool _waitBusy = false;
+
   Future<void> _toggleWait() async {
-    final pos = await LocationService.getCurrentLocation();
+    if (_waitBusy) return;
     final wanted = !_waiting;
-    setState(() => _waiting = wanted);
-    final res = await DriverApiService.rentalAction(widget.ride.id, {
-      'action': 'wait', 'isWaiting': wanted, 'lat': pos?.latitude, 'lng': pos?.longitude,
-    });
-    if (!mounted) return;
-    if (res['error'] != null) {
-      // The toggle used to stay flipped on screen while the server still
-      // counted km — the driver thought they were parked and were not.
-      setState(() => _waiting = !wanted);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Could not update waiting: {error}'.trf({'error': res['error']})), backgroundColor: AppColors.red));
-      return;
+    setState(() => _waitBusy = true);
+    try {
+      final pos = await LocationService.getCurrentLocation();
+      // The screen may have closed while the GPS answered.
+      if (!mounted) return;
+      setState(() => _waiting = wanted);
+      Map<String, dynamic> res;
+      try {
+        res = await DriverApiService.rentalAction(widget.ride.id, {
+          'action': 'wait', 'isWaiting': wanted, 'lat': pos?.latitude, 'lng': pos?.longitude,
+        });
+      } catch (_) {
+        res = {'error': 'No connection'.tr};
+      }
+      if (!mounted) return;
+      if (res['error'] != null) {
+        // The toggle used to stay flipped on screen while the server still
+        // counted km — the driver thought they were parked and were not.
+        setState(() => _waiting = !wanted);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Could not update waiting: {error}'.trf({'error': rideActionError(res)})), backgroundColor: AppColors.red));
+        return;
+      }
+      _apply(res['rental'] as Map<String, dynamic>?);
+    } finally {
+      if (mounted) setState(() => _waitBusy = false);
     }
-    _apply(res['rental'] as Map<String, dynamic>?);
   }
 
   Future<void> _extend() async {
@@ -254,7 +284,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       final bill = (res['rental'] as Map<String, dynamic>?) ?? {};
       setState(() {
         _bill = bill;
-        _cashToCollect = rentalCashToCollect(res, cash: widget.ride.paymentMode == 'cash');
+        _cashToCollect = rentalCashToCollect(res, cash: _payMode == 'cash');
       });
     }
     await _settle();
@@ -266,7 +296,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
     final bill = _bill;
     if (bill == null) return;
 
-    if (widget.ride.paymentMode == 'cash' && _amountDue > 0) {
+    if (_payMode == 'cash' && _amountDue > 0) {
       if (!_cashInHand) {
         final collected = await Navigator.push<bool>(
           context, MaterialPageRoute(builder: (_) => CollectFarePage(amount: _amountDue)));
@@ -312,9 +342,9 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
           if (n(r['nightCharge']) > 0) _billRow('Night charge'.tr, '₹${r['nightCharge']}'),
           const Divider(),
           _billRow('Total'.tr, '₹${r['finalFare'] ?? 0}', bold: true),
-          if (widget.ride.paymentMode == 'cash')
+          if (_payMode == 'cash')
             _billRow('Collected in cash'.tr, '₹${_cashToCollect.round()}'),
-          if (r['awaitingPayment'] == true && widget.ride.paymentMode == 'online')
+          if (r['awaitingPayment'] == true && _payMode == 'online')
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(
               'Paid online by the rider — your earning is added once they pay.'.tr,
               style: TextStyle(fontSize: 12, color: AppColors.textGrey))),
@@ -350,13 +380,14 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
     final swipeLabel = _pricedEarlier
         ? 'Swipe to finish the rental'.tr
         : _bill != null
-            ? (r.paymentMode == 'cash'
+            ? (_payMode == 'cash'
                 ? 'Swipe to collect ₹{n} & finish'.trf({'n': _amountDue.toStringAsFixed(0)})
                 : 'Swipe to finish'.tr)
             : 'Swipe to end rental'.tr;
 
     return RideShell(
       rideId: r.id,
+      onRideUpdate: _onRideDoc,
       vehicleType: r.rideType,
       rideVehicleType: r.vehicleTypeName,
       // Rental has no fixed drop, so the leg follows whatever destination the
@@ -450,7 +481,8 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
         if (!_priced) ...[
           Row(children: [
             Expanded(child: OutlinedButton.icon(
-              onPressed: _ending ? null : _toggleWait,
+              key: const ValueKey('rental-wait-toggle'),
+              onPressed: _ending || _waitBusy ? null : _toggleWait,
               icon: Icon(_waiting ? Icons.play_arrow : Icons.pause, color: Cap.accent),
               label: Text(_waiting ? 'Resume'.tr : 'Waiting'.tr, style: TextStyle(color: AppColors.dark ? AppColors.primaryLight : AppColors.primary)),
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), side: BorderSide(color: Cap.accent)),

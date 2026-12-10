@@ -573,11 +573,16 @@ void main() {
       await _teardown(tester);
     });
 
-    testWidgets('online, timed out on the server, the co-driver has the car now: offline instead of retrying', (tester) async {
+    // The home screen no longer puts a driver the server has offline back
+    // online by itself (that undid the server's "an hour without a location
+    // stays offline"): it says so, and GO — here from that notice — is the
+    // ordinary go-online, refusals and all.
+    testWidgets('online, taken offline on the server, the co-driver has the car now: said so; GO shows the refusal', (tester) async {
       _gpsOn = true;
       var onlinePosts = 0;
       _api = (r) {
         if (_is(r, 'POST', '/auth/driver/online')) {
+          if ((jsonDecode(r.body) as Map)['isOnline'] != true) return _json({'success': true, 'isOnline': false});
           onlinePosts++;
           return onlinePosts == 1 ? _json({'success': true, 'isOnline': true}) : _json(Map.of(inUse), 409);
         }
@@ -589,7 +594,12 @@ void main() {
         await tester.tap(find.text('GO'));
         await _pumpFor(tester, 1200);
         expect(find.text("You're online"), findsOneWidget);
-        await _pumpFor(tester, 5000); // the next feed poll says "offline" → re-online → 409
+        await _pumpFor(tester, 9000); // two feed answers say "offline" → offline here too
+        expect(onlinePosts, 1, reason: 'never back online by itself');
+        expect(find.byKey(const ValueKey('server_offline_dialog')), findsOneWidget);
+        expect(find.text('You were taken offline. Press GO to get rides again.'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('server_offline_go')));
+        await _pumpFor(tester, 1200);
         expect(onlinePosts, 2);
         expect(find.byKey(const ValueKey('vehicle_online_refused')), findsOneWidget);
         await tester.tap(find.text('OK'));

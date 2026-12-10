@@ -7,12 +7,15 @@ import '../../../core/constants/app_colors.dart';
 import '../../../l10n/l10n.dart';
 import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/location_ping.dart';
+import '../../../services/location_service.dart';
 import '../../../utils/call_util.dart';
 import '../../../models/models.dart';
 import '../../../widgets/captain_ui/cap_tokens.dart';
 import '../pages/emergency_actions_page.dart';
 import '../pages/ride_chat_page.dart';
 import 'lower_tier_chip.dart';
+import 'ride_details_sheet.dart' show paymentModeLabel;
 import 'nav_engine.dart';
 import 'nav_map.dart';
 
@@ -50,6 +53,50 @@ import 'nav_map.dart';
 /// How often an open ride screen checks for new rider messages (the chat
 /// screen itself polls every 3 s while it is open; this only feeds the badge).
 const chatBadgePollEvery = Duration(seconds: 10);
+
+/// How often an open ride screen re-reads its ride while the app is on
+/// screen. A rider (or support) cancelling used to go unnoticed until the
+/// driver swiped something — they drove on to a pickup nobody was waiting
+/// at — and a rider switching to cash or online was never seen at all.
+const rideStatusPollEvery = Duration(seconds: 5);
+
+/// How often an open ride screen sends the driver's position while the app
+/// is on screen (the home screen's ping is every 15 s; the rider's map of the
+/// car jumped). Minimised, the online service's own cadence carries on.
+const tripLocationEvery = Duration(seconds: 5);
+
+/// The title of the "ride cancelled" notice for a ride the server reports
+/// cancelled: by the rider, by support (admin / system), or just cancelled.
+/// English; shown through `.tr`.
+String rideCancelledTitle(Map<String, dynamic> ride) => switch ((ride['cancelledBy'] ?? '').toString()) {
+      'rider' => 'Rider cancelled this ride',
+      'admin' || 'system' => 'Ride cancelled by Gora support',
+      _ => 'Ride cancelled',
+    };
+
+/// The payment mode in the server's ride [doc] when it differs from
+/// [current] (the rider switched cash / online), else null.
+String? changedPaymentMode(Map<String, dynamic> doc, String current) {
+  final m = (doc['paymentMode'] ?? '').toString();
+  return m.isEmpty || m == current ? null : m;
+}
+
+/// Tells the driver the rider now pays by [mode].
+void showPaymentModeChanged(BuildContext context, String mode) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    key: const ValueKey('payment-mode-changed'),
+    content: Text('Payment changed: {mode}'.trf({'mode': paymentModeLabel(mode).tr})),
+    duration: const Duration(seconds: 6),
+  ));
+}
+
+/// What the driver was credited for the cancellation (the fee less Gora's
+/// commission), or 0 — cancellationDriverCredit on the ride.
+num cancelCreditOf(Map<String, dynamic> ride) {
+  final v = ride['cancellationDriverCredit'];
+  final n = v is num ? v : num.tryParse('${v ?? ''}') ?? 0;
+  return n > 0 ? n : 0;
+}
 
 /// Messages in a ride's chat that the rider (not this driver) sent.
 int riderMessageCount(Iterable<Object?> messages) => messages
@@ -173,7 +220,14 @@ class RideShell extends StatefulWidget {
     this.hasDestination = true,
     this.onRideDetails,
     this.onCancelRide,
+    this.onRideUpdate,
   });
+
+  /// The ride as the server has it, after each check (every
+  /// [rideStatusPollEvery] while on screen) — for the payment mode, which the
+  /// rider can change while the ride is open. Not called for a cancelled ride:
+  /// the shell itself tells the driver and closes the trip.
+  final ValueChanged<Map<String, dynamic>>? onRideUpdate;
 
   @override
   State<RideShell> createState() => _RideShellState();
@@ -185,6 +239,14 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
   static final Map<String, int> _seenByRide = {};
 
   Timer? _chatPoll;
+  Timer? _statusPoll;
+  Timer? _locationPing;
+  bool _statusBusy = false;
+  bool _pingBusy = false;
+  bool _cancelled = false;
+  /// Rides whose "cancelled" notice is up or was shown: the trip screen can be
+  /// two shells for a moment (one service screen replacing another).
+  static final Set<String> _cancelNoticeFor = {};
   bool _chatOpen = false;
   int _riderMessages = 0;
   // "Go to Pickup" in the sheet hands navigation over through the map, which
@@ -209,11 +271,93 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     RideShell.openNotifier.value = true;
     WidgetsBinding.instance.addObserver(this);
     _chatPoll = Timer.periodic(chatBadgePollEvery, (_) => _checkMessages());
+    _statusPoll = Timer.periodic(rideStatusPollEvery, (_) => _checkStatus());
+    _locationPing = Timer.periodic(tripLocationEvery, (_) => _pingLocation());
+  }
+
+  static bool get _inFront {
+    final st = WidgetsBinding.instance.lifecycleState;
+    return st == null || st == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back in front: the ride as it is now, not up to 5 s later.
+    if (state == AppLifecycleState.resumed) unawaited(_checkStatus());
+  }
+
+  /// One look at the ride's status (lite: without the chat). Only while the
+  /// app is on screen; minimised, nothing is polled from here.
+  Future<void> _checkStatus() async {
+    if (_statusBusy || _cancelled || !mounted || widget.rideId.isEmpty || !_inFront) return;
+    _statusBusy = true;
+    try {
+      final res = await DriverApiService.getRideLite(widget.rideId);
+      if (!mounted || _cancelled || res['error'] != null) return;
+      if ((res['status'] ?? '').toString() == 'cancelled') {
+        // The driver's own cancel closes the screen by itself.
+        if ((res['cancelledBy'] ?? '').toString() == 'driver') return;
+        await _rideCancelled(res);
+        return;
+      }
+      widget.onRideUpdate?.call(res);
+    } catch (_) {
+      // A network blip: the next check tries again.
+    } finally {
+      _statusBusy = false;
+    }
+  }
+
+  /// The ride was cancelled under the driver: say who cancelled it (and any
+  /// cancellation fee credited to them), then back to home.
+  Future<void> _rideCancelled(Map<String, dynamic> ride) async {
+    _cancelled = true;
+    _statusPoll?.cancel();
+    _locationPing?.cancel();
+    if (!_cancelNoticeFor.add(widget.rideId)) return;
+    final nav = Navigator.of(context);
+    final credit = cancelCreditOf(ride);
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (d) => AlertDialog(
+        key: const ValueKey('ride-cancelled-dialog'),
+        title: Text(rideCancelledTitle(ride).tr),
+        content: Text(credit > 0
+            ? 'A cancellation fee of ₹{amount} has been added to your wallet.'.trf({'amount': credit.round()})
+            : 'You can take your next ride now.'.tr),
+        actions: [
+          FilledButton(
+            key: const ValueKey('ride-cancelled-ok'),
+            onPressed: () => Navigator.pop(d),
+            child: Text('OK'.tr),
+          ),
+        ],
+      ),
+    );
+    _cancelNoticeFor.remove(widget.rideId);
+    // Every screen of the ride goes (the chat, details …): home is next.
+    if (nav.mounted) nav.popUntil((r) => r.isFirst);
+  }
+
+  /// The driver's position every [tripLocationEvery] while the trip is on
+  /// screen. Silent: never a permission dialog or a settings screen.
+  Future<void> _pingLocation() async {
+    if (_pingBusy || _cancelled || !mounted || !_inFront) return;
+    _pingBusy = true;
+    try {
+      await pushFreshLocation(await LocationService.fixForPing());
+    } catch (_) {
+    } finally {
+      _pingBusy = false;
+    }
   }
 
   @override
   void dispose() {
     _chatPoll?.cancel();
+    _statusPoll?.cancel();
+    _locationPing?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     RideShell._open--;
     if (RideShell._open == 0) {

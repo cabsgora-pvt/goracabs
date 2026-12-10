@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
@@ -18,13 +19,16 @@ class ToggleOnlineEvent extends HomeEvent {
   @override List<Object?> get props => [isOnline];
 }
 class LoadHomeDataEvent extends HomeEvent {}
-/// The server refused to keep this driver online while the app said online
-/// (the home screen re-asserting "online" after a server timeout got a 409
-/// VEHICLE_IN_USE / VEHICLE_SHARE_REMOVED): go offline here too and say why.
-class OnlineRefusedEvent extends HomeEvent {
-  final Map<String, dynamic> res;
-  OnlineRefusedEvent(this.res);
-  @override List<Object?> get props => [res];
+/// The feed says the server has this driver offline while the app says
+/// online. [auto]: set offline for sending no location for 15 minutes (a
+/// fresh position within the hour brings them back by itself — the home
+/// screen tries that first). Offline here too, and said why: GO puts them
+/// back. (The home screen used to put them back online by itself, once a
+/// minute — undoing the server's "an hour without a location stays offline".)
+class ServerOfflineEvent extends HomeEvent {
+  final bool auto;
+  ServerOfflineEvent({this.auto = false});
+  @override List<Object?> get props => [auto];
 }
 
 abstract class HomeState extends Equatable {
@@ -82,8 +86,27 @@ class OnlineGateRefusedState extends HomeState {
   @override List<Object?> get props => [gate, seq];
 }
 
+/// Taken offline by the server (see [ServerOfflineEvent]): the screen says
+/// why; GO goes online again.
+class ServerOfflineState extends HomeState {
+  final String message;
+  /// Bumped each time, so the same reason shows again.
+  final int seq;
+  ServerOfflineState(this.message, {this.seq = 0});
+  @override List<Object?> get props => [message, seq];
+}
+
+const serverOfflineAutoText =
+    'Your location stopped reaching Gora for a while, so you were taken offline. Turn on location, then press GO to get rides again.';
+const serverOfflineText = 'You were taken offline. Press GO to get rides again.';
+
 /// Why going online failed, for the driver.
 const goOnlineNoNetworkText = 'Could not reach Gora, so you are still offline. Check your internet and try again.';
+
+/// GO refused on the phone: notifications are blocked for the app.
+const notificationsOffCode = 'NOTIFICATIONS_OFF';
+const notificationsOffText =
+    'You are still offline: notifications are off for Gora Captain, so ride requests could not ring. Turn on notifications, then go online again.';
 const goOnlineNoServiceText =
     'You are still offline: ride alerts need location access. Allow location (and notifications) for Gora Captain, then go online again.';
 
@@ -128,6 +151,23 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   int _holdSeq = 0;
   int _failSeq = 0;
 
+  /// True from a GO / "Go offline" tap until its answer is in: the buttons
+  /// show a spinner, and further taps are ignored. Handlers run concurrently,
+  /// so a double tap on GO used to run two go-online flows at once (two
+  /// setOnline calls, two service starts) and a GO straight after "Go
+  /// offline" could finish in either order.
+  final ValueNotifier<bool> toggling = ValueNotifier(false);
+
+  @override
+  void add(HomeEvent event) {
+    if (event is ToggleOnlineEvent) {
+      // Set here, synchronously: the handler itself starts a little later.
+      if (toggling.value) return;
+      toggling.value = true;
+    }
+    super.add(event);
+  }
+
   /// Starts the online service. A phone with no such plugin (a test, a
   /// non-Android build) has nothing to start, which is not a failure; the
   /// plugin saying it could not start is.
@@ -141,21 +181,25 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     }
   }
 
+  /// The online service did not start because notifications are blocked:
+  /// the screen then offers the way to turn them on.
+  static String? _startFailureCode() =>
+      RideAlertService.lastStartFailure == notificationsOffStartText ? notificationsOffCode : null;
+
   HomeBloc() : super(HomeInitial()) {
     on<LoadHomeDataEvent>(_onLoad);
     on<ToggleOnlineEvent>(_onToggle);
-    on<OnlineRefusedEvent>(_onRefused);
+    on<ServerOfflineEvent>(_onServerOffline);
   }
 
-  Future<void> _onRefused(OnlineRefusedEvent e, Emitter emit) async {
-    if (!isOnline) return;
+  Future<void> _onServerOffline(ServerOfflineEvent e, Emitter emit) async {
+    // Already offline here, or a GO / "Go offline" on its way: that decides.
+    if (!isOnline || toggling.value) return;
+    // Told to the server too, so a later position cannot put the driver back
+    // online behind a screen that says offline.
+    try { await DriverApiService.setOnline(false); } catch (_) {}
     await _goOfflineLocally();
-    final gate = OnlineGate.fromResponse(e.res);
-    if (gate != null) {
-      emit(OnlineGateRefusedState(gate, seq: ++_failSeq));
-      return;
-    }
-    emit(GoOnlineFailedState(goOnlineRefusedText(e.res), seq: ++_failSeq, code: vehicleOnlineRefusal(e.res)));
+    emit(ServerOfflineState((e.auto ? serverOfflineAutoText : serverOfflineText).tr, seq: ++_failSeq));
   }
 
   Future<void> _onLoad(LoadHomeDataEvent e, Emitter emit) async {
@@ -242,7 +286,8 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       // No alerts could arrive: say so instead of showing "online".
       await _goOfflineLocally();
       try { await DriverApiService.setOnline(false); } catch (_) {}
-      emit(GoOnlineFailedState(RideAlertService.lastStartFailure ?? goOnlineNoServiceText, seq: ++_failSeq));
+      emit(GoOnlineFailedState(RideAlertService.lastStartFailure ?? goOnlineNoServiceText, seq: ++_failSeq,
+          code: _startFailureCode()));
     }
   }
 
@@ -256,11 +301,27 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   }
 
   Future<void> _onToggle(ToggleOnlineEvent e, Emitter emit) async {
+    try {
+      await _toggle(e, emit);
+    } finally {
+      toggling.value = false;
+    }
+  }
+
+  Future<void> _toggle(ToggleOnlineEvent e, Emitter emit) async {
     // Going online specifically can be refused server-side (face verification
     // lock) — check that BEFORE touching local state or the foreground
     // service, so a refusal doesn't leave the UI showing "online" anyway.
     String? zoneChangedTo;
     if (e.isOnline) {
+      // Ride requests reach a minimised app only as notifications: with them
+      // blocked, "online" would mean requests that never ring. Asked for
+      // here (Android 13+); refused, the driver stays offline and is shown
+      // how to turn them on — before the server is told anything.
+      if (!await RideAlertService.notificationsAllowed()) {
+        emit(GoOnlineFailedState(notificationsOffText, seq: ++_failSeq, code: notificationsOffCode));
+        return;
+      }
       try {
         // No fix yet → send none. A made-up point (this used to be Ahmedabad)
         // put the driver in another city for dispatch until the first ping.
@@ -303,7 +364,8 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       if (!await _startService()) {
         try { await DriverApiService.setOnline(false); } catch (_) {}
         await _goOfflineLocally();
-        emit(GoOnlineFailedState(RideAlertService.lastStartFailure ?? goOnlineNoServiceText, seq: ++_failSeq));
+        emit(GoOnlineFailedState(RideAlertService.lastStartFailure ?? goOnlineNoServiceText, seq: ++_failSeq,
+          code: _startFailureCode()));
         return;
       }
     } else {

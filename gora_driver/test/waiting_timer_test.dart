@@ -99,7 +99,8 @@ void main() {
       expect(states.whereType<ArrivedAtPickupState>(), isEmpty,
           reason: 'The driver must not be shown as arrived when the server said no');
       final failed = states.whereType<ArriveFailedState>().single;
-      expect(failed.message, contains('Cannot mark arrived'));
+      // The server's English line, in words a driver understands.
+      expect(failed.message, 'This ride can no longer be marked as arrived. Go back and refresh.');
     });
 
     test('a network failure is reported, not treated as arrival', () async {

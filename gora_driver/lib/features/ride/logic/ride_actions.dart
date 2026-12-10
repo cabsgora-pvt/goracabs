@@ -4,6 +4,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../utils/server_text.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -31,6 +32,13 @@ String rideActionError(Map<String, dynamic> res) {
           : (server.isNotEmpty ? server : 'You are too far from the pickup.'.tr);
     case 'LOCATION_REQUIRED':
       return 'Could not get your location. Turn on GPS and try again at the pickup.'.tr;
+    case 'TOO_FAR_FROM_STOP':
+      final m = res['distanceM'];
+      final max = res['maxM'];
+      return m is num
+          ? 'You are {d} from this stop. Reach within {max} m to mark it reached.'
+              .trf({'d': distanceText(m), 'max': max is num ? max.round() : stopReachMaxMeters})
+          : 'You are too far from this stop.'.tr;
     case 'NOT_ONGOING':
       return 'This ride is not in progress any more. Go back and refresh.'.tr;
     case 'STOP_DONE':
@@ -59,8 +67,33 @@ String rideActionError(Map<String, dynamic> res) {
     case 'RIDE_CANCELLED':
       return rideCancelledText.tr;
   }
-  return server.isNotEmpty ? server : 'Something went wrong. Please try again.'.tr;
+  // Plain-English refusals with no code ("Cannot mark arrived from status
+  // 'cancelled'" …) in the driver's language.
+  return serverText(server);
 }
+
+/// How near a stop the driver must be to mark it reached (the server refuses
+/// beyond this with TOO_FAR_FROM_STOP, and says its own limit as maxM).
+const stopReachMaxMeters = 250;
+
+/// A stop marked reached without the phone's position (no fix): the server
+/// records it but bills no waiting there (waitingBilled: false). Null when the
+/// waiting is billed, or the server does not say (an older server).
+String? stopWaitingNote(Map<String, dynamic> res) => res['waitingBilled'] == false
+    ? 'Stop marked. Your location could not be confirmed, so waiting at this stop will not be charged.'.tr
+    : null;
+
+/// Marks stop [index] of [rideId] reached, with where the phone is — the same
+/// {lat, lng} as "arrived": the server checks the driver is at the stop and
+/// bills waiting only from a stop it could confirm. Without a fix it is still
+/// recorded (no waiting billed).
+Future<Map<String, dynamic>> reachStop(String rideId, int index, {LatLng? at}) =>
+    DriverApiService.stopAction(rideId, {
+      'action': 'reached',
+      'index': index,
+      if (at != null) 'lat': at.latitude,
+      if (at != null) 'lng': at.longitude,
+    });
 
 /// The OTP refusal, with attempts left / locked guidance.
 String otpErrorMessage(Map<String, dynamic> res) {
@@ -171,6 +204,19 @@ const maxExtensionRequests = 3;
 /// /start answered 409 RIDE_CANCELLED: the rider cancelled meanwhile.
 /// English; shown through `.tr`.
 const rideCancelledText = 'This ride was cancelled by the rider.';
+
+/// Cancelled, without saying by whom (a refusal that names only the status).
+const rideCancelledPlainText = 'This ride was cancelled.';
+
+/// The line for a refusal that says the ride is cancelled: by the rider
+/// (RIDE_CANCELLED, or cancelledBy 'rider'), by support, or just cancelled
+/// when the reply does not say. English; shown through `.tr`.
+String cancelledLineOf(Map<String, dynamic> res) {
+  final by = (res['cancelledBy'] ?? '').toString();
+  if (by == 'admin' || by == 'system') return 'This ride was cancelled by Gora support.';
+  if (by == 'rider' || (res['code'] ?? '').toString() == 'RIDE_CANCELLED') return rideCancelledText;
+  return rideCancelledPlainText;
+}
 const extendOptions = [1, 2, 4, 6];
 bool validExtraHours(int h) => h >= 1 && h <= maxExtendHours;
 

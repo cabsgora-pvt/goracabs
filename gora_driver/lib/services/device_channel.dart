@@ -31,6 +31,36 @@ class DeviceChannel {
   /// window, so it only applies while the app is in front).
   static Future<void> keepScreenOn(bool on) => _call('keepScreenOn', on);
 
+  /// Whether the "New ride request" alert may take over the screen of a
+  /// locked phone. Android 14+ lets the user switch full-screen alerts off
+  /// per app — the request is then only a small banner. True where the phone
+  /// does not ask (older Android) or cannot say.
+  static Future<bool> canUseFullScreenAlerts() async => (await _call('canUseFullScreenIntent')) != false;
+
+  /// Android's "Full-screen notifications" page for this app (else its app
+  /// info page).
+  static Future<void> openFullScreenAlertSettings() => _call('openFullScreenIntentSettings');
+
+  /// Android's notification settings for this app (else its app info page).
+  static Future<void> openNotificationSettings() => _call('openNotificationSettings');
+
+  /// True once after the app was opened, or brought back, from the "New ride
+  /// request" alert.
+  static Future<bool> takeAlertLaunch() async => (await _call('takeAlertLaunch')) == true;
+
+  /// Called when the alert is tapped while the app is running.
+  static VoidCallback? onAlertTapped;
+
+  /// Listens for the activity's own messages ("alertTapped").
+  static void listen() {
+    try {
+      _ch.setMethodCallHandler((call) async {
+        if (call.method == 'alertTapped') onAlertTapped?.call();
+        return null;
+      });
+    } catch (_) {}
+  }
+
   static Future<Object?> _call(String m, [Object? args]) async {
     try {
       return await _ch.invokeMethod<Object?>(m, args);
@@ -55,6 +85,12 @@ class BatteryOptimisation {
   static Future<bool> Function() isIgnoring = () => FlutterForegroundTask.isIgnoringBatteryOptimizations;
   @visibleForTesting
   static Future<bool> Function() request = () => FlutterForegroundTask.requestIgnoreBatteryOptimization();
+
+  /// Whether the app is left out of battery optimisation (asks nothing).
+  static Future<bool> isUnrestricted() => isIgnoring();
+
+  /// The system dialog to leave the app out of battery optimisation.
+  static Future<bool> askSystem() => request();
 
   static Future<void> askOnce(BuildContext context) async {
     try {

@@ -7,6 +7,7 @@ import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/token_store.dart';
 import '../../../l10n/l10n.dart';
+import '../../../utils/server_text.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../wallet_sync.dart';
 
@@ -560,13 +561,20 @@ class _WithdrawPageState extends State<WithdrawPage> {
       } else if (res['_status'] == 409) {
         // One request at a time: the earlier one still holds its money.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${res['error'] ?? 'You already have a withdrawal request pending.'.tr}'),
+          content: Text(res['error'] != null
+              ? serverText('${res['error']}')
+              : 'You already have a withdrawal request pending.'.tr),
           backgroundColor: AppColors.orange,
           duration: const Duration(seconds: 6),
         ));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${res['error'] ?? 'Withdrawal failed'.tr}'), backgroundColor: AppColors.red),
+          // "Minimum withdrawal is ₹100", "Insufficient wallet balance" … in
+          // the driver's language.
+          SnackBar(
+            content: Text(res['error'] != null ? serverText('${res['error']}') : 'Withdrawal failed'.tr),
+            backgroundColor: AppColors.red,
+          ),
         );
       }
     } catch (_) {

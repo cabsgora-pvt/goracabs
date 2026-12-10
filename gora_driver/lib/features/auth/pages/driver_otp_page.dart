@@ -194,10 +194,13 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
           openRegistrationStep(nav, step, phone: phone, driver: driver);
         }
       }
-    } catch (e) {
+    } catch (_) {
+      // A timeout or a dropped connection. The raw exception
+      // ("TimeoutException after 0:00:20.000000 …") meant nothing to a driver.
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Error: {e}'.trf({'e': e})),
+        key: const ValueKey('otp-verify-failed'),
+        content: Text('Could not verify the OTP. Check your internet and try again.'.tr),
         backgroundColor: AppColors.red,
       ));
     } finally {

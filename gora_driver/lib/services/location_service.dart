@@ -5,7 +5,41 @@ import 'package:geolocator/geolocator.dart';
 import '../l10n/l10n.dart';
 import 'map_start.dart';
 
+/// Why the app wants to open the phone's settings for location.
+enum LocationSettingsReason {
+  /// The phone's location (GPS) is switched off.
+  gpsOff,
+  /// Location permission was refused for good ("Don't allow" twice).
+  permissionBlocked,
+}
+
 class LocationService {
+  /// Asked before the phone's settings are opened for location (GPS off, or
+  /// permission refused for good): the driver is told why, and the settings
+  /// open only if they agree. Opening Settings out of nowhere — from a
+  /// request screen, a map opening, the automatic re-online — looked like the
+  /// app had thrown them out. The app sets this (a dialog; see
+  /// widgets/location_settings_dialog.dart). Unset (the background isolate,
+  /// tests): the settings open as before.
+  static Future<bool> Function(LocationSettingsReason why)? explainSettings;
+
+  /// One explanation at a time: two screens asking together share it.
+  static Future<bool>? _explaining;
+
+  static Future<bool> _mayOpenSettings(LocationSettingsReason why) {
+    final explain = explainSettings;
+    if (explain == null) return Future.value(true);
+    return _explaining ??= () async {
+      try {
+        return await explain(why);
+      } catch (_) {
+        return false;
+      } finally {
+        _explaining = null;
+      }
+    }();
+  }
+
   /// The newest fix any live stream (home map, navigation, rental) delivered.
   static Position? _lastStreamed;
 
@@ -33,7 +67,8 @@ class LocationService {
         if (age <= const Duration(seconds: 20) && age >= const Duration(seconds: -30)) return known;
       }
     } catch (_) {}
-    return getCurrentLocation();
+    // A periodic ping never prompts: no permission dialog, no settings.
+    return getCurrentLocation(ask: false);
   }
 
   /// A fix to remember for the next start's map (see [LastFix]).
@@ -45,12 +80,16 @@ class LocationService {
   // Robust location fetch:
   // (1) ensure GPS service is on (2) request permission (3) try cached lastKnownPosition for instant UI
   // (4) fetch fresh high-accuracy fix with 10s timeout. Returns cached on timeout, null on deny.
-  static Future<Position?> getCurrentLocation() async => _keep(await _currentLocation());
+  //
+  // [ask] false: a background or periodic caller — nothing is shown (no
+  // permission dialog, no explanation, no settings); null without a fix.
+  static Future<Position?> getCurrentLocation({bool ask = true}) async => _keep(await _currentLocation(ask: ask));
 
-  static Future<Position?> _currentLocation() async {
+  static Future<Position?> _currentLocation({required bool ask}) async {
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
+        if (!ask || !await _mayOpenSettings(LocationSettingsReason.gpsOff)) return null;
         await Geolocator.openLocationSettings();
         serviceEnabled = await Geolocator.isLocationServiceEnabled();
         if (!serviceEnabled) return null;
@@ -58,11 +97,14 @@ class LocationService {
 
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
+        if (!ask) return null;
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied) return null;
       if (permission == LocationPermission.deniedForever) {
-        await Geolocator.openAppSettings();
+        if (ask && await _mayOpenSettings(LocationSettingsReason.permissionBlocked)) {
+          await Geolocator.openAppSettings();
+        }
         return null;
       }
 

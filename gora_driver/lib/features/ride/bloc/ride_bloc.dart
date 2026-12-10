@@ -5,6 +5,7 @@ import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../logic/ride_actions.dart';
+import '../../../utils/server_text.dart';
 
 // RideBloc is created per-ride with `currentRide` already set (see
 // on_ride_page.dart) — there is no "load the incoming request" event here;
@@ -146,6 +147,12 @@ class RideBloc extends Bloc<RideEvent, RideState> {
     // dead network the driver's screen said they had arrived while the server —
     // and the rider — still had them on the way.
     if (res['error'] != null) {
+      // 409 "Cannot mark arrived from status 'cancelled'": the ride is gone.
+      // It is not a failed swipe to retry — the trip screen closes.
+      if (saysRideCancelled(res)) {
+        emit(RideCancelledState(cancelledLineOf(res)));
+        return;
+      }
       // TOO_FAR_FROM_PICKUP → "You are 240 m from the pickup…".
       emit(ArriveFailedState(ride, rideActionError(res), code: res['code']?.toString()));
       return;
@@ -158,8 +165,10 @@ class RideBloc extends Bloc<RideEvent, RideState> {
       final res = await DriverApiService.startRide(currentRide!.id, e.otp);
       if (res['success'] == true) {
         emit(RideStartedState(currentRide!));
-      } else if (res['code'] == 'RIDE_CANCELLED') {
-        emit(RideCancelledState());
+      } else if (saysRideCancelled(res)) {
+        // 409 RIDE_CANCELLED, or an older server's 400 "Ride cannot be
+        // started (status: cancelled)" — which read as a wrong OTP before.
+        emit(RideCancelledState(cancelledLineOf(res)));
       } else {
         // Attempts left / locked / rate-limited, as the server counts them.
         emit(OtpErrorState(currentRide!, otpErrorMessage(res), res['code'] == 'OTP_LOCKED'));

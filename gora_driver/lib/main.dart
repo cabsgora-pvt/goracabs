@@ -4,9 +4,12 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'app/app.dart';
 import 'core/theme/app_theme.dart';
 import 'l10n/l10n.dart';
+import 'services/alert_launch.dart';
+import 'services/location_service.dart';
 import 'services/map_start.dart';
 import 'services/ride_alert_service.dart';
 import 'services/session.dart';
+import 'widgets/location_settings_dialog.dart';
 import 'widgets/online_bubble.dart';
 
 void main() async {
@@ -29,6 +32,11 @@ void main() async {
   // background service — ends the session.
   Session.install();
   FlutterForegroundTask.addTaskDataCallback(Session.onTaskData);
+  // The phone's location settings open only after the driver is told why.
+  LocationService.explainSettings = explainLocationSettings;
+  // Opened from the "New ride request" alert: straight to the request, no
+  // splash pause (see AlertLaunch).
+  await AlertLaunch.init();
   runApp(const GoraDriverApp());
 }
 

@@ -26,6 +26,17 @@ class HireProgressPage extends StatefulWidget {
 }
 
 class _HireProgressPageState extends State<HireProgressPage> {
+  // How the rider pays, as the server last said (they can switch while the
+  // job is open — RideShell re-reads the ride every 5 s).
+  late String _payMode = widget.ride.paymentMode;
+
+  void _onRideDoc(Map<String, dynamic> doc) {
+    final mode = changedPaymentMode(doc, _payMode);
+    if (!mounted || mode == null) return;
+    setState(() => _payMode = mode);
+    showPaymentModeChanged(context, mode);
+  }
+
   Timer? _tick, _ping;
 
   // Time worked = the server's count at the last sync + local time since then.
@@ -179,7 +190,7 @@ class _HireProgressPageState extends State<HireProgressPage> {
     final res = _endResponse!;
     // The server's cashToCollect (fare + overtime + tip − coupon − split). A
     // repeated 'end' answers alreadyEnded with the same bill.
-    final due = hireCashToCollect(res, cash: widget.ride.paymentMode == 'cash').toDouble();
+    final due = hireCashToCollect(res, cash: _payMode == 'cash').toDouble();
     // Once confirmed, a retry after a failed settlement goes straight to
     // settling — the driver is not asked to collect the same cash twice.
     if (due > 0 && !_cashInHand) {
@@ -246,6 +257,7 @@ class _HireProgressPageState extends State<HireProgressPage> {
     final over = !_priced && _elapsed.inMinutes / 60 > _bookedHours;
     return RideShell(
       rideId: r.id,
+      onRideUpdate: _onRideDoc,
       vehicleType: r.rideType,
       rideVehicleType: r.vehicleTypeName,
       // Hire has no fixed drop — the customer directs from their own vehicle.

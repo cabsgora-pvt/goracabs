@@ -2,9 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../l10n/l10n.dart';
+import '../../../services/device_channel.dart';
+import '../../../services/location_service.dart';
+import '../../../services/ride_alert_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../account/pages/face_reverify_page.dart';
 import '../logic/ride_check.dart';
+import '../pages/background_location_disclosure.dart';
 
 /// What the check's fix buttons do that needs the home screen.
 class RideCheckActions {
@@ -45,6 +49,7 @@ class RideCheckSheet extends StatefulWidget {
 }
 
 class _RideCheckSheetState extends State<RideCheckSheet> {
+  late final List<String> _steps = rideCheckStepsFor(widget.env);
   final _state = <String, CheckState>{};
   final _result = <String, CheckResult>{};
   bool _running = false;
@@ -68,7 +73,7 @@ class _RideCheckSheetState extends State<RideCheckSheet> {
       _running = true;
       _state
         ..clear()
-        ..addEntries(rideCheckSteps.map((id) => MapEntry(id, CheckState.pending)));
+        ..addEntries(_steps.map((id) => MapEntry(id, CheckState.pending)));
       _result.clear();
     });
     await runRideCheck(
@@ -86,7 +91,7 @@ class _RideCheckSheetState extends State<RideCheckSheet> {
     if (mounted && run == _run) setState(() => _running = false);
   }
 
-  List<String> get _failed => [for (final id in rideCheckSteps) if (_result[id]?.state == CheckState.fail) id];
+  List<String> get _failed => [for (final id in _steps) if (_result[id]?.state == CheckState.fail) id];
 
   Future<void> _fix(CheckFix fix) async {
     final host = widget.host;
@@ -130,6 +135,24 @@ class _RideCheckSheetState extends State<RideCheckSheet> {
         if (host.mounted) {
           unawaited(Navigator.push(host, MaterialPageRoute(builder: (_) => FaceReverifyPage(reason: a.faceReason))));
         }
+      case CheckFix.notificationSettings:
+        // Android 13+ asks first; refused for good (or switched off in
+        // Settings), the app's notification settings open.
+        if (!await RideAlertService.notificationsAllowed()) await DeviceChannel.openNotificationSettings();
+        if (mounted) unawaited(_start());
+      case CheckFix.fullScreenSettings:
+        await DeviceChannel.openFullScreenAlertSettings();
+      case CheckFix.batterySettings:
+        try { await BatteryOptimisation.askSystem(); } catch (_) {}
+        if (mounted) unawaited(_start());
+      case CheckFix.backgroundLocation:
+        // The in-app disclosure first (Play policy), then Android's prompt.
+        final go = await Navigator.of(context).push<bool>(MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => const BackgroundLocationDisclosurePage(),
+        ));
+        if (go == true) await LocationService.ensureBackgroundPermission();
+        if (mounted) unawaited(_start());
     }
   }
 
@@ -178,14 +201,14 @@ class _RideCheckSheetState extends State<RideCheckSheet> {
                 shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
                 children: [
-                  for (var i = 0; i < rideCheckSteps.length; i++)
+                  for (var i = 0; i < _steps.length; i++)
                     _StepRow(
-                      key: ValueKey('check_step_${rideCheckSteps[i]}'),
+                      key: ValueKey('check_step_${_steps[i]}'),
                       index: i,
-                      title: checkStepTitle(rideCheckSteps[i]),
-                      state: _state[rideCheckSteps[i]] ?? CheckState.pending,
-                      result: _result[rideCheckSteps[i]],
-                      last: i == rideCheckSteps.length - 1,
+                      title: checkStepTitle(_steps[i]),
+                      state: _state[_steps[i]] ?? CheckState.pending,
+                      result: _result[_steps[i]],
+                      last: i == _steps.length - 1,
                       onFix: _fix,
                     ),
                 ],
@@ -335,7 +358,10 @@ class _StepRow extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Text(checkFixLabel(fix), style: Cap.body(size: 13, weight: FontWeight.w800, color: _color)),
+                            // Long labels (Hindi, large text) wrap instead of running off the pill.
+                            Flexible(
+                              child: Text(checkFixLabel(fix), style: Cap.body(size: 13, weight: FontWeight.w800, color: _color)),
+                            ),
                             const SizedBox(width: 4),
                             Icon(Icons.arrow_forward_rounded, size: 16, color: _color),
                           ]),

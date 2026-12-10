@@ -438,7 +438,7 @@ void main() {
           override: (req) async => req.url.path.endsWith('/stop')
               ? http.Response(jsonEncode({'error': 'Invalid stop index'}), 400) : null);
       await act(() => swipe(tester, 'Swipe at stop 1'));
-      expect(find.text('Could not update the stop: Invalid stop index'), findsOneWidget);
+      expect(find.text('Could not update the stop: The ride changed — go back and open it again.'), findsOneWidget);
       expect(find.text('TO STOP 1'), findsOneWidget);
       await teardown(tester);
     });
@@ -456,7 +456,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
       });
-      expect(find.text('Could not update the stop: Ride not found'), findsOneWidget);
+      expect(find.text('Could not update the stop: This ride could not be found.'), findsOneWidget);
       expect(find.text('WAITING AT STOP 1'), findsOneWidget);
       expect(find.text('TO STOP 2'), findsNothing);
       await teardown(tester);

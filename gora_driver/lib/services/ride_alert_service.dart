@@ -38,7 +38,7 @@ const incomingSound = RawResourceAndroidNotificationSound('ride_request');
 /// listed for about two minutes). At least 5 s, at most 3 min.
 const openPoolAlertFor = Duration(minutes: 2);
 int incomingTimeoutMs(DateTime? offerExpiresAt, {DateTime? now}) {
-  final n = now ?? DateTime.now();
+  final n = now ?? DriverApiService.serverNow();
   final ms = offerExpiresAt == null
       ? openPoolAlertFor.inMilliseconds
       : offerExpiresAt.difference(n).inMilliseconds;
@@ -100,6 +100,16 @@ String? unauthorizedReasonOf(Object? data) {
   final rest = data.substring(unauthorizedMessage.length);
   return rest.startsWith(':') && rest.length > 1 ? rest.substring(1) : sessionExpiredText;
 }
+
+/// Why the online service did not start: notifications are blocked.
+const notificationsOffStartText =
+    'You are still offline: notifications are off for Gora Captain, so ride requests could not ring. Turn on notifications, then go online again.';
+
+/// Android's FLAG_INSISTENT: the alert's sound and vibration repeat until the
+/// notification is tapped or taken down — a single ring was easy to miss on a
+/// noisy road. Taken down on accept / decline / timeout (clearIncomingAlert),
+/// when the request leaves the feed, and when the offer lapses (timeoutAfter).
+const insistentFlag = 4;
 
 /// The payload on the full-screen "New ride request" notification. The app's
 /// activity reads it to show over the lock screen for that launch only.
@@ -181,14 +191,56 @@ class RideAlertService {
   /// Stops the online service, if it is running.
   static Future<void> stop() => stopImpl();
 
+  /// Whether this app's notifications can show — the ride alerts are
+  /// notifications. Asks once (Android 13+'s permission dialog) when they are
+  /// not on yet. A test replaces it.
+  @visibleForTesting
+  static Future<bool> Function() notificationsAllowedImpl = _notificationsAllowed;
+  static Future<bool> notificationsAllowed() => notificationsAllowedImpl();
+
+  static Future<bool> _notificationsAllowed() async {
+    // No such notifications on a desktop host (tests); iOS asks on its own.
+    if (!Platform.isAndroid) return true;
+    try {
+      if (await notificationsEnabled()) return true;
+      final perm = await FlutterForegroundTask.requestNotificationPermission();
+      if (perm != NotificationPermission.granted) return false;
+      return await notificationsEnabled();
+    } catch (_) {
+      // The phone could not say: going online is not blocked on a guess.
+      return true;
+    }
+  }
+
+  /// Whether this app's notifications can show right now — asks nothing.
+  /// A test replaces it.
+  @visibleForTesting
+  static Future<bool> Function() notificationsEnabledImpl = _notificationsEnabled;
+  static Future<bool> notificationsEnabled() => notificationsEnabledImpl();
+
+  static Future<bool> _notificationsEnabled() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      // On every Android version: the permission (13+) AND the app's own
+      // notification switch in Settings, which a driver can turn off on any.
+      final android = FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      return await android?.areNotificationsEnabled() ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   static Future<bool> _startService() async {
     lastStartFailure = null;
     // No such service on a desktop host (tests): nothing to start, not a failure.
     if (!Platform.isAndroid && !Platform.isIOS) return true;
-    // Ask for notification permission (Android 13+) so alerts can show.
-    final perm = await FlutterForegroundTask.checkNotificationPermission();
-    if (perm != NotificationPermission.granted) {
-      await FlutterForegroundTask.requestNotificationPermission();
+    // Notifications are how a request rings while the app is minimised: no
+    // "online" without them (GO checks first; this covers a reopened app
+    // that was left online).
+    if (!await notificationsAllowed()) {
+      lastStartFailure = notificationsOffStartText;
+      return false;
     }
     if (await FlutterForegroundTask.isRunningService) return true;
     // The service is a "location" foreground service (it sends the driver's
@@ -394,6 +446,7 @@ class RideAlertTaskHandler extends TaskHandler {
           timeoutAfter: timeoutMs,
           number: count > 1 ? count : null,
           onlyAlertOnce: quiet,
+          additionalFlags: Int32List.fromList([insistentFlag]),
           styleInformation: count > 1 ? BigTextStyleInformation(body, contentTitle: title) : null,
         ),
       ),

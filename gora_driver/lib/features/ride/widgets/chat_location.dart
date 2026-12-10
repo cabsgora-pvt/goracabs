@@ -58,6 +58,13 @@ class ChatDirections {
   static void reset() => open = _open;
 }
 
+/// [v] to 4 decimals (about 11 m): the chat's map picture changes only
+/// when the place really moved.
+double chatMapRound(double v) => double.parse(v.toStringAsFixed(4));
+
+/// The key of the chat's lite map for a place: a new key, a new picture.
+String chatMapKey(double lat, double lng) => 'chat-map-${lat.toStringAsFixed(4)},${lng.toStringAsFixed(4)}';
+
 /// The rider's location in the chat: map, Live / Ended, "updated" time, Navigate.
 class LocationBubble extends StatelessWidget {
   final Map message;
@@ -70,7 +77,11 @@ class LocationBubble extends StatelessWidget {
     final lat = _num(message['lat'])!, lng = _num(message['lng'])!;
     final live = message['live'] == true;
     final at = chatTime(message['locAt'] ?? message['createdAt']);
-    final place = LatLng(lat, lng);
+    // The picture is of the place to about 11 m (4 decimals). Keyed to 5, a
+    // rider's live share moving a metre or two rebuilt the lite map — a new
+    // map picture — every few seconds while the chat was open. Navigate
+    // still goes to the exact point.
+    final place = LatLng(chatMapRound(lat), chatMapRound(lng));
     final acc = _num(message['accuracy']);
     return SizedBox(
       width: 252,
@@ -84,7 +95,7 @@ class LocationBubble extends StatelessWidget {
               AbsorbPointer(
                 child: GoogleMap(
                   // A new place: a new picture.
-                  key: ValueKey('chat-map-${lat.toStringAsFixed(5)},${lng.toStringAsFixed(5)}'),
+                  key: ValueKey(chatMapKey(lat, lng)),
                   liteModeEnabled: true,
                   initialCameraPosition: CameraPosition(target: place, zoom: 16),
                   style: AppColors.dark ? kMapStyleNight : null,

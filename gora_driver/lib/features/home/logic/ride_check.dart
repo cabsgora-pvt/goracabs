@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:geolocator/geolocator.dart';
 import '../../../l10n/l10n.dart';
+import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/ride_alert_service.dart';
 import 'zone_map.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -27,6 +30,10 @@ enum CheckFix {
   topUp,
   myZone,
   showMap,
+  notificationSettings,
+  fullScreenSettings,
+  batterySettings,
+  backgroundLocation,
 }
 
 /// The button text for [fix].
@@ -42,6 +49,10 @@ String checkFixLabel(CheckFix fix) => switch (fix) {
       CheckFix.topUp => 'Top up'.tr,
       CheckFix.myZone => 'My zone'.tr,
       CheckFix.showMap => 'Show map'.tr,
+      CheckFix.notificationSettings => 'Turn on notifications'.tr,
+      CheckFix.fullScreenSettings => 'Turn on full-screen alerts'.tr,
+      CheckFix.batterySettings => 'Remove battery limit'.tr,
+      CheckFix.backgroundLocation => 'Allow all the time'.tr,
     };
 
 class CheckResult {
@@ -55,9 +66,25 @@ class CheckResult {
 /// The steps, in the order they run.
 const rideCheckSteps = ['internet', 'location', 'online', 'documents', 'face', 'wallet', 'zone'];
 
+/// The steps with the phone's alert settings — where they can be read (an
+/// Android phone): a request that arrives but cannot ring, or is paused by the
+/// battery saver, is as missed as one that never came.
+const rideCheckStepsWithAlerts = [
+  'internet', 'location', 'background', 'notifications', 'fullscreen', 'battery',
+  'online', 'documents', 'face', 'wallet', 'zone',
+];
+
+/// The steps the check runs for [env].
+List<String> rideCheckStepsFor(RideCheckEnv env) =>
+    env.alertSettings == null ? rideCheckSteps : rideCheckStepsWithAlerts;
+
 String checkStepTitle(String id) => switch (id) {
       'internet' => 'Internet'.tr,
       'location' => 'Location on'.tr,
+      'background' => 'Location all the time'.tr,
+      'notifications' => 'Notifications'.tr,
+      'fullscreen' => 'Full-screen alerts'.tr,
+      'battery' => 'Battery optimisation'.tr,
       'online' => 'Online status'.tr,
       'documents' => 'Documents verified'.tr,
       'face' => 'Face verified'.tr,
@@ -119,7 +146,9 @@ Future<LocationState> probeLocation() async {
   return LocationState(on, perm);
 }
 
-CheckResult locationCheck(LocationState s) {
+/// [backgroundSeparately]: the "all the time" grant has its own step (see
+/// [backgroundLocationCheck]), so "while in use" passes here.
+CheckResult locationCheck(LocationState s, {bool backgroundSeparately = false}) {
   if (s.permission == LocationPermission.deniedForever) {
     return CheckResult(CheckState.fail, 'Location is blocked for Gora Captain — allow it in Settings'.tr, CheckFix.appSettings);
   }
@@ -127,6 +156,9 @@ CheckResult locationCheck(LocationState s) {
     return CheckResult(CheckState.fail, 'Location permission not given'.tr, CheckFix.allowLocation);
   }
   if (!s.serviceOn) return CheckResult(CheckState.fail, 'Phone location (GPS) is off'.tr, CheckFix.locationSettings);
+  if (s.permission == LocationPermission.whileInUse && backgroundSeparately) {
+    return CheckResult(CheckState.pass, 'GPS on · location allowed'.tr);
+  }
   if (s.permission == LocationPermission.whileInUse) {
     return CheckResult(CheckState.warn,
         'Allowed only while the app is open — choose "Allow all the time" so rides come when it is minimised'.tr,
@@ -134,6 +166,60 @@ CheckResult locationCheck(LocationState s) {
   }
   return CheckResult(CheckState.pass, 'GPS on · allowed all the time'.tr);
 }
+
+// ── Ride alerts: the phone's own settings ───────────────────────────────────
+
+/// The phone settings a ride alert needs besides location (asks nothing).
+class AlertSettings {
+  /// The app's notifications are allowed (Android 13+ permission, and the
+  /// app's switch in Settings on every version).
+  final bool notifications;
+  /// Android 14+: the alert may take over the screen of a locked phone.
+  final bool fullScreen;
+  /// Left out of battery optimisation, so Doze does not pause the alerts.
+  final bool batteryUnrestricted;
+  const AlertSettings({this.notifications = true, this.fullScreen = true, this.batteryUnrestricted = true});
+}
+
+/// Whether the alert checks apply here (an Android phone). A test sets it.
+bool Function() rideCheckAlertsApply = () => Platform.isAndroid;
+
+/// Reads the phone's alert settings.
+Future<AlertSettings> probeAlertSettings() async {
+  Future<bool> safe(Future<bool> Function() f) async {
+    try {
+      return await f();
+    } catch (_) {
+      return true; // cannot tell: not reported as a problem
+    }
+  }
+  final r = await Future.wait([
+    safe(RideAlertService.notificationsEnabled),
+    safe(DeviceChannel.canUseFullScreenAlerts),
+    safe(BatteryOptimisation.isUnrestricted),
+  ]);
+  return AlertSettings(notifications: r[0], fullScreen: r[1], batteryUnrestricted: r[2]);
+}
+
+CheckResult backgroundLocationCheck(LocationPermission p) {
+  if (p == LocationPermission.always) return CheckResult(CheckState.pass, 'Allowed all the time'.tr);
+  return CheckResult(CheckState.warn,
+      'Not allowed all the time — your position stops when the app is minimised'.tr, CheckFix.backgroundLocation);
+}
+
+CheckResult notificationsCheck(bool on) => on
+    ? CheckResult(CheckState.pass, 'On — ride requests can ring'.tr)
+    : CheckResult(CheckState.fail, 'Notifications are off — ride requests cannot ring'.tr, CheckFix.notificationSettings);
+
+CheckResult fullScreenCheck(bool on) => on
+    ? CheckResult(CheckState.pass, 'Requests show on a locked phone'.tr)
+    : CheckResult(CheckState.warn,
+        'Off — on a locked phone a request shows only as a small banner'.tr, CheckFix.fullScreenSettings);
+
+CheckResult batteryCheck(bool unrestricted) => unrestricted
+    ? CheckResult(CheckState.pass, 'Not limited — alerts keep coming with the screen off'.tr)
+    : CheckResult(CheckState.warn,
+        'Battery saver may pause ride alerts while the screen is off'.tr, CheckFix.batterySettings);
 
 // ── Online ──────────────────────────────────────────────────────────────────
 
@@ -270,6 +356,9 @@ class RideCheckEnv {
   final Future<WalletRule> Function() walletRule;
   /// Refreshes the zone map (and the position) and returns where the driver is.
   final Future<({ZoneStatus status, ZoneMapData? map, bool hasPosition})> Function() zone;
+  /// The phone's alert settings; null where they cannot be read (then the
+  /// check has no alert steps).
+  final Future<AlertSettings> Function()? alertSettings;
 
   const RideCheckEnv({
     required this.health,
@@ -280,6 +369,7 @@ class RideCheckEnv {
     required this.walletBalance,
     required this.walletRule,
     required this.zone,
+    this.alertSettings,
   });
 }
 
@@ -313,8 +403,14 @@ Future<Map<String, CheckResult>> runRideCheck(
     }
     return driver;
   }
+  // Read once each, for the steps that share them.
+  Future<LocationState>? loc;
+  Future<LocationState> loadLocation() => loc ??= env.location();
+  Future<AlertSettings>? alerts;
+  Future<AlertSettings> loadAlerts() => alerts ??= env.alertSettings!();
+  final withAlerts = env.alertSettings != null;
 
-  for (final id in rideCheckSteps) {
+  for (final id in rideCheckStepsFor(env)) {
     if (cancelled?.call() == true) break;
     onStep(id, CheckState.running, null);
     // Runs alongside the step, so a slow step is not held up any longer.
@@ -323,7 +419,11 @@ Future<Map<String, CheckResult>> runRideCheck(
     try {
       r = switch (id) {
         'internet' => internetCheck(await env.health()),
-        'location' => locationCheck(await env.location()),
+        'location' => locationCheck(await loadLocation(), backgroundSeparately: withAlerts),
+        'background' => backgroundLocationCheck((await loadLocation()).permission),
+        'notifications' => notificationsCheck((await loadAlerts()).notifications),
+        'fullscreen' => fullScreenCheck((await loadAlerts()).fullScreen),
+        'battery' => batteryCheck((await loadAlerts()).batteryUnrestricted),
         'online' => onlineCheck(online: env.isOnline(), feedBlockKind: env.feedBlockKind()),
         'documents' => documentsCheck(await loadDriver()),
         'face' => faceCheck(await loadDriver()),

@@ -45,7 +45,8 @@ import 'package:gora_driver/widgets/online_bubble.dart';
 //  6  every service — taxi, rental, outstation (booked ahead), parcel (no
 //     receiver), hire (no drop) — opens the full-screen request page from the
 //     home poller, with the ringtone and buzz, shows its card, and accepts;
-// 13  several requests at once, the newest on top, each with its own accept /
+// 13  several requests at once, in the server's order (nearest pickup on top),
+//     each with its own accept /
 //     decline; taking one (or declining it) leaves the others up;
 // 33  the driver's part is the headline, the tip ("+ ₹20 tip") and the toll per
 //     km ("+ ₹35 toll") beside it, a two-way outstation's days and km;
@@ -501,7 +502,7 @@ void main() {
 
   // ══ 13. Several requests at once ══════════════════════════════════════════
   group('13 several requests', () {
-    test('the feed: newest first, undated after in feed order; a bad row skipped; declined / lapsed left out', () {
+    test('the feed: kept in the server\'s order (not re-sorted by age); a bad row skipped; declined / lapsed left out', () {
       final rows = [
         _row('old', extra: {'createdAt': _iso(_now.subtract(const Duration(minutes: 3)))}),
         _row('none1'),
@@ -517,28 +518,30 @@ void main() {
       ];
       DismissedRequests.dismiss('lapsed');
       final ids = pendingRequestsOf(rows, skip: {'declined'}).map((p) => p.model.id).toList();
-      expect(ids, ['new', 'mid', 'old', 'none1', 'none2']);
+      expect(ids, ['old', 'none1', 'new', 'none2', 'mid'],
+          reason: 'the server sorts the feed by pickup ETA; the newest is not moved up');
       expect(pendingRequestsOf(null), isEmpty);
       expect(pendingRequestsOf({'rides': rows}), isEmpty);
       final p = pendingRequestsOf([_row('x', extra: {'rtDays': 3})]).single;
       expect(p.raw['rtDays'], 3, reason: 'the feed row is kept for the ride screen');
     });
 
-    testWidgets('three at once, newest on top; declining one and taking one for later leave the rest', (tester) async {
+    testWidgets('three at once, in the server\'s order; declining one and taking one for later leave the rest', (tester) async {
       _size(tester, const Size(420, 2400));
+      // The server's order (nearest pickup first), whatever their age.
       _pending = [
-        _row('a', extra: {'createdAt': _iso(_now.subtract(const Duration(minutes: 2)))}),
         _row('b', service: 'outstation', extra: {
           'createdAt': _iso(_now.subtract(const Duration(seconds: 5))),
           'departureAt': _iso(_now.add(const Duration(hours: 6))), 'cityFrom': 'Rajkot', 'cityTo': 'Morbi',
         }),
         _row('c', service: 'delivery', extra: {'createdAt': _iso(_now.subtract(const Duration(minutes: 1)))}),
+        _row('a', extra: {'createdAt': _iso(_now.subtract(const Duration(minutes: 2)))}),
       ];
       await _withApi(() async {
         await _openPage(tester, seed: _pending);
         expect(find.text('3 new requests'), findsOneWidget);
         double top(String id) => tester.getTopLeft(_card(id)).dy;
-        expect(top('b'), lessThan(top('c')), reason: 'newest on top');
+        expect(top('b'), lessThan(top('c')), reason: 'the feed\'s first on top');
         expect(top('c'), lessThan(top('a')));
         // Each has its own accept and decline.
         for (final id in ['a', 'b', 'c']) {
@@ -583,7 +586,8 @@ void main() {
       await _withApi(() async {
         await _openPage(tester, seed: _pending, ms: 300);
         expect(_ring(tester, 'a'), greaterThan(0.95));
-        _pending = [..._pending, _row('b', extra: {'createdAt': _iso(_now)})];
+        // The server puts the new one first (its pickup is nearer).
+        _pending = [_row('b', extra: {'createdAt': _iso(_now)}), ..._pending];
         await _pumpFor(tester, 5300);
         expect(_card('b'), findsOneWidget);
         expect(tester.getTopLeft(_card('b')).dy, lessThan(tester.getTopLeft(_card('a')).dy));

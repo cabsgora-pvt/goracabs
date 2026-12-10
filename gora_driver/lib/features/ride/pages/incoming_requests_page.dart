@@ -11,6 +11,7 @@ import '../../../providers/driver_provider.dart';
 import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
+import '../../../services/location_ping.dart' show sendLocationNow;
 import '../../../services/ride_alert_service.dart';
 import '../../home/logic/feed_status.dart';
 import '../../wallet/widgets/add_balance_sheet.dart';
@@ -24,6 +25,8 @@ import '../widgets/swipe_to_confirm.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../services/session.dart';
 import 'on_ride_page.dart';
+import '../../../utils/when_text.dart';
+export '../../../utils/when_text.dart' show scheduledWhen;
 
 // Shows up to 5 pending ride requests at once (taxi / rental / outstation /
 // parcel / hire), the newest on top, each with its own slide-to-accept and
@@ -133,8 +136,14 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   }
 
   Future<void> _init() async {
+    // This page rings by itself: the "New ride request" notification (whose
+    // sound repeats until it is taken down) comes down, so the two never ring
+    // over each other when the page was opened from it.
+    unawaited(RideAlertService.clearIncomingAlert());
     // Fetch driver location in the background (for pickup-distance display).
-    LocationService.getCurrentLocation().then((pos) {
+    // Quietly: a ringing request is no moment to throw the driver into
+    // Location Settings (it did, when GPS was off).
+    LocationService.getCurrentLocation(ask: false).then((pos) {
       if (pos != null && mounted) {
         setState(() { _driverLat = pos.latitude; _driverLng = pos.longitude; });
       }
@@ -244,7 +253,7 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
     } catch (_) {}
   }
 
-  /// Puts the feed's [rides] on screen (newest on top) and rings for the top
+  /// Puts the feed's [rides] on screen (the server's order) and rings for the top
   /// one; closes the page when none is left. [initial]: the rows the home
   /// poller handed over, before the first frame (no setState yet).
   void _show(Object? rides, {bool initial = false}) {
@@ -269,7 +278,7 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   /// The low-wallet dialog (or its add-money sheet) is open: no ringtone.
   bool _holdRing = false;
 
-  // Play the ringtone of the top (newest) request's service; loop until handled.
+  // Play the ringtone of the top request's service; loop until handled.
   void _updateRing() {
     if (_requests.isEmpty) { _stopRing(); return; }
     if (_holdRing) return;
@@ -457,6 +466,11 @@ class _IncomingRequestsPageState extends State<IncomingRequestsPage> {
   /// The accept was refused (or did not get through): say why, then carry on
   /// with whatever requests are still up — or close if none can be taken.
   void _resume(RideRequestModel m, AcceptOutcome outcome) {
+    // The server has no recent position from this phone: one goes now (if
+    // the phone has a fix), so the next slide can go through.
+    if (outcome.code == locationStaleCode) {
+      unawaited(LocationService.fixForPing().then(sendLocationNow).catchError((_) => null));
+    }
     if (outcome.lowWallet) {
       // Below this service's minimum wallet: the server's words and a way to
       // add money; the card stays, to slide again once it is in. No ringing
@@ -770,7 +784,9 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
   int _secondsLeft() {
     final until = widget.ride.offerExpiresAt;
     if (until == null) return _fallbackTotal;
-    final s = until.difference(DateTime.now()).inSeconds;
+    // Measured against the server's clock: offerExpiresAt is server time,
+    // and a phone clock a minute off showed a full ring on a lapsed offer.
+    final s = until.difference(DriverApiService.serverNow()).inSeconds;
     // Clamp: a clock-skewed or already-lapsed offer should not render a
     // negative ring, and should not sit there forever either.
     return s.clamp(1, 120);
@@ -784,11 +800,38 @@ class _RequestCardState extends State<_RequestCard> with SingleTickerProviderSta
     _ring = AnimationController(vsync: this, duration: Duration(seconds: _total), value: 1.0)
       ..reverse(from: 1.0);
     widget.onCountdown?.call(_ring);
+    _startTicking();
+  }
+
+  void _startTicking() {
+    _t?.cancel();
     _t = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       if (_left <= 1) _fire(widget.onTimeout);
       else setState(() => _left--);
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant _RequestCard old) {
+    super.didUpdateWidget(old);
+    // The accept this card fired did not go through (no network, a refusal
+    // that keeps the card) and the page enabled the cards again. The card had
+    // marked itself handled and stopped its countdown, so it sat frozen: no
+    // slide, no decline, no timeout. It is live again — counting down from
+    // what is left of the offer. (Not keyed to an enabled false → true
+    // change: a request that fails at once — no network — can disable and
+    // re-enable the cards before the next frame, and none is ever seen.)
+    // A declined or lapsed card is gone from the page, and an accepted one
+    // stays disabled, so only a card still on offer is re-armed here.
+    if (_handled && widget.enabled) {
+      _handled = false;
+      if (widget.ride.offerExpiresAt != null) {
+        _left = _secondsLeft().clamp(1, _total);
+      }
+      _ring.reverse(from: (_left / _total).clamp(0.0, 1.0));
+      _startTicking();
+    }
   }
 
   @override
@@ -1344,11 +1387,13 @@ typedef PendingRequest = ({RideRequestModel model, Map<String, dynamic> raw});
 ///   ringtone for every service);
 /// * a row with no id, one in [skip] (declined here) or one whose countdown
 ///   already ran out on this phone (DismissedRequests) is left out;
-/// * the newest request first (feed createdAt); rows without one keep the
-///   feed's order, after the dated ones.
+/// * the SERVER'S order, kept as it is: the feed comes sorted by how soon
+///   this driver can reach each pickup, and the background alert names the
+///   feed's first row. Re-sorting newest-first here put a far request on top
+///   while the alert had rung for the near one.
 List<PendingRequest> pendingRequestsOf(Object? rides, {Set<String> skip = const {}}) {
   if (rides is! List) return const [];
-  final out = <({int i, PendingRequest p})>[];
+  final out = <PendingRequest>[];
   final seen = <String>{};
   for (final e in rides) {
     if (e is! Map) continue;
@@ -1357,17 +1402,10 @@ List<PendingRequest> pendingRequestsOf(Object? rides, {Set<String> skip = const 
       final m = RideRequestModel.fromJson(raw);
       if (m.id.isEmpty || skip.contains(m.id) || !seen.add(m.id)) continue;
       if (DismissedRequests.isSuppressed(m.id, offeredToMe: m.offeredToMe, offerExpiresAt: m.offerExpiresAt)) continue;
-      out.add((i: out.length, p: (model: m, raw: raw)));
+      out.add((model: m, raw: raw));
     } catch (_) {/* this row only */}
   }
-  out.sort((a, b) {
-    final ta = a.p.model.createdAt, tb = b.p.model.createdAt;
-    if (ta != null && tb != null && ta != tb) return tb.compareTo(ta);
-    if (ta != null && tb == null) return -1;
-    if (ta == null && tb != null) return 1;
-    return a.i.compareTo(b.i);
-  });
-  return [for (final x in out) x.p];
+  return out;
 }
 
 /// "Needs ₹300 · your wallet has ₹120" under a LOW_WALLET refusal.
@@ -1446,17 +1484,3 @@ String upcomingAcceptedText(DateTime due, {DateTime? now}) =>
 /// "Scheduled for Today, 6:30 PM" / "Scheduled for 28 Nov, 9:05 AM".
 String scheduledLabel(DateTime at, {DateTime? now}) =>
     'Scheduled for {when}'.trf({'when': scheduledWhen(at, now: now)});
-
-/// "Today, 6:30 PM" / "Tomorrow, 12:00 AM" / "28 Nov, 9:05 AM" — the when of
-/// [scheduledLabel] on its own, in the app's language.
-String scheduledWhen(DateTime at, {DateTime? now}) {
-  final n = now ?? DateTime.now();
-  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  final h = at.hour == 0 ? 12 : (at.hour > 12 ? at.hour - 12 : at.hour);
-  final time = '$h:${at.minute.toString().padLeft(2, '0')} ${at.hour >= 12 ? 'PM' : 'AM'}';
-  final today = DateTime(n.year, n.month, n.day);
-  final day = DateTime(at.year, at.month, at.day);
-  final diff = day.difference(today).inDays;
-  final date = diff == 0 ? 'Today'.tr : diff == 1 ? 'Tomorrow'.tr : '${at.day} ${m[at.month - 1]}';
-  return '$date, $time';
-}

@@ -393,4 +393,70 @@ const Map<String, String> hiMisc = {
   'Application rejected.': 'आवेदन रिजेक्ट हो गया।',
   // ── Map ──
   'You': 'आप',
+  // ── Driver fixes (Dec 2026): cancel notice, alerts, server texts ──
+  'This ride was cancelled.': 'यह राइड कैंसिल हो गई।',
+  'This ride was cancelled by Gora support.': 'यह राइड Gora सपोर्ट ने कैंसिल की।',
+  'This ride is already complete.': 'यह राइड पहले ही पूरी हो चुकी है।',
+  'This ride can no longer be marked as arrived. Go back and refresh.':
+      'इस राइड पर अब "पहुँच गए" नहीं लगाया जा सकता। वापस जाकर रिफ्रेश करें।',
+  'This ride can no longer be started. Go back and refresh.': 'यह राइड अब शुरू नहीं की जा सकती। वापस जाकर रिफ्रेश करें।',
+  'This ride could not be found.': 'यह राइड नहीं मिली।',
+  'This ride is not assigned to you.': 'यह राइड आपको नहीं दी गई है।',
+  'Your account could not be found. Please log in again.': 'आपका अकाउंट नहीं मिला। कृपया फिर से लॉग इन करें।',
+  'Enter the amount in whole rupees.': 'रकम पूरे रुपयों में डालें।',
+  'This amount is too large.': 'यह रकम बहुत ज़्यादा है।',
+  'Not enough balance in your wallet.': 'आपके वॉलेट में पर्याप्त बैलेंस नहीं है।',
+  'You already have a withdrawal request pending. Please wait for it to be processed.':
+      'आपकी एक निकासी रिक्वेस्ट पहले से बाकी है। कृपया उसके पूरा होने तक इंतज़ार करें।',
+  'Withdrawals are not available on this account right now.': 'इस अकाउंट से अभी पैसे नहीं निकाले जा सकते।',
+  'Select one of your saved bank accounts.': 'अपने सेव किए गए बैंक अकाउंट में से एक चुनें।',
+  'You are {d} from this stop. Reach within {max} m to mark it reached.':
+      'आप इस स्टॉप से {d} दूर हैं। पहुँचा हुआ मार्क करने के लिए {max} मीटर के अंदर आएँ।',
+  'You are too far from this stop.': 'आप इस स्टॉप से बहुत दूर हैं।',
+  'You already have a booking at this time, so this one cannot be accepted.':
+      'इस समय आपकी पहले से एक बुकिंग है, इसलिए यह स्वीकार नहीं की जा सकती।',
+  "Your phone's location (GPS) is off. Gora needs it to find rides near you and to guide you to the rider. Open Location settings to turn it on.":
+      'आपके फ़ोन की लोकेशन (GPS) बंद है। आस-पास की राइड ढूँढने और राइडर तक पहुँचाने के लिए Gora को इसकी ज़रूरत है। इसे चालू करने के लिए लोकेशन सेटिंग खोलें।',
+  'Location permission is off for Gora Captain. In the app settings, open Permissions → Location and choose "Allow all the time".':
+      'Gora Captain के लिए लोकेशन की अनुमति बंद है। ऐप सेटिंग में Permissions → Location खोलें और "हमेशा अनुमति दें" चुनें।',
+  'You are still offline: notifications are off for Gora Captain, so ride requests could not ring. Turn on notifications, then go online again.':
+      'आप अभी भी ऑफ़लाइन हैं: Gora Captain के नोटिफिकेशन बंद हैं, इसलिए राइड रिक्वेस्ट की घंटी नहीं बज पाती। नोटिफिकेशन चालू करें, फिर से ऑनलाइन जाएँ।',
+  'Turn on notifications': 'नोटिफिकेशन चालू करें',
+  'Show ride requests on a locked phone': 'लॉक फ़ोन पर राइड रिक्वेस्ट दिखाएँ',
+  'Full-screen alerts are off for Gora Captain, so a new ride request shows only as a small banner while your phone is locked. Turn on "Full-screen notifications" for Gora Captain.':
+      'Gora Captain के लिए फ़ुल-स्क्रीन अलर्ट बंद हैं, इसलिए फ़ोन लॉक होने पर नई राइड रिक्वेस्ट सिर्फ़ एक छोटे बैनर में दिखती है। Gora Captain के लिए "Full-screen notifications" चालू करें।',
+  'Going online…': 'ऑनलाइन हो रहे हैं…',
+  'Rider cancelled this ride': 'राइडर ने यह राइड कैंसिल कर दी',
+  'Ride cancelled by Gora support': 'Gora सपोर्ट ने राइड कैंसिल की',
+  'A cancellation fee of ₹{amount} has been added to your wallet.': '₹{amount} का कैंसिलेशन शुल्क आपके वॉलेट में जोड़ दिया गया है।',
+  'You can take your next ride now.': 'अब आप अगली राइड ले सकते हैं।',
+  'Payment changed: {mode}': 'पेमेंट बदल गया: {mode}',
+  'Could not verify the OTP. Check your internet and try again.': 'OTP की जांच नहीं हो पाई। इंटरनेट चेक करके फिर कोशिश करें।',
+  'Collect the COD from the receiver': 'रिसीवर से COD लें',
+  'Turn on full-screen alerts': 'फ़ुल-स्क्रीन अलर्ट चालू करें',
+  'Remove battery limit': 'बैटरी की पाबंदी हटाएँ',
+  'Allow all the time': 'हमेशा अनुमति दें',
+  'Location all the time': 'हमेशा लोकेशन',
+  'Full-screen alerts': 'फ़ुल-स्क्रीन अलर्ट',
+  'Battery optimisation': 'बैटरी ऑप्टिमाइज़ेशन',
+  'GPS on · location allowed': 'GPS चालू · लोकेशन की अनुमति है',
+  'Allowed all the time': 'हमेशा की अनुमति है',
+  'Not allowed all the time — your position stops when the app is minimised':
+      'हमेशा की अनुमति नहीं — ऐप छोटा करने पर आपकी लोकेशन जाना बंद हो जाती है',
+  'On — ride requests can ring': 'चालू — राइड रिक्वेस्ट की घंटी बज सकती है',
+  'Notifications are off — ride requests cannot ring': 'नोटिफिकेशन बंद हैं — राइड रिक्वेस्ट की घंटी नहीं बज सकती',
+  'Requests show on a locked phone': 'लॉक फ़ोन पर रिक्वेस्ट दिखती हैं',
+  'Off — on a locked phone a request shows only as a small banner': 'बंद — लॉक फ़ोन पर रिक्वेस्ट सिर्फ़ छोटे बैनर में दिखती है',
+  'Not limited — alerts keep coming with the screen off': 'कोई पाबंदी नहीं — स्क्रीन बंद होने पर भी अलर्ट आते रहेंगे',
+  'Battery saver may pause ride alerts while the screen is off': 'स्क्रीन बंद होने पर बैटरी सेवर राइड अलर्ट रोक सकता है',
+  // Final server contracts (accept, stops, auto-offline)
+  'This ride overlaps your booking at {when}. You cannot take both.':
+      'यह राइड {when} की आपकी बुकिंग से टकराती है। आप दोनों नहीं ले सकते।',
+  'Your location is not updating. Turn on location (GPS) and wait a moment for it to find you, then slide again.':
+      'आपकी लोकेशन अपडेट नहीं हो रही है। लोकेशन (GPS) चालू करें, थोड़ा रुकें ताकि आपकी जगह मिल जाए, फिर दोबारा स्लाइड करें।',
+  'Stop marked. Your location could not be confirmed, so waiting at this stop will not be charged.':
+      'स्टॉप मार्क हो गया। आपकी लोकेशन की पुष्टि नहीं हो सकी, इसलिए इस स्टॉप पर इंतज़ार का चार्ज नहीं लगेगा।',
+  'Your location stopped reaching Gora for a while, so you were taken offline. Turn on location, then press GO to get rides again.':
+      'कुछ देर से आपकी लोकेशन Gora तक नहीं पहुँच रही थी, इसलिए आपको ऑफ़लाइन कर दिया गया। लोकेशन चालू करें, फिर राइड पाने के लिए GO दबाएं।',
+  'You were taken offline. Press GO to get rides again.': 'आपको ऑफ़लाइन कर दिया गया है। राइड पाने के लिए फिर से GO दबाएं।',
 };

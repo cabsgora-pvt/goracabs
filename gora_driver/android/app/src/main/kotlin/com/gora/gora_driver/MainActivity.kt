@@ -1,5 +1,6 @@
 package com.gora.gora_driver
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -11,6 +12,8 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.net.Uri
+import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -19,6 +22,11 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var ringtone: Ringtone? = null
     private var vibrating = false
+    private var channel: MethodChannel? = null
+    // Opened (or brought back) by the "New ride request" alert, and the app
+    // has not asked yet ("takeAlertLaunch"): it then skips the splash pause
+    // and reads the request feed at once.
+    private var alertLaunch = false
 
     private fun vibrator(): Vibrator? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -70,12 +78,45 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyLockScreen(intent)
+        if (isRideAlert(intent)) alertLaunch = true
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         applyLockScreen(intent)
+        // The app was running: tell it now, so it looks for the request at
+        // once instead of on its next poll.
+        if (isRideAlert(intent)) {
+            alertLaunch = true
+            try { channel?.invokeMethod("alertTapped", null) } catch (_: Exception) {}
+        }
     }
+
+    private fun isRideAlert(intent: Intent?) = intent?.getStringExtra("payload") == "ride_request"
+
+    // Android 14+ lets the user switch off full-screen alerts per app; the
+    // "New ride request" alert is then only a small heads-up on a locked phone.
+    private fun canUseFullScreenIntent(): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return true
+        return nm.canUseFullScreenIntent()
+    }
+
+    private fun openSettings(action: String, withPackageUri: Boolean, extras: Intent.() -> Unit = {}): Boolean {
+        return try {
+            val i = Intent(action)
+            if (withPackageUri) i.data = Uri.parse("package:$packageName")
+            i.extras()
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // This app's own page in Settings, when a more precise page is missing.
+    private fun openAppDetails() = openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true)
 
     // The full-screen "New ride request" notification launches this activity
     // with payload "ride_request" (flutter_local_notifications puts it in the
@@ -102,8 +143,30 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gora/device").setMethodCallHandler { call, result ->
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gora/device")
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
             when (call.method) {
+                // True once after a launch from the ride-request alert.
+                "takeAlertLaunch" -> {
+                    result.success(alertLaunch)
+                    alertLaunch = false
+                }
+                "canUseFullScreenIntent" -> {
+                    result.success(try { canUseFullScreenIntent() } catch (_: Exception) { true })
+                }
+                "openFullScreenIntentSettings" -> {
+                    val ok = Build.VERSION.SDK_INT >= 34 &&
+                        openSettings("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", true)
+                    result.success(ok || openAppDetails())
+                }
+                "openNotificationSettings" -> {
+                    val ok = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        openSettings(Settings.ACTION_APP_NOTIFICATION_SETTINGS, false) {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        }
+                    result.success(ok || openAppDetails())
+                }
                 "releaseLockScreen" -> {
                     setLockScreen(false)
                     result.success(true)
@@ -155,6 +218,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        channel?.setMethodCallHandler(null)
+        channel = null
         try { ringtone?.stop() } catch (_: Exception) {}
         stopVibration()
         super.onDestroy()

@@ -7,6 +7,7 @@ import '../home/pages/home_page.dart';
 import '../registration/kyc_pending_page.dart';
 import '../registration/rejection_page.dart';
 import '../registration/resume_registration.dart';
+import '../../services/alert_launch.dart';
 import '../../services/app_update.dart';
 import '../../l10n/l10n.dart';
 
@@ -15,6 +16,9 @@ class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
   @override State<SplashPage> createState() => _SplashPageState();
 }
+
+/// How long the logo shows on an ordinary launch.
+const splashPause = Duration(seconds: 2);
 
 class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateMixin {
   late AnimationController _ctrl;
@@ -29,7 +33,9 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     _ctrl.forward();
     // Force-update settings: a build below the admin's minVersion is blocked.
     AppUpdate.check();
-    Future.delayed(const Duration(seconds: 2), () {
+    // Opened from the "New ride request" alert: no pause — the offer is
+    // already counting down.
+    Future.delayed(AlertLaunch.pending ? Duration.zero : splashPause, () {
       if (mounted) context.read<AuthBloc>().add(CheckAuthEvent());
     });
   }

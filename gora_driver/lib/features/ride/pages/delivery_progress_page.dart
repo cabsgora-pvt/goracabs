@@ -245,7 +245,15 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
   Future<void> _collectAndSettle() async {
     final res = _priced;
     if (res == null) return;
-    final due = (res['amountDue'] as num?)?.toDouble() ?? 0;
+    final amountDue = deliveryAmountDue(res);
+    if (amountDue == null) {
+      // The reply carried no amount: never a figure worked out here (nor 0,
+      // which settled the parcel with nothing collected). The server's
+      // bill decides — the same path as reopening a priced parcel.
+      await _finishEarlier();
+      return;
+    }
+    final due = amountDue.toDouble();
     final cod = (res['codDue'] as num?)?.toDouble() ?? 0;
     // Once confirmed, a retry after a failed settlement goes straight to
     // settling — the driver is not asked to collect the same cash twice.
@@ -258,9 +266,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     // The cash (fare + COD) was taken above from the server's delivery bill:
     // /complete's cashToCollect must not ask for the fare a second time.
     await _withBusy(() => collectAndSettle(context, ride: widget.ride, cashDue: 0, cashInHand: true,
-      afterSettleNote: cod > 0
-          ? 'COD ₹{n} recorded — deducted from your wallet and paid to the sender'.trf({'n': cod.toStringAsFixed(0)})
-          : null));
+      afterSettleNote: codRecordedNote(cod)));
   }
 
   Future<void> _withBusy(Future<void> Function() body) async {

@@ -9,6 +9,7 @@ import '../../../widgets/captain_ui/cap_tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/location_ping.dart' show quietFix;
 import '../../../utils/format_minutes.dart';
 import '../../account/pages/face_single_capture_page.dart';
 import '../bloc/ride_bloc.dart';
@@ -118,7 +119,21 @@ class _OnRideViewState extends State<_OnRideView> {
   Timer? _faceCheckTimer;
   bool _faceCheckShowing = false;
 
-  RideRequestModel get r => widget.ride;
+  // The ride as this screen knows it: the payment mode follows the server
+  // (the rider can switch cash / online while the ride is open).
+  late RideRequestModel _ride = widget.ride;
+  RideRequestModel get r => _ride;
+  RideBloc? _bloc;
+
+  /// The ride as the server has it now (RideShell checks every 5 s). A new
+  /// payment mode changes the end swipe, and what is collected, at once.
+  void _onRideDoc(Map<String, dynamic> doc) {
+    final mode = changedPaymentMode(doc, r.paymentMode);
+    if (!mounted || mode == null) return;
+    setState(() => _ride = r.withPaymentMode(mode));
+    _bloc?.currentRide = _ride;
+    showPaymentModeChanged(context, mode);
+  }
   bool get _isRound => r.service == 'outstation' && r.tripType == 'round_trip';
   // Tolls are entered by hand on an outstation trip — unless the admin's toll
   // per km is already in its price (the server refuses a second toll then).
@@ -193,7 +208,7 @@ class _OnRideViewState extends State<_OnRideView> {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => RideBloc()..currentRide = r,
+      create: (_) => _bloc = (RideBloc()..currentRide = r),
       child: BlocListener<RideBloc, RideState>(
         listener: (context, state) {
           if (state is ArrivedAtPickupState) {
@@ -360,6 +375,7 @@ class _OnRideViewState extends State<_OnRideView> {
               onRideDetails: () => RideDetailsSheet.show(context, r,
                   onCancel: started || _cancelling ? null : () => _cancelRide(context)),
               onCancelRide: started || _cancelling ? null : () => _cancelRide(context),
+              onRideUpdate: _onRideDoc,
             );
           },
         ),
@@ -615,7 +631,12 @@ class _OnRideViewState extends State<_OnRideView> {
     setState(() => _stepBusy = true);
     Map<String, dynamic> res;
     try {
-      res = await DriverApiService.stopAction(r.id, {'action': action, 'index': _stopIndex});
+      // "Reached" says where the phone is, like "arrived": the server checks
+      // the driver is at the stop (TOO_FAR_FROM_STOP otherwise) before it
+      // bills the rider for waiting there.
+      res = action == 'reached'
+          ? await reachStop(r.id, _stopIndex, at: _lastFix ?? await _quickFix())
+          : await DriverApiService.stopAction(r.id, {'action': action, 'index': _stopIndex});
     } catch (_) {
       res = {'error': 'No connection'.tr};
     }
@@ -629,6 +650,14 @@ class _OnRideViewState extends State<_OnRideView> {
       }
     });
     if (res['error'] != null) _fail('Could not update the stop'.tr, rideActionError(res));
+    final note = action == 'reached' && res['error'] == null ? stopWaitingNote(res) : null;
+    if (note != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('stop-waiting-not-billed'),
+        content: Text(note),
+        duration: const Duration(seconds: 6),
+      ));
+    }
   }
 
   Future<void> _setLeg(String leg) async {
@@ -852,6 +881,12 @@ class _OnRideViewState extends State<_OnRideView> {
       if (res['error'] == null) _tolls = TollEntry.listFrom(res['tolls']);
     });
     if (res['error'] != null) _fail('Could not remove the toll'.tr, res['error']);
+  }
+
+  /// A fix right now, when the map has not reported one yet. Never prompts.
+  Future<LatLng?> _quickFix() async {
+    final p = await quietFix();
+    return p == null ? null : LatLng(p.latitude, p.longitude);
   }
 
   void _fail(String what, dynamic error) {
