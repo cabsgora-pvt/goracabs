@@ -18,6 +18,8 @@ export default function UsersPage() {
   const [counts, setCounts] = useState<Record<string, number>>({})
   const [page, setPage] = useState(1)
   const [deleting, setDeleting] = useState<any | null>(null)
+  // The rider waiting for a block / unblock confirmation.
+  const [blocking, setBlocking] = useState<any | null>(null)
   const [ready, setReady] = useState(false)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -66,15 +68,24 @@ export default function UsersPage() {
 
   const toggleBlock = async (id: string, current: string) => {
     const newStatus = current === 'blocked' ? 'active' : 'blocked'
-    const res = await fetch(`/api/users/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus }),
-    })
-    if (res.ok) {
-      setUsers(prev => prev.map(u => u._id === id ? { ...u, status: newStatus } : u))
-      setToast({ msg: 'User status updated', type: 'success' })
+    try {
+      const res = await fetch(`/api/users/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setUsers(prev => prev.map(u => u._id === id ? { ...u, status: newStatus } : u))
+        setToast({ msg: 'User status updated', type: 'success' })
+      } else {
+        // e.g. 409 ON_LIVE_RIDE — the rider is on a ride right now.
+        setToast({ msg: d.error || `Could not ${newStatus === 'blocked' ? 'block' : 'unblock'} the user`, type: 'error' })
+      }
+    } catch (e: any) {
+      setToast({ msg: e?.message || 'Failed', type: 'error' })
     }
+    setBlocking(null)
   }
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -195,7 +206,7 @@ export default function UsersPage() {
                           </a>
                           <button
                             type="button"
-                            onClick={() => toggleBlock(u._id, u.status)}
+                            onClick={() => setBlocking(u)} data-block-user={u._id}
                             className={`p-1.5 rounded-lg ${u.status !== 'blocked' ? 'hover:bg-red-50 text-red-500' : 'hover:bg-green-50 text-green-600'}`}
                             title={u.status !== 'blocked' ? 'Block' : 'Unblock'}
                           >
@@ -226,6 +237,16 @@ export default function UsersPage() {
         </div>
       </div>
 
+      {blocking && (
+        <ConfirmDialog
+          title={blocking.status === 'blocked' ? 'Unblock rider' : 'Block rider'}
+          confirmLabel={blocking.status === 'blocked' ? 'Unblock' : 'Block'}
+          tone={blocking.status === 'blocked' ? 'primary' : 'danger'}
+          message={blocking.status === 'blocked'
+            ? <>Unblock rider <strong>{blocking.name || blocking.phone}</strong>? They can sign in and book again.</>
+            : <>Block rider <strong>{blocking.name || blocking.phone}</strong>? They are signed out and can&apos;t book. A rider on a live ride can&apos;t be blocked until it ends.</>}
+          onConfirm={() => toggleBlock(blocking._id, blocking.status)} onClose={() => setBlocking(null)} />
+      )}
       {deleting && (
         <ConfirmDialog title="Delete rider" confirmLabel="Delete rider"
           message={<>Delete rider <strong>{deleting.name || deleting.phone}</strong>? This cannot be undone.</>}

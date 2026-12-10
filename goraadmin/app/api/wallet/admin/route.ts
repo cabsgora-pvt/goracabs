@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import mongoose from 'mongoose'
 import { guardAdmin } from '@/lib/admin-guard'
+import { requireAdminPassword } from '@/lib/admin-password'
 import { requireAdmin } from '@/lib/auth'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
@@ -19,6 +20,7 @@ export async function GET(req: NextRequest) {
     const transactions = await WalletTransaction.find({ userId }).sort({ createdAt: -1 }).limit(100).lean()
     return Response.json({ balance: user.walletBalance || 0, transactions })
   } catch (e: any) {
+    console.error('[api/wallet/admin]', e)
     return Response.json({ error: e.message }, { status: 500 })
   }
 }
@@ -29,11 +31,12 @@ export async function GET(req: NextRequest) {
 // change is one atomic $inc — a debit only applies while the balance covers it.
 export async function POST(req: NextRequest) {
   try {
-    // A signed-in admin may adjust a wallet without typing the password again
-    // (owner's decision, round 6); every adjust is still in the audit log.
+    // A manual credit/debit is real money: the admin confirms it with their
+    // password (5-minute window), and every adjust is in the audit log.
     const denied = await guardAdmin(req); if (denied) return denied
-    await auditAdminBody(req, requireAdmin(req), 'rider.wallet.adjust', undefined)
-    const admin: any = requireAdmin(req)
+    const pwdDenied = await requireAdminPassword(req); if (pwdDenied) return pwdDenied
+    await auditAdminBody(req, (await requireAdmin(req)), 'rider.wallet.adjust', undefined)
+    const admin: any = (await requireAdmin(req))
     const adminEmail = String(admin?.email || admin?.id || 'unknown')
     await connectDB()
     const { userId, amount, type, note } = await req.json()

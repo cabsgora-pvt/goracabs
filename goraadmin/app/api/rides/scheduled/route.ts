@@ -49,6 +49,7 @@ export async function GET(req: NextRequest) {
     ])
     return NextResponse.json({ rides, total, page, limit, stats: { unassigned: nUnassigned, dueSoon, dueIn2h }, at: new Date() })
   } catch (error: any) {
+    console.error('[api/rides/scheduled]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

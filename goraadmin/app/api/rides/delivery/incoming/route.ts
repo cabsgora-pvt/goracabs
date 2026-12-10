@@ -4,7 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import User from '@/models/User'
-import { requireRider } from '@/lib/auth'
+import { requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -24,7 +24,7 @@ const FIELDS = [
 // formats of the same number.
 export async function GET(req: NextRequest) {
   try {
-    const payload = requireRider(req) as any
+    const payload = (await requireRiderSession(req)) as any
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
     const u: any = await User.findById(payload.id).select('phone').lean()
@@ -59,6 +59,7 @@ export async function GET(req: NextRequest) {
     })
     return withCors({ rides })
   } catch (e: any) {
+    console.error('[api/rides/delivery/incoming]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

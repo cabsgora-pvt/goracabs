@@ -20,6 +20,6 @@ export async function PUT(req: NextRequest) {
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
   const { enabled } = await req.json().catch(() => ({}))
   if (typeof enabled !== 'boolean') return NextResponse.json({ error: 'enabled must be true or false' }, { status: 400 })
-  await setFranchiseMode(enabled, requireAdmin(req)?.email)
+  await setFranchiseMode(enabled, (await requireAdmin(req))?.email)
   return NextResponse.json({ enabled })
 }

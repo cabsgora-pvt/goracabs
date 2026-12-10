@@ -33,7 +33,8 @@ export async function GET(req: NextRequest) {
 
     // refreshAfter: when the app should call POST /api/auth/refresh.
     return withCors({ user, refreshAfter: refreshAfterOf(payload) })
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/user/profile]', err)
     return withCors({ error: 'Failed to fetch profile' }, 500)
   }
 }

@@ -4,6 +4,7 @@ import { Header } from '@/components/header'
 import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
 import { Bell, CheckCircle, AlertCircle } from 'lucide-react'
+import { saveSettingsSections } from '@/lib/save-settings'
 
 export default function FirebaseSettingsPage() {
   const [settings, setSettings] = useState<any>(null)
@@ -27,10 +28,10 @@ export default function FirebaseSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
+      await saveSettingsSections({ firebase: settings?.firebase })
       setToast({ msg: 'Firebase settings saved!', type: 'success' })
-    } catch {
-      setToast({ msg: 'Failed to save', type: 'error' })
+    } catch (err: any) {
+      setToast({ msg: err?.message || 'Failed to save', type: 'error' })
     } finally {
       setSaving(false)
     }
@@ -45,11 +46,7 @@ export default function FirebaseSettingsPage() {
     setTestResult('')
     setTestOk(null)
     try {
-      await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
-      })
+      await saveSettingsSections({ firebase: settings?.firebase })
       const res = await fetch('/api/settings/test-push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -58,9 +55,9 @@ export default function FirebaseSettingsPage() {
       const data = await res.json().catch(() => ({}))
       setTestOk(!!data.ok)
       setTestResult(data.message || (res.ok ? 'Push is live.' : 'Verification failed.'))
-    } catch {
+    } catch (err: any) {
       setTestOk(false)
-      setTestResult('Could not reach the server.')
+      setTestResult(err?.message || 'Could not reach the server.')
     } finally {
       setTesting(false)
     }

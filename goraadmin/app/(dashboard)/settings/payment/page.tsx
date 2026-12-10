@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { Header } from '@/components/header'
 import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
+import { saveSettingsSections } from '@/lib/save-settings'
 
 // Stripe was removed: nothing integrates it.
 const tabs = ['Razorpay', 'Cash & Wallet']
@@ -23,10 +24,10 @@ export default function PaymentSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
+      await saveSettingsSections({ payment: settings?.payment })
       setToast({ msg: 'Payment settings saved!', type: 'success' })
-    } catch {
-      setToast({ msg: 'Failed to save', type: 'error' })
+    } catch (err: any) {
+      setToast({ msg: err?.message || 'Failed to save', type: 'error' })
     } finally {
       setSaving(false)
     }

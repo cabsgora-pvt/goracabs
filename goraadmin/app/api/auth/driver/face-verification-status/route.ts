@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
       hasSignature: Array.isArray(driver.faceSignature) && driver.faceSignature.length > 0,
     })
   } catch (error: any) {
+    console.error('[api/auth/driver/face-verification-status]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

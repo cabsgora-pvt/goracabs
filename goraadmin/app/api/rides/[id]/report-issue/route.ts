@@ -11,6 +11,7 @@ import { cancelRide } from '@/lib/refunds'
 import { openReviewTicket } from '@/lib/dispatch'
 import { pushToDriverAsync } from '@/lib/push'
 import { withCors, corsOptions } from '@/lib/cors'
+import { driverLateness, LATENESS_FIELDS } from '@/lib/driver-late'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -23,10 +24,18 @@ const REPORT_RATE = { LIMIT: 5, WINDOW_MS: 10 * 60_000 }
 // Rider (the ride's rider; blocked / deleted accounts refused):
 //   { kind: 'driver_unreachable' | 'driver_not_arrived' | 'other', note? }
 //   → the ride is flagged needsReview (an admin ticket is opened), the report
-//     kept in issueReports. 'driver_unreachable' on an accepted / arrived ride
-//     (not one already under way) also CANCELS it as the system — no
-//     cancellation fee — and refunds anything prepaid (lib/refunds cancelRide).
-//   ← { success, needsReview: true, cancelled?, status }
+//     kept in issueReports. 'driver_unreachable' on an ACCEPTED ride whose
+//     driver is late (lib/driver-late: no location for 2 min, or past the
+//     pickup promised at accept + 5 min — 15 min when none was given) also
+//     CANCELS it as the system — no cancellation fee — and refunds anything
+//     prepaid (lib/refunds cancelRide):
+//   ← { success, needsReview: true, cancelled: true, cancellationFee: 0, status }
+//     A driver still on the way, or already at the pickup, is not cancelled:
+//   ← { success: true, needsReview: true, cancelled: false,
+//       code: 'DRIVER_ON_THE_WAY' | 'DRIVER_AT_PICKUP', message,
+//       etaMin?  (minutes to the pickup promised at accept),
+//       lateAt?  (ISO: from then on the rider may cancel free), status }
+//     Any other report: { success, needsReview: true, cancelled: false, status }
 //   Rate limited: REPORT_RATE per rider (429 RATE_LIMITED).
 //
 // Admin: { action: 'resolve', note? } → clears needsReview (reviewResolvedAt /
@@ -38,9 +47,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const b = await req.json().catch(() => ({}))
 
     // ── Admin: resolve ──
-    if (requireAdmin(req)) {
+    if ((await requireAdmin(req))) {
       const denied = await guardAdmin(req); if (denied) return denied
-      const admin: any = requireAdmin(req)
+      const admin: any = (await requireAdmin(req))
       if (b?.action !== 'resolve') return withCors({ error: "action must be 'resolve'" }, 400)
       await connectDB()
       const note = typeof b.note === 'string' ? b.note.trim().slice(0, 500) : ''
@@ -64,7 +73,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return withCors({ error: 'Too many reports. Please wait a few minutes or call support.', code: 'RATE_LIMITED' }, 429)
     }
     await connectDB()
-    const ride: any = await Ride.findById(params.id).select('riderId riderName driverId status service needsReview').lean()
+    const ride: any = await Ride.findById(params.id).select(`riderId riderName service needsReview ${LATENESS_FIELDS}`).lean()
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
     if (String(ride.riderId || '') !== act.id) return withCors({ error: 'Not your ride', code: 'NOT_PARTICIPANT' }, 403)
     if (!REPORTABLE.includes(ride.status)) {
@@ -78,16 +87,30 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     })
 
     let cancelled = false
-    if (kind === 'driver_unreachable' && ['accepted', 'arrived'].includes(ride.status)) {
+    let notice: any = null
+    const late = kind === 'driver_unreachable' && ride.status === 'accepted' ? await driverLateness(ride, now) : null
+    if (kind === 'driver_unreachable' && ride.status === 'arrived') {
+      notice = { code: 'DRIVER_AT_PICKUP', message: 'Your driver has reached the pickup point. Please look around or call them. We have noted your report and support will check.' }
+    } else if (late && !late.late) {
+      notice = {
+        code: 'DRIVER_ON_THE_WAY',
+        message: `Your driver is on the way${late.etaMin ? ` (about ${late.etaMin} min)` : ''}. We have noted your report and support will check. If they still have not come, you can cancel free of charge.`,
+        ...(late.etaMin ? { etaMin: late.etaMin } : {}),
+        ...(late.lateAt ? { lateAt: late.lateAt.toISOString() } : {}),
+      }
+    }
+    if (late?.late) {
       // Claim the ride first: /start refuses a ride carrying this, so the trip
       // cannot begin between this check and the cancel below.
       const claim = await Ride.updateOne(
-        { _id: ride._id, status: { $in: ['accepted', 'arrived'] }, unreachableCancelAt: null },
+        { _id: ride._id, status: 'accepted', unreachableCancelAt: null },
         { $set: { unreachableCancelAt: now } },
       )
       if (claim.modifiedCount) {
         const out: any = await cancelRide(ride._id, 'system', 'driver_unreachable')
         cancelled = !!out?.ride && !out.alreadyCancelled && !out.error
+        // Not cancelled (e.g. the driver arrived in between): the trip may go on.
+        if (!cancelled) await Ride.updateOne({ _id: ride._id, status: { $ne: 'cancelled' }, unreachableCancelAt: now }, { $unset: { unreachableCancelAt: 1 } })
         if (cancelled && ride.driverId) {
           pushToDriverAsync(ride.driverId, {
             title: 'Ride cancelled',
@@ -98,12 +121,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         }
       }
     }
-    await openReviewTicket(ride, `Rider reported: ${kind.replace(/_/g, ' ')}${cancelled ? ' (ride cancelled)' : ''}`,
+    await openReviewTicket(ride, `Rider reported: ${kind.replace(/_/g, ' ')}${cancelled ? ' (ride cancelled)' : notice ? ` (${notice.code === 'DRIVER_AT_PICKUP' ? 'driver at pickup' : 'driver on the way'})` : ''}`,
       `Ride status when reported: ${ride.status}.${note ? ` Rider's note: ${note}` : ''}`)
 
     const after: any = await Ride.findById(ride._id).select('status').lean()
-    return withCors({ success: true, needsReview: true, ...(cancelled ? { cancelled: true, cancellationFee: 0 } : {}), status: after?.status })
+    return withCors({
+      success: true, needsReview: true,
+      ...(cancelled ? { cancelled: true, cancellationFee: 0 } : { cancelled: false, ...(notice || {}) }),
+      status: after?.status,
+    })
   } catch (e: any) {
+    console.error('[api/rides/[id]/report-issue]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

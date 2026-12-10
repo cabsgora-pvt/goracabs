@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
     const by = new Map(rows.map(r => [String(r._id), r]))
     return NextResponse.json({ fleet: fleet.map(f => ({ ...f, totalDrivers: by.get(String(f._id))?.drivers || 0, totalVehicles: by.get(String(f._id))?.vehicles || 0 })) })
   } catch (error: any) {
+    console.error('[api/fleet]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

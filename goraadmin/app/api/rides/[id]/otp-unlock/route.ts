@@ -15,7 +15,7 @@ import { requireAdmin } from '@/lib/auth'
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'ride.otp_unlock', String(params.id))
+  await auditAdminBody(req, (await requireAdmin(req)), 'ride.otp_unlock', String(params.id))
   try {
     const b = await req.json().catch(() => ({}))
     if (b?.action === 'verbal_confirm') return verbalConfirm(req, params.id, b)
@@ -32,6 +32,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await Ride.updateOne({ _id: params.id }, { $set: set })
     return NextResponse.json({ success: true, unlocked: which })
   } catch (e: any) {
+    console.error('[api/rides/[id]/otp-unlock]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 // that is under way (ongoing, collected / in transit). A note (5..300 chars)
 // saying who confirmed is required.
 async function verbalConfirm(req: NextRequest, id: string, b: any) {
-  const admin: any = requireAdmin(req)
+  const admin: any = (await requireAdmin(req))
   const note = typeof b?.note === 'string' ? b.note.trim() : ''
   if (note.length < 5 || note.length > 300) {
     return NextResponse.json({ error: 'Say who confirmed the handover and how (5–300 characters)', code: 'NOTE_REQUIRED' }, { status: 400 })

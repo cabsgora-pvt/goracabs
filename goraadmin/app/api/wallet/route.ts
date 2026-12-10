@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
-import { requireRider } from '@/lib/auth'
+import { requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import User from '@/models/User'
 import WalletTransaction from '@/models/WalletTransaction'
@@ -10,14 +10,15 @@ export async function OPTIONS() { return corsOptions() }
 // GET /api/wallet → { balance, transactions } for the authed rider
 export async function GET(req: NextRequest) {
   try {
-    const payload = requireRider(req) as any
+    const payload = (await requireRiderSession(req)) as any
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
     const user = await User.findById(payload.id).select('walletBalance').lean() as any
     if (!user) return withCors({ error: 'User not found' }, 404)
     const transactions = await WalletTransaction.find({ userId: payload.id }).sort({ createdAt: -1 }).limit(100).lean()
     return withCors({ balance: user.walletBalance || 0, transactions })
-  } catch {
+  } catch (err) {
+    console.error('[api/wallet]', err)
     return withCors({ error: 'Failed' }, 500)
   }
 }

@@ -33,6 +33,7 @@
 import Ride from '@/models/Ride'
 import User from '@/models/User'
 import WalletTransaction from '@/models/WalletTransaction'
+import { isSplitShareDebit } from './settlement'
 
 export const ADMIN_REFUND_LEASE_MS = 30_000
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
@@ -57,13 +58,17 @@ export async function refundSummaryFor(ride: any): Promise<RefundSummary> {
   if (ride.riderId) {
     const debits: any[] = await WalletTransaction.find({
       userId: ride.riderId, type: 'debit', source: 'ride', ref: { $in: [id, `void:${id}`] },
-    }).select('amount ref').lean()
-    add('Wallet payments', debits.reduce((s, d) => s + (Number(d.amount) || 0), 0))
+    }).select('amount ref note').lean()
+    // A split share the rider paid themselves (older rows carry ref <rideId>)
+    // is a split share like any other: out of both sides.
+    add('Wallet payments', debits.filter(d => !isSplitShareDebit(d)).reduce((s, d) => s + (Number(d.amount) || 0), 0))
 
     const pids = [ride.onlinePayment?.paymentId, ride.prepaidVia === 'online' ? ride.prepaidRef : null].filter(Boolean).map(String)
     const exact = [
       ...pids.map(p => `refund:ridepay:${p}`),
       ...(ride.prepaidRef ? [`refund:prepay-excess:${ride.prepaidRef}`] : []),
+      // The part of an online payment above what the ride cost, already given back (lib/settlement).
+      ...(ride.onlinePayment?.paymentId ? [`refund:ridepay-excess:${ride.onlinePayment.paymentId}`] : []),
     ]
     refunds = await WalletTransaction.find({
       userId: ride.riderId, type: 'credit', source: 'refund',

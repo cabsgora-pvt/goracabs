@@ -23,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // Only this ride's rider, its assigned driver, or an admin may act on it.
     const _r: any = await Ride.findById(params.id).select('riderId driverId status').lean()
     if (!_r) return withCors({ error: 'Ride not found' }, 404)
-    const who = rideActor(req, _r)
+    const who = await rideActor(req, _r)
     if (!('actor' in who)) return withCors({ error: who.error, code: who.code }, who.status)
     if (['completed', 'cancelled'].includes(_r.status)) return withCors({ error: `Ride is ${_r.status}` }, 409)
 
@@ -53,6 +53,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const { _id, ...changed } = ride
     return withCors({ success: true, ride: { id: String(_id), ...changed } })
   } catch (e: any) {
+    console.error('[api/rides/[id]/phase]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

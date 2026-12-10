@@ -17,6 +17,7 @@ export async function POST(req: NextRequest) {
     await Driver.updateOne({ _id: a.id }, { $set: { vehicleAlertsSeenAt: new Date() } })
     return withCors({ success: true })
   } catch (e: any) {
+    console.error('[api/auth/driver/vehicles/alerts/seen]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

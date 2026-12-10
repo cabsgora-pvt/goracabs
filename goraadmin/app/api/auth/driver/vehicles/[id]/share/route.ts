@@ -58,6 +58,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const fresh: any = await Driver.findById(d._id).select(VEHICLE_SELECT).lean()
     return withCors({ success: true, ...(await vehiclesView(fresh)), onRide: await onActiveRide(d._id) })
   } catch (e: any) {
+    console.error('[api/auth/driver/vehicles/[id]/share]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

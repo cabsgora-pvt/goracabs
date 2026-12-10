@@ -7,6 +7,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { holdOf, holdMessage } from '@/lib/account-hold'
 import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
 import { planRules, warmServiceWalletMins, driverTakes } from '@/lib/driver-gates'
+import { DRIVER_PRIVATE_SELECT, publicDriver } from '@/lib/driver-public'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -18,12 +19,12 @@ export async function GET(req: NextRequest) {
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
 
     await connectDB()
-    const driver: any = await Driver.findById(payload.id).select('-faceSignature -walletRechargeRefs').lean()
+    let driver: any = await Driver.findById(payload.id).select(DRIVER_PRIVATE_SELECT).lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
     if (driver.status === 'deleted') return withCors({ error: 'Driver not found', accountDeleted: true, code: 'ACCOUNT_DELETED' }, 401)
     // A revoked session (blocked / logged out everywhere) signs in again.
     if ((payload.tv ?? 0) !== Number(driver.tokenVersion || 0)) return withCors({ error: 'Your session has ended. Please sign in again.', code: 'SESSION_REVOKED' }, 401)
-    delete driver.tokenVersion
+    driver = publicDriver(driver)
 
     // The profile photo is the face captured at registration, and drivers
     // cannot replace it. One set before this rule (a gallery photo picked
@@ -50,6 +51,7 @@ export async function GET(req: NextRequest) {
     // refreshAfter: when the app should call POST /api/auth/refresh.
     return withCors({ driver, planRules: planRulesNow, minWallet, refreshAfter: refreshAfterOf(payload) })
   } catch (error: any) {
+    console.error('[api/auth/driver/profile]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

@@ -31,6 +31,7 @@ export async function POST(req: NextRequest) {
     await Driver.updateOne({ _id: payload.id, registrationStep: 'bank' }, { $set: { registrationStep: 'submitted', status: 'pending' } })
     return withCors({ success: true, registrationStep: 'submitted' })
   } catch (error: any) {
+    console.error('[api/auth/driver/register/submit]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

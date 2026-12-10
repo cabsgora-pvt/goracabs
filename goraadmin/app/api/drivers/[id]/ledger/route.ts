@@ -35,6 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime() || (a._id < b._id ? 1 : -1))
     return NextResponse.json({ rows: rows.slice(skip, skip + limit), total: nTx + nWtx, page, limit })
   } catch (error: any) {
+    console.error('[api/drivers/[id]/ledger]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

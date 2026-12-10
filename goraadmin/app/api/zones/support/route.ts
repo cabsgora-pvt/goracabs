@@ -24,6 +24,7 @@ export async function GET(req: NextRequest) {
     if (!z) return withCors({ found: false })
     return withCors({ found: true, zone: z.name, supportPhone: z.supportPhone || '' })
   } catch (e: any) {
+    console.error('[api/zones/support]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

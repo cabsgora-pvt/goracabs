@@ -43,6 +43,9 @@ export async function POST(req: NextRequest) {
     const result = await createRazorpayOrder(charge.total, receipt, {
       driverId: String(payload.id), planId: String(plan._id), purpose: 'driver_subscription',
       gstPercent: String(charge.gstPercent),
+      // The plan price this order was made for: /buy and the webhook activate
+      // the pass at it even if the admin changes the price meanwhile.
+      price: String(charge.price),
     })
     if (!result.ok) return withCors({ error: result.error }, 502)
 
@@ -54,6 +57,7 @@ export async function POST(req: NextRequest) {
       price: charge.price, gstPercent: charge.gstPercent, gstAmount: charge.gstAmount, total: charge.total,
     })
   } catch (e: any) {
+    console.error('[api/auth/driver/subscription/order]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

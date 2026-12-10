@@ -91,6 +91,7 @@ export async function POST(req: NextRequest) {
     await driver.save()
     return withCors({ success: true, driver: publicDriver(driver), referralApplied, referralRewardOnApproval: referralApplied })
   } catch (error: any) {
+    console.error('[api/auth/driver/register/personal]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

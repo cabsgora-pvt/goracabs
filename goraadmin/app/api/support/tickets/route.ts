@@ -75,6 +75,7 @@ export async function GET(req: NextRequest) {
     }))
     return NextResponse.json({ tickets: out, total, page, limit, counts })
   } catch (error: any) {
+    console.error('[api/support/tickets]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

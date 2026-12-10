@@ -15,6 +15,9 @@ const TransactionSchema = new Schema({
   description: String,
   paymentMode: { type: String, enum: ['cash', 'online', 'wallet'], default: 'cash' },
   balanceAfter: Number,
+  // Ride settlement step this row records ('<rideId>:<step>', lib/settlement),
+  // so a resumed settlement can tell a missing ledger row from a missing move.
+  ref: String,
 }, { timestamps: true })
 
 TransactionSchema.index({ driverId: 1, createdAt: -1 })

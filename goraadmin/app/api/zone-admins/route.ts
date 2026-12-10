@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
     ])
     return NextResponse.json({ zoneAdmins: (admins as any[]).map(a => publicZoneAdmin(a, names)) })
   } catch (e: any) {
+    console.error('[api/zone-admins]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -54,15 +55,16 @@ export async function POST(req: NextRequest) {
     }
     // Without a plan the account exists but cannot sign in until one is given.
     if (b.planId) {
-      const err = await applyPlan(doc, b.planId, { paymentRef: b.paymentRef, notes: b.notes, recordedBy: requireAdmin(req)?.email })
+      const err = await applyPlan(doc, b.planId, { paymentRef: b.paymentRef, notes: b.notes, recordedBy: (await requireAdmin(req))?.email })
       if (err) return NextResponse.json({ error: err }, { status: 400 })
     }
     const created = await ZoneAdmin.create(doc)
-    await logZoneActivity(created._id, { type: 'super_admin', id: '', name: requireAdmin(req)?.email || 'super admin' }, 'admin.create',
+    await logZoneActivity(created._id, { type: 'super_admin', id: '', name: (await requireAdmin(req))?.email || 'super admin' }, 'admin.create',
       { zones: zoneIds.length, plan: doc.payments[0]?.planName })
     const names = await zoneNameMap()
     return NextResponse.json({ zoneAdmin: publicZoneAdmin(created.toObject(), names) }, { status: 201 })
   } catch (e: any) {
+    console.error('[api/zone-admins]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

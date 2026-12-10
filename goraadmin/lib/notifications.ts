@@ -17,7 +17,7 @@ import User from '@/models/User'
 import Driver from '@/models/Driver'
 import Ride from '@/models/Ride'
 import mongoose from 'mongoose'
-import { sendPushAsync } from './push'
+import { sendPushMany } from './push'
 
 /** Feed filter: only notifications that have actually gone out. */
 export const SENT_ONLY = { status: { $nin: ['scheduled', 'cancelled'] } }
@@ -82,14 +82,19 @@ export async function pushToTargets(n: any): Promise<number> {
   }
   const base = (process.env.PUBLIC_BASE_URL || 'https://goracabs.com').replace(/\/$/, '')
   const image = n.imageUrl ? (String(n.imageUrl).startsWith('/') ? base + n.imageUrl : n.imageUrl) : undefined
-  for (const d of [...riders, ...drivers]) {
-    if (d.fcmToken) {
-      sendPushAsync(d.fcmToken, {
-        title: n.title, body: n.message, imageUrl: image, channelId: 'general',
-        data: { type: 'broadcast', id: String(n._id) },
-      })
-    }
-  }
+  // In the background, 10 phones at a time (lib/push sendPushMany); a token
+  // FCM reports dead is cleared — only if it is still that account's token.
+  const targets = [
+    ...riders.map((d: any) => ({ M: User as any, d })),
+    ...drivers.map((d: any) => ({ M: Driver as any, d })),
+  ].filter(x => x.d.fcmToken).map(({ M, d }) => ({
+    token: String(d.fcmToken),
+    onStale: () => M.updateOne({ _id: d._id, fcmToken: d.fcmToken }, { $unset: { fcmToken: 1 } }),
+  }))
+  void sendPushMany(targets, {
+    title: n.title, body: n.message, imageUrl: image, channelId: 'general',
+    data: { type: 'broadcast', id: String(n._id) },
+  }).catch(e => console.error('[notifications] broadcast send failed', e))
   return riders.length + drivers.length
 }
 

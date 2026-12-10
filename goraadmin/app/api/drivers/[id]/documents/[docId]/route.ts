@@ -27,6 +27,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string; 
     await driver.save()
     return NextResponse.json({ success: true, driver: stripFace(driver.toObject()) })
   } catch (error: any) {
+    console.error('[api/drivers/[id]/documents/[docId]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -41,6 +42,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     if (!driver) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     return NextResponse.json({ success: true, driver })
   } catch (error: any) {
+    console.error('[api/drivers/[id]/documents/[docId]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

@@ -18,7 +18,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const denied = await guardAdmin(req); if (denied) return denied
   try {
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    const admin: any = requireAdmin(req)
+    const admin: any = (await requireAdmin(req))
     const b = await req.json().catch(() => ({}))
     const action = b.action
     if (action !== 'approve' && action !== 'reject') return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
@@ -30,9 +30,11 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const note = String(b.note || '').trim().slice(0, 500)
 
     if (action === 'approve' && r.kind === 'delete') {
-      // Shared soft delete (lib/account-delete): refuses during a live ride,
-      // blanks PII, frees the phone, keeps ride and money history.
-      const del = await softDeleteAccount(r.userType === 'driver' ? 'driver' : 'rider', String(r.userId))
+      // Shared soft delete (lib/account-delete): refuses during a live ride or
+      // while the wallet is not ₹0 (as the admin DELETE buttons do — money must
+      // not be stranded on an account nobody can sign in to), blanks PII,
+      // frees the phone, keeps ride and money history.
+      const del = await softDeleteAccount(r.userType === 'driver' ? 'driver' : 'rider', String(r.userId), { requireZeroBalance: true })
       if (!del.ok) return NextResponse.json({ error: del.error }, { status: del.status })
     }
 
@@ -54,6 +56,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     await r.save()
     return NextResponse.json({ success: true, request: r.toObject() })
   } catch (e: any) {
+    console.error('[api/account-requests/[id]]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

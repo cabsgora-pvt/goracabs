@@ -28,6 +28,7 @@ export async function autocompleteNew(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(4000), // never hang on Google
     } as any)
     const j: any = await r.json()
     if (!r.ok) return { ok: false, predictions: [], error: j?.error?.message || `HTTP ${r.status}` }
@@ -53,6 +54,7 @@ export async function detailsNew(
     const qs = sessionToken ? `?sessionToken=${encodeURIComponent(sessionToken)}` : ''
     const r = await fetchImpl(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}${qs}`, {
       headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'location,formattedAddress,displayName' },
+      signal: AbortSignal.timeout(4000), // never hang on Google
     } as any)
     const j: any = await r.json()
     if (!r.ok || !j?.location) return null

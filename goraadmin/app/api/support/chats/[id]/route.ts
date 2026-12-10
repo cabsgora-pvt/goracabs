@@ -17,6 +17,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       driverPhone: chat.driverPhone, zoneName: chat.zoneName, messages: chat.messages || [],
     })
   } catch (error: any) {
+    console.error('[api/support/chats/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await chat.save()
     return NextResponse.json({ success: true, messages: chat.messages })
   } catch (error: any) {
+    console.error('[api/support/chats/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

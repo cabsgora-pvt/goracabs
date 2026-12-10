@@ -102,6 +102,7 @@ export async function POST(req: NextRequest) {
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
     return withCors({ success: true, registrationStep: finish === true ? 'submitted' : 'bank' })
   } catch (error: any) {
+    console.error('[api/auth/driver/register/documents]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

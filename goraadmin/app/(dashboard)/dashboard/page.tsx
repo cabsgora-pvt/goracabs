@@ -21,13 +21,23 @@ const SERVICE_PAGE: Record<string, string> = { taxi: '/rides', delivery: '/rides
 export default function DashboardPage() {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  // A failed load shows an error and Retry — never a page of zeros that looks
+  // like a real (empty) day.
+  const [loadError, setLoadError] = useState('')
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true)
+    setLoadError('')
     fetch('/api/dashboard')
-      .then(r => r.json())
+      .then(async r => {
+        const d = await r.json().catch(() => ({}))
+        if (!r.ok || !d || typeof d !== 'object' || d.error) throw new Error(d?.error || `Could not load the dashboard (${r.status})`)
+        return d
+      })
       .then(d => { setData(d); setLoading(false) })
-      .catch(() => setLoading(false))
-  }, [])
+      .catch((e: any) => { setData(null); setLoadError(e?.message || 'Could not load the dashboard'); setLoading(false) })
+  }
+  useEffect(() => { load() }, [])
 
   if (loading) return (
     <div>
@@ -38,7 +48,19 @@ export default function DashboardPage() {
     </div>
   )
 
-  const d = data || {}
+  if (loadError || !data) return (
+    <div>
+      <Header title="Dashboard" />
+      <div className="p-6">
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-5 flex items-center justify-between gap-4" data-dashboard-error>
+          <span className="text-sm font-medium">{loadError || 'Could not load the dashboard'}</span>
+          <button type="button" onClick={load} className="px-4 py-2 bg-white border border-red-300 rounded-lg text-sm font-semibold hover:bg-red-100">Retry</button>
+        </div>
+      </div>
+    </div>
+  )
+
+  const d = data
   const n = (k: string) => Number(d[k] ?? 0)
   const recentRides = d.recentRides ?? []
   const chartData = d.chartData ?? []

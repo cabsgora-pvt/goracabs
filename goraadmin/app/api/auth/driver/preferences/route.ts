@@ -139,6 +139,7 @@ async function handle(req: NextRequest) {
       lowerTiers: lower,
     } })
   } catch (e: any) {
+    console.error('[api/auth/driver/preferences]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

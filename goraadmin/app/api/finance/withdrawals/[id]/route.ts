@@ -24,8 +24,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'withdrawal.decide', String(params.id))
-    const admin: any = requireAdmin(req)
+    await auditAdminBody(req, (await requireAdmin(req)), 'withdrawal.decide', String(params.id))
+    const admin: any = (await requireAdmin(req))
     const adminEmail = String(admin?.email || admin?.id || 'unknown')
     await connectDB()
     const body = await req.json().catch(() => ({}))
@@ -100,6 +100,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     })
     return NextResponse.json(w)
   } catch (error: any) {
+    console.error('[api/finance/withdrawals/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

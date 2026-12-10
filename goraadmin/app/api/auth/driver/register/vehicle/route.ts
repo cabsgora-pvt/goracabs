@@ -123,6 +123,7 @@ export async function POST(req: NextRequest) {
     await syncActiveFromFlat(driver)
     return withCors({ success: true, driver })
   } catch (error: any) {
+    console.error('[api/auth/driver/register/vehicle]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

@@ -100,7 +100,7 @@ export async function commissionPercentFor(driver: any, ride: any): Promise<numb
   }
   if (ride.commissionPercent != null) return ride.commissionPercent
   const zone: any = ride.zoneId ? await Zone.findById(ride.zoneId).select('pricing').lean() : null
-  const p = zone?.pricing?.find((x: any) => x.vehicleTypeName === ride.vehicleType && x.service === ride.service)
+  const p = zone?.pricing?.find((x: any) => x.vehicleTypeName === ride.vehicleType && x.service === ride.service && x.isActive !== false)
   return p?.commissionPercent != null ? p.commissionPercent : DEFAULT_COMMISSION_PERCENT
 }
 

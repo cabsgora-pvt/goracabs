@@ -10,8 +10,8 @@ import { serviceOptInFilter } from '@/lib/dispatch'
 import { tierView } from '@/lib/vehicle-tiers'
 import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
-import { signQuote, quoteCell, stopsKey, weightKey, hireHours } from '@/lib/quote'
-import { rateLimit } from '@/lib/rate-limit'
+import { signQuote, quoteCell, stopsKey, weightKey, hireHours, parcelWeight } from '@/lib/quote'
+import { rateLimitCaller } from '@/lib/rate-limit'
 import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 import { hireRates } from '@/lib/ride-extras'
@@ -35,7 +35,7 @@ async function fetchDirections(originLat: number, originLng: number, destLat: nu
     const key = s?.maps?.googleMapsApiKey || s?.maps?.javascriptApiKey || ''
     if (!key) return null
     const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${originLat},${originLng}&destination=${destLat},${destLng}&mode=driving&key=${key}`
-    const r = await fetch(url)
+    const r = await fetch(url, { signal: AbortSignal.timeout(4000) }) // never hang: no route → fallback
     const data = await r.json()
     if (data.status !== 'OK' || !data.routes?.length) return null
     const leg = data.routes[0].legs?.[0] || {}
@@ -52,11 +52,19 @@ export async function POST(req: NextRequest) {
   try {
     // Public, pre-auth endpoint that can trigger paid Google Directions calls
     // (outstation) — capped per-IP so it can't be scripted into a billing spike.
-    if (!rateLimit(req, 'fare-estimate', 20, 60_000)) {
+    if (!rateLimitCaller(req, 'fare-estimate', 20, 60_000)) {
       return withCors({ error: 'Too many requests, please slow down' }, 429)
     }
     const { pickupLat, pickupLng, dropLat, dropLng, service = 'taxi', tripType = 'one_way', totalHours = 0, weightKg = 0, stops = [], departureAt, returnAt } = await req.json()
     if (pickupLat == null || pickupLng == null) return withCors({ error: 'pickup required' }, 400)
+    // A parcel's weight (lib/quote parcelWeight): 0 / missing = none given (old
+    // apps); negative, not a number or above the cap → 400 with a code.
+    let parcelKg = 0
+    if (service === 'delivery') {
+      const pw = parcelWeight(weightKg)
+      if ('status' in pw) return withCors({ error: pw.error, code: pw.code, maxKg: pw.maxKg }, pw.status)
+      parcelKg = pw.kg
+    }
 
     await connectDB()
 
@@ -167,7 +175,8 @@ export async function POST(req: NextRequest) {
         }
         if (!pickupZone || nd > 25) return withCors({ available: false, message: 'Outstation not available from here' })
       }
-      const outstationPricing = (pickupZone?.pricing || []).filter((p: any) => p.service === 'outstation')
+      // An inactive row is kept only for its rates (pricing page): ignored here.
+      const outstationPricing = (pickupZone?.pricing || []).filter((p: any) => p.service === 'outstation' && p.isActive !== false)
 
       // Outstation-accepting drivers, ETA-ranked by vehicle type. Outstation
       // supply is sparse, so allow a wider pickup radius than in-city — but a
@@ -393,12 +402,13 @@ export async function POST(req: NextRequest) {
 
     // Calculate fare + attach ETA per active vehicle for this service
     const vehicles = (zone.pricing || [])
-      .filter((p: any) => p.service === service)
+      // An inactive row is kept only for its rates (pricing page): not offered.
+      .filter((p: any) => p.service === service && p.isActive !== false)
       .map((p: any) => {
         const baseDist = 2 // free km in base
         const chargeableKm = Math.max(0, distance - baseDist)
         // Delivery adds a weight charge (perKg × kg); other services ignore it
-        const weightCharge = service === 'delivery' ? (weightKg || 0) * (p.perKg || 0) : 0
+        const weightCharge = service === 'delivery' ? parcelKg * (p.perKg || 0) : 0
         let fare = (p.baseFare || 0) + chargeableKm * (p.perKm || 0) + duration * (p.perMin || 0) + weightCharge
         fare = Math.max(fare, p.minFare || 0)
         fare = Math.round(fare)
@@ -431,7 +441,7 @@ export async function POST(req: NextRequest) {
             service, vehicleType: p.vehicleTypeName, fare,
             cell: quoteCell(pickupLat, pickupLng, dropLat, dropLng),
             x: {
-              stops: stopsKey(stops), weight: service === 'delivery' ? weightKey(weightKg) : 0, ...(toll > 0 ? { toll } : {}),
+              stops: stopsKey(stops), weight: service === 'delivery' ? weightKey(parcelKg) : 0, ...(toll > 0 ? { toll } : {}),
               ...(pk.amount > 0 ? { parking: pk.amount, pk: parkingKey(pk.lines) } : {}),
             },
           }),
@@ -458,6 +468,7 @@ export async function POST(req: NextRequest) {
         dropLat != null && dropLng != null ? { lat: dropLat, lng: dropLng } : null),
     })
   } catch (e: any) {
+    console.error('[api/fare/estimate]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

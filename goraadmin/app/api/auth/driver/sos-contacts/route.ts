@@ -43,6 +43,7 @@ export async function GET(req: NextRequest) {
       })),
     })
   } catch (e: any) {
+    console.error('[api/auth/driver/sos-contacts]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }
@@ -76,6 +77,7 @@ export async function POST(req: NextRequest) {
       contact: { id: String(c._id), name: c.name, phone: c.phone, relation: c.relation, editable: true },
     }, 201)
   } catch (e: any) {
+    console.error('[api/auth/driver/sos-contacts]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

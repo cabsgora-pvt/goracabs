@@ -294,6 +294,8 @@ export default function DriverDetailPage() {
   const [wNote, setWNote] = useState('')
   const [wBusy, setWBusy] = useState(false)
   const [wConfirm, setWConfirm] = useState(false)
+  // Block / unblock waiting for the admin's confirmation.
+  const [blockConfirm, setBlockConfirm] = useState<'block' | 'unblock' | null>(null)
   const [ledgerKey, setLedgerKey] = useState(0)
   const [allowTaxi, setAllowTaxi] = useState(true)
   const [allowRental, setAllowRental] = useState(true)
@@ -419,17 +421,29 @@ export default function DriverDetailPage() {
     setActionLoading(false)
   }
 
-  const blockDriver = async () => {
+  // Block, or unblock back to the status the driver had before the block (the
+  // server re-checks approval before 'approved'; a refusal comes back as a
+  // notice and the driver is left pending).
+  const blockDriver = async (unblock: boolean) => {
     setActionLoading(true)
-    const patchRes = await fetch(`/api/drivers/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'blocked' }),
-    })
-    if (patchRes.ok) {
-      setDriver((d: any) => ({ ...d, status: 'blocked' }))
-      setToast({ msg: 'Driver blocked', type: 'error' })
+    try {
+      const patchRes = await fetch(`/api/drivers/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(unblock ? { unblock: true } : { status: 'blocked' }),
+      })
+      const d = await patchRes.json().catch(() => ({}))
+      if (patchRes.ok) {
+        const status = d.status || (unblock ? 'pending' : 'blocked')
+        setDriver((x: any) => ({ ...x, status, ...(unblock ? {} : { isOnline: false }) }))
+        setToast({ msg: d.unblockNotice || (unblock ? `Driver unblocked (${status})` : 'Driver blocked'), type: unblock && !d.unblockNotice ? 'success' : 'error' })
+      } else {
+        setToast({ msg: d.error || (unblock ? 'Could not unblock the driver' : 'Could not block the driver'), type: 'error' })
+      }
+    } catch (e: any) {
+      setToast({ msg: e?.message || 'Failed', type: 'error' })
     }
+    setBlockConfirm(null)
     setActionLoading(false)
   }
 
@@ -478,8 +492,9 @@ export default function DriverDetailPage() {
       } else {
         setToast({ msg: d.error || 'Failed to adjust wallet', type: 'error' })
       }
-    } catch {
-      setToast({ msg: 'Failed to adjust wallet', type: 'error' })
+    } catch (e: any) {
+      // e.g. 'Not saved: password not entered'
+      setToast({ msg: e?.message || 'Failed to adjust wallet', type: 'error' })
     }
     setWBusy(false)
   }
@@ -690,9 +705,15 @@ export default function DriverDetailPage() {
                 </div>
               )}
               {driver.status === 'approved' && (
-                <button type="button" onClick={blockDriver} disabled={actionLoading}
+                <button type="button" onClick={() => setBlockConfirm('block')} disabled={actionLoading} data-block-driver
                   className="w-full flex items-center justify-center gap-1 py-2 bg-orange-50 text-orange-600 rounded-lg text-sm font-medium hover:bg-orange-100 border border-orange-200 disabled:opacity-50">
                   <Ban className="w-4 h-4" /> Block Driver
+                </button>
+              )}
+              {driver.status === 'blocked' && (
+                <button type="button" onClick={() => setBlockConfirm('unblock')} disabled={actionLoading} data-unblock-driver
+                  className="w-full flex items-center justify-center gap-1 py-2 bg-green-50 text-green-700 rounded-lg text-sm font-medium hover:bg-green-100 border border-green-200 disabled:opacity-50">
+                  <Ban className="w-4 h-4" /> Unblock Driver
                 </button>
               )}
               <button type="button" onClick={() => setDeleteModal(true)} disabled={actionLoading}
@@ -1245,6 +1266,16 @@ export default function DriverDetailPage() {
       {docEdit && (
         <DriverDocModal driverId={String(id)} doc={docEdit.add ? undefined : docEdit} presetType={docEdit.type}
           docTypes={docTypes} onClose={() => setDocEdit(null)} onSaved={(d: any) => setDriver(d)} onToast={setToast} />
+      )}
+      {blockConfirm && (
+        <ConfirmDialog
+          title={blockConfirm === 'block' ? 'Block driver' : 'Unblock driver'}
+          confirmLabel={blockConfirm === 'block' ? 'Block' : 'Unblock'}
+          tone={blockConfirm === 'block' ? 'danger' : 'primary'}
+          message={blockConfirm === 'block'
+            ? <>Block <strong>{driver?.name || driver?.phone}</strong>? They go offline and can&apos;t take rides. A driver on a live ride can&apos;t be blocked until it ends.</>
+            : <>Unblock <strong>{driver?.name || driver?.phone}</strong>? They go back to the status they had before the block; approval is checked again.</>}
+          onConfirm={() => blockDriver(blockConfirm === 'unblock')} onClose={() => setBlockConfirm(null)} />
       )}
       {wConfirm && (
         <ConfirmDialog

@@ -4,7 +4,7 @@ import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
-import { requireDriverAuth, requireRider } from '@/lib/auth'
+import { requireDriverAuth, requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     const b = await req.json().catch(() => ({}))
     const asDriver = requireDriverAuth(req) as any
-    const asRider = asDriver?.id ? null : (requireRider(req) as any)
+    const asRider = asDriver?.id ? null : ((await requireRiderSession(req)) as any)
     if (!asDriver?.id && !asRider?.id) return withCors({ error: 'Unauthorized' }, 401)
 
     const n = Number(b?.rating)
@@ -65,6 +65,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
     return withCors({ success: true, rated: byDriver ? 'rider' : 'driver', rating, tags })
   } catch (e: any) {
+    console.error('[api/rides/[id]/rate]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

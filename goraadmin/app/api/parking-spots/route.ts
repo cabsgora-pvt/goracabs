@@ -32,13 +32,14 @@ export async function POST(req: NextRequest) {
     const spot: any = await ParkingSpot.create({ ...c.value, osmId, source: osmId ? 'map' : 'drawn' })
     _clearParkingCache()
     const f = feesOf(c.value, await parkingDefaults())
-    await auditAdmin(req, requireAdmin(req), 'parking_spot.create', {
+    await auditAdmin(req, (await requireAdmin(req)), 'parking_spot.create', {
       target: `parking:${spot._id}`,
       summary: `${c.value.name}: pickup ₹${f.pickupFee}, drop ₹${f.dropFee}${c.value.useDefaultFees ? ' (default rates)' : ''}`,
       details: { after: { ...c.value, polygonPath: `${c.value.polygonPath.length} points` } },
     })
     return NextResponse.json(spot, { status: 201 })
-  } catch {
+  } catch (err) {
+    console.error('[api/parking-spots]', err)
     return NextResponse.json({ error: 'Could not save the parking area' }, { status: 500 })
   }
 }

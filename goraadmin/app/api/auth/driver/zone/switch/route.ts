@@ -20,7 +20,8 @@ export async function POST(req: NextRequest) {
     await connectDB()
     const r = await switchDriverZone(String(payload.id), b?.toZoneId, b?.via === 'popup' ? 'popup' : 'manual')
     return withCors(r.body, r.status)
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/driver/zone/switch]', err)
     return withCors({ error: 'Could not change your city. Please try again.' }, 500)
   }
 }

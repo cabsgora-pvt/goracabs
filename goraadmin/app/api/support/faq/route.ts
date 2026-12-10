@@ -10,6 +10,7 @@ export async function GET(req: NextRequest) {
     const faqs = await FAQ.find({ isActive: true }).sort({ sortOrder: 1, createdAt: 1 }).lean()
     return NextResponse.json({ faqs })
   } catch (error: any) {
+    console.error('[api/support/faq]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

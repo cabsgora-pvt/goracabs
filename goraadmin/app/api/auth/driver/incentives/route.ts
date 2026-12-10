@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
     await connectDB()
     return withCors({ incentives: await driverIncentives(String((payload as any).id)) })
   } catch (e: any) {
+    console.error('[api/auth/driver/incentives]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

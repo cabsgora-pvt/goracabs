@@ -34,7 +34,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const d = await parkingDefaults()
     const brief = (s: any) => ({ name: s.name, kind: s.kind, ...feesOf(s, d), useDefaultFees: !!s.useDefaultFees, vehicleTypes: s.vehicleTypes, isActive: s.isActive !== false, points: (s.polygonPath || []).length })
     const was = feesOf(prev, d), now = feesOf(spot, d)
-    await auditAdmin(req, requireAdmin(req), 'parking_spot.update', {
+    await auditAdmin(req, (await requireAdmin(req)), 'parking_spot.update', {
       target: `parking:${params.id}`,
       summary: 'isActive' in set && Object.keys(set).length === 1
         ? `${prev.name}: ${set.isActive ? 'on' : 'off'}`
@@ -42,7 +42,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       details: { before: brief(prev), after: brief(spot) },
     })
     return NextResponse.json(spot)
-  } catch {
+  } catch (err) {
+    console.error('[api/parking-spots/[id]]', err)
     return NextResponse.json({ error: 'Could not save the parking area' }, { status: 500 })
   }
 }
@@ -56,12 +57,13 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     const prev: any = await ParkingSpot.findByIdAndDelete(params.id).lean()
     if (!prev) return NextResponse.json({ error: 'Parking area not found' }, { status: 404 })
     _clearParkingCache()
-    await auditAdmin(req, requireAdmin(req), 'parking_spot.delete', {
+    await auditAdmin(req, (await requireAdmin(req)), 'parking_spot.delete', {
       target: `parking:${params.id}`,
       summary: `${prev.name} removed`,
     })
     return NextResponse.json({ success: true })
-  } catch {
+  } catch (err) {
+    console.error('[api/parking-spots/[id]]', err)
     return NextResponse.json({ error: 'Could not remove the parking area' }, { status: 500 })
   }
 }

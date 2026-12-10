@@ -47,6 +47,7 @@ export async function GET(req: NextRequest) {
     ])
     return NextResponse.json({ rides, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) })
   } catch (e: any) {
+    console.error('[api/zone-admin/rides]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

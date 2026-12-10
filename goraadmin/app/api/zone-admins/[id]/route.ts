@@ -40,6 +40,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       },
     })
   } catch (e: any) {
+    console.error('[api/zone-admins/[id]]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -82,13 +83,15 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       if (!(v >= 0 && v <= 1000)) return NextResponse.json({ error: 'Price limit must be 0–1000%' }, { status: 400 })
       set.priceChangeLimitPct = v
     }
-    const a: any = await ZoneAdmin.findByIdAndUpdate(params.id, { $set: set }, { new: true }).select('-password').lean()
+    // A password reset also ends the zone admin's open sessions (tokenVersion).
+    const a: any = await ZoneAdmin.findByIdAndUpdate(params.id, { $set: set, ...(b.password ? { $inc: { tokenVersion: 1 } } : {}) }, { new: true }).select('-password').lean()
     if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const { password: _p, ...logged } = set
-    await logZoneActivity(a._id, { type: 'super_admin', id: '', name: requireAdmin(req)?.email || 'super admin' }, 'admin.update',
+    await logZoneActivity(a._id, { type: 'super_admin', id: '', name: (await requireAdmin(req))?.email || 'super admin' }, 'admin.update',
       { ...logged, ...(b.password ? { password: 'reset' } : {}) })
     return NextResponse.json({ zoneAdmin: publicZoneAdmin(a, await zoneNameMap()) })
   } catch (e: any) {
+    console.error('[api/zone-admins/[id]]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -105,6 +108,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     await ZoneStaff.deleteMany({ zoneAdminId: params.id })
     return NextResponse.json({ success: true })
   } catch (e: any) {
+    console.error('[api/zone-admins/[id]]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

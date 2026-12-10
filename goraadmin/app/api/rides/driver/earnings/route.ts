@@ -233,6 +233,7 @@ export async function GET(req: NextRequest) {
       },
     })
   } catch (e: any) {
+    console.error('[api/rides/driver/earnings]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

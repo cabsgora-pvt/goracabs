@@ -34,6 +34,7 @@ export async function GET(req: NextRequest) {
     for (const b of byStatus) counts[b._id || 'pending'] = b.n
     return NextResponse.json({ drivers, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)), counts })
   } catch (e: any) {
+    console.error('[api/zone-admin/drivers]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

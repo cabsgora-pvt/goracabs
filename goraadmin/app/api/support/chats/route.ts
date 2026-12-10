@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
     })
     return NextResponse.json({ chats: list })
   } catch (error: any) {
+    console.error('[api/support/chats]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

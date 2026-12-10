@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import { requireAuth } from '@/lib/auth'
+import { requireAuth, riderSessionLive } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
   try {
     const payload = requireAuth(req) as any
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    if (payload.type === 'user' && !(await riderSessionLive(payload))) return withCors({ error: 'Unauthorized' }, 401)   // logged out / revoked
     const myPhone = normPhone(payload.phone || '')
     if (!myPhone) return withCors({ requests: [] })
 
@@ -45,6 +46,7 @@ export async function GET(req: NextRequest) {
     )
     return withCors({ requests })
   } catch (e: any) {
+    console.error('[api/rides/split-requests]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

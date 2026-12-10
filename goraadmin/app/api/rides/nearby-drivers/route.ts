@@ -5,7 +5,7 @@ import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
 import VehicleType from '@/models/VehicleType'
 import { withCors, corsOptions } from '@/lib/cors'
-import { rateLimitAsync } from '@/lib/rate-limit'
+import { rateLimitCallerAsync } from '@/lib/rate-limit'
 import { serviceOptInFilter } from '@/lib/dispatch'
 
 // Services a rider can book; `service` narrows the map to drivers who could
@@ -42,7 +42,7 @@ function markerId(driverId: string): string {
 export async function GET(req: NextRequest) {
   try {
     // Public and polled by every open rider home screen: per-IP limit.
-    if (!(await rateLimitAsync(req, 'nearby-drivers', 120, 60_000))) {
+    if (!(await rateLimitCallerAsync(req, 'nearby-drivers', 120, 60_000))) {
       return withCors({ error: 'Too many requests', code: 'RATE_LIMITED', drivers: [] }, 429)
     }
     const { searchParams } = new URL(req.url)
@@ -118,6 +118,7 @@ export async function GET(req: NextRequest) {
 
     return withCors({ drivers })
   } catch (e: any) {
+    console.error('[api/rides/nearby-drivers]', e)
     return withCors({ error: e.message || 'Server error', drivers: [] }, 500)
   }
 }

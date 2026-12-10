@@ -13,6 +13,7 @@ export async function GET(req: NextRequest) {
     const promos = await PromoCode.find().sort({ createdAt: -1 }).lean()
     return NextResponse.json({ promos })
   } catch (error: any) {
+    console.error('[api/promos]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'promo.create', undefined)
+    await auditAdminBody(req, (await requireAdmin(req)), 'promo.create', undefined)
     await connectDB()
     const body = await req.json()
     const promo = await PromoCode.create(body)

@@ -84,6 +84,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     notifyChat(ride, params.id, sender, VOICE_TEXT)
     return withCors({ success: true, messages: chatView(ride.messages, ride.status) })
   } catch (error: any) {
+    console.error('[api/rides/[id]/messages/voice]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

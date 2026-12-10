@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
     const driver: any = await Driver.findById(payload.id)
-      .select('status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly')
+      .select('status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt')
       .lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
 
@@ -51,7 +51,9 @@ export async function GET(req: NextRequest) {
     // list rides to any driver who asked, approved or not.)
     if (driver.status !== 'approved') return withCors({ rides: [], notApproved: true })
     if (holdOf(driver).held) return withCors({ rides: [], hold: true })
-    if (!driver.isOnline) return withCors({ rides: [], offline: true })
+    // autoOffline: set offline for sending no location (lib/dispatch STALE_ONLINE);
+    // the next location ping brings them back.
+    if (!driver.isOnline) return withCors({ rides: [], offline: true, ...(driver.autoOfflineAt ? { autoOffline: true } : {}) })
 
     // Ola-style block: if the driver's wallet is too far negative (unpaid cash
     // commission), stop sending ride requests until they recharge.
@@ -119,13 +121,14 @@ export async function GET(req: NextRequest) {
 
     let rides = await Ride.find(query).sort({ createdAt: -1 }).limit(FEED_SCAN_LIMIT).select(FEED_FIELDS).lean() as any[]
 
-    // Freshness by DUE time: a plain taxi request is listed for 2 min after it
-    // became due, other services for 15; scheduled ones only from
+    // Freshness by DUE time: a plain taxi request is listed for as long as it
+    // can still find a driver (NO_DRIVER.TIMEOUT_SEC, 3 min — it used to drop
+    // off after 2), other services for 15; scheduled ones only from
     // SCHEDULE_LEAD_MIN before they are due.
     rides = rides.filter((r: any) => {
       const due = rideDueAt(r).getTime()
       // Advance services stay listed for their whole no-driver grace.
-      const fresh = isAdvanceService(r.service) ? Math.max(15, NO_DRIVER.ADVANCE_GRACE_MIN) : r.service === 'delivery' ? 15 : 2
+      const fresh = isAdvanceService(r.service) ? Math.max(15, NO_DRIVER.ADVANCE_GRACE_MIN) : r.service === 'delivery' ? 15 : Math.max(2, NO_DRIVER.TIMEOUT_SEC / 60)
       return due >= now.getTime() - fresh * 60_000 && rideIsOpenForDispatch(r, now)
     })
 
@@ -266,6 +269,7 @@ export async function GET(req: NextRequest) {
     const cooldown = driver.offerCooldownUntil && new Date(driver.offerCooldownUntil).getTime() > now.getTime() ? driver.offerCooldownUntil : null
     return withCors({ rides: result, ...(cooldown ? { offerCooldownUntil: cooldown } : {}) })
   } catch (e: any) {
+    console.error('[api/rides/driver/pending]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

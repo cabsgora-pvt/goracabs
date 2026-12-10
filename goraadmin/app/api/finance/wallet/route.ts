@@ -13,7 +13,8 @@ export async function GET(req: NextRequest) {
     let settings: any = await Settings.findOne({ key: 'global' }).lean()
     if (!settings) settings = getSettings()
     return NextResponse.json(maskSettings(settings?.payment || {}, 'payment'))
-  } catch {
+  } catch (err) {
+    console.error('[api/finance/wallet]', err)
     return NextResponse.json({ error: 'Failed to read wallet settings' }, { status: 500 })
   }
 }
@@ -37,7 +38,8 @@ export async function PUT(req: NextRequest) {
     ).lean()
     invalidateSettingsCache()
     return NextResponse.json(maskSettings((settings as any).payment, 'payment'))
-  } catch {
+  } catch (err) {
+    console.error('[api/finance/wallet]', err)
     return NextResponse.json({ error: 'Failed to save wallet settings' }, { status: 500 })
   }
 }

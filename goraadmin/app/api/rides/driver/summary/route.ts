@@ -5,6 +5,7 @@ import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { istMidnight } from '@/lib/finance'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -15,10 +16,11 @@ export async function GET(req: NextRequest) {
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
 
-    const now = new Date()
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    const weekStart = new Date(todayStart)
-    weekStart.setDate(weekStart.getDate() - 6) // last 7 days (incl today)
+    // India days (IST), like /rides/driver/earnings — the server's own clock
+    // (UTC on the VPS) put 00:00–05:30 IST rides on "yesterday".
+    const now = Date.now()
+    const todayStart = istMidnight(0, now)
+    const weekStart = istMidnight(6, now) // last 7 days (incl today)
 
     const rides = await Ride.find({
       driverId: payload.id, status: 'completed',
@@ -47,6 +49,7 @@ export async function GET(req: NextRequest) {
       totalEarnings: Math.round(driver?.totalEarnings || 0),
     })
   } catch (e: any) {
+    console.error('[api/rides/driver/summary]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

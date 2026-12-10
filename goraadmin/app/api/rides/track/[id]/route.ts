@@ -78,6 +78,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       driver,
     })
   } catch (e: any) {
+    console.error('[api/rides/track/[id]]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

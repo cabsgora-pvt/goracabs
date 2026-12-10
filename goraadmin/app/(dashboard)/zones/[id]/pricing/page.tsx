@@ -39,6 +39,15 @@ export default function ZonePricingPage() {
   const [toast, setToast]         = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
   // Each service's own cancellation fee (Admin → Services), the default for a row left blank.
   const [serviceFees, setServiceFees] = useState<Record<string, number>>({})
+  // Set when the page could not load the zone's prices: saving then would
+  // write the defaults shown over the real prices, so Save All is disabled.
+  const [loadError, setLoadError] = useState('')
+  // The zone's pricingVersion when loaded; Save All sends it and the server
+  // answers 409 if someone (or the zone admin) changed the prices meanwhile.
+  const [pricingVersion, setPricingVersion] = useState<number | null>(null)
+  // Rows changed on this page that were not stored yet (kept on Save All even if off).
+  const [touched, setTouched] = useState<Set<string>>(new Set())
+  const rowKey = (p: { vehicleTypeId: string; service: string }) => `${p.vehicleTypeId}:${p.service}`
 
   useEffect(() => {
     Promise.all(['taxi', 'outstation', 'delivery', 'hire_driver'].map(s =>
@@ -47,13 +56,22 @@ export default function ZonePricingPage() {
   }, [])
 
   const fetchData = useCallback(async () => {
+    setLoadError('')
     try {
+      const json = async (r: Response) => {
+        const d = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(d.error || `Could not load (${r.status})`)
+        return d
+      }
       const [zoneRes, pricingRes, vehicleRes, rentalRes] = await Promise.all([
-        fetch(`/api/zones/${id}`).then(r => r.json()),
-        fetch(`/api/zones/${id}/pricing`).then(r => r.json()),
-        fetch('/api/vehicles/types').then(r => r.json()),
-        fetch(`/api/zones/${id}/rental-packages`).then(r => r.json()),
+        fetch(`/api/zones/${id}`).then(json),
+        fetch(`/api/zones/${id}/pricing`).then(json),
+        fetch('/api/vehicles/types').then(json),
+        fetch(`/api/zones/${id}/rental-packages`).then(json),
       ])
+      if (!Array.isArray(pricingRes.pricing) || !Array.isArray(vehicleRes.types)) throw new Error('Could not load the prices')
+      setPricingVersion(Number(pricingRes.pricingVersion ?? 0))
+      setTouched(new Set())
       setZoneName(zoneRes.name || '')
       setRentalPackages((rentalRes.packages || []).map((p: any) => ({
         vehicleTypeId: p.vehicleTypeId, vehicleTypeName: p.vehicleTypeName,
@@ -101,7 +119,10 @@ export default function ZonePricingPage() {
         })
       })
       setPricing(fullMatrix)
-    } catch { /* keep empty */ }
+    } catch (e: any) {
+      setLoadError(e?.message || 'Could not load the prices')
+      setPricingVersion(null)
+    }
     setLoading(false)
   }, [id])
 
@@ -131,6 +152,7 @@ export default function ZonePricingPage() {
 
   // Toggle vehicle on/off for this service
   const toggleVehicle = (vehicleId: string) => {
+    setTouched(prev => new Set(prev).add(`${vehicleId}:${activeTab}`))
     setPricing(prev => prev.map(p =>
       p.vehicleTypeId === vehicleId && p.service === activeTab
         ? { ...p, isActive: !p.isActive }
@@ -145,6 +167,7 @@ export default function ZonePricingPage() {
   const saveEdit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!editForm) return
+    setTouched(prev => new Set(prev).add(rowKey(editForm)))
     setPricing(prev => prev.map(p =>
       p.vehicleTypeId === editRow?.vehicleTypeId && p.service === editRow?.service ? editForm : p
     ))
@@ -152,18 +175,32 @@ export default function ZonePricingPage() {
     setToast({ msg: 'Pricing updated — click Save All to persist', type: 'success' })
   }
 
-  // Save all to DB
+  // Save all to DB. Every row that is on, already stored or changed here is
+  // sent WITH its on/off flag, so switching a vehicle off keeps its rates
+  // (it used to drop the row). Never after a failed load (the defaults on
+  // screen would replace the real prices), and only over the version loaded.
   const saveAll = async () => {
+    if (loadError || pricingVersion === null) {
+      setToast({ msg: 'The prices did not load — reload the page before saving', type: 'error' }); return
+    }
     setSaving(true)
-    const res = await fetch(`/api/zones/${id}/pricing`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pricing: pricing.filter(p => p.isActive) }),
-    })
-    setSaving(false)
-    const j = await res.json().catch(() => ({}))
-    if (res.ok) setToast({ msg: 'All pricing saved!', type: 'success' })
-    else setToast({ msg: j.error || 'Failed to save', type: 'error' })
+    try {
+      const rows = pricing.filter(p => p.isActive || (p as any)._id || touched.has(rowKey(p)))
+      const res = await fetch(`/api/zones/${id}/pricing`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pricing: rows, expectedVersion: pricingVersion }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setToast({ msg: 'All pricing saved!', type: 'success' })
+        await fetchData()
+      } else setToast({ msg: j.error || 'Failed to save', type: 'error' })
+    } catch (e: any) {
+      setToast({ msg: e?.message || 'Failed to save', type: 'error' })
+    } finally {
+      setSaving(false)
+    }
   }
 
   // ── Rental packages management ──
@@ -181,14 +218,21 @@ export default function ZonePricingPage() {
     setRentalPackages(prev => prev.filter((_, i) => i !== idx))
   }
   const saveRentalPackages = async () => {
+    if (loadError) { setToast({ msg: 'The packages did not load — reload the page before saving', type: 'error' }); return }
     setSavingRental(true)
-    const res = await fetch(`/api/zones/${id}/rental-packages`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ packages: rentalPackages }),
-    })
-    setSavingRental(false)
-    setToast(res.ok ? { msg: 'Rental packages saved!', type: 'success' } : { msg: 'Failed to save packages', type: 'error' })
+    try {
+      const res = await fetch(`/api/zones/${id}/rental-packages`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ packages: rentalPackages }),
+      })
+      const j = await res.json().catch(() => ({}))
+      setToast(res.ok ? { msg: 'Rental packages saved!', type: 'success' } : { msg: j.error || 'Failed to save packages', type: 'error' })
+    } catch (e: any) {
+      setToast({ msg: e?.message || 'Failed to save packages', type: 'error' })
+    } finally {
+      setSavingRental(false)
+    }
   }
 
   if (loading) return (
@@ -203,6 +247,12 @@ export default function ZonePricingPage() {
     <div>
       <Header title="Zone Pricing" />
       <div className="p-6 space-y-6">
+        {loadError && (
+          <div role="alert" data-load-error className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 flex items-center justify-between gap-3">
+            <span>{loadError}. Saving is off so the defaults shown cannot replace the real prices.</span>
+            <button type="button" onClick={() => { setLoading(true); fetchData() }} className="px-3 py-1 rounded border border-red-300 font-semibold">Reload</button>
+          </div>
+        )}
 
         {/* Header */}
         <div className="flex items-center justify-between">
@@ -215,7 +265,7 @@ export default function ZonePricingPage() {
               subtitle="Enable vehicles per service and set their prices"
             />
           </div>
-          <button type="button" onClick={saveAll} disabled={saving}
+          <button type="button" onClick={saveAll} disabled={saving || !!loadError} data-save-all
             className="px-6 py-2.5 bg-primary text-white rounded-lg text-sm font-semibold hover:bg-primary-dark disabled:opacity-60">
             {saving ? 'Saving...' : 'Save All'}
           </button>
@@ -238,7 +288,7 @@ export default function ZonePricingPage() {
           <div className="space-y-5">
             <div className="flex items-center justify-between">
               <p className="text-sm text-gray-500">Create hourly rental packages (e.g. 4hr/40km, 8hr/80km) per vehicle.</p>
-              <button type="button" onClick={saveRentalPackages} disabled={savingRental}
+              <button type="button" onClick={saveRentalPackages} disabled={savingRental || !!loadError}
                 className="px-5 py-2 bg-primary text-white rounded-lg text-sm font-semibold hover:bg-primary-dark disabled:opacity-60">
                 {savingRental ? 'Saving...' : 'Save Packages'}
               </button>

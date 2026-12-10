@@ -25,6 +25,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     await Banner.findByIdAndDelete(params.id)
     return NextResponse.json({ success: true })
   } catch (error: any) {
+    console.error('[api/banners/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

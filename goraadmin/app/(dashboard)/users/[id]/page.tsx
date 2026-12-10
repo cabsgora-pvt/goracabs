@@ -4,6 +4,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { Header } from '@/components/header'
 import { Badge } from '@/components/ui/badge'
 import { Toast } from '@/components/ui/toast'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ArrowLeft, Phone, Mail, Calendar, TrendingUp, Wallet, Car, Ban, Trash2, MapPin, CreditCard, User } from 'lucide-react'
 import Link from 'next/link'
 import { EditAccountButton, HoldCard } from '@/components/account-admin'
@@ -23,6 +24,11 @@ export default function UserDetailPage() {
   const [wType, setWType] = useState<'credit' | 'debit'>('credit')
   const [wNote, setWNote] = useState('')
   const [wBusy, setWBusy] = useState(false)
+  // Server total of completed, paid rides (GET /api/users/[id]).
+  const [totalSpent, setTotalSpent] = useState<number | null>(null)
+  // Waiting for the admin's confirmation: a wallet adjust, or block/unblock.
+  const [confirmWallet, setConfirmWallet] = useState<{ amt: number; type: 'credit' | 'debit'; note: string } | null>(null)
+  const [confirmBlock, setConfirmBlock] = useState(false)
 
   const loadWallet = () => fetch(`/api/wallet/admin?userId=${id}`).then(r => r.json())
     .then(d => { if (d.balance != null) { setUser((u: any) => u ? { ...u, walletBalance: d.balance } : u); setWTxns(d.transactions || []) } }).catch(() => {})
@@ -30,40 +36,55 @@ export default function UserDetailPage() {
   useEffect(() => {
     fetch(`/api/users/${id}`)
       .then(r => r.json())
-      .then(d => { setUser(d.user); setRecentRides(d.recentRides || []); setLoading(false) })
+      .then(d => { setUser(d.user); setRecentRides(d.recentRides || []); setTotalSpent(typeof d.totalSpent === 'number' ? d.totalSpent : null); setLoading(false) })
       .catch(() => setLoading(false))
     loadWallet()
   }, [id])
 
-  const adjustWallet = async () => {
+  // Apply asks first (confirmation dialog), then the password prompt.
+  const askAdjustWallet = () => {
     const amt = Math.round(Number(wAmount) || 0)
     if (amt <= 0) { setToast({ msg: 'Enter a valid amount', type: 'error' }); return }
+    if (!wNote.trim()) { setToast({ msg: 'A reason is required', type: 'error' }); return }
+    setConfirmWallet({ amt, type: wType, note: wNote })
+  }
+
+  const adjustWallet = async () => {
+    if (!confirmWallet) return
+    const { amt, type, note } = confirmWallet
     setWBusy(true)
     try {
       const res = await fetch('/api/wallet/admin', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: id, amount: amt, type: wType, note: wNote }),
+        body: JSON.stringify({ userId: id, amount: amt, type, note }),
       })
-      const d = await res.json()
-      if (res.ok) { setWAmount(''); setWNote(''); await loadWallet(); setToast({ msg: `Wallet ${wType === 'credit' ? 'credited' : 'debited'} ₹${amt}`, type: 'success' }) }
+      const d = await res.json().catch(() => ({}))
+      if (res.ok) { setWAmount(''); setWNote(''); await loadWallet(); setToast({ msg: `Wallet ${type === 'credit' ? 'credited' : 'debited'} ₹${amt}`, type: 'success' }) }
       else setToast({ msg: d.error || 'Failed', type: 'error' })
-    } catch { setToast({ msg: 'Failed', type: 'error' }) }
+    } catch (e: any) { setToast({ msg: e?.message || 'Failed', type: 'error' }) }
     setWBusy(false)
+    setConfirmWallet(null)
   }
-
-  const totalSpent = recentRides.reduce((s: number, r: any) => s + (r.status === 'completed' ? (r.fare || 0) : 0), 0)
 
   const toggleBlock = async () => {
     const newStatus = user.status === 'blocked' ? 'active' : 'blocked'
-    const res = await fetch(`/api/users/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus }),
-    })
-    if (res.ok) {
-      setUser((u: any) => ({ ...u, status: newStatus }))
-      setToast({ msg: `User ${newStatus}`, type: 'success' })
+    try {
+      const res = await fetch(`/api/users/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setUser((u: any) => ({ ...u, status: newStatus }))
+        setToast({ msg: `User ${newStatus}`, type: 'success' })
+      } else {
+        setToast({ msg: d.error || `Could not ${newStatus === 'blocked' ? 'block' : 'unblock'} the user`, type: 'error' })
+      }
+    } catch (e: any) {
+      setToast({ msg: e?.message || 'Failed', type: 'error' })
     }
+    setConfirmBlock(false)
   }
 
   const deleteUser = async () => {
@@ -171,7 +192,8 @@ export default function UserDetailPage() {
                 />
                 <button
                   type="button"
-                  onClick={toggleBlock}
+                  onClick={() => setConfirmBlock(true)}
+                  data-block-user
                   className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium ${
                     user.status !== 'blocked'
                       ? 'bg-red-50 text-red-600 hover:bg-red-100 border border-red-200'
@@ -232,7 +254,7 @@ export default function UserDetailPage() {
               </div>
               <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">
                 <TrendingUp className="w-7 h-7 text-green-600 mb-2" />
-                <p className="text-2xl font-bold text-gray-900">₹{totalSpent.toLocaleString()}</p>
+                <p className="text-2xl font-bold text-gray-900" data-total-spent>{totalSpent == null ? '—' : `₹${totalSpent.toLocaleString()}`}</p>
                 <p className="text-xs text-gray-500 mt-1">Total Spent</p>
               </div>
               <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">
@@ -292,7 +314,7 @@ export default function UserDetailPage() {
                     className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-28" />
                   <input type="text" placeholder="Note (e.g. refund for ride)" value={wNote} onChange={e => setWNote(e.target.value)}
                     className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm flex-1 min-w-[160px]" />
-                  <button type="button" onClick={adjustWallet} disabled={wBusy}
+                  <button type="button" onClick={askAdjustWallet} disabled={wBusy} data-wallet-apply
                     className="bg-[#405189] text-white px-4 py-1.5 rounded-lg text-sm font-semibold disabled:opacity-50">{wBusy ? '…' : 'Apply'}</button>
                 </div>
                 <p className="text-[11px] text-gray-400 mt-2">Note shown to the user inside their wallet transactions.</p>
@@ -337,6 +359,28 @@ export default function UserDetailPage() {
         </div>
       )}
 
+      {confirmWallet && (
+        <ConfirmDialog
+          title={confirmWallet.type === 'credit' ? 'Add to wallet' : 'Deduct from wallet'}
+          confirmLabel={confirmWallet.type === 'credit' ? `Add ₹${confirmWallet.amt}` : `Deduct ₹${confirmWallet.amt}`}
+          tone={confirmWallet.type === 'credit' ? 'primary' : 'danger'}
+          message={<>{confirmWallet.type === 'credit' ? 'Add' : 'Deduct'} <b>₹{confirmWallet.amt}</b> {confirmWallet.type === 'credit' ? 'to' : 'from'} {user?.name || 'this rider'}&apos;s wallet? Reason: <i>{confirmWallet.note}</i>. You&apos;ll be asked for your password.</>}
+          onConfirm={adjustWallet}
+          onClose={() => setConfirmWallet(null)}
+        />
+      )}
+      {confirmBlock && user && (
+        <ConfirmDialog
+          title={user.status === 'blocked' ? 'Unblock rider' : 'Block rider'}
+          confirmLabel={user.status === 'blocked' ? 'Unblock' : 'Block'}
+          tone={user.status === 'blocked' ? 'primary' : 'danger'}
+          message={user.status === 'blocked'
+            ? <>Unblock <b>{user.name || 'this rider'}</b>? They can sign in and book again.</>
+            : <>Block <b>{user.name || 'this rider'}</b>? They are signed out and can&apos;t book. A rider on a live ride can&apos;t be blocked until it ends.</>}
+          onConfirm={toggleBlock}
+          onClose={() => setConfirmBlock(false)}
+        />
+      )}
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     </div>
   )

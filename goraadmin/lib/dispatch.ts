@@ -350,6 +350,9 @@ export const RADIUS_DUE_WITHIN_MIN = 60
  * `ctx.settings` is the global settings doc (wallet block); `ctx.femalePool`
  * memoises femalePoolExists per ride within one request.
  */
+/** An instant ride is listed to / accepted by a driver only with a location this fresh. */
+export const OPEN_POOL_FRESH_MS = 2 * 60_000
+
 export async function driverEligibleFor(
   driver: any,
   ride: any,
@@ -395,6 +398,15 @@ export async function driverEligibleFor(
   }
   if (!activeServiceAllows(driver, ride.service)) {
     return { status: 403, code: 'SERVICE_NOT_ENABLED', error: 'Switch to this service in Ride preferences to take it' }
+  }
+  // A ride for now goes to a driver whose position is known now: their app
+  // sent a location in the last OPEN_POOL_FRESH_MS. A stale fix (GPS off, app
+  // killed) says nothing about how far they are from this pickup.
+  if (!isScheduledRide(ride)) {
+    const seen = driver.locationUpdatedAt ? new Date(driver.locationUpdatedAt).getTime() : 0
+    if (!seen || now.getTime() - seen > OPEN_POOL_FRESH_MS) {
+      return { status: 403, code: 'LOCATION_STALE', error: 'Your location is not updating. Turn on location (GPS) to take rides near you.' }
+    }
   }
   const hasFix = driver.currentLat != null && driver.currentLng != null && ride.pickupLat != null && ride.pickupLng != null
   const pickupKm = hasFix ? crowKm({ lat: driver.currentLat, lng: driver.currentLng }, { lat: ride.pickupLat, lng: ride.pickupLng }) : null
@@ -978,9 +990,18 @@ export async function expireUnmatchedRides(limit = 25): Promise<number> {
 // An accepted / arrived / ongoing ride whose driver went silent, or that ran
 // hours past its plan, used to sit "live" forever (and kept its rider from
 // booking). The sweep flags it for an admin; it never ends or cancels it.
+// Each ride is judged by its OWN progress: an accepted booking for later whose
+// driver has not reached the pickup NOT_ARRIVED_MIN after it was due is
+// flagged (stuck_not_arrived), and a driver's location counts for a ride only
+// when they are not busy on another trip (that location is the other trip's).
+// The sweep pages through every active ride (sorted by _id), not only the
+// first `limit` found.
 export const STUCK = {
   NO_LOCATION_MIN: 20,
   OVERDUE_HOURS: 3,
+  NOT_ARRIVED_MIN: 30,
+  /** Pages of `limit` rides one sweep reads at most. */
+  MAX_PAGES: 10,
   /** A ride an admin resolved is not flagged again for this long. */
   RESOLVED_QUIET_MS: 60 * 60_000,
 }
@@ -1000,38 +1021,131 @@ export function expectedEndAt(ride: any): Date {
   return new Date(Math.max(start, due) + Math.max(30, planMin || 60) * 60_000)
 }
 
+// ── Stale online drivers ─────────────────────────────────────────────────────
+// A driver marked online whose app has sent no location for
+// STALE_ONLINE.NO_LOCATION_MIN (phone off, app killed, no signal) is set
+// offline (isOnline false, autoOfflineAt) so they stop counting as online and
+// stop being offered rides. Not while they are at a pickup / on a trip. Their
+// next location ping (POST /api/auth/driver/location) puts them back online
+// by itself — only an AUTO-offline, and only within RESTORE_WITHIN_MIN of it
+// (a driver whose app comes back hours later, e.g. the next morning, goes
+// online themselves). A driver who went offline themselves
+// (POST /api/auth/driver/online clears autoOfflineAt) stays offline.
+export const STALE_ONLINE = { NO_LOCATION_MIN: 15, RESTORE_WITHIN_MIN: 60 }
+
+export async function sweepStaleOnlineDrivers(limit = 200, now: Date = new Date()): Promise<number> {
+  const cut = new Date(now.getTime() - STALE_ONLINE.NO_LOCATION_MIN * 60_000)
+  const stale = { isOnline: true, $or: [{ locationUpdatedAt: null }, { locationUpdatedAt: { $lt: cut } }] }
+  const rows: any[] = await Driver.find(stale).select('_id').limit(limit).lean()
+  if (!rows.length) return 0
+  const ids = rows.map(r => r._id)
+  const onTrip: any[] = await Ride.find({ driverId: { $in: ids }, status: { $in: ['arrived', 'ongoing'] } }).select('driverId').lean()
+  const busy = new Set(onTrip.map(t => String(t.driverId)))
+  const off = ids.filter(id => !busy.has(String(id)))
+  if (!off.length) return 0
+  const res = await Driver.updateMany({ _id: { $in: off }, ...stale }, { $set: { isOnline: false, autoOfflineAt: now } })
+  return res.modifiedCount || 0
+}
+
+/** A location ping from an auto-offlined driver: back online (see STALE_ONLINE). */
+export async function restoreAutoOffline(driverId: string): Promise<boolean> {
+  const res = await Driver.updateOne(
+    {
+      _id: driverId, isOnline: false,
+      autoOfflineAt: { $gte: new Date(Date.now() - STALE_ONLINE.RESTORE_WITHIN_MIN * 60_000) },
+      faceVerificationRequired: { $ne: true }, 'accountHold.active': { $ne: true },
+    },
+    { $set: { isOnline: true }, $unset: { autoOfflineAt: 1 } },
+  )
+  return res.modifiedCount > 0
+}
+
+// ── Overlapping bookings ─────────────────────────────────────────────────────
+// A driver may hold several accepted bookings (tomorrow 10:00, tomorrow
+// 18:00…) but not two whose time overlaps. A booking's window runs from when
+// it is due to its expected end (expectedEndAt) + OVERLAP_BUFFER_MIN.
+export const OVERLAP_BUFFER_MIN = 30
+const WINDOW_FIELDS = 'status service createdAt scheduledAt departureAt hireStartAt returnAt startedAt rentalStartedAt hireStartedAt duration packageHours hireTotalHours'
+
+export function bookingWindow(ride: any): { from: number; to: number } {
+  return { from: rideDueAt(ride).getTime(), to: expectedEndAt(ride).getTime() + OVERLAP_BUFFER_MIN * 60_000 }
+}
+
+/** The driver's other accepted / arrived / ongoing ride whose window overlaps `ride`'s, if any. */
+export async function overlappingBooking(driverId: string, ride: any): Promise<any | null> {
+  const mine = bookingWindow(ride)
+  const others: any[] = await Ride.find({ driverId, status: { $in: ACTIVE_RIDE_STATUSES }, _id: { $ne: ride._id } })
+    .select(WINDOW_FIELDS).limit(50).lean()
+  for (const o of others) {
+    const w = bookingWindow(o)
+    if (w.from < mine.to && mine.from < w.to) return o
+  }
+  return null
+}
+
 /** Flags stuck active rides needsReview (+ stuckSince, reviewReason, a ticket). */
 export async function sweepStuckRides(limit = 300, now: Date = new Date()): Promise<number> {
-  const rows: any[] = await Ride.find({
+  const base = {
     status: { $in: ACTIVE_RIDE_STATUSES },
     needsReview: { $ne: true },
     $or: [{ reviewResolvedAt: null }, { reviewResolvedAt: { $lt: new Date(now.getTime() - STUCK.RESOLVED_QUIET_MS) } }],
-  }).select('status service driverId riderId riderName createdAt scheduledAt departureAt hireStartAt returnAt acceptedAt arrivedAt startedAt rentalStartedAt hireStartedAt duration packageHours hireTotalHours')
-    .limit(limit).lean()
-  if (!rows.length) return 0
+  }
+  let flagged = 0
+  let after: any = null
+  for (let page = 0; page < STUCK.MAX_PAGES; page++) {
+    const rows: any[] = await Ride.find(after ? { ...base, _id: { $gt: after } } : base)
+      .sort({ _id: 1 })
+      .select('status service driverId riderId riderName createdAt scheduledAt departureAt hireStartAt returnAt acceptedAt arrivedAt startedAt rentalStartedAt hireStartedAt duration packageHours hireTotalHours')
+      .limit(limit).lean()
+    if (!rows.length) break
+    after = rows[rows.length - 1]._id
+    flagged += await flagStuckRides(rows, now)
+    if (rows.length < limit) break
+  }
+  return flagged
+}
+
+async function flagStuckRides(rows: any[], now: Date): Promise<number> {
   const driverIds = Array.from(new Set(rows.map(r => r.driverId).filter(Boolean).map(String)))
   const drivers: any[] = driverIds.length ? await Driver.find({ _id: { $in: driverIds } }).select('locationUpdatedAt').lean() : []
   const seen = new Map<string, number>(drivers.map(d => [String(d._id), d.locationUpdatedAt ? new Date(d.locationUpdatedAt).getTime() : 0]))
+  // Drivers at a pickup / on a trip: their location is THAT ride's.
+  const onTrip: any[] = driverIds.length
+    ? await Ride.find({ driverId: { $in: driverIds }, status: { $in: ['arrived', 'ongoing'] } }).select('_id driverId').lean()
+    : []
+  const tripOf = new Map<string, string>(onTrip.map(t => [String(t.driverId), String(t._id)]))
   let flagged = 0
   for (const r of rows) {
     const due = rideDueAt(r).getTime()
     // An accepted advance booking (tomorrow's trip) is not live yet.
     if (r.status === 'accepted' && due > now.getTime()) continue
     const ts = (v: any) => (v ? new Date(v).getTime() : 0)
-    const lastSeen = Math.max(seen.get(String(r.driverId)) || 0, ts(r.acceptedAt), ts(r.arrivedAt), ts(r.startedAt), due)
-    const silent = now.getTime() - lastSeen > STUCK.NO_LOCATION_MIN * 60_000
+    const otherTrip = tripOf.get(String(r.driverId))
+    const ownLocation = !otherTrip || otherTrip === String(r._id)
+    const lastSeen = Math.max(ownLocation ? (seen.get(String(r.driverId)) || 0) : 0, ts(r.acceptedAt), ts(r.arrivedAt), ts(r.startedAt), due)
+    // A driver busy on another trip is reporting — for that trip: not "silent".
+    const silent = ownLocation && now.getTime() - lastSeen > STUCK.NO_LOCATION_MIN * 60_000
     const end = expectedEndAt(r).getTime()
     const overdue = now.getTime() > end + STUCK.OVERDUE_HOURS * 3_600_000
-    if (!silent && !overdue) continue
-    const reason = silent ? 'stuck_no_location' : 'stuck_overdue'
+    // A booking for later (or one whose driver is on another trip), still not
+    // at the pickup well after it was due.
+    const lateAt = due + STUCK.NOT_ARRIVED_MIN * 60_000
+    const notArrived = r.status === 'accepted' && (isScheduledRide(r) || !ownLocation) && !r.arrivedAt && now.getTime() > lateAt
+    if (!silent && !overdue && !notArrived) continue
+    const reason = notArrived ? 'stuck_not_arrived' : silent ? 'stuck_no_location' : 'stuck_overdue'
+    const since = notArrived ? lateAt : silent ? lastSeen : end
     const res = await Ride.updateOne(
       { _id: r._id, status: r.status, needsReview: { $ne: true } },
-      { $set: { needsReview: true, needsReviewAt: now, reviewReason: reason, stuckSince: new Date(silent ? lastSeen : end) } },
+      { $set: { needsReview: true, needsReviewAt: now, reviewReason: reason, stuckSince: new Date(since) } },
     ).catch(() => null)
     if (!res?.modifiedCount) continue
     flagged++
-    await openReviewTicket(r, silent ? 'Active ride: driver not reporting location' : 'Active ride running far past its plan',
-      silent
+    await openReviewTicket(r,
+      notArrived ? 'Booked ride: driver has not reached the pickup'
+        : silent ? 'Active ride: driver not reporting location' : 'Active ride running far past its plan',
+      notArrived
+        ? `Booked ride accepted, due ${new Date(due).toISOString()}; the driver has not marked arrival ${STUCK.NOT_ARRIVED_MIN} min after it was due. Contact the driver/rider, then resolve, reassign or cancel it.`
+        : silent
         ? `Ride ${r.status}; no driver location for over ${STUCK.NO_LOCATION_MIN} min. Contact the driver/rider, then resolve, end or cancel it.`
         : `Ride ${r.status}; more than ${STUCK.OVERDUE_HOURS} h past its expected end. Check it, then resolve, end or cancel it.`)
   }

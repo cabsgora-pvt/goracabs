@@ -16,7 +16,7 @@ import { requireAdmin } from '@/lib/auth'
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'ride_preference.update', String(params.id))
+  await auditAdminBody(req, (await requireAdmin(req)), 'ride_preference.update', String(params.id))
   if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const b = await req.json().catch(() => ({}))
   const set: any = {}
@@ -38,7 +38,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'ride_preference.delete', String(params.id))
+  await auditAdminBody(req, (await requireAdmin(req)), 'ride_preference.delete', String(params.id))
   if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   await connectDB()
   const p: any = await RidePreference.findByIdAndDelete(params.id).lean()

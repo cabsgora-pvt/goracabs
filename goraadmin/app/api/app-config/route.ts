@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
     const parcel = app === 'user' ? { parcel: { sizes: parcelSizesOf(cfg.parcel) } } : {}
     return withCors({ config: { ...cfg, services: Array.isArray(cfg.services) ? cfg.services : [], ...parcel, company, legal }, company })
   } catch (e: any) {
+    console.error('[api/app-config]', e)
     return withCors({ error: e.message }, 500)
   }
 }
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest) {
       { $set: set },
       { new: true, upsert: true, setDefaultsOnInsert: true },
     ).lean()
-    await auditAdmin(req, requireAdmin(req), 'app_config.save', {
+    await auditAdmin(req, (await requireAdmin(req)), 'app_config.save', {
       target: app,
       summary: `Saved ${Object.keys(set).join(', ')}`,
       ...('services' in set || 'parcel' in set ? { details: { ...('services' in set ? { services: set.services } : {}), ...('parcel' in set ? { parcel: set.parcel } : {}) } } : {}),

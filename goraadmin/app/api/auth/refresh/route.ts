@@ -46,7 +46,8 @@ export async function POST(req: NextRequest) {
       res.cookies.set('driver_token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: APP_TOKEN_TTL_SECONDS })
     }
     return res
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/refresh]', err)
     return withCors({ error: 'Refresh failed' }, 500)
   }
 }

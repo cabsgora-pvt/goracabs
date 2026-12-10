@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
       .reduce((sum: number, w: any) => sum + (Number(w.amount) || 0), 0)
     return withCors({ withdrawals, minWithdrawal, pendingHeld })
   } catch (e: any) {
+    console.error('[api/auth/driver/withdraw]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }
@@ -176,6 +177,7 @@ export async function POST(req: NextRequest) {
 
     return withCors({ success: true, withdrawal: w, walletBalance: held.walletBalance })
   } catch (e: any) {
+    console.error('[api/auth/driver/withdraw]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

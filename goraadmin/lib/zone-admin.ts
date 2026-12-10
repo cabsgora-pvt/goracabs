@@ -25,8 +25,31 @@ import { FRANCHISE_OFF_MESSAGE, isFranchiseMode } from '@/lib/franchise'
 const JWT_SECRET = process.env.JWT_SECRET!
 export const ZONE_ADMIN_COOKIE = 'zone_admin_token'
 
-export function signZoneAdminToken(id: string, extra: { staffId?: string; impersonatedBy?: string } = {}) {
-  return jwt.sign({ id, type: 'zone_admin', ...extra }, JWT_SECRET, { expiresIn: extra.impersonatedBy ? '2h' : '7d' })
+// `tv` is the tokenVersion of the account the token is for (the staff member,
+// else the zone admin); guardZoneAdmin refuses a token whose tv is not the
+// current one. Tokens from before this had no tv: read as 0, so they keep
+// working until the first logout / password reset.
+export function signZoneAdminToken(id: string, extra: { staffId?: string; impersonatedBy?: string; tv?: number } = {}) {
+  const { tv, ...rest } = extra
+  return jwt.sign({ id, type: 'zone_admin', ...rest, tv: Number(tv) || 0 }, JWT_SECRET, { expiresIn: extra.impersonatedBy ? '2h' : '7d' })
+}
+
+/** The verified zone panel token of this request (cookie or Bearer), or null. */
+export function readZoneToken(req: NextRequest): any | null {
+  const auth = req.headers.get('authorization')
+  const token = auth?.startsWith('Bearer ') ? auth.slice(7) : req.cookies.get(ZONE_ADMIN_COOKIE)?.value
+  try {
+    const p: any = token ? jwt.verify(token, JWT_SECRET) : null
+    return p?.id && p.type === 'zone_admin' ? p : null
+  } catch { return null }
+}
+
+/** Ends every session of this account (zone admin, or the staff member). */
+export async function bumpZoneTokenVersion(kind: 'admin' | 'staff', id: unknown) {
+  if (!mongoose.isValidObjectId(String(id))) return
+  await connectDB()
+  const M: any = kind === 'staff' ? ZoneStaff : ZoneAdmin
+  await M.updateOne({ _id: String(id) }, { $inc: { tokenVersion: 1 } })
 }
 
 export type AccessState = 'active' | 'grace' | 'blocked' | 'expired' | 'no_subscription'
@@ -77,17 +100,17 @@ export async function guardZoneAdmin(
   req: NextRequest,
   opts: { write?: boolean; feature?: ZoneFeature; ownerOnly?: boolean } = {},
 ): Promise<ZoneGuardOk | { denied: NextResponse }> {
-  const auth = req.headers.get('authorization')
-  const token = auth?.startsWith('Bearer ') ? auth.slice(7) : req.cookies.get(ZONE_ADMIN_COOKIE)?.value
-  let payload: any = null
-  try { payload = token ? jwt.verify(token, JWT_SECRET) : null } catch { payload = null }
-  if (!payload?.id || payload.type !== 'zone_admin') return deny(401, 'Unauthorized')
+  const payload: any = readZoneToken(req)
+  if (!payload) return deny(401, 'Unauthorized')
+  const tv = Number(payload.tv) || 0
   // Franchise mode off: the whole zone panel is closed, for everyone.
   if (!(await isFranchiseMode())) return deny(403, FRANCHISE_OFF_MESSAGE, { access: 'franchise_off' })
 
   await connectDB()
   const admin: any = await ZoneAdmin.findById(payload.id).select('-password').lean()
   if (!admin) return deny(401, 'Unauthorized')
+  // Logged out / password reset since this token was signed (tokenVersion).
+  if (!payload.staffId && (Number(admin.tokenVersion) || 0) !== tv) return deny(401, 'Unauthorized')
   const state = accessState(admin)
   if (state !== 'active' && state !== 'grace') return deny(403, ACCESS_MESSAGE[state], { access: state })
 
@@ -97,6 +120,7 @@ export async function guardZoneAdmin(
   if (payload.staffId) {
     const staff: any = await ZoneStaff.findById(payload.staffId).select('-password').lean()
     if (!staff || String(staff.zoneAdminId) !== String(admin._id) || staff.status !== 'active') return deny(401, 'Unauthorized')
+    if ((Number(staff.tokenVersion) || 0) !== tv) return deny(401, 'Unauthorized')
     // A staff member never has more than the owner.
     features = features.filter(f => (staff.permissions || []).includes(f))
     actor = { type: 'staff', id: String(staff._id), name: staff.name }
@@ -257,6 +281,10 @@ export async function computeSettlement(admin: any, month: string) {
     subscriptions: sb.count || 0, subscriptionAmount: sb.amount || 0, subscriptionShare,
     sharePercent: pct, share, paid,
     due: Math.max(0, r2(share - paid)),
+    // Unclamped: below 0 when the month's own promo codes cost more than the
+    // share (or more was paid out) — what the zone admin owes Gora for it.
+    // Payouts are per month, so this is NOT carried into the next month's due.
+    net: r2(share - paid),
   }
 }
 

@@ -219,6 +219,7 @@ async function handle(req: NextRequest) {
       },
     })
   } catch (e: any) {
+    console.error('[api/cron/speed-profile]', e)
     return withCors({ error: 'Server error' }, 500)
   }
 }

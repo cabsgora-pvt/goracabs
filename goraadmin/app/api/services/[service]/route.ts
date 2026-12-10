@@ -15,6 +15,7 @@ export async function GET(req: NextRequest, { params }: { params: { service: str
     if (!config) return NextResponse.json({ error: 'Service not found' }, { status: 404 })
     return NextResponse.json(config)
   } catch (error: any) {
+    console.error('[api/services/[service]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -23,7 +24,7 @@ export async function PUT(req: NextRequest, { params }: { params: { service: str
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'service.config.update', String(params.service))
+    await auditAdminBody(req, (await requireAdmin(req)), 'service.config.update', String(params.service))
     await connectDB()
     // Per-service settings that something reads: the cancellation fee
     // (lib/cancel-fee) and the minimum driver wallet (lib/driver-gates). Fares

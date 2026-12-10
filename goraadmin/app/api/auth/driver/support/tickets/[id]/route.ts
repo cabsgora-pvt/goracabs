@@ -17,6 +17,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (!ticket) return withCors({ error: 'Ticket not found' }, 404)
     return withCors({ ticket })
   } catch (e: any) {
+    console.error('[api/auth/driver/support/tickets/[id]]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await ticket.save()
     return withCors({ success: true, ticket: ticket.toObject() })
   } catch (e: any) {
+    console.error('[api/auth/driver/support/tickets/[id]]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import RateLimit from '@/models/RateLimit'
+import { requireAuth } from '@/lib/auth'
 
 // Two limiters:
 //   • rateLimit()       — sync, in-memory sliding window, per process. Kept for
@@ -26,9 +27,33 @@ export function clientIp(req: NextRequest): string {
   return req.headers.get('x-real-ip') || 'unknown'
 }
 
+/**
+ * Who is calling, for a rate limit: the account of a valid (signature-checked)
+ * app / admin token, else the IP. Never requires a token. Keyed by account,
+ * riders behind one carrier IP no longer share — and exhaust — one budget.
+ */
+export function callerId(req: NextRequest): string {
+  const p: any = requireAuth(req)
+  if (p?.id) return `acct:${String(p.type || 'admin')}:${String(p.id)}`
+  return `ip:${clientIp(req)}`
+}
+
+/** rateLimit() keyed by callerId (account, else IP). */
+export function rateLimitCaller(req: NextRequest, key: string, limit: number, windowMs: number): boolean {
+  return memoryHit(`${key}:${callerId(req)}`, limit, windowMs)
+}
+
+/** rateLimitAsync() keyed by callerId (account, else IP). */
+export async function rateLimitCallerAsync(req: NextRequest, key: string, limit: number, windowMs: number): Promise<boolean> {
+  return limitHit(`${key}:${callerId(req)}`, limit, windowMs)
+}
+
 /** Returns true if `key` (route name) + caller IP is still within the limit. */
 export function rateLimit(req: NextRequest, key: string, limit: number, windowMs: number): boolean {
-  const id = `${key}:${clientIp(req)}`
+  return memoryHit(`${key}:${clientIp(req)}`, limit, windowMs)
+}
+
+function memoryHit(id: string, limit: number, windowMs: number): boolean {
   const now = Date.now()
   const windowStart = now - windowMs
   const recent = (hits.get(id) || []).filter(t => t > windowStart)

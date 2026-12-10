@@ -15,7 +15,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    await auditAdminBody(req, requireAdmin(req), 'incentive.update', params.id)
+    await auditAdminBody(req, (await requireAdmin(req)), 'incentive.update', params.id)
     await connectDB()
     const b = await req.json().catch(() => ({}))
     const set: any = {}
@@ -46,7 +46,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    await auditAdminBody(req, requireAdmin(req), 'incentive.delete', params.id)
+    await auditAdminBody(req, (await requireAdmin(req)), 'incentive.delete', params.id)
     await connectDB()
     const r = await IncentiveRule.deleteOne({ _id: params.id })
     if (!r.deletedCount) return NextResponse.json({ error: 'Not found' }, { status: 404 })

@@ -4,7 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import mongoose from 'mongoose'
 import User from '@/models/User'
-import { requireRider, requireDriverAuth, requireAdmin } from '@/lib/auth'
+import { requireDriverAuth, requireAdmin, requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -24,9 +24,9 @@ function normPhone(p: string): string {
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     if (!mongoose.isValidObjectId(params.id)) return withCors({ error: 'Ride not found' }, 404)
-    const rider = requireRider(req) as any
+    const rider = (await requireRiderSession(req)) as any
     const driver = requireDriverAuth(req) as any
-    const admin = requireAdmin(req) as any
+    const admin = (await requireAdmin(req)) as any
     if (!rider && !driver && !admin) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
     const ride: any = await Ride.findById(params.id).select('fare riderId driverId splitRequests splitCollected').lean()
@@ -48,6 +48,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }))
     return withCors({ fare: ride.fare || 0, splitRequests: list, splitCollected: ride.splitCollected || 0 })
   } catch (e: any) {
+    console.error('[api/rides/[id]/split]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }
@@ -56,9 +57,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 // Only the ride's own rider can set this up, and only before anyone has paid
 // — once a friend has paid their share, changing the split would leave their
 // payment attached to a number that no longer matches.
+// 400 { code: 'OWN_NUMBER' }       the rider's own number is in the list
+// 400 { code: 'DUPLICATE_NUMBER' } the same number (last 10 digits) twice
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const payload = requireRider(req) as any
+    const payload = (await requireRiderSession(req)) as any
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     const { contacts } = await req.json()
     if (!Array.isArray(contacts) || contacts.length === 0 || contacts.length > 3) {
@@ -76,6 +79,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return withCors({ error: 'Someone already paid their share — the split can’t be changed now' }, 400)
     }
 
+    // Split with OTHER people, once each. The rider's own number (they pay the
+    // rest of the fare anyway) or one number twice would let a share be paid
+    // from the rider's own wallet and then refunded twice on a cancel.
+    const me: any = await User.findById(payload.id).select('phone').lean()
+    const myPhone = normPhone(me?.phone || payload.phone || '')
+    const phones = contacts.map((c: any) => normPhone(c?.phone))
+    if (myPhone && phones.includes(myPhone)) {
+      return withCors({ error: 'You can’t split a ride with your own number', code: 'OWN_NUMBER' }, 400)
+    }
+    if (new Set(phones).size !== phones.length) {
+      return withCors({ error: 'The same number is added more than once', code: 'DUPLICATE_NUMBER' }, 400)
+    }
+
     const fare = ride.fare || 0
     const people = 1 + contacts.length
     const share = Math.floor((fare / people) * 100) / 100 // each co-rider's share; the rider covers the rounding remainder
@@ -88,6 +104,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     return withCors({ success: true, fare, share, splitRequests: ride.splitRequests })
   } catch (e: any) {
+    console.error('[api/rides/[id]/split]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

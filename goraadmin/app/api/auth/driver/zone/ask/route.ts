@@ -23,7 +23,8 @@ export async function POST(req: NextRequest) {
     await connectDB()
     const done = await declineZoneAsk(String(payload.id), zoneId)
     return withCors({ success: true, declined: done })
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/driver/zone/ask]', err)
     return withCors({ error: 'Could not save your answer' }, 500)
   }
 }

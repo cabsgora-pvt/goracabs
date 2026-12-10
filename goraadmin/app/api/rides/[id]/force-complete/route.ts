@@ -21,10 +21,10 @@ export async function OPTIONS() { return corsOptions() }
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
-    const admin = requireAdmin(req) as any
+    const admin = (await requireAdmin(req)) as any
     if (!admin?.id) return withCors({ error: 'Unauthorized' }, 401)
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'ride.force_complete', String(params.id))
+    await auditAdminBody(req, (await requireAdmin(req)), 'ride.force_complete', String(params.id))
     if (!mongoose.isValidObjectId(params.id)) return withCors({ error: 'Ride not found' }, 404)
 
     await connectDB()
@@ -36,6 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const out = await completeRide(params.id, { kind: 'admin', id: String(admin.id) })
     return withCors({ forced: true, ...out.body }, out.status)
   } catch (e: any) {
+    console.error('[api/rides/[id]/force-complete]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

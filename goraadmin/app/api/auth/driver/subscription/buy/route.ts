@@ -10,7 +10,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { verifyRazorpaySignature, fetchRazorpayOrder } from '@/lib/razorpay'
 import { applyDriverSubscription } from '@/lib/payment-credit'
 import { planRules } from '@/lib/driver-gates'
-import { captainPassSettings, gstPercentFromNotes, passCharge, passTotalProblem, type PassCharge } from '@/lib/captain-pass'
+import { captainPassSettings, passCharge, passChargeOfOrder, passTotalProblem, type PassCharge } from '@/lib/captain-pass'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -24,8 +24,9 @@ const WALLET_DEDUPE_MS = 30 * 1000
 //     read the order back from Razorpay: it must be OUR subscription order for
 //     this driver and this plan (notes.purpose 'driver_subscription',
 //     notes.driverId, notes.planId — stamped by /subscription/order) and
-//     amount_paid must cover the plan price plus the GST the order was made
-//     with (notes.gstPercent; lib/captain-pass). Each payment id activates once —
+//     amount_paid must cover what the ORDER was made for — its plan price and
+//     GST (notes.price / notes.gstPercent, else derived from the order amount;
+//     lib/captain-pass passChargeOfOrder), not today's plan price. Each payment id activates once —
 //     the Razorpay webhook applies the same payment with the same claim
 //     ('sub:<paymentId>'), so whichever arrives second reports alreadyApplied.
 //   - Wallet path: no payment fields → deduct plan price + today's GST from wallet;
@@ -72,10 +73,11 @@ export async function POST(req: NextRequest) {
           String(o.notes?.planId || '') !== String(plan._id)) {
         return withCors({ error: 'This payment is not for this plan on your account' }, 400)
       }
-      charge = passCharge(price, gstPercentFromNotes(o.notes))
-      if ((Number(o.amount_paid) || 0) < Math.round(charge.total * 100)) {
+      const ordered = passChargeOfOrder(o, price)
+      if (!ordered || (Number(o.amount_paid) || 0) < Math.round(ordered.total * 100)) {
         return withCors({ error: 'Payment amount does not cover this plan' }, 400)
       }
+      charge = ordered
     } else {
       charge = passCharge(price, (await captainPassSettings()).gstPercent)
       // The amount the driver saw must be the amount taken (lib/captain-pass).
@@ -95,6 +97,7 @@ export async function POST(req: NextRequest) {
     const out = await applyDriverSubscription(String(payload.id), plan, paidViaGateway ? String(paymentId) : undefined, charge)
     return withCors(out.body, out.status)
   } catch (e: any) {
+    console.error('[api/auth/driver/subscription/buy]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

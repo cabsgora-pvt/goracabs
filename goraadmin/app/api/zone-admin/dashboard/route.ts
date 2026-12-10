@@ -16,9 +16,12 @@ export async function GET(req: NextRequest) {
     const IST = 5.5 * 3600e3
     const startOfDay = new Date(Math.floor((Date.now() + IST) / 864e5) * 864e5 - IST)
     const fresh = new Date(Date.now() - ETA_CONFIG.LOCATION_FRESH_MS)
+    // n = completed rides; fare = only the PAID ones (an online ride still
+    // awaiting payment has earned nothing yet) — the settlement's rule
+    // (lib/zone-admin computeSettlement), by completedAt.
     const sum = (match: any) => Ride.aggregate([
       { $match: match },
-      { $group: { _id: null, n: { $sum: 1 }, fare: { $sum: { $ifNull: ['$totalFare', 0] } } } },
+      { $group: { _id: null, n: { $sum: 1 }, fare: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, { $ifNull: ['$totalFare', 0] }, 0] } } } },
     ])
     const [totalRides, today, allTime, ongoing, drivers, onlineDrivers, recent] = await Promise.all([
       Ride.countDocuments({ zoneId: { $in: zoneObjIds } }),
@@ -37,6 +40,7 @@ export async function GET(req: NextRequest) {
       recentRides: recent,
     })
   } catch (e: any) {
+    console.error('[zone-admin/dashboard]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

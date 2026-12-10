@@ -47,6 +47,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ withdrawals, total, page, limit, totals })
   } catch (error: any) {
+    console.error('[api/finance/withdrawals]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

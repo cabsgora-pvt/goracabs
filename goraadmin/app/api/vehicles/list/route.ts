@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
     ])
     return NextResponse.json({ vehicles, total, page, limit })
   } catch (error: any) {
+    console.error('[api/vehicles/list]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

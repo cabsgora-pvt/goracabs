@@ -36,6 +36,7 @@ export async function GET(req: NextRequest) {
     })
     return NextResponse.json({ drivers, total, page, limit })
   } catch (error: any) {
+    console.error('[api/drivers/pending]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

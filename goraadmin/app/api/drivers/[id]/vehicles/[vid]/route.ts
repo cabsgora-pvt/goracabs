@@ -23,7 +23,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     const v = (d.vehicles || []).find((x: any) => String(x._id) === params.vid)
     const r = await deleteVehicle(d, params.vid)
     if (!r.ok) return NextResponse.json({ error: r.error, code: r.code }, { status: r.status })
-    await auditAdmin(req, requireAdmin(req), 'driver.vehicle.delete', {
+    await auditAdmin(req, (await requireAdmin(req)), 'driver.vehicle.delete', {
       target: `driver:${params.id}`,
       summary: [
         `deleted vehicle ${v?.registrationNumber || params.vid} (${v?.vehicleTypeName || 'type ?'}${v?.model ? `, ${v.model}` : ''})`,
@@ -42,6 +42,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       },
     })
   } catch (e: any) {
+    console.error('[api/drivers/[id]/vehicles/[vid]]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

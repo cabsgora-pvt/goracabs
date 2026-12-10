@@ -15,7 +15,7 @@ import { FILE_NAME_RE, PRIVATE_DIR, PRIVATE_PREFIX } from '@/lib/private-files'
 //   • any signed-in admin (dashboard <img> sends the admin cookie)
 //   • the owner (rider / driver Bearer token, account active)
 //   • a zone admin, for drivers in their zones (driver review)
-//   • for a delivery proof photo: the ride's rider and driver
+//   • for a delivery proof photo / receiver signature: the ride's rider and driver
 //   • for a chat voice message (.m4a): the ride's rider and driver
 // Everyone else gets 404 (not 403), so file names can't be probed.
 const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -46,7 +46,7 @@ export async function GET(req: NextRequest, { params }: { params: { name: string
       // delivery proof photo, found by its URL on the ride.
       const ride: any = up.purpose === 'chat_voice'
         ? (mongoose.isValidObjectId(up.rideId) ? await Ride.findById(up.rideId).select('riderId driverId').lean() : null)
-        : await Ride.findOne({ $or: [{ deliveryProofPhoto: url }, { deliveryFailPhoto: url }] }).select('riderId driverId').lean()
+        : await Ride.findOne({ $or: [{ deliveryProofPhoto: url }, { deliveryFailPhoto: url }, { deliverySignature: url }] }).select('riderId driverId').lean()
       if (ride && ((callerDriver && String(ride.driverId) === callerDriver) || (callerRider && String(ride.riderId) === callerRider))) allowed = true
     }
 

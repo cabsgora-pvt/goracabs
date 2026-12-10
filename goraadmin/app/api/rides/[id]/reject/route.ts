@@ -40,6 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     return withCors({ success: true, ...(cooldownUntil ? { offerCooldownUntil: cooldownUntil } : {}) })
   } catch (e: any) {
+    console.error('[api/rides/[id]/reject]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

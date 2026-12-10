@@ -67,6 +67,7 @@ export async function GET(req: NextRequest) {
 
     return withCors({ current, history, plans, walletBalance: driver.walletBalance || 0, captainPass: pass, zoneName: driver.zoneName || '' })
   } catch (e: any) {
+    console.error('[api/auth/driver/subscription]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

@@ -24,6 +24,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       .populate('driverId', 'name phone').lean()
     return NextResponse.json({ owner, rows })
   } catch (e: any) {
+    console.error('[api/fleet/[id]/ledger]', e)
     return NextResponse.json({ error: e.message }, { status: 500 })
   }
 }
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    const admin: any = requireAdmin(req)
+    const admin: any = (await requireAdmin(req))
     await auditAdminBody(req, admin, 'fleet.payout', params.id)
     await connectDB()
     const b = await req.json().catch(() => ({}))
@@ -41,6 +42,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 })
     return NextResponse.json({ success: true, balance: r.balance })
   } catch (e: any) {
+    console.error('[api/fleet/[id]/ledger]', e)
     return NextResponse.json({ error: e.message }, { status: 500 })
   }
 }

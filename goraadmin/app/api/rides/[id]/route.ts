@@ -6,7 +6,7 @@ import Driver from '@/models/Driver'
 import { uiPhaseFor, waitingSecondsFor } from '@/lib/ride-phase'
 import User from '@/models/User'
 import { rentalExtras, hireExtras } from '@/lib/ride-extras'
-import { requireAuth, requireDriverAuth, isAdminPayload } from '@/lib/auth'
+import { requireAuth, requireDriverAuth, isAdminPayload, riderSessionLive } from '@/lib/auth'
 import { expireIfNoDriver, driverEligibleFor, cachedGlobalSettings } from '@/lib/dispatch'
 import { driverSafeRide, withoutPhones, ACTIVE_STATUSES } from '@/lib/ride-view'
 import mongoose from 'mongoose'
@@ -15,7 +15,9 @@ import mongoose from 'mongoose'
 // (driver photo, plate, model, rating; rider photo) so both apps can render rich cards.
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const asUser = requireAuth(req) as any
+    let asUser = requireAuth(req) as any
+    // A rider token whose session was revoked (logged out / blocked) reads nothing.
+    if (asUser?.type === 'user' && !(await riderSessionLive(asUser))) asUser = null
     const asDriver = requireDriverAuth(req) as any
     if (!asUser?.id && !asDriver?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -142,6 +144,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
     return NextResponse.json(ride)
   } catch (error: any) {
+    console.error('[api/rides/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

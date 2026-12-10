@@ -22,7 +22,7 @@ export async function OPTIONS() { return corsOptions() }
 export async function GET(req: NextRequest) {
   await connectDB()
   await ensureDocTypes()
-  const all = req.nextUrl.searchParams.get('all') === '1' && !!requireAdmin(req)
+  const all = req.nextUrl.searchParams.get('all') === '1' && !!(await requireAdmin(req))
   const vehicleType = req.nextUrl.searchParams.get('vehicleType')
   let rows: any[] = await DocumentType.find(all ? {} : { isActive: true }).sort({ order: 1, createdAt: 1 }).lean()
   if (!all && req.nextUrl.searchParams.get('driverOnly') === '1') rows = rows.filter(d => !isVehicleDoc(d))
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'document_type.create', undefined)
+  await auditAdminBody(req, (await requireAdmin(req)), 'document_type.create', undefined)
   try {
     const b = await req.json().catch(() => ({}))
     const f = docTypeFields(b)
@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
     })
     return withCors({ success: true, document: publicDocType(d.toObject()) }, 201)
   } catch (e: any) {
+    console.error('[api/document-types]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

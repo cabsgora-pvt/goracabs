@@ -47,6 +47,7 @@ export async function GET(req: NextRequest) {
       timezone: 'Asia/Kolkata',
     })
   } catch (error: any) {
+    console.error('[api/finance/summary]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

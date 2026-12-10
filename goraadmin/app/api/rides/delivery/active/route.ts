@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
     })
     return withCors({ deliveries: result })
   } catch (e: any) {
+    console.error('[api/rides/delivery/active]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

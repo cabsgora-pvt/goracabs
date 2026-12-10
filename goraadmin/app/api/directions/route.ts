@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
 import { isTollStep } from '@/lib/toll-steps'
-import { rateLimit } from '@/lib/rate-limit'
+import { rateLimitCaller } from '@/lib/rate-limit'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
   try {
     // Public, pre-auth endpoint polled during active rides and turn-by-turn
     // nav — capped per-IP so it can't be scripted into a Google billing spike.
-    if (!rateLimit(req, 'directions', 40, 60_000)) {
+    if (!rateLimitCaller(req, 'directions', 40, 60_000)) {
       return withCors({ error: 'Too many requests, please slow down' }, 429)
     }
     const sp = req.nextUrl.searchParams
@@ -71,7 +71,8 @@ export async function GET(req: NextRequest) {
       (language ? `&language=${language}` : '') +
       `&key=${encodeURIComponent(key)}`
 
-    const r = await fetch(url)
+    // Never hang on Google: 4 s, then the error answer below (as for no route).
+    const r = await fetch(url, { signal: AbortSignal.timeout(4000) })
     const data = await r.json()
 
     if (data.status !== 'OK' || !data.routes?.length) {
@@ -131,6 +132,7 @@ export async function GET(req: NextRequest) {
 
     return withCors(payload)
   } catch (e: any) {
+    console.error('[api/directions]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

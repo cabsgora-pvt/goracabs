@@ -6,11 +6,24 @@
 //                                pays the service's fee from their wallet
 //                                (as far as the balance covers it), and the
 //                                driver gets the fee minus commission
+//   freeCancelSeconds          — a rider cancelling within this many seconds
+//                                after a driver accepted pays no fee (0 = off;
+//                                whole seconds 0–1800)
 // ─────────────────────────────────────────────────────────────────────────────
 import SurgePrice from '@/models/SurgePrice'
 import Settings from '@/models/Settings'
 
-export type FaresPolicy = { surgeEnabled: boolean; cancellationFeeFromWallet: boolean }
+export type FaresPolicy = { surgeEnabled: boolean; cancellationFeeFromWallet: boolean; freeCancelSeconds: number }
+
+export const MAX_FREE_CANCEL_SECONDS = 1800
+
+/** settings.fares.freeCancelSeconds as saved: whole seconds 0–1800 (blank = 0). */
+export function cleanFreeCancelSeconds(v: any): { value: number } | { error: string } {
+  if (v === null || v === undefined || v === '') return { value: 0 }
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < 0 || n > MAX_FREE_CANCEL_SECONDS) return { error: `Free cancel time must be 0–${MAX_FREE_CANCEL_SECONDS} seconds` }
+  return { value: Math.round(n) }
+}
 
 // Read straight from Mongo with a short cache of its own, so flipping a money
 // switch takes effect within seconds on every route (the general settings
@@ -22,7 +35,11 @@ export async function faresPolicy(): Promise<FaresPolicy> {
   if (policyCache && Date.now() - policyCache.at < POLICY_CACHE_MS) return policyCache.value
   let f: any = {}
   try { f = ((await Settings.findOne({ key: 'global' }).select('fares').lean()) as any)?.fares || {} } catch { /* off */ }
-  const value = { surgeEnabled: f.surgeEnabled === true, cancellationFeeFromWallet: f.cancellationFeeFromWallet === true }
+  const free = cleanFreeCancelSeconds(f.freeCancelSeconds)
+  const value = {
+    surgeEnabled: f.surgeEnabled === true, cancellationFeeFromWallet: f.cancellationFeeFromWallet === true,
+    freeCancelSeconds: 'value' in free ? free.value : 0,
+  }
   policyCache = { at: Date.now(), value }
   return value
 }

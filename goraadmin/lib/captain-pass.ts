@@ -83,6 +83,29 @@ export function gstPercentFromNotes(notes: any): number {
   return pct(notes?.gstPercent)
 }
 
+/**
+ * The charge a Captain Pass Razorpay order was MADE for — from the order
+ * itself (its amount, notes.price and notes.gstPercent), not today's plan
+ * price: an admin changing the price between the order and the payment must
+ * neither refuse a payment made at the old price nor record it at the new one.
+ * notes.price is stamped by /subscription/order only (order notes are set on
+ * the server), and is used only when it gives the order's own amount. Any
+ * other order (made before notes.price existed): today's plan price, exactly
+ * as before — never a price worked out from the order amount, which would let
+ * a cheap order buy a dear plan.
+ * Callers still require amount_paid to cover the returned total.
+ */
+export function passChargeOfOrder(o: any, planPrice: number): PassCharge {
+  const g = gstPercentFromNotes(o?.notes)
+  const orderPaise = Math.round(Number(o?.amount) || 0)
+  const noted = Number(o?.notes?.price)
+  if (o?.notes?.price != null && o.notes.price !== '' && Number.isFinite(noted) && noted > 0) {
+    const c = passCharge(noted, g)
+    if (orderPaise > 0 && Math.round(c.total * 100) === orderPaise) return c
+  }
+  return passCharge(planPrice, g)
+}
+
 let cache: { at: number; value: CaptainPassSettings } | null = null
 
 export async function captainPassSettings(): Promise<CaptainPassSettings> {

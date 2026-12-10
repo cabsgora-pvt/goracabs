@@ -54,6 +54,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     return withCors({ success: true, awaitingPayment: true, amountDue: due })
   } catch (error: any) {
+    console.error('[api/rides/[id]/request-payment]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

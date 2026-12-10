@@ -9,6 +9,22 @@ import { pick, USER_EDITABLE, validateAccountEdit } from '@/lib/admin-account'
 import { requireAdmin, bumpTokenVersion } from '@/lib/auth'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdmin } from '@/lib/admin-audit'
+import { onLiveRide, liveRideRefusal } from '@/lib/driver-block'
+import { figuresFor } from '@/lib/settlement'
+
+// What the rider paid on a ride (lib/settlement figures, commission-free):
+// the part not covered by co-riders, plus tip, toll and parking, less the
+// coupon. Fields read by figuresFor.
+const SPEND_FIELDS = 'service fare finalFare hireFinalFare deliveryFinalFare waitingChargeTotal tip autoToll parkingCharge splitCollected splitCommission couponDiscount paymentMode prepaidAmount'
+async function riderTotalSpent(riderId: string): Promise<number> {
+  let total = 0
+  const cur = Ride.find({ riderId, status: 'completed', paymentStatus: 'paid' }).select(SPEND_FIELDS).lean().cursor()
+  for await (const r of cur) {
+    const F = figuresFor(r, 0)
+    total += Math.max(0, F.remainingBase + F.tip + F.toll + F.parking - F.coupon)
+  }
+  return Math.round(total)
+}
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -17,8 +33,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const user = await User.findById(params.id).lean()
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
     const recentRides = await Ride.find({ riderId: params.id }).sort({ createdAt: -1 }).limit(10).lean()
-    return NextResponse.json({ user, recentRides })
+    // All completed, paid rides — not just the 10 shown.
+    const totalSpent = await riderTotalSpent(params.id)
+    return NextResponse.json({ user, recentRides, totalSpent })
   } catch (error: any) {
+    console.error('[api/users/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -41,12 +60,16 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const prev: any = mongoose.isValidObjectId(params.id) ? await User.findById(params.id).select('status').lean() : null
     if (!prev) return NextResponse.json({ error: 'User not found' }, { status: 404 })
     if (prev.status === 'deleted') return NextResponse.json({ error: 'This account was deleted', code: 'ACCOUNT_DELETED' }, { status: 409 })
+    // Not while they are on a live ride (lib/driver-block).
+    if (body.status === 'blocked' && prev.status !== 'blocked' && await onLiveRide('rider', prev._id)) {
+      return NextResponse.json(liveRideRefusal('rider'), { status: 409 })
+    }
     const user = await User.findOneAndUpdate({ _id: params.id, status: { $ne: 'deleted' } }, { $set: body, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true, runValidators: true }).lean()
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
     // Blocking ends the rider's open sessions (tokenVersion).
     if (body.status && body.status !== prev.status) {
       if (body.status === 'blocked') await bumpTokenVersion('rider', params.id)
-      await auditAdmin(req, requireAdmin(req), 'user.status', { target: `user:${params.id}`, summary: `status ${prev.status} -> ${body.status}` })
+      await auditAdmin(req, (await requireAdmin(req)), 'user.status', { target: `user:${params.id}`, summary: `status ${prev.status} -> ${body.status}` })
     }
     return NextResponse.json(user)
   } catch (error: any) {
@@ -64,9 +87,10 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     // refused during a live ride or with money in the wallet.
     const del = await softDeleteAccount('rider', params.id, { requireZeroBalance: true })
     if (!del.ok) return NextResponse.json({ error: del.error }, { status: del.status })
-    await auditAdmin(req, requireAdmin(req), 'user.delete', { target: `user:${params.id}`, summary: 'Soft-deleted rider account' })
+    await auditAdmin(req, (await requireAdmin(req)), 'user.delete', { target: `user:${params.id}`, summary: 'Soft-deleted rider account' })
     return NextResponse.json({ success: true, softDeleted: true })
-  } catch {
+  } catch (err) {
+    console.error('[api/users/[id]]', err)
     return NextResponse.json({ error: 'Delete failed' }, { status: 500 })
   }
 }

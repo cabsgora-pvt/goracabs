@@ -9,6 +9,8 @@ const ZoneStaffSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   phone: String,
   password: { type: String, required: true },
+  // Bumped by logout and by a password reset/change (lib/zone-admin tv check).
+  tokenVersion: { type: Number, default: 0 },
   // Subset of the zone admin's own features (lib/zone-features).
   permissions: { type: [String], default: [] },
   status: { type: String, enum: ['active', 'blocked'], default: 'active' },

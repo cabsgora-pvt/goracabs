@@ -26,6 +26,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (r.res) return r.res
     return withCors({ messages: chatView(r.ride.messages, r.ride.status) })
   } catch (error: any) {
+    console.error('[api/rides/[id]/messages]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }
@@ -49,6 +50,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     notifyChat(ride, params.id, sender, msg.text)
     return withCors({ success: true, messages: chatView(ride.messages, ride.status) })
   } catch (error: any) {
+    console.error('[api/rides/[id]/messages]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

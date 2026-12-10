@@ -4,7 +4,7 @@ import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import SupportTicket from '@/models/SupportTicket'
-import { requireDriverAuth, requireRider } from '@/lib/auth'
+import { requireDriverAuth, requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { reverseGeocode } from '@/lib/geocode'
 import { pushToUserAsync } from '@/lib/push'
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // Drivers add and remove; only the rider reports. Auth is per action:
     // requireDriverAuth only ever admits driver tokens, so the rider's report
     // (which used to go through it) always answered 401.
-    const who = (action === 'report' ? requireRider(req) : requireDriverAuth(req)) as any
+    const who = (action === 'report' ? await requireRiderSession(req) : requireDriverAuth(req)) as any
     if (!who?.id) return withCors({ error: 'Unauthorized' }, 401)
 
     await connectDB()
@@ -142,6 +142,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (ride) return body(ride)
     return explain(params.id, who.id, null, tollId)
   } catch (e: any) {
+    console.error('[api/rides/[id]/toll]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }
@@ -213,6 +214,7 @@ async function report(rideId: string, riderId: string, b: any) {
     ).lean()
     return body(updated || ride, { ticketId: String(ticket._id) })
   } catch (e: any) {
+    console.error('[api/rides/[id]/toll]', e)
     await Ride.updateOne(
       // $elemMatch, so the positional $ below is this toll, unambiguously.
       { _id: rideId, tolls: { $elemMatch: { _id: tollId, reportedAt } } },

@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import { requireRider } from '@/lib/auth'
+import { requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { newShareToken } from '@/lib/ride-view'
 
@@ -15,7 +15,7 @@ export async function OPTIONS() { return corsOptions() }
 // web page /track/{token}) only answers to it, never to the ride id.
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const u = requireRider(req) as any
+    const u = (await requireRiderSession(req)) as any
     if (!u?.id) return withCors({ error: 'Unauthorized' }, 401)
     if (!mongoose.isValidObjectId(params.id)) return withCors({ error: 'Ride not found' }, 404)
     await connectDB()
@@ -28,6 +28,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }
     return withCors({ shareToken: ride.shareToken, path: `/track/${ride.shareToken}`, status: ride.status })
   } catch (e: any) {
+    console.error('[api/rides/[id]/share-token]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

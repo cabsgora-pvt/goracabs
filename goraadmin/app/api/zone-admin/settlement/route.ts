@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
       payouts: (g.admin.payouts || []).slice().reverse().map((p: any) => ({ ...p, recordedBy: undefined })),
     })
   } catch (e: any) {
+    console.error('[api/zone-admin/settlement]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

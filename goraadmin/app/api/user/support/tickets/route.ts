@@ -24,7 +24,8 @@ export async function GET(req: NextRequest) {
     await connectDB()
     const rows: any[] = await SupportTicket.find({ userId: a.id, role: 'user' }).sort({ updatedAt: -1 }).limit(50).lean()
     return withCors({ tickets: rows.map(ticketView) })
-  } catch {
+  } catch (err) {
+    console.error('[api/user/support/tickets]', err)
     return withCors({ error: 'Server error' }, 500)
   }
 }
@@ -67,7 +68,8 @@ export async function POST(req: NextRequest) {
       ...(att.urls.length ? { attachments: att.urls } : {}),
     })
     return withCors({ success: true, ticket: ticketView(ticket.toObject()) }, 201)
-  } catch {
+  } catch (err) {
+    console.error('[api/user/support/tickets]', err)
     return withCors({ error: 'Server error' }, 500)
   }
 }

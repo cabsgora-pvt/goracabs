@@ -7,6 +7,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { checkOtp } from '@/lib/otp'
 import { normalizePhone } from '@/lib/phone'
 import { rateLimitAsync } from '@/lib/rate-limit'
+import { DRIVER_PRIVATE_SELECT, publicDriver } from '@/lib/driver-public'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
     await connectDB()
 
     // Find or create driver
-    let driver = await Driver.findOne({ phone }).lean() as any
+    let driver = await Driver.findOne({ phone }).select(DRIVER_PRIVATE_SELECT).lean() as any
     if (!driver) {
       const created = await Driver.create({ phone, registrationStep: 'otp', status: 'pending' })
       driver = created.toObject()
@@ -42,8 +43,9 @@ export async function POST(req: NextRequest) {
     const bumped: any = await Driver.findByIdAndUpdate(driver._id, { $inc: { tokenVersion: 1 } }, { new: true }).select('tokenVersion').lean()
     invalidateAccountCache('driver', String(driver._id))
     const tv = Number(bumped?.tokenVersion ?? (Number(driver.tokenVersion || 0) + 1))
-    driver = { ...driver, tokenVersion: tv }
     const token = signToken({ id: driver._id, phone, type: 'driver', tv })
+    // Never the face template or internal keys (same as GET /auth/driver/profile).
+    driver = publicDriver(driver)
 
     // Set cookie
     const response = withCors(
@@ -61,6 +63,7 @@ export async function POST(req: NextRequest) {
     })
     return response
   } catch (error: any) {
+    console.error('[api/auth/driver/verify-otp]', error)
     return withCors({ error: 'Server error' }, 500)
   }
 }

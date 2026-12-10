@@ -91,6 +91,7 @@ export async function GET(req: NextRequest) {
         services: passOn ? (driver.subscriptionServices || []) : [] },
     })
   } catch (e: any) {
+    console.error('[api/auth/driver/ratecard]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

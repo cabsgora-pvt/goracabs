@@ -20,6 +20,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!d) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     return NextResponse.json({ success: true, faceResetAllowed: !!d.faceResetAllowed })
   } catch (e: any) {
+    console.error('[api/drivers/[id]/face-reset]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

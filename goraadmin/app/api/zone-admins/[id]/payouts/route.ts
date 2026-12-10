@@ -15,7 +15,7 @@ import { auditAdminBody } from '@/lib/admin-audit'
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'zone_admin.payout', String(params.id))
+  await auditAdminBody(req, (await requireAdmin(req)), 'zone_admin.payout', String(params.id))
   try {
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const b = await req.json()
@@ -25,13 +25,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await connectDB()
     const a: any = await ZoneAdmin.findById(params.id)
     if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    const by = requireAdmin(req)?.email
+    const by = (await requireAdmin(req))?.email
     a.payouts.push({ month: b.month, amount, paymentRef: b.paymentRef, notes: b.notes, recordedBy: by })
     await a.save()
     await logZoneActivity(a._id, { type: 'super_admin', id: '', name: by || 'super admin' }, 'payout.record', { month: b.month, amount, paymentRef: b.paymentRef })
     const out = a.toObject(); delete out.password
     return NextResponse.json({ zoneAdmin: publicZoneAdmin(out, await zoneNameMap()) })
   } catch (e: any) {
+    console.error('[api/zone-admins/[id]/payouts]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

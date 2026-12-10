@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { cleanTicketAttachments } from '@/lib/support-attachments'
 
@@ -11,8 +11,11 @@ export async function OPTIONS() { return corsOptions() }
 // GET /api/auth/driver/banks → { driverName, banks: [...] }
 export async function GET(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // A live account only: bank details are money (blocked / deleted /
+    // revoked session refused).
+    const act = await requireActiveDriver(req)
+    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+    const payload = act.payload
     await connectDB()
     const driver: any = await Driver.findById(payload.id).lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
@@ -29,6 +32,7 @@ export async function GET(req: NextRequest) {
     }
     return withCors({ driverName: driver.name || '', banks, upiId: driver.upiId || '', upiQrUrl: driver.upiQrUrl || '' })
   } catch (e: any) {
+    console.error('[api/auth/driver/banks]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }
@@ -36,8 +40,11 @@ export async function GET(req: NextRequest) {
 // POST /api/auth/driver/banks  body: { accountHolderName, bankName, accountNumber, ifscCode }
 export async function POST(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // A live account only: bank details are money (blocked / deleted /
+    // revoked session refused).
+    const act = await requireActiveDriver(req)
+    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+    const payload = act.payload
     const { accountHolderName, bankName, accountNumber, ifscCode } = await req.json()
     if (!accountHolderName || !bankName || !accountNumber || !ifscCode) {
       return withCors({ error: 'All bank fields are required' }, 400)
@@ -50,6 +57,7 @@ export async function POST(req: NextRequest) {
     await driver.save()
     return withCors({ success: true, banks: driver.bankAccounts })
   } catch (e: any) {
+    console.error('[api/auth/driver/banks]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }
@@ -73,8 +81,11 @@ function normaliseUpiId(v: unknown): string | null {
 //               for 7 days, like a new bank account.
 export async function PUT(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // A live account only: bank details are money (blocked / deleted /
+    // revoked session refused).
+    const act = await requireActiveDriver(req)
+    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+    const payload = act.payload
     const body = await req.json().catch(() => ({}))
     const set: Record<string, any> = {}
     if (body && 'upiId' in body) {
@@ -99,6 +110,7 @@ export async function PUT(req: NextRequest) {
     const d: any = await Driver.findById(payload.id).select('upiId upiQrUrl').lean()
     return withCors({ success: true, upiId: d?.upiId || '', upiQrUrl: d?.upiQrUrl || '' })
   } catch (e: any) {
+    console.error('[api/auth/driver/banks]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

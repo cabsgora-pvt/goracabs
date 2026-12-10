@@ -60,7 +60,8 @@ export async function POST(req: NextRequest) {
       amount: result.order.amount,
       currency: result.order.currency,
     })
-  } catch {
+  } catch (err) {
+    console.error('[api/payment/razorpay/order]', err)
     return withCors({ error: 'Failed to create order' }, 500)
   }
 }

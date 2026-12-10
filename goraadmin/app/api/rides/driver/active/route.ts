@@ -7,13 +7,16 @@ import RidePreference from '@/models/RidePreference'
 import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { waitingSecondsFor, secondsSince } from '@/lib/ride-phase'
+import { rideDueAt } from '@/lib/dispatch'
 
 export async function OPTIONS() {
   return corsOptions()
 }
 
 // The driver's current in-progress ride (if any) — used to resume the ride
-// screen when the app is reopened.
+// screen when the app is reopened. With more than one (a trip under way and
+// advance bookings accepted for later): the ongoing one first, then one at
+// the pickup, then the accepted booking due soonest — never simply the newest.
 export async function GET(req: NextRequest) {
   try {
     // A signed-in driver whose session is still the live one (a sign-in on
@@ -22,13 +25,17 @@ export async function GET(req: NextRequest) {
     if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
     const payload = auth.payload as any
     await connectDB()
-    const r: any = await Ride.findOne({
-      driverId: payload.id,
-      status: { $in: ['accepted', 'arrived', 'ongoing'] },
-    })
-      .sort({ createdAt: -1 })
-      .select('-otp -dropOtp -otpAttempts -dropOtpAttempts -messages')
-      .lean()
+    const HIDDEN = '-otp -dropOtp -otpAttempts -dropOtpAttempts -messages'
+    let r: any = null
+    for (const status of ['ongoing', 'arrived']) {
+      r = await Ride.findOne({ driverId: payload.id, status }).sort({ createdAt: -1 }).select(HIDDEN).lean()
+      if (r) break
+    }
+    if (!r) {
+      const accepted: any[] = await Ride.find({ driverId: payload.id, status: 'accepted' })
+        .sort({ createdAt: -1 }).limit(20).select(HIDDEN).lean()
+      r = accepted.sort((a, b) => rideDueAt(a).getTime() - rideDueAt(b).getTime())[0] || null
+    }
     if (!r) return withCors({ ride: null })
     // For the trip screen's rider block: the rider's rating and photo (as the
     // request card had them) and what they asked for, by name.
@@ -110,6 +117,7 @@ export async function GET(req: NextRequest) {
     }
     return withCors({ ride })
   } catch (error: any) {
+    console.error('[api/rides/driver/active]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

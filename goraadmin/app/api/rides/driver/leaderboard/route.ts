@@ -35,6 +35,7 @@ export async function GET(req: NextRequest) {
 
     return withCors({ zone: me.zoneName || 'Your Zone', entries })
   } catch (e: any) {
+    console.error('[api/rides/driver/leaderboard]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

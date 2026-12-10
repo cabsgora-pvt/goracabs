@@ -37,6 +37,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       onRide: await onActiveRide(a.id),
     })
   } catch (e: any) {
+    console.error('[api/auth/driver/vehicles/[id]/activate]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

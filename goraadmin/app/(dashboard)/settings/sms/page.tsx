@@ -4,6 +4,7 @@ import { Header } from '@/components/header'
 import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
 import { MessageSquare, CheckCircle, XCircle } from 'lucide-react'
+import { saveSettingsSections } from '@/lib/save-settings'
 
 export default function SMSSettingsPage() {
   const [settings, setSettings] = useState<any>(null)
@@ -35,10 +36,10 @@ export default function SMSSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
+      await saveSettingsSections({ sms: settings?.sms })
       setToast({ msg: 'SMS settings saved!', type: 'success' })
-    } catch {
-      setToast({ msg: 'Failed to save', type: 'error' })
+    } catch (err: any) {
+      setToast({ msg: err?.message || 'Failed to save', type: 'error' })
     } finally {
       setSaving(false)
     }

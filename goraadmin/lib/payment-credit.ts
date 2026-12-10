@@ -24,7 +24,7 @@ import SubscriptionPlan from '@/models/SubscriptionPlan'
 import DriverSubscription from '@/models/DriverSubscription'
 import { settleOnlinePayment, refundRidePayment } from './settlement'
 import { franchiseShareFor, passServicesOf, passValidIn } from './commission'
-import { passCharge, gstPercentFromNotes, type PassCharge } from './captain-pass'
+import { passCharge, passChargeOfOrder, type PassCharge } from './captain-pass'
 
 export type Applied = { status: number; body: any }
 
@@ -162,6 +162,10 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
   // given = the price alone (no GST).
   const c: PassCharge = charge || passCharge(price, 0)
   const pay = c.total
+  // Recorded at the price actually charged: a gateway order made before an
+  // admin changed the plan price keeps its own price (lib/captain-pass
+  // passChargeOfOrder). Same as the plan price whenever nothing changed.
+  const paidPrice = charge ? c.price : price
   const durationMs = (Number(plan.durationDays) || 0) * DAY
   const paidViaGateway = !!paymentId
 
@@ -238,9 +242,9 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
   // Franchise mode: a subscribed driver pays no ride commission, so the zone
   // admin's share comes from the subscription price instead (lib/commission).
   let franchiseShare: any
-  try { franchiseShare = await franchiseShareFor(updated.zoneId, price) } catch (e) { console.error('[subscription] franchise share failed', e) }
+  try { franchiseShare = await franchiseShareFor(updated.zoneId, paidPrice) } catch (e) { console.error('[subscription] franchise share failed', e) }
   const sub = await DriverSubscription.create({
-    driverId, planId: plan._id, planName: plan.name, price,
+    driverId, planId: plan._id, planName: plan.name, price: paidPrice,
     gstPercent: c.gstPercent, gstAmount: c.gstAmount, total: pay,
     durationDays: plan.durationDays, commissionPercentWhileActive: updated.subscriptionCommissionPercent,
     services: passServicesOf(plan),
@@ -265,8 +269,9 @@ export async function applySubscriptionFromOrder(o: any, paymentId: string): Pro
   if (!mongoose.isValidObjectId(driverId) || !mongoose.isValidObjectId(planId)) return { status: 400, body: { error: 'Order notes incomplete' } }
   const plan: any = await SubscriptionPlan.findById(planId).lean()
   if (!plan) return { status: 404, body: { error: 'Plan not found' } }
-  const charge = passCharge(Math.max(0, Number(plan.price) || 0), gstPercentFromNotes(o?.notes))
-  if ((Number(o.amount_paid) || 0) < Math.round(charge.total * 100)) {
+  // What the order was made for (lib/captain-pass), not today's plan price.
+  const charge = passChargeOfOrder(o, Math.max(0, Number(plan.price) || 0))
+  if (!charge || (Number(o.amount_paid) || 0) < Math.round(charge.total * 100)) {
     return { status: 400, body: { error: 'Payment amount does not cover this plan' } }
   }
   return applyDriverSubscription(driverId, plan, paymentId, charge)

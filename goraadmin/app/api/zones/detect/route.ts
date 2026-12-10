@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
 
     return withCors({ found: false, message: 'Service not available in this area' })
   } catch (e: any) {
+    console.error('[api/zones/detect]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

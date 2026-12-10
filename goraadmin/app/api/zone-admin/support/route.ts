@@ -114,6 +114,7 @@ export async function GET(req: NextRequest) {
       ticketPage, sosPage, limit,
     })
   } catch (e: any) {
+    console.error('[api/zone-admin/support]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -154,6 +155,7 @@ export async function PATCH(req: NextRequest) {
     await logZoneActivity(g.admin._id, g.actor, 'ticket.update', { subject: t.subject, status: t.status, replied: !!b.reply })
     return NextResponse.json({ ticket: t })
   } catch (e: any) {
+    console.error('[api/zone-admin/support]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

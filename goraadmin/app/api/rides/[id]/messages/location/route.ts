@@ -80,6 +80,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     notifyChat(ride, params.id, 'user', LOCATION_PUSH)
     return withCors({ success: true, messages: chatView(ride.messages, ride.status), share: { id: String(id), liveUntil } })
   } catch (error: any) {
+    console.error('[api/rides/[id]/messages/location]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }
@@ -131,6 +132,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const m = (r.ride.messages || []).find((x: any) => String(x._id) === String(body.id))
     return withCors({ success: true, live: true, locAt: now, liveUntil: m?.liveUntil ?? null })
   } catch (error: any) {
+    console.error('[api/rides/[id]/messages/location]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }
@@ -144,6 +146,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     const ride: any = await Ride.findById(params.id).select('messages status').lean()
     return withCors({ success: true, messages: chatView(ride?.messages, ride?.status) })
   } catch (error: any) {
+    console.error('[api/rides/[id]/messages/location]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

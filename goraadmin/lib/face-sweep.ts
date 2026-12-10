@@ -12,6 +12,25 @@ import { pushToUserAsync } from '@/lib/push'
 // cancel as the rider/admin path — so any money captured upfront is refunded
 // (or flagged for review) and the rider is told, instead of the ride just being
 // flipped to 'cancelled' with nothing given back.
+/**
+ * Cancels the ride of a failed mid-ride face check (no response / mismatch)
+ * through cancelRide — the rider/admin cancel path, with its refunds — and
+ * tells the rider. Also used by POST /api/rides/driver/face-respond.
+ */
+export async function cancelForFailedFaceCheck(rideId: any): Promise<void> {
+  try {
+    const out: any = await cancelRide(String(rideId), 'system', 'face_verification_failed')
+    if (out?.ride && !out.alreadyCancelled) {
+      pushToUserAsync(out.ride.riderId, {
+        title: 'Ride cancelled',
+        body: 'Your driver could not complete a safety check, so this ride was cancelled. Any amount paid is refunded.',
+        channelId: 'ride_updates',
+        data: { type: 'ride_cancelled', rideId: String(out.ride._id), cancelledBy: 'system', reason: 'face_verification_failed' },
+      })
+    }
+  } catch (e) { console.error('[face-sweep] cancel failed', e) }
+}
+
 async function resolveOverdue(attempts: any[], now: Date) {
   const drivers = new Set<string>()
   for (const attempt of attempts) {
@@ -23,19 +42,7 @@ async function resolveOverdue(attempts: any[], now: Date) {
     ).lean()
     if (!claimed) continue
     drivers.add(String(attempt.driverId))
-    if (attempt.rideId) {
-      try {
-        const out: any = await cancelRide(attempt.rideId, 'system', 'face_verification_failed')
-        if (out?.ride && !out.alreadyCancelled) {
-          pushToUserAsync(out.ride.riderId, {
-            title: 'Ride cancelled',
-            body: 'Your driver could not complete a safety check, so this ride was cancelled. Any amount paid is refunded.',
-            channelId: 'ride_updates',
-            data: { type: 'ride_cancelled', rideId: String(out.ride._id), cancelledBy: 'system', reason: 'face_verification_failed' },
-          })
-        }
-      } catch (e) { console.error('[face-sweep] cancel failed', e) }
-    }
+    if (attempt.rideId) await cancelForFailedFaceCheck(attempt.rideId)
   }
   for (const id of Array.from(drivers)) {
     await Driver.findByIdAndUpdate(id, { faceVerificationRequired: true, faceVerificationReason: 'no_response' })

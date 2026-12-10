@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json({ rides: out, total, page, limit, drivers, ...(idleDrivers ? { idleDrivers } : {}), at: new Date() })
   } catch (error: any) {
+    console.error('[api/rides/ongoing]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

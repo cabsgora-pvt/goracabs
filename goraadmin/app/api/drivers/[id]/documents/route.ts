@@ -33,6 +33,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const out: any = driver.toObject(); delete out.faceSignature
     return NextResponse.json({ success: true, driver: out }, { status: 201 })
   } catch (error: any) {
+    console.error('[api/drivers/[id]/documents]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

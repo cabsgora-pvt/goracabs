@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     await connectDB()
     const w: any = await Withdrawal.findById(b.id).select('driverName amount accountHolderName bankName accountNumber ifscCode status bankChangedRecently payoutMethod upiQrUrl').lean()
     if (!w) return NextResponse.json({ error: 'Withdrawal not found' }, { status: 404 })
-    await auditAdmin(req, requireAdmin(req), 'withdrawal.bank.view', {
+    await auditAdmin(req, (await requireAdmin(req)), 'withdrawal.bank.view', {
       target: `withdrawal:${w._id}`,
       summary: `Viewed payout bank details — ${w.driverName || 'driver'} ₹${w.amount} ****${String(w.accountNumber || '').slice(-4)}`,
     })
@@ -30,6 +30,7 @@ export async function POST(req: NextRequest) {
       accountNumber: w.accountNumber || '', ifscCode: w.ifscCode || '',
     } })
   } catch (error: any) {
+    console.error('[api/finance/withdrawals/bank]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

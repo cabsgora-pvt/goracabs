@@ -15,6 +15,12 @@
 // With it OFF nothing changes from before: the prepaid part is kept, nothing
 // else is charged, the driver gets nothing.
 //
+// No fee at all (waived) when the rider cancels
+//   • within settings.fares.freeCancelSeconds after the driver accepted
+//     ('free_window'; 0 = off), or
+//   • an accepted ride whose driver is late or unreachable (lib/driver-late,
+//     'driver_late').
+//
 // GET /rides/:id/cancel-fee shows the rider exactly cancelFeePlan's numbers
 // before they confirm; POST /cancel (lib/refunds cancelRide) applies them.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -27,6 +33,7 @@ import Transaction from '@/models/Transaction'
 import WalletTransaction from '@/models/WalletTransaction'
 import { faresPolicy } from './fares-policy'
 import { commissionPercentFor } from './commission'
+import { driverLateness } from './driver-late'
 
 export type FeePlan = {
   configured: number
@@ -35,6 +42,8 @@ export type FeePlan = {
   uncollected: number
   /** Where the rider's fee comes from, for the app's wording. */
   chargedFrom: 'prepaid' | 'wallet' | 'none'
+  /** Why no fee applies although one is configured. */
+  waived?: 'free_window' | 'driver_late'
 }
 
 const NONE: FeePlan = { configured: 0, prepaidPart: 0, walletPart: 0, uncollected: 0, chargedFrom: 'none' }
@@ -61,7 +70,7 @@ export async function configuredCancelFee(ride: any): Promise<number> {
   const service = ride?.service || 'taxi'
   if (ride?.zoneId && ride?.vehicleType && service !== 'rental') {
     const z: any = await Zone.findById(ride.zoneId).select('pricing').lean().catch(() => null)
-    const row = (z?.pricing || []).find((p: any) => p.service === service && p.vehicleTypeName === ride.vehicleType)
+    const row = (z?.pricing || []).find((p: any) => p.service === service && p.vehicleTypeName === ride.vehicleType && p.isActive !== false)
     const own = cleanRowCancelFee(row?.cancellationFee)
     if ('value' in own && own.value !== null) return own.value
   }
@@ -70,10 +79,14 @@ export async function configuredCancelFee(ride: any): Promise<number> {
 }
 
 /** What cancelling `ride` (by `by`) right now costs the rider. */
-export async function cancelFeePlan(ride: any, by: string): Promise<FeePlan> {
+export async function cancelFeePlan(ride: any, by: string, now: Date = new Date()): Promise<FeePlan> {
   if (by !== 'rider' || !ride || !['accepted', 'arrived'].includes(ride.status)) return { ...NONE }
   const configured = await configuredCancelFee(ride)
   if (!configured) return { ...NONE }
+  const freeSec = (await faresPolicy()).freeCancelSeconds
+  const acceptedAt = ride.acceptedAt ? new Date(ride.acceptedAt).getTime() : NaN
+  if (freeSec > 0 && Number.isFinite(acceptedAt) && now.getTime() - acceptedAt <= freeSec * 1000) return { ...NONE, waived: 'free_window' }
+  if (ride.status === 'accepted' && (await driverLateness(ride, now)).late) return { ...NONE, waived: 'driver_late' }
   const prepaidPart = Math.min(configured, Math.max(0, Number(ride.prepaidAmount) || 0))
   let walletPart = 0
   const rest = configured - prepaidPart

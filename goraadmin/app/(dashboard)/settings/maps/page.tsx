@@ -4,6 +4,7 @@ import { Header } from '@/components/header'
 import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
 import { CheckCircle } from 'lucide-react'
+import { saveSettingsSections } from '@/lib/save-settings'
 
 export default function MapsSettingsPage() {
   const [settings, setSettings] = useState<any>(null)
@@ -21,10 +22,10 @@ export default function MapsSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
+      await saveSettingsSections({ maps: settings?.maps })
       setToast({ msg: 'Maps settings saved!', type: 'success' })
-    } catch {
-      setToast({ msg: 'Failed to save', type: 'error' })
+    } catch (err: any) {
+      setToast({ msg: err?.message || 'Failed to save', type: 'error' })
     } finally {
       setSaving(false)
     }
@@ -81,6 +82,15 @@ export default function MapsSettingsPage() {
                 onChange={e => update(['maps', 'googleMapsApiKey'], e.target.value)}
                 placeholder="AIzaSy..."
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Browser (Maps JavaScript) key</label>
+              <input value={settings?.maps?.javascriptApiKey || ''} data-js-key
+                onChange={e => update(['maps', 'javascriptApiKey'], e.target.value)}
+                placeholder="AIzaSy..."
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono" />
+              <p className="text-xs text-gray-500 mt-1">Loads the maps in this panel, the zone panel and the public ride-tracking page. Restrict it in Google Cloud Console by HTTP referrer (your domain) — it is visible to browsers. Never put the server key here.</p>
             </div>
 
             <div className="flex items-center gap-4">

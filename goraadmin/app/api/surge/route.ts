@@ -15,7 +15,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'surge.create', undefined)
+  await auditAdminBody(req, (await requireAdmin(req)), 'surge.create', undefined)
   await connectDB()
   const body = await req.json()
   const surge = await SurgePrice.create(body)

@@ -16,6 +16,7 @@ export async function POST(req: NextRequest) {
     const result = await sendOtpSms(String(phone), otp)
     return NextResponse.json({ success: result.success, message: result.message, raw: result.raw })
   } catch (e: any) {
+    console.error('[api/settings/test-sms]', e)
     return NextResponse.json({ success: false, message: e?.message || 'Server error' }, { status: 500 })
   }
 }

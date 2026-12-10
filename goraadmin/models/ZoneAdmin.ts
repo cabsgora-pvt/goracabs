@@ -22,6 +22,9 @@ const ZoneAdminSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   phone: String,
   password: { type: String, required: true },
+  // Bumped by logout and by a password reset/change: every zone panel token
+  // carries the value it was signed with (tv), so older ones stop working.
+  tokenVersion: { type: Number, default: 0 },
   businessName: String,
   address: String,
   gstNumber: String,

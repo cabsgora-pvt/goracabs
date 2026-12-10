@@ -29,10 +29,15 @@ export default function AccountRequestsPage() {
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
 
+  const [pendingTotal, setPendingTotal] = useState(0)
+  const [loadError, setLoadError] = useState('')
   const load = useCallback(() => {
-    setLoading(true)
+    setLoading(true); setLoadError('')
     const q = new URLSearchParams({ status, ...(kind ? { kind } : {}) })
-    fetch(`/api/account-requests?${q}`).then(r => r.json()).then(d => { setRows(d.requests || []); setLoading(false) }).catch(() => setLoading(false))
+    fetch(`/api/account-requests?${q}`)
+      .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Could not load the requests'); return d })
+      .then(d => { setRows(d.requests || []); setPendingTotal(Number(d.pending) || 0); setLoading(false) })
+      .catch(e => { setRows([]); setLoadError(e.message || 'Could not load the requests'); setLoading(false) })
   }, [status, kind])
   useEffect(() => { load() }, [load])
 
@@ -50,6 +55,11 @@ export default function AccountRequestsPage() {
   }
 
   const who = (r: any) => r.userType === 'driver' ? `/drivers/${r.userId}` : `/users/${r.userId}`
+  const shownPending = rows.filter(r => r.status === 'pending').length
+  // Wallet balance: a deletion is refused until it is ₹0.
+  const balanceCell = (r: any) => r.walletBalance == null
+    ? <span className="text-gray-400">—</span>
+    : <span className={Math.abs(r.walletBalance) >= 0.01 ? 'font-semibold text-red-600' : 'text-gray-700'}>₹{Number(r.walletBalance).toFixed(2)}</span>
 
   return (
     <div>
@@ -69,12 +79,16 @@ export default function AccountRequestsPage() {
           </select>
         </div>
 
+        {loadError && <p className="p-3 rounded bg-red-50 text-red-700 text-sm" role="alert">{loadError}</p>}
+        {!loading && (status === 'pending' || status === 'all') && pendingTotal > shownPending && !kind && (
+          <p className="p-3 rounded bg-yellow-50 text-yellow-800 text-sm">Showing the oldest {shownPending} of {pendingTotal} pending requests — decide these to see the rest.</p>
+        )}
         <div className="bg-white rounded shadow-sm overflow-x-auto">
           <table className="w-full text-[13px]">
-            <thead><tr>{['Date', 'Who', 'Request', 'Reason / details', 'Status', ''].map(h => <th key={h} className="text-left px-4 py-3">{h}</th>)}</tr></thead>
+            <thead><tr>{['Date', 'Who', 'Request', 'Reason / details', 'Wallet', 'Status', ''].map(h => <th key={h} className="text-left px-4 py-3">{h}</th>)}</tr></thead>
             <tbody className="divide-y">
-              {loading ? <tr><td colSpan={6} className="text-center py-10 text-gray-400">Loading…</td></tr>
-                : rows.length === 0 ? <tr><td colSpan={6} className="text-center py-10 text-gray-400">No requests</td></tr>
+              {loading ? <tr><td colSpan={7} className="text-center py-10 text-gray-400">Loading…</td></tr>
+                : rows.length === 0 ? <tr><td colSpan={7} className="text-center py-10 text-gray-400">No requests</td></tr>
                 : rows.map(r => (
                   <tr key={r._id} className="align-top">
                     <td className="px-4 py-3 whitespace-nowrap text-gray-500">{new Date(r.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
@@ -94,6 +108,7 @@ export default function AccountRequestsPage() {
                       {r.note && <p className="text-xs text-gray-500 mt-0.5">“{r.note}”</p>}
                       {r.adminNote && <p className="text-xs text-gray-400 mt-1">Admin: {r.adminNote}</p>}
                     </td>
+                    <td className="px-4 py-3 whitespace-nowrap" data-wallet>{balanceCell(r)}</td>
                     <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase ${STATUS_CLS[r.status] || ''}`}>{r.status}</span>
                       {r.handledAt && <p className="text-[11px] text-gray-400 mt-1">{new Date(r.handledAt).toLocaleDateString('en-IN')}</p>}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -116,6 +131,9 @@ export default function AccountRequestsPage() {
           <div className="space-y-3 text-sm">
             {act.action === 'approve' && act.r.kind === 'delete' && (
               <p className="p-3 rounded bg-red-50 text-red-700">This closes <b>{act.r.name}</b>&apos;s {act.r.userType} account: their name, phone and email are removed and they are signed out. Ride and payment history is kept. This cannot be undone.</p>
+            )}
+            {act.action === 'approve' && act.r.kind === 'delete' && act.r.walletBalance != null && Math.abs(act.r.walletBalance) >= 0.01 && (
+              <p className="p-3 rounded bg-yellow-50 text-yellow-800">Their wallet holds <b>₹{Number(act.r.walletBalance).toFixed(2)}</b>. The account can be deleted only at ₹0 — settle the wallet first (refund or recover it), then approve.</p>
             )}
             {act.action === 'approve' && act.r.kind === 'zone_change' && (
               <p className="p-3 rounded bg-blue-50 text-blue-800">{act.r.name} will be moved from {act.r.fromZoneName || 'no zone'} to <b>{act.r.toZoneName}</b>.</p>

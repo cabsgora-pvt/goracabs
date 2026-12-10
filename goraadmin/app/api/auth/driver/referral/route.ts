@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
       referralEarnings: driver.referralEarnings || 0,
     })
   } catch (e: any) {
+    console.error('[api/auth/driver/referral]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

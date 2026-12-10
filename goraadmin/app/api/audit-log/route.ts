@@ -35,7 +35,8 @@ export async function GET(req: NextRequest) {
       AdminAudit.distinct('action'),
     ])
     return NextResponse.json({ rows, total, page, limit, actions: (actions as string[]).sort() })
-  } catch {
+  } catch (err) {
+    console.error('[api/audit-log]', err)
     return NextResponse.json({ error: 'Could not load the audit log' }, { status: 500 })
   }
 }

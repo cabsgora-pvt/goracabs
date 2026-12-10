@@ -51,6 +51,7 @@ export async function GET(req: NextRequest) {
       })),
     })
   } catch (e: any) {
+    console.error('[api/auth/driver/notifications]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

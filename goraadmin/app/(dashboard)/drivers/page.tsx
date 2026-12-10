@@ -34,6 +34,8 @@ export default function DriversPage() {
   const [vehicleTypes, setVehicleTypes] = useState<string[]>([])
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
   const [deleting, setDeleting] = useState<any | null>(null)
+  // The driver waiting for a block / unblock confirmation.
+  const [blocking, setBlocking] = useState<any | null>(null)
 
   useEffect(() => {
     fetch('/api/zones').then(r => r.json()).then(d => setZones(d.zones || [])).catch(() => {})
@@ -73,20 +75,28 @@ export default function DriversPage() {
     }
   }
 
+  // Unblock puts the driver back to the status they had before the block
+  // (the server re-checks approval — documents, vehicle — before 'approved').
   const toggleBlock = async (id: string, current: string) => {
-    const newStatus = current !== 'blocked' ? 'blocked' : 'approved'
-    const res = await fetch(`/api/drivers/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus }),
-    })
-    if (res.ok) {
-      setDrivers(prev => prev.map((d: any) => d._id === id ? { ...d, status: newStatus } : d))
-      setToast({ msg: 'Driver status updated', type: 'success' })
-    } else {
+    const unblock = current === 'blocked'
+    try {
+      const res = await fetch(`/api/drivers/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(unblock ? { unblock: true } : { status: 'blocked' }),
+      })
       const d = await res.json().catch(() => ({}))
-      setToast({ msg: d.error || 'Update failed', type: 'error' })
+      if (res.ok) {
+        const status = d.status || (unblock ? 'pending' : 'blocked')
+        setDrivers(prev => prev.map((x: any) => x._id === id ? { ...x, status } : x))
+        setToast({ msg: d.unblockNotice || (unblock ? `Driver unblocked (${status})` : 'Driver blocked'), type: d.unblockNotice ? 'error' : 'success' })
+      } else {
+        setToast({ msg: d.error || 'Update failed', type: 'error' })
+      }
+    } catch (e: any) {
+      setToast({ msg: e?.message || 'Update failed', type: 'error' })
     }
+    setBlocking(null)
   }
 
   const sel = 'border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500'
@@ -199,7 +209,7 @@ export default function DriversPage() {
                           <Link href={`/drivers/${d._id}`} title="Open driver" className="p-1.5 hover:bg-blue-50 rounded-lg text-blue-600">
                             <Eye className="w-4 h-4" />
                           </Link>
-                          <button type="button" onClick={() => toggleBlock(d._id, d.status)}
+                          <button type="button" onClick={() => setBlocking(d)} data-block-driver={d._id}
                             title={d.status !== 'blocked' ? 'Block driver' : 'Unblock driver'}
                             className={`p-1.5 rounded-lg ${d.status !== 'blocked' ? 'hover:bg-red-50 text-red-500' : 'hover:bg-green-50 text-green-600'}`}>
                             <Ban className="w-4 h-4" />
@@ -225,6 +235,16 @@ export default function DriversPage() {
           </div>
         </div>
       </div>
+      {blocking && (
+        <ConfirmDialog
+          title={blocking.status === 'blocked' ? 'Unblock driver' : 'Block driver'}
+          confirmLabel={blocking.status === 'blocked' ? 'Unblock' : 'Block'}
+          tone={blocking.status === 'blocked' ? 'primary' : 'danger'}
+          message={blocking.status === 'blocked'
+            ? <>Unblock driver <strong>{blocking.name || blocking.phone}</strong>? They go back to the status they had before the block; approval is checked again.</>
+            : <>Block driver <strong>{blocking.name || blocking.phone}</strong>? They go offline and can&apos;t take rides. A driver on a live ride can&apos;t be blocked until it ends.</>}
+          onConfirm={() => toggleBlock(blocking._id, blocking.status)} onClose={() => setBlocking(null)} />
+      )}
       {deleting && (
         <ConfirmDialog title="Delete driver" confirmLabel="Delete driver"
           message={<>Delete driver <strong>{deleting.name || deleting.phone}</strong>? This cannot be undone.</>}

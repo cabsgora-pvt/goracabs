@@ -20,7 +20,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!chk.ok) return NextResponse.json({ error: chk.error, code: chk.code, missing: chk.missing }, { status: chk.status })
     const driver: any = await approveDriverAtomic(params.id, { rejectionReason: '' })
     if (!driver) return NextResponse.json({ error: 'Driver changed while approving — reload and try again', code: 'CONFLICT' }, { status: 409 })
-    await auditAdmin(req, requireAdmin(req), 'driver.approve', { target: `driver:${params.id}`, summary: `Approved ${current.name || 'driver'} (was ${current.status})` })
+    await auditAdmin(req, (await requireAdmin(req)), 'driver.approve', { target: `driver:${params.id}`, summary: `Approved ${current.name || 'driver'} (was ${current.status})` })
 
     const referral = await payReferralOnApproval(driver).catch(e => {
       console.error('[approve] referral payout failed', e)
@@ -28,6 +28,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     })
     return NextResponse.json({ success: true, driver, referral })
   } catch (error: any) {
+    console.error('[api/drivers/[id]/approve]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

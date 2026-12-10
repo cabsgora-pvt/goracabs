@@ -16,6 +16,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       .lean()
     return NextResponse.json({ verifications })
   } catch (error: any) {
+    console.error('[api/drivers/[id]/face-verifications]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

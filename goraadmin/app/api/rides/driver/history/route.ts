@@ -61,6 +61,7 @@ export async function GET(req: NextRequest) {
 
     return withCors({ rides: hydrated, page, limit, hasMore })
   } catch (e: any) {
+    console.error('[api/rides/driver/history]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

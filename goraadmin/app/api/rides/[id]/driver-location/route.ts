@@ -6,7 +6,7 @@ import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import { withCors, corsOptions } from '@/lib/cors'
 import { rideActor, ACTIVE_STATUSES } from '@/lib/ride-view'
-import { requireRider } from '@/lib/auth'
+import { requireRiderSession } from '@/lib/auth'
 import User from '@/models/User'
 import { phoneLast10 } from '@/models/Ride'
 
@@ -24,11 +24,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     await connectDB()
     const ride: any = await Ride.findById(params.id).select('riderId driverId status service receiverPhoneNorm').lean()
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
-    const who = rideActor(req, ride)
+    const who = await rideActor(req, ride)
     if (!('actor' in who)) {
       // The parcel's RECEIVER (a rider whose phone is the receiverPhone) may
       // follow the courier too — the same window as the sender.
-      const u = requireRider(req) as any
+      const u = (await requireRiderSession(req)) as any
       let receiver = false
       if (u?.id && ride.service === 'delivery' && ride.receiverPhoneNorm) {
         const me: any = await User.findById(u.id).select('phone').lean()
@@ -52,6 +52,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       } : null,
     })
   } catch (e: any) {
+    console.error('[api/rides/[id]/driver-location]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

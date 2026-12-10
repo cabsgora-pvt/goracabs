@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import { requireDriverAuth, requireRider } from '@/lib/auth'
+import { requireDriverAuth, requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { hireExtras } from '@/lib/ride-extras'
 import { secondsSince } from '@/lib/ride-phase'
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (!d?.id) return withCors({ error: 'Unauthorized' }, 401)
       if (!ride.driverId || String(ride.driverId) !== String(d.id)) return withCors({ error: 'Not your ride' }, 403)
     } else {
-      const u = requireRider(req) as any
+      const u = (await requireRiderSession(req)) as any
       if (!u?.id) return withCors({ error: 'Unauthorized' }, 401)
       if (!ride.riderId || String(ride.riderId) !== String(u.id)) return withCors({ error: 'Not your ride' }, 403)
     }
@@ -147,6 +147,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
     return ended(done, false)
   } catch (e: any) {
+    console.error('[api/rides/[id]/hire]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

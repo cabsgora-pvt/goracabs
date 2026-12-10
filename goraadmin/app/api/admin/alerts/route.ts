@@ -50,6 +50,7 @@ export async function GET(req: NextRequest) {
       at: new Date(),
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error: any) {
+    console.error('[api/admin/alerts]', error)
     return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 })
   }
 }

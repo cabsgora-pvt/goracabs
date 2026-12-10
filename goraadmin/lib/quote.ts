@@ -50,6 +50,29 @@ export function weightKey(w: any): number {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : 0
 }
 
+/** Heaviest parcel weight a quote / booking accepts (no per-vehicle limit exists). */
+export const MAX_PARCEL_WEIGHT_KG = 500
+
+/**
+ * A delivery's weightKg as /fare/estimate and /rides/book accept it. Missing
+ * or 0 is "no weight given" (riders' apps 1.7.0–1.7.3 always send 0: no per-kg
+ * charge, as before). Anything not a finite number, below 0, or above
+ * MAX_PARCEL_WEIGHT_KG is refused — a negative weight used to price a parcel
+ * below its zone's own rates.
+ *   → { kg } or { status: 400, code: 'INVALID_WEIGHT' | 'WEIGHT_TOO_HIGH', error, maxKg }
+ */
+export function parcelWeight(w: any): { kg: number } | { status: 400; code: string; error: string; maxKg: number } {
+  if (w === undefined || w === null || w === '') return { kg: 0 }
+  const n = typeof w === 'number' ? w : typeof w === 'string' && w.trim() !== '' ? Number(w.trim()) : NaN
+  if (!Number.isFinite(n) || n < 0) {
+    return { status: 400, code: 'INVALID_WEIGHT', error: 'Enter the parcel weight in kg', maxKg: MAX_PARCEL_WEIGHT_KG }
+  }
+  if (n > MAX_PARCEL_WEIGHT_KG) {
+    return { status: 400, code: 'WEIGHT_TOO_HIGH', error: `Parcels can weigh at most ${MAX_PARCEL_WEIGHT_KG} kg`, maxKg: MAX_PARCEL_WEIGHT_KG }
+  }
+  return { kg: n }
+}
+
 /** Hire hours exactly as /fare/estimate bills them. */
 export function hireHours(h: any): number {
   return Math.max(1, Math.ceil(Number(h) || 0))

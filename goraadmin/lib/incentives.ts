@@ -55,7 +55,8 @@ export async function driverIncentives(driverId: any, now = new Date()): Promise
 
   // One ride fetch covers every rule — the longest window we might need.
   const widest = rules.some(r => r.period === 'month') ? 'month' : rules.some(r => r.period === 'week') ? 'week' : 'day'
-  const rides: any[] = await Ride.find({ driverId, status: 'completed', completedAt: { $gte: periodStart(widest, now) } })
+  // Only PAID rides count: an online ride the rider never paid earns nothing.
+  const rides: any[] = await Ride.find({ driverId, status: 'completed', paymentStatus: 'paid', completedAt: { $gte: periodStart(widest, now) } })
     .select('completedAt service vehicleType zoneId driverEarning').lean()
   const paidRows: any[] = await IncentivePayout.find({ driverId, ruleId: { $in: rules.map(r => r._id) } }).lean()
 

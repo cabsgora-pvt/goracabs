@@ -56,7 +56,7 @@ function signatureOk(raw: string, signature: string, secret: string): boolean {
 export async function POST(req: NextRequest) {
   const raw = await req.text()
   let secret = ''
-  try { secret = await webhookSecret() } catch { return NextResponse.json({ error: 'Unavailable' }, { status: 500 }) }
+  try { secret = await webhookSecret() } catch (err) { console.error('[api/payment/razorpay/webhook]', err); return NextResponse.json({ error: 'Unavailable' }, { status: 500 }) }
   if (!secret) {
     console.warn('[rzp-webhook] no webhook secret configured; event refused')
     return NextResponse.json({ error: 'Webhook not configured' }, { status: 401 })

@@ -64,6 +64,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ drivers, total, page, limit, counts })
   } catch (error: any) {
+    console.error('[api/drivers]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
     if (phone.length !== 10) return NextResponse.json({ error: 'Phone must be 10 digits' }, { status: 400 })
     if (await Driver.exists({ phone })) return NextResponse.json({ error: 'A driver already uses this phone' }, { status: 409 })
     const driver: any = await Driver.create({ ...body, phone, status: 'pending', registrationStep: 'otp', walletBalance: 0 })
-    await auditAdmin(req, requireAdmin(req), 'driver.create', { target: `driver:${driver._id}`, summary: `Created driver ${body.name || ''} ${phone.slice(-4)}` })
+    await auditAdmin(req, (await requireAdmin(req)), 'driver.create', { target: `driver:${driver._id}`, summary: `Created driver ${body.name || ''} ${phone.slice(-4)}` })
     const out = driver.toObject(); delete out.faceSignature
     return NextResponse.json(out, { status: 201 })
   } catch (error: any) {

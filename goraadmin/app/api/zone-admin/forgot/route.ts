@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ success: true, message: 'If this email is registered, Gora (or your zone admin) has been asked to reset your password. They will share a new one with you.' })
   } catch (e: any) {
+    console.error('[api/zone-admin/forgot]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

@@ -15,6 +15,7 @@ export async function GET(req: NextRequest) {
     const services = await ServiceConfig.find().lean()
     return NextResponse.json({ services })
   } catch (error: any) {
+    console.error('[api/services]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
     if (!SERVICES.includes(body?.service) || typeof body?.isActive !== 'boolean') {
       return NextResponse.json({ error: 'Send { service, isActive }' }, { status: 400 })
     }
-    await auditAdminBody(req, requireAdmin(req), 'service.toggle', String(body.service))
+    await auditAdminBody(req, (await requireAdmin(req)), 'service.toggle', String(body.service))
     await connectDB()
     const service = await ServiceConfig.findOneAndUpdate(
       { service: body.service },

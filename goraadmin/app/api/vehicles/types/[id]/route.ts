@@ -11,7 +11,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'vehicle_type.update', String(params.id))
+    await auditAdminBody(req, (await requireAdmin(req)), 'vehicle_type.update', String(params.id))
     await connectDB()
     const body = cleanTierFields(await req.json())
     const type = await VehicleType.findByIdAndUpdate(params.id, body, { new: true }).lean()
@@ -27,11 +27,12 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'vehicle_type.delete', String(params.id))
+    await auditAdminBody(req, (await requireAdmin(req)), 'vehicle_type.delete', String(params.id))
     await connectDB()
     await VehicleType.findByIdAndDelete(params.id)
     return NextResponse.json({ success: true })
   } catch (error: any) {
+    console.error('[api/vehicles/types/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

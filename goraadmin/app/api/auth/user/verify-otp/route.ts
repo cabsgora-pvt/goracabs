@@ -49,7 +49,8 @@ export async function POST(req: NextRequest) {
         walletBalance: user.walletBalance,
       },
     })
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/user/verify-otp]', err)
     return withCors({ error: 'Verification failed' }, 500)
   }
 }

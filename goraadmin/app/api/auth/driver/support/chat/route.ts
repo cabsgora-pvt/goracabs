@@ -30,6 +30,7 @@ export async function GET(req: NextRequest) {
     if (chat.driverUnread) { chat.driverUnread = 0; await chat.save() }
     return withCors({ messages: chat.messages || [] })
   } catch (e: any) {
+    console.error('[api/auth/driver/support/chat]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }
@@ -51,6 +52,7 @@ export async function POST(req: NextRequest) {
     await chat.save()
     return withCors({ success: true, messages: chat.messages })
   } catch (e: any) {
+    console.error('[api/auth/driver/support/chat]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

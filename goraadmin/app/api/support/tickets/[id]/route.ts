@@ -17,6 +17,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (!ticket) return NextResponse.json({ error: 'Ticket not found' }, { status: 404 })
     return NextResponse.json(ticket)
   } catch (error: any) {
+    console.error('[api/support/tickets/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -46,7 +47,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     else if (message && ticket.status === 'open') ticket.status = 'in_progress'
 
     await ticket.save()
-    await auditAdmin(req, requireAdmin(req), message ? 'ticket.reply' : 'ticket.status', {
+    await auditAdmin(req, (await requireAdmin(req)), message ? 'ticket.reply' : 'ticket.status', {
       target: `ticket:${params.id}`,
       summary: `${message ? 'Replied' : 'Status'}${from !== ticket.status ? ` ${from} → ${ticket.status}` : ''} — ${String(ticket.subject || '').slice(0, 80)}`,
     })

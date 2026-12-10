@@ -7,12 +7,12 @@ import { PolygonDraw } from '@/components/polygon-draw'
 import { Header } from '@/components/header'
 import { Toast } from '@/components/ui/toast'
 import { Modal } from '@/components/ui/modal'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Plus, Edit2, Trash2, MapPin, ToggleLeft, ToggleRight, ChevronRight, Undo2 } from 'lucide-react'
 import Link from 'next/link'
 import { useFranchiseMode } from '@/components/franchise-mode'
 
-const API_KEY = 'AIzaSyBUVrSVVulUrs5MZBwW0yLBFByA9Q_HwC4'
 const MAP_CENTER = { lat: 23.0225, lng: 72.5714 }
 const ZONE_COLORS = ['#1565C0','#2E7D32','#C62828','#F57F17','#6A1B9A','#00838F','#4527A0','#AD1457']
 
@@ -37,6 +37,11 @@ export default function ZonesPage() {
   const [form, setForm] = useState({ name: '', city: '', type: 'city' })
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
   const [infoPos, setInfoPos] = useState<LatLng | null>(null)
+  // Browser Maps key from Settings → Maps (never a key baked into the bundle).
+  const [mapsKey, setMapsKey] = useState<string | null>(null)
+  useEffect(() => { fetch('/api/settings/maps-key').then(r => r.json()).then(x => setMapsKey(x.key || '')).catch(() => setMapsKey('')) }, [])
+  // Zone delete / on-off waiting for the admin's confirmation.
+  const [confirmAct, setConfirmAct] = useState<{ kind: 'delete' | 'toggle'; zone: Zone } | null>(null)
   // Every drawn zone polygon by id. The edit used to read a ref set in onLoad
   // only while that zone was being edited — but onLoad runs once, when the
   // zones first load (nobody is editing then), so the ref stayed empty and
@@ -70,20 +75,23 @@ export default function ZonesPage() {
     return { lat, lng }
   }
 
-  // Reverse geocode center to get city name automatically
-  const getCityFromCoords = async (lat: number, lng: number): Promise<string> => {
+  // Reverse geocode center to get city name automatically, through the Maps
+  // JavaScript API already loaded with the browser key ('' when it can't —
+  // the admin types the city).
+  const getCityFromCoords = (lat: number, lng: number): Promise<string> => new Promise(resolve => {
     try {
-      const res = await fetch(
-        `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${API_KEY}`
-      )
-      const data = await res.json()
-      const components = data.results?.[0]?.address_components || []
-      const city = components.find((c: any) =>
-        c.types.includes('locality') || c.types.includes('administrative_area_level_2')
-      )
-      return city?.long_name || ''
-    } catch { return '' }
-  }
+      const g: any = (window as any).google?.maps
+      if (!g?.Geocoder) { resolve(''); return }
+      new g.Geocoder().geocode({ location: { lat, lng } }, (results: any[] | null, status: string) => {
+        if (status !== 'OK' || !results?.length) { resolve(''); return }
+        const components = results[0]?.address_components || []
+        const city = components.find((c: any) =>
+          c.types.includes('locality') || c.types.includes('administrative_area_level_2')
+        )
+        resolve(city?.long_name || '')
+      })
+    } catch { resolve('') }
+  })
 
   // Drawing complete — auto-detect city then show save form
   const onPolygonComplete = async (path: LatLng[]) => {
@@ -150,23 +158,40 @@ export default function ZonesPage() {
     }
   }
 
+  // Confirmed in the dialog; the server also asks for the admin's password
+  // and refuses a zone still in use (drivers, unfinished rides, zone admin,
+  // active Captain Passes).
   const deleteZone = async (id: string) => {
-    if (!confirm('Delete this zone?')) return
-    await fetch(`/api/zones/${id}`, { method: 'DELETE' })
-    setSelectedZone(null)
-    setToast({ msg: 'Zone deleted', type: 'success' })
-    fetchZones()
+    try {
+      const res = await fetch(`/api/zones/${id}`, { method: 'DELETE' })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { setToast({ msg: d.error || 'Could not delete the zone', type: 'error' }); return }
+      setSelectedZone(null)
+      setToast({ msg: 'Zone deleted', type: 'success' })
+      fetchZones()
+    } catch (e: any) {
+      setToast({ msg: e?.message || 'Could not delete the zone', type: 'error' })
+    } finally {
+      setConfirmAct(null)
+    }
   }
 
   const toggleZone = async (z: Zone) => {
-    const res = await fetch(`/api/zones/${z._id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isActive: !z.isActive }),
-    })
-    if (res.ok) {
-      setZones(prev => prev.map(x => x._id === z._id ? { ...x, isActive: !x.isActive } : x))
+    try {
+      const res = await fetch(`/api/zones/${z._id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: !z.isActive }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { setToast({ msg: d.error || 'Could not change the zone', type: 'error' }); return }
+      setZones(prev => prev.map(x => x._id === z._id ? { ...x, isActive: !z.isActive } : x))
       if (selectedZone?._id === z._id) setSelectedZone({ ...selectedZone, isActive: !z.isActive })
+      setToast({ msg: `Zone ${z.isActive ? 'deactivated' : 'activated'}`, type: 'success' })
+    } catch (e: any) {
+      setToast({ msg: e?.message || 'Could not change the zone', type: 'error' })
+    } finally {
+      setConfirmAct(null)
     }
   }
 
@@ -270,7 +295,8 @@ export default function ZonesPage() {
         <div className="relative flex-1 flex flex-col overflow-hidden">
           {/* Map */}
           <div className="flex-1 relative">
-            <LoadScript googleMapsApiKey={API_KEY}>
+            {mapsKey === null ? <p className="p-6 text-gray-400">Loading map…</p> : !mapsKey ? <p className="p-6 text-red-600" data-no-maps-key>Google Maps browser key is not set (Settings → Maps).</p> : (
+            <LoadScript googleMapsApiKey={mapsKey}>
               <GoogleMap
                 mapContainerStyle={{ width: '100%', height: '100%' }}
                 center={selectedZone ? { lat: selectedZone.centerLat, lng: selectedZone.centerLng } : MAP_CENTER}
@@ -357,6 +383,7 @@ export default function ZonesPage() {
                 )}
               </GoogleMap>
             </LoadScript>
+            )}
 
             {/* Draw mode overlay hint */}
             {drawMode && (
@@ -379,7 +406,7 @@ export default function ZonesPage() {
                     className="px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-sm font-medium hover:bg-blue-100 border border-blue-200">
                     Set Pricing
                   </Link>
-                  <button type="button" onClick={() => toggleZone(selectedZone)}
+                  <button type="button" onClick={() => setConfirmAct({ kind: 'toggle', zone: selectedZone })}
                     className="p-2 hover:bg-gray-100 rounded-lg text-gray-600" title="Toggle active">
                     {selectedZone.isActive ? <ToggleRight className="w-5 h-5 text-green-600" /> : <ToggleLeft className="w-5 h-5 text-gray-400" />}
                   </button>
@@ -387,7 +414,7 @@ export default function ZonesPage() {
                     className="p-2 hover:bg-blue-50 rounded-lg text-blue-600" title="Edit zone">
                     <Edit2 className="w-5 h-5" />
                   </button>
-                  <button type="button" onClick={() => deleteZone(selectedZone._id)}
+                  <button type="button" onClick={() => setConfirmAct({ kind: 'delete', zone: selectedZone })}
                     className="p-2 hover:bg-red-50 rounded-lg text-red-500" title="Delete zone">
                     <Trash2 className="w-5 h-5" />
                   </button>
@@ -518,6 +545,20 @@ export default function ZonesPage() {
         </Modal>
       )}
 
+      {confirmAct && (
+        <ConfirmDialog
+          title={confirmAct.kind === 'delete' ? 'Delete zone' : confirmAct.zone.isActive ? 'Deactivate zone' : 'Activate zone'}
+          confirmLabel={confirmAct.kind === 'delete' ? 'Delete zone' : confirmAct.zone.isActive ? 'Deactivate' : 'Activate'}
+          tone={confirmAct.kind === 'delete' || confirmAct.zone.isActive ? 'danger' : 'primary'}
+          message={confirmAct.kind === 'delete'
+            ? <>Delete <b>{confirmAct.zone.name}</b>? Its pricing goes with it. A zone that still has drivers, unfinished rides, a zone admin or active Captain Passes can't be deleted.</>
+            : confirmAct.zone.isActive
+              ? <>Deactivate <b>{confirmAct.zone.name}</b>? Riders inside it can't book until it's active again.</>
+              : <>Activate <b>{confirmAct.zone.name}</b>? Riders inside it can book with its pricing.</>}
+          onConfirm={() => confirmAct.kind === 'delete' ? deleteZone(confirmAct.zone._id) : toggleZone(confirmAct.zone)}
+          onClose={() => setConfirmAct(null)}
+        />
+      )}
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     </div>
   )

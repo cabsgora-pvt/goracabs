@@ -56,6 +56,7 @@ export async function GET(req: NextRequest) {
     const notifications = await PushNotification.find().select('-targetUserIds').sort({ createdAt: -1 }).limit(100).lean()
     return NextResponse.json({ notifications })
   } catch (error: any) {
+    console.error('[api/notifications]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -73,7 +74,7 @@ export async function POST(req: NextRequest) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'notification.create', undefined)
+    await auditAdminBody(req, (await requireAdmin(req)), 'notification.create', undefined)
     await connectDB()
     const body = await req.json()
     const { title, message } = body
@@ -156,6 +157,7 @@ export async function DELETE(req: NextRequest) {
     if (!n) return NextResponse.json({ error: 'Only a notification that is still scheduled can be cancelled' }, { status: 409 })
     return NextResponse.json({ success: true, notification: n })
   } catch (error: any) {
+    console.error('[api/notifications]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

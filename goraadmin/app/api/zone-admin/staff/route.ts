@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
     const out = staff.toObject(); delete out.password
     return NextResponse.json({ staff: out }, { status: 201 })
   } catch (e: any) {
+    console.error('[api/zone-admin/staff]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

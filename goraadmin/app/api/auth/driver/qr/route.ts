@@ -17,6 +17,7 @@ export async function POST(req: NextRequest) {
     await Driver.findByIdAndUpdate(payload.id, { paymentQrUrl: qrUrl || '' })
     return withCors({ success: true, paymentQrUrl: qrUrl || '' })
   } catch (e: any) {
+    console.error('[api/auth/driver/qr]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

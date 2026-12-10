@@ -51,6 +51,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ users, total, page, limit, counts })
   } catch (error: any) {
+    console.error('[api/users]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
     if (await User.exists({ phone })) return NextResponse.json({ error: 'A rider already uses this phone' }, { status: 409 })
     const status = raw?.status === 'blocked' ? 'blocked' : 'active'
     const user: any = await User.create({ ...body, phone, status, walletBalance: 0 })
-    await auditAdmin(req, requireAdmin(req), 'user.create', { target: `user:${user._id}`, summary: `Created rider ${body.name || ''} ${phone.slice(-4)}` })
+    await auditAdmin(req, (await requireAdmin(req)), 'user.create', { target: `user:${user._id}`, summary: `Created rider ${body.name || ''} ${phone.slice(-4)}` })
     return NextResponse.json(user, { status: 201 })
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 })

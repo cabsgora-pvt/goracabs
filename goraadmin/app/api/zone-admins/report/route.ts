@@ -58,6 +58,7 @@ export async function GET(req: NextRequest) {
       total: rows.length, page: paging.page, limit: paging.limit,
     })
   } catch (e: any) {
+    console.error('[api/zone-admins/report]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

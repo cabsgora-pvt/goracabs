@@ -76,7 +76,7 @@ export async function loadChatRide(req: NextRequest, id: string):
   if (!mongoose.isValidObjectId(id)) return { res: withCors({ error: 'Ride not found' }, 404) }
   const ride: any = await Ride.findById(id).select('messages riderId driverId riderName driverName status').lean()
   if (!ride) return { res: withCors({ error: 'Ride not found' }, 404) }
-  const who = rideActor(req, ride)
+  const who = await rideActor(req, ride)
   if (!('actor' in who)) return { res: withCors({ error: who.error, code: who.code }, who.status) }
   return { ride, actor: who.actor }
 }

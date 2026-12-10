@@ -17,6 +17,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const alert: any = await SOSAlert.findById(params.id).lean()
   if (!alert) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const out = await escalateSos(alert)
-  await auditAdmin(req, requireAdmin(req), 'sos.escalate', { target: `sos:${params.id}`, summary: `SOS re-sent to ${out.recipients.length} number(s)` })
+  await auditAdmin(req, (await requireAdmin(req)), 'sos.escalate', { target: `sos:${params.id}`, summary: `SOS re-sent to ${out.recipients.length} number(s)` })
   return NextResponse.json({ success: true, ...out })
 }

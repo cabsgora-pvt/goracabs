@@ -19,6 +19,7 @@ export async function GET() {
     const types = rows.map(t => ({ ...t, ...tierView(t), storedCategory: String(t.category || ''), storedRank: Number(t.rank) >= 1 ? Number(t.rank) : null }))
     return NextResponse.json({ types })
   } catch (error: any) {
+    console.error('[api/vehicles/types]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'vehicle_type.create', undefined)
+    await auditAdminBody(req, (await requireAdmin(req)), 'vehicle_type.create', undefined)
     await connectDB()
     const body = cleanTierFields(await req.json())
     const type = await VehicleType.create(body)

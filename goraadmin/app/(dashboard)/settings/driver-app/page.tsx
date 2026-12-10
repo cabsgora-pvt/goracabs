@@ -5,6 +5,8 @@ import { AppVersionEditor } from '@/components/app-version-editor'
 import { AppSupportEditor } from '@/components/app-support-editor'
 import { DriverPlanModes } from '@/components/driver-plan-modes'
 import { CaptainPassTerms } from '@/components/captain-pass-terms'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { saveSettingsSections } from '@/lib/save-settings'
 
 const TABS = ['Captain Pass Plans', 'Registration Documents', 'Ringtones', 'Referral', 'Wallet Rules', 'Dispatch', 'Support', 'App Version'] as const
 const SERVICES = ['taxi', 'rental', 'outstation', 'delivery', 'hire_driver']
@@ -18,7 +20,10 @@ export default function DriverAppSettings() {
   const [editIdx, setEditIdx] = useState<number>(-1)
   const [settings, setSettings] = useState<any>(null)
   const [msg, setMsg] = useState('')
+  const [msgErr, setMsgErr] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The saved plan waiting for a delete confirmation (index into plans).
+  const [delIdx, setDelIdx] = useState<number | null>(null)
 
   useEffect(() => { load() }, [])
   async function load() {
@@ -30,7 +35,13 @@ export default function DriverAppSettings() {
     setSettings(s || {})
   }
 
-  const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(''), 2500) }
+  const flash = (m: string, err = false) => { setMsg(m); setMsgErr(err); setTimeout(() => setMsg(''), err ? 6000 : 2500) }
+  // A failed request throws the server's message (e.g. a price out of range).
+  const okJson = async (res: Response) => {
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(d?.error || 'Failed')
+    return d
+  }
   const inp = 'w-full border border-gray-300 rounded px-2 py-1.5 text-sm'
 
   // ── Plan helpers ──
@@ -54,21 +65,23 @@ export default function DriverAppSettings() {
       isActive: p.isActive !== false, sortOrder: Number(p.sortOrder) || 0,
     }
     try {
-      if (p._id) await fetch(`/api/subscription-plans/${p._id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      else await fetch('/api/subscription-plans', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      if (p._id) await okJson(await fetch(`/api/subscription-plans/${p._id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+      else await okJson(await fetch('/api/subscription-plans', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
       await load(); setEditIdx(-1); flash('Plan saved ✓')
-    } catch { flash('Failed') }
+    } catch (e: any) { flash(e?.message || 'Failed', true) }
     setBusy(false)
   }
 
+  // A saved plan is deleted only after the confirmation dialog (delIdx).
   async function delPlan(i: number) {
     const p = plans[i]
     setEditIdx(-1)
     if (!p._id) { setPlans(plans.filter((_, x) => x !== i)); return }
     setBusy(true)
-    try { await fetch(`/api/subscription-plans/${p._id}`, { method: 'DELETE' }); await load(); flash('Plan deleted') }
-    catch { flash('Failed') }
+    try { await okJson(await fetch(`/api/subscription-plans/${p._id}`, { method: 'DELETE' })); await load(); flash('Plan deleted') }
+    catch (e: any) { flash(e?.message || 'Failed', true) }
     setBusy(false)
+    setDelIdx(null)
   }
 
   const addPlan = () => {
@@ -82,10 +95,10 @@ export default function DriverAppSettings() {
   async function saveDriverApp(okMsg = 'Saved ✓') {
     setBusy(true)
     try {
-      const body = { ...settings, driverApp: { ...(settings.driverApp || {}) } }
-      await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      // Only the driverApp section (the server merges it into what is stored).
+      await saveSettingsSections({ driverApp: { ...(settings?.driverApp || {}) } })
       flash(okMsg)
-    } catch { flash('Failed') }
+    } catch (e: any) { flash(e?.message || 'Failed', true) }
     setBusy(false)
   }
 
@@ -119,7 +132,7 @@ export default function DriverAppSettings() {
           <h1 className="text-2xl font-bold">Driver App</h1>
           <p className="text-sm text-gray-500">Manage Captain Pass plans, registration documents and wallet rules.</p>
         </div>
-        {msg && <span className="text-sm font-semibold text-green-600">{msg}</span>}
+        {msg && <span className={`text-sm font-semibold ${msgErr ? 'text-red-600' : 'text-green-600'}`} data-flash={msgErr ? 'error' : 'ok'}>{msg}</span>}
       </div>
 
       <div className="flex gap-6 items-start">
@@ -197,7 +210,7 @@ export default function DriverAppSettings() {
                   {(p.services || []).length > 0 && <p className="text-xs text-gray-400 mt-2">Services: {(p.services || []).join(', ')}</p>}
                   <div className="flex items-center justify-end gap-2 mt-3 pt-3 border-t border-gray-100">
                     <button type="button" onClick={() => setEditIdx(i)} className="px-4 py-1.5 rounded-lg text-sm font-semibold border border-[#405189] text-[#405189] hover:bg-[#405189]/5">✎ Edit</button>
-                    <button type="button" onClick={() => delPlan(i)} className="px-4 py-1.5 rounded-lg text-sm font-semibold border border-red-300 text-red-600 hover:bg-red-50">🗑 Delete</button>
+                    <button type="button" onClick={() => setDelIdx(i)} data-del-plan={p._id} className="px-4 py-1.5 rounded-lg text-sm font-semibold border border-red-300 text-red-600 hover:bg-red-50">🗑 Delete</button>
                   </div>
                 </div>
               ))}
@@ -315,6 +328,11 @@ export default function DriverAppSettings() {
           {tab === 'App Version' && <AppVersionEditor app="driver" />}
         </div>
       </div>
+      {delIdx !== null && plans[delIdx] && (
+        <ConfirmDialog title="Delete Captain Pass plan" confirmLabel="Delete plan"
+          message={<>Delete the plan <strong>{plans[delIdx].name}</strong> (₹{Number(plans[delIdx].price) || 0})? Drivers can no longer buy it. Passes already bought keep running until they end.</>}
+          onConfirm={() => delPlan(delIdx)} onClose={() => setDelIdx(null)} />
+      )}
     </div>
   )
 }

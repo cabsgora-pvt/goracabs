@@ -2,7 +2,7 @@
 // read out by the rider / receiver; a driver who could fetch them would make
 // the check pointless. Every driver-facing ride response goes through here.
 import { NextRequest } from 'next/server'
-import { requireAdmin, requireDriverAuth, requireRider } from './auth'
+import { requireAdmin, requireDriverAuth, requireRiderSession } from './auth'
 
 import { randomBytes } from 'crypto'
 
@@ -85,21 +85,21 @@ export type RideActor = { role: 'rider' | 'driver' | 'admin'; id: string }
  *   admin token  → 'admin'
  * Returns { actor } or { status, error } to return as-is.
  */
-export function rideActor(
+export async function rideActor(
   req: NextRequest,
   ride: { riderId?: any; driverId?: any },
-): { actor: RideActor } | { status: number; error: string; code: string } {
+): Promise<{ actor: RideActor } | { status: number; error: string; code: string }> {
   const d = requireDriverAuth(req) as any
   if (d?.id) {
     if (ride.driverId && String(ride.driverId) === String(d.id)) return { actor: { role: 'driver', id: String(d.id) } }
     return { status: 403, error: 'Not your ride', code: 'NOT_PARTICIPANT' }
   }
-  const u = requireRider(req) as any
+  const u = (await requireRiderSession(req)) as any
   if (u?.id) {
     if (ride.riderId && String(ride.riderId) === String(u.id)) return { actor: { role: 'rider', id: String(u.id) } }
     return { status: 403, error: 'Not your ride', code: 'NOT_PARTICIPANT' }
   }
-  const a = requireAdmin(req) as any
+  const a = (await requireAdmin(req)) as any
   if (a?.id) return { actor: { role: 'admin', id: String(a.id) } }
   return { status: 401, error: 'Unauthorized', code: 'UNAUTHORIZED' }
 }

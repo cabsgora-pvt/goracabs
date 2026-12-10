@@ -5,7 +5,7 @@ import Driver from '@/models/Driver'
 import { requireActiveDriver } from '@/lib/auth'
 import { maybeAutoSwitchZone } from '@/lib/zone-auto'
 import { trackZoneDwell, zoneAskMinutes } from '@/lib/zone-switch'
-import { cachedGlobalSettings } from '@/lib/dispatch'
+import { cachedGlobalSettings, restoreAutoOffline } from '@/lib/dispatch'
 import { withCors, corsOptions } from '@/lib/cors'
 import { sweepDueNotifications } from '@/lib/notifications'
 import { sweepOverdueFaceVerification } from '@/lib/face-sweep'
@@ -54,6 +54,9 @@ export async function POST(req: NextRequest) {
       { $set: update },
     )
     if (!stored.matchedCount) return withCors({ success: true, throttled: true })
+    // Set offline by the stale-online sweep (no location for 15 min): this
+    // ping brings them back (lib/dispatch STALE_ONLINE).
+    const backOnline = await restoreAutoOffline(String(payload.id)).catch(() => false)
     // Drivers on automatic zone follow their position (see lib/zone-auto):
     // switched only after fixes inside the new zone spanning >= 5 min (lib/zone-auto).
     await maybeAutoSwitchZone(String(payload.id), la, ln, prev).catch(() => null)
@@ -64,8 +67,9 @@ export async function POST(req: NextRequest) {
     // the app right after a verification prompt appeared — this is what
     // catches that silence instead of leaving the check pending forever.
     await sweepOverdueFaceVerification(String(payload.id))
-    return withCors({ success: true, ...(asked ? { zoneAsk: true } : {}) })
+    return withCors({ success: true, ...(asked ? { zoneAsk: true } : {}), ...(backOnline ? { backOnline: true } : {}) })
   } catch (e: any) {
+    console.error('[api/auth/driver/location]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

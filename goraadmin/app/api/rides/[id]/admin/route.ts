@@ -57,6 +57,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     ride.messages = chatView(ride.messages, ride.status)
     return NextResponse.json({ ride, rider, driver, zone, walletTx, driverTx, refund, audit })
   } catch (e: any) {
+    console.error('[api/rides/[id]/admin]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const action = String(b?.action || '')
     if (!['cancel', 'refund'].includes(action)) return NextResponse.json({ error: "action must be 'cancel' or 'refund'" }, { status: 400 })
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    const admin: any = requireAdmin(req)
+    const admin: any = (await requireAdmin(req))
     await connectDB()
 
     if (action === 'cancel') {
@@ -114,6 +115,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
     return NextResponse.json({ success: true, amount: out.amount, balance: out.balance, duplicate: !!out.duplicate, refund: out.summary })
   } catch (e: any) {
+    console.error('[api/rides/[id]/admin]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

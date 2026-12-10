@@ -18,8 +18,9 @@ const GUARDED: [RegExp, string[]][] = [
     'settings(/franchise)?', 'app-config', 'finance/wallet',
     'services/[^/]+', 'zones/[^/]+/(pricing|rental-packages)', 'vehicles/types(/[^/]+)?',
     'surge(/[^/]+)?', 'promos(/[^/]+)?', 'subscription-plans(/[^/]+)?', 'zone-plans(/[^/]+)?',
-    // Driver / rider wallet adjusts are not here: admin login is enough for
-    // them (owner's decision, round 6).
+    // Manual driver / rider wallet credits and debits need the password too
+    // (owner, round 2 fixes — replaces the round-6 "login is enough").
+    'drivers/[^/]+/wallet', 'wallet/admin',
     'incentives(/[^/]+)?', 'finance/withdrawals/[^/]+',
     'zone-admins/[^/]+/(payouts|subscription)', 'rides/[^/]+/(force-complete|otp-unlock)', 'rides/[^/]+/admin',
     'document-types(/[^/]+)?', 'ride-preferences(/[^/]+)?', 'review', 'parking-spots(/[^/]+)?',
@@ -28,6 +29,8 @@ const GUARDED: [RegExp, string[]][] = [
   // Deleting an account. A driver PUT that changes bank details is guarded
   // server-side and prompts through the 428 fallback below.
   [/^\/api\/(users|drivers)\/[^/]+\/?$/, ['DELETE']],
+  // Deleting a zone (the server also refuses one still in use).
+  [/^\/api\/zones\/[^/]+\/?$/, ['DELETE']],
 ]
 const isGuarded = (path: string, method: string) => GUARDED.some(([re, m]) => m.includes(method) && re.test(path))
 const METHODS = new Set(ALL)

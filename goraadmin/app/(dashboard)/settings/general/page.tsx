@@ -4,6 +4,7 @@ import { Header } from '@/components/header'
 import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
 import { FranchiseModeCard } from '@/components/franchise-mode'
+import { saveSettingsSections } from '@/lib/save-settings'
 
 export default function GeneralSettingsPage() {
   const [settings, setSettings] = useState<any>(null)
@@ -22,9 +23,8 @@ export default function GeneralSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data?.error || 'Failed to save settings')
+      // Only this page's sections (general + the SOS ops phones in support).
+      await saveSettingsSections({ general: settings?.general, support: settings?.support })
       setToast({ msg: 'General settings saved!', type: 'success' })
     } catch (err: any) {
       setToast({ msg: err?.message || 'Failed to save settings', type: 'error' })

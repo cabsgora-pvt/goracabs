@@ -31,13 +31,14 @@ export async function PUT(req: NextRequest) {
     await Settings.updateOne({ key: 'global' }, { $set: { 'parking.defaults': c.value, 'parking.changedAt': new Date() } }, { upsert: true })
     _clearParkingCache()
     const fmt = (d: any) => Object.entries(d).map(([k, v]: any) => `${k} ₹${v.pickupFee}/₹${v.dropFee}`).join(', ')
-    await auditAdmin(req, requireAdmin(req), 'parking_defaults.update', {
+    await auditAdmin(req, (await requireAdmin(req)), 'parking_defaults.update', {
       target: 'settings:parking',
       summary: `Default parking rates (pickup/drop): ${fmt(c.value)}`,
       details: { before, after: c.value },
     })
     return NextResponse.json({ defaults: c.value })
-  } catch {
+  } catch (err) {
+    console.error('[api/parking-spots/defaults]', err)
     return NextResponse.json({ error: 'Could not save the default rates' }, { status: 500 })
   }
 }

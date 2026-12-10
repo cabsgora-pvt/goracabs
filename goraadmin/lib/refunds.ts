@@ -20,8 +20,9 @@
 //     at once; that exact credit is taken back from the driver it went to
 //     (Transaction 'split_reversal'), claimed once per share (reversedAt).
 //   • the rider's own wallet debits tied to this ride (source 'ride', ref
-//     rideId) other than the linked prepayment — e.g. an old app build that
-//     paid from the wallet mid-trip before the ride was cancelled.
+//     rideId) other than the linked prepayment and split shares (refunded
+//     above as shares) — e.g. an old app build that paid from the wallet
+//     mid-trip before the ride was cancelled.
 //   • the coupon, unless the trip had started (releasePromoForRide, once).
 //
 // Never refunded automatically (flagged in refundReview for an admin instead):
@@ -44,7 +45,8 @@ import WalletTransaction from '@/models/WalletTransaction'
 import ServiceConfig from '@/models/ServiceConfig'
 import { chargedAtBooking } from './prepay'
 import { releasePromoForRide } from './promo'
-import { settleOnlinePayment } from './settlement'
+import { settleOnlinePayment, isSplitShareDebit } from './settlement'
+export { isSplitShareDebit }
 import Driver from '@/models/Driver'
 import Transaction from '@/models/Transaction'
 import { cancelFeePlan, settleCancellationFee, type FeePlan } from './cancel-fee'
@@ -120,9 +122,14 @@ export async function settleCancelRefunds(rideId: any): Promise<number> {
   if (ride.riderId) {
     const debits: any[] = await WalletTransaction.find({
       userId: ride.riderId, type: 'debit', source: 'ride', ref: id,
-    }).select('_id amount').lean()
+    }).select('_id amount note').lean()
+    // Split shares the rider paid themselves (before /split refused their own
+    // number) were written with ref <rideId> too; each is refunded above as a
+    // split share, so it is not refunded again here.
+    const riderPaidShare = splits.some((sp: any) => sp.status === 'paid' && sp.paidBy && String(sp.paidBy) === String(ride.riderId))
     for (const d of debits) {
       if (ride.prepaidVia === 'wallet' && String(d._id) === String(ride.prepaidRef || '')) continue
+      if (riderPaidShare && isSplitShareDebit(d)) continue
       const amt = Math.round((Number(d.amount) || 0) * 100) / 100
       if (amt > 0) items.push({ userId: ride.riderId, amount: amt, ref: `refund:${id}:ridedebit:${d._id}`, note: `Refund: wallet payment for a cancelled ${what}` })
     }

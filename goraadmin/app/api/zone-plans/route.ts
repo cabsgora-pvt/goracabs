@@ -15,6 +15,7 @@ export async function GET(req: NextRequest) {
     const plans = await ZonePlan.find().sort({ isActive: -1, months: 1 }).lean()
     return NextResponse.json({ plans })
   } catch (e: any) {
+    console.error('[api/zone-plans]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'zone_plan.create', undefined)
+  await auditAdminBody(req, (await requireAdmin(req)), 'zone_plan.create', undefined)
   try {
     const b = await req.json()
     const months = Math.floor(Number(b.months)), price = Number(b.price)
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest) {
     })
     return NextResponse.json({ plan }, { status: 201 })
   } catch (e: any) {
+    console.error('[api/zone-plans]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

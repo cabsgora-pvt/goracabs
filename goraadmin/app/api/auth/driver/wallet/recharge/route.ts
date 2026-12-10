@@ -75,6 +75,7 @@ export async function POST(req: NextRequest) {
       currency: result.order.currency,
     })
   } catch (e: any) {
+    console.error('[api/auth/driver/wallet/recharge]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

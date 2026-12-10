@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
       limitPct: g.admin.priceChangeLimitPct ?? 30,
     })
   } catch (e: any) {
+    console.error('[api/zone-admin/pricing]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -85,6 +86,9 @@ export async function PUT(req: NextRequest) {
     }
     if (!Object.keys(changes).length) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
     if (!row.adminRef) row.adminRef = ref
+    // The super admin's pricing page checks this before a Save All (409 when
+    // it moved on), so it cannot undo this edit with the rows it loaded.
+    if (kind === 'pricing') zone.pricingVersion = Number(zone.pricingVersion || 0) + 1
     zone.markModified(arr)
     await zone.save()
 
@@ -94,6 +98,7 @@ export async function PUT(req: NextRequest) {
     const out = await Zone.findById(zoneId).select('name city isActive pricing rentalPackages').lean()
     return NextResponse.json({ zone: out })
   } catch (e: any) {
+    console.error('[api/zone-admin/pricing]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

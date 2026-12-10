@@ -40,14 +40,15 @@ export async function POST(req: NextRequest) {
     _clearParkingCache()
     if (made.length) {
       const d = await parkingDefaults()
-      await auditAdmin(req, requireAdmin(req), 'parking_spot.import', {
+      await auditAdmin(req, (await requireAdmin(req)), 'parking_spot.import', {
         target: 'parking:map',
         summary: `Added ${made.length} from the map (default rates): ${fresh.map(r => { const f = feesOf(r, d); return `${r.name} ₹${f.pickupFee}/₹${f.dropFee}` }).join(', ')}`.slice(0, 900),
         details: { after: fresh.map(r => ({ name: r.name, kind: r.kind, osmId: r.osmId, points: r.polygonPath.length })) },
       })
     }
     return NextResponse.json({ added: made.length, skipped: rows.length - made.length }, { status: made.length ? 201 : 200 })
-  } catch {
+  } catch (err) {
+    console.error('[api/parking-spots/import]', err)
     return NextResponse.json({ error: 'Could not add the places' }, { status: 500 })
   }
 }

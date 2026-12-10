@@ -172,6 +172,14 @@ export async function shareStillActive(ownerId: any, plate: string, driverId: an
 export const MAX_CO_DRIVERS = 3
 
 /**
+ * A co-driver counts as driving the shared car only while their app is alive:
+ * a location in this window (the same 15 min as lib/dispatch STALE_ONLINE), or
+ * a trip at its pickup / under way. An "online" flag left behind by a dead
+ * phone no longer locks the car for everyone else.
+ */
+export const CO_DRIVER_FRESH_MS = 15 * 60_000
+
+/**
  * Going online: the active vehicle may not be one another driver is online
  * with right now (a shared car is driven by one person at a time), and a
  * borrowed vehicle needs the owner's share to still be in place.
@@ -189,10 +197,16 @@ export async function vehicleOnlineProblem(d: any): Promise<{ code: string; erro
   // keep working as they always did.
   const shared = !!active?.sharedFrom || (active?.sharedWith || []).length > 0
   if (!shared) return null
-  const busy: any = await Driver.findOne({
+  const online: any[] = await Driver.find({
     _id: { $ne: d._id }, isOnline: true, status: { $ne: 'deleted' },
     $or: [{ vehicleRegistrationNumber: legacyPlateRegex(plate) }, { vehicleNumber: legacyPlateRegex(plate) }],
-  }).select('name').lean()
+  }).select('name locationUpdatedAt').limit(10).lean()
+  const fresh = Date.now() - CO_DRIVER_FRESH_MS
+  let busy: any = online.find(o => o.locationUpdatedAt && new Date(o.locationUpdatedAt).getTime() >= fresh)
+  if (!busy && online.length) {
+    const onTrip: any = await Ride.findOne({ driverId: { $in: online.map(o => o._id) }, status: { $in: ['arrived', 'ongoing'] } }).select('driverId').lean()
+    if (onTrip) busy = online.find(o => String(o._id) === String(onTrip.driverId))
+  }
   if (busy) return { code: 'VEHICLE_IN_USE', error: `${plate} is being driven by ${busy.name || 'another driver'} right now. Go online once they go offline.` }
   return null
 }

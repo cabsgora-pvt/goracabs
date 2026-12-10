@@ -53,7 +53,8 @@ export async function POST(req: NextRequest) {
 
     // Prepayment before booking: verified only; book links it to the ride.
     return withCors({ success: true, paymentId, rideId })
-  } catch {
+  } catch (err) {
+    console.error('[api/payment/razorpay/verify]', err)
     return withCors({ error: 'Verification failed' }, 500)
   }
 }

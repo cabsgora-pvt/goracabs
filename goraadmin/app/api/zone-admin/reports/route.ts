@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 import Ride from '@/models/Ride'
 import { guardZoneAdmin } from '@/lib/zone-admin'
+import { csvCell } from '@/lib/csv'
 
 const IST = 5.5 * 3600e3
 const CSV_MAX_ROWS = 20_000
@@ -13,13 +14,12 @@ function istDay(s: string | null, fallback: Date) {
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) - IST) : fallback
 }
 
-function csvCell(v: unknown) {
-  const s = v == null ? '' : String(v)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-
 // GET ?from=YYYY-MM-DD&to=YYYY-MM-DD[&format=csv]
-// Day-by-day summary of their zones, or every ride as a CSV for Excel.
+// Day-by-day summary of their zones, or every ride as a CSV for Excel (cells
+// that start with = + - @ are made plain text — lib/csv).
+// Ride counts are by booking day; revenue and commission are the PAID rides
+// by the day they completed — the same rule as the monthly settlement
+// (lib/zone-admin computeSettlement).
 export async function GET(req: NextRequest) {
   const g = await guardZoneAdmin(req, { feature: 'reports' })
   if ('denied' in g) return g.denied
@@ -56,24 +56,40 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    const days = await Ride.aggregate([
-      { $match: match },
-      { $group: {
-        _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' } },
-        rides: { $sum: 1 },
-        completed: { $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] } },
-        cancelled: { $sum: { $cond: [{ $eq: ['$status', 'cancelled'] }, 1, 0] } },
-        revenue: { $sum: { $cond: [{ $eq: ['$status', 'completed'] }, { $ifNull: ['$totalFare', 0] }, 0] } },
-        commission: { $sum: { $cond: [{ $eq: ['$status', 'completed'] }, { $ifNull: ['$commissionAmount', 0] }, 0] } },
-      } },
-      { $sort: { _id: -1 } },
+    const [counts, money] = await Promise.all([
+      Ride.aggregate([
+        { $match: match },
+        { $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' } },
+          rides: { $sum: 1 },
+          completed: { $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] } },
+          cancelled: { $sum: { $cond: [{ $eq: ['$status', 'cancelled'] }, 1, 0] } },
+        } },
+      ]),
+      Ride.aggregate([
+        { $match: { zoneId: match.zoneId, status: 'completed', paymentStatus: 'paid', completedAt: { $gte: from, $lt: to } } },
+        { $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$completedAt', timezone: '+05:30' } },
+          revenue: { $sum: { $ifNull: ['$totalFare', 0] } },
+          commission: { $sum: { $ifNull: ['$commissionAmount', 0] } },
+        } },
+      ]),
     ])
+    const byDay = new Map<string, any>()
+    for (const c of counts) byDay.set(c._id, { _id: c._id, rides: c.rides, completed: c.completed, cancelled: c.cancelled, revenue: 0, commission: 0 })
+    for (const m of money) {
+      const d = byDay.get(m._id) || { _id: m._id, rides: 0, completed: 0, cancelled: 0, revenue: 0, commission: 0 }
+      d.revenue = m.revenue; d.commission = m.commission
+      byDay.set(m._id, d)
+    }
+    const days = Array.from(byDay.values()).sort((a, b) => (a._id < b._id ? 1 : a._id > b._id ? -1 : 0))
     const totals = days.reduce((t: any, d: any) => ({
       rides: t.rides + d.rides, completed: t.completed + d.completed, cancelled: t.cancelled + d.cancelled,
       revenue: t.revenue + d.revenue, commission: t.commission + d.commission,
     }), { rides: 0, completed: 0, cancelled: 0, revenue: 0, commission: 0 })
     return NextResponse.json({ days, totals })
   } catch (e: any) {
+    console.error('[zone-admin/reports]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

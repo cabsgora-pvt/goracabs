@@ -66,6 +66,10 @@ const ZoneSchema = new Schema({
   centerLat: { type: Number, default: 23.0225 },
   centerLng: { type: Number, default: 72.5714 },
   pricing: [PricingSchema],
+  // Bumped by every write to `pricing` (super admin Save All / row save, zone
+  // admin edits). The pricing page sends the version it loaded; a Save All
+  // over a version that moved on is refused (409) instead of undoing them.
+  pricingVersion: { type: Number, default: 0 },
   rentalPackages: [RentalPackageSchema],
   peakZoneRadius: { type: Number, default: 0 },
   peakZoneDuration: { type: Number, default: 0 },

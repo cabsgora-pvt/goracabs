@@ -71,12 +71,13 @@ export async function POST(req: NextRequest) {
     } else if (!before.commission && next.commission) {
       notified += await tell(noPass, 'You can take rides again', 'You can go online and take rides again. Gora commission applies to your rides.')
     }
-    await auditAdmin(req, requireAdmin(req), 'settings.driver_plans', {
+    await auditAdmin(req, (await requireAdmin(req)), 'settings.driver_plans', {
       summary: `Captain Pass ${next.captainPass ? 'ON' : 'OFF'}, commission ${next.commission ? 'ON' : 'OFF'}`,
       details: { before, after: next, notified, wentOffline },
     })
     return NextResponse.json({ success: true, ...next, notified, wentOffline })
   } catch (e: any) {
+    console.error('[api/settings/driver-plans]', e)
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   }
 }

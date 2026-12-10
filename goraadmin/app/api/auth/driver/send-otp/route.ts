@@ -21,7 +21,8 @@ export async function POST(req: NextRequest) {
     if (!result.ok) return withCors({ error: result.error }, result.status)
 
     return withCors({ success: true, message: 'OTP sent' })
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/driver/send-otp]', err)
     return withCors({ error: 'Failed to send OTP' }, 500)
   }
 }

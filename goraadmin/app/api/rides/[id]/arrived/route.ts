@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import { ETA_CONFIG } from '@/lib/eta'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
@@ -43,8 +43,11 @@ export async function OPTIONS() { return corsOptions() }
 // laundered into the learned value and pushed later predictions further off.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // A live account only: a blocked / deleted driver or a revoked session
+    // (signed in on another phone) is refused (lib/auth requireActiveDriver).
+    const act = await requireActiveDriver(req)
+    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+    const payload = act.payload
     const body: any = await req.json().catch(() => ({}))
 
     await connectDB()
@@ -173,6 +176,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       },
     })
   } catch (e: any) {
+    console.error('[api/rides/[id]/arrived]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

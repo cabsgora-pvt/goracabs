@@ -137,7 +137,7 @@ function usableNew(g: any): boolean {
 export async function resolvePhotoNew(name: string, key: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
   if (!name || !/^places\/[^/]+\/photos\/[^/]+$/.test(name)) return null
   try {
-    const r = await fetchImpl(`https://places.googleapis.com/v1/${name}/media?maxWidthPx=${POPULAR.PHOTO_W}&skipHttpRedirect=true&key=${encodeURIComponent(key)}`)
+    const r = await fetchImpl(`https://places.googleapis.com/v1/${name}/media?maxWidthPx=${POPULAR.PHOTO_W}&skipHttpRedirect=true&key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(4000) } as any)
     const j: any = await r.json()
     const u = j?.photoUri
     if (typeof u === 'string' && /^https:\/\//.test(u) && !u.includes('key=')) return u
@@ -161,6 +161,7 @@ async function fetchPopularNew(cellLat: number, cellLng: number, key: string, fe
           rankPreference: 'POPULARITY',
           locationRestriction: { circle: { center: { latitude: cellLat, longitude: cellLng }, radius: radiusM } },
         }),
+        signal: AbortSignal.timeout(4000), // never hang on Google
       } as any)
       data = await r.json()
       if (!r.ok) { status = String(data?.error?.status || r.status); continue }
@@ -237,7 +238,7 @@ async function fetchPopularLegacy(cellLat: number, cellLng: number, key: string,
   for (const c of CATEGORIES) {
     const url = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${cellLat},${cellLng}&radius=${radiusM}&type=${c.type}&key=${encodeURIComponent(key)}`
     let data: any = {}
-    try { data = await (await fetchImpl(url)).json() } catch { status = 'FETCH_FAILED'; continue }
+    try { data = await (await fetchImpl(url, { signal: AbortSignal.timeout(4000) } as any)).json() } catch { status = 'FETCH_FAILED'; continue }
     if (data.status && data.status !== 'OK' && data.status !== 'ZERO_RESULTS') { status = data.status; continue }
     const picked = (data.results || [])
       .filter(usable)

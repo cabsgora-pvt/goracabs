@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
-import { rateLimit } from '@/lib/rate-limit'
+import { rateLimitCaller } from '@/lib/rate-limit'
 import { autocompleteNew, legacyUnusable } from '@/lib/places-new'
 
 export async function OPTIONS() { return corsOptions() }
@@ -29,7 +29,7 @@ function biasParam(latRaw: string | null, lngRaw: string | null): string {
 export async function GET(req: NextRequest) {
   try {
     // Public endpoint that bills a paid Google API: capped per IP.
-    if (!rateLimit(req, 'places-autocomplete', 60, 60_000)) {
+    if (!rateLimitCaller(req, 'places-autocomplete', 60, 60_000)) {
       return withCors({ error: 'Too many requests, please slow down', code: 'RATE_LIMITED' }, 429)
     }
     const sp = req.nextUrl.searchParams
@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
     const session = SESSION_RE.test(token) ? `&sessiontoken=${encodeURIComponent(token)}` : ''
 
     const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(q)}&components=country:in${bias}${session}&key=${encodeURIComponent(key)}`
-    const r = await fetch(url)
+    const r = await fetch(url, { signal: AbortSignal.timeout(4000) }) // never hang on Google
     const data = await r.json()
 
     // Log + surface Google's error so we can see why suggestions are empty
@@ -82,6 +82,7 @@ export async function GET(req: NextRequest) {
       }))
     return withCors({ predictions })
   } catch (e: any) {
+    console.error('[api/places/autocomplete]', e)
     return withCors({ error: 'Server error' }, 500)
   }
 }

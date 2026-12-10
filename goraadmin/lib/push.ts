@@ -109,10 +109,20 @@ function b64url(input: Buffer | string): string {
   return Buffer.from(input).toString('base64url')
 }
 
+// One token exchange at a time: a broadcast (or a burst of ride pushes)
+// arriving with no cached token used to make one OAuth call per message.
+let tokenInFlight: Promise<string | null> | null = null
+
 async function accessToken(creds: Creds, force = false): Promise<string | null> {
   const now = Date.now()
   if (!force && cachedToken && cachedToken.expiresAt > now + 60_000) return cachedToken.value
+  if (tokenInFlight) return tokenInFlight
+  tokenInFlight = fetchAccessToken(creds).finally(() => { tokenInFlight = null })
+  return tokenInFlight
+}
 
+async function fetchAccessToken(creds: Creds): Promise<string | null> {
+  const now = Date.now()
   try {
     const iat = Math.floor(now / 1000)
     const claim = {
@@ -151,8 +161,11 @@ async function accessToken(creds: Creds, force = false): Promise<string | null> 
  * Sends to one device token. Resolves false on any failure — a push must never
  * break the request that triggered it.
  *
- * Returns 'stale' when FCM reports the token is dead, so the caller can clear
- * it off the Driver/User document.
+ * Returns 'stale' only when FCM reports the token itself is dead
+ * (UNREGISTERED), so the caller can clear it off the Driver/User document. An
+ * INVALID_ARGUMENT is NOT stale: it is as often our message (a bad image URL,
+ * a too-long field) as the token, and dropping a live token on it cut that
+ * phone off from every later push.
  */
 export async function sendPush(
   token: string | null | undefined,
@@ -193,13 +206,41 @@ export async function sendPush(
     if (res.ok) return 'sent'
     const err = await res.json().catch(() => ({}))
     const status = err?.error?.details?.[0]?.errorCode || err?.error?.status
-    if (status === 'UNREGISTERED' || status === 'INVALID_ARGUMENT') return 'stale'
+    // Not a bare 404 / NOT_FOUND: a wrong project id answers that for every
+    // token, and would wipe them all.
+    if (status === 'UNREGISTERED') return 'stale'
     console.error('[push] send failed', res.status, status)
     return 'skipped'
   } catch (e) {
     console.error('[push] send error', e)
     return 'skipped'
   }
+}
+
+/** Parallel sends at most for one broadcast (lib/notifications). */
+export const BROADCAST_CONCURRENCY = 10
+
+/**
+ * Sends `msg` to many devices, BROADCAST_CONCURRENCY at a time (a broadcast
+ * used to open one request per phone all at once). `onStale` is called for a
+ * token FCM reports dead. Resolves when all are done; never throws.
+ */
+export async function sendPushMany(
+  targets: { token: string; onStale?: () => Promise<unknown> }[],
+  msg: PushMessage,
+  concurrency = BROADCAST_CONCURRENCY,
+): Promise<{ sent: number; stale: number }> {
+  let next = 0, sent = 0, stale = 0
+  const worker = async () => {
+    while (next < targets.length) {
+      const t = targets[next++]
+      const r = await sendPush(t.token, msg).catch(() => 'skipped' as const)
+      if (r === 'sent') sent++
+      else if (r === 'stale') { stale++; await t.onStale?.().catch(() => {}) }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, targets.length)) }, worker))
+  return { sent, stale }
 }
 
 /** Fire-and-forget helper for request paths that must not wait on delivery. */

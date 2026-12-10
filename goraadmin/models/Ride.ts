@@ -21,7 +21,10 @@ const RideSchema = new Schema({
   vehicleType: String,
   status: { type: String, enum: ['pending', 'accepted', 'arrived', 'ongoing', 'completed', 'cancelled'], default: 'pending' },
   // ── Multi-stop (in-city A→B→C) ──
-  stops: { type: [{ address: String, lat: Number, lng: Number, reachedAt: Date, waitStartedAt: Date, waitMinutes: { type: Number, default: 0 }, done: { type: Boolean, default: false } }], default: undefined },
+  // reachedNoFix: marked reached without the driver's location (an older driver
+  // app) — its waiting is not billed. reachedDistanceM: how far from the stop
+  // the driver was when they marked it (POST /rides/:id/stop).
+  stops: { type: [{ address: String, lat: Number, lng: Number, reachedAt: Date, waitStartedAt: Date, waitMinutes: { type: Number, default: 0 }, done: { type: Boolean, default: false }, reachedNoFix: Boolean, reachedDistanceM: Number }], default: undefined },
   currentStopIndex: { type: Number, default: 0 },     // which stop the driver is heading to / waiting at
   isWaitingAtStop: { type: Boolean, default: false },
   waitingChargeTotal: { type: Number, default: 0 },   // accumulated wait charge across stops
@@ -389,6 +392,9 @@ const RideSchema = new Schema({
   couponCode: String,
   couponDiscount: { type: Number, default: 0 },
   couponSource: String,            // 'promo' | 'app'
+  // The zone admin whose own promo code this is (fixed at booking): the
+  // settlement takes the discount out of their franchise share (lib/settlement).
+  couponZoneAdminId: { type: Schema.Types.ObjectId, ref: 'ZoneAdmin' },
   // Optional idempotency key from the rider app (one ride per rider + key).
   clientRequestId: String,
   // ── Settlement (lib/settlement.ts) ──
@@ -397,6 +403,29 @@ const RideSchema = new Schema({
   pendingDriverEarning: Number,    // what the driver is credited once an online ride is paid
   pendingCoupon: Number,           // coupon taken off amountDue (Gora reimburses the driver on cash)
   riderWalletDebit: Number,        // wallet ride: amount /complete debited from the rider
+  // ── Resumable settlement (lib/settlement) ──
+  // The figures the completion claim fixed (never changed afterwards), so a
+  // resumed settlement moves exactly what the first run would have.
+  settleFig: { type: Schema.Types.Mixed, default: undefined },
+  // Money steps may still be outstanding: set atomically with the claim (or a
+  // payment flip), cleared once every step ran. The dispatch cron resumes
+  // rides left with it set (sweepUnfinishedSettlements).
+  settlePending: Boolean,
+  settleQueuedAt: Date,
+  settleToken: String,
+  settleLeaseAt: Date,
+  settleAttempts: Number,
+  // Steps done once per ride: 'rides' (driver ride count), 'done' (every
+  // completion step ran), 'payouts' (referral / incentives / fleet once paid).
+  settleSteps: {
+    type: new Schema({ rides: Date, done: Date, payouts: Date }, { _id: false }),
+    default: undefined,
+  },
+  // A payment after completion made a driver step due: 'p' (credit the
+  // pending earning: online payment / wallet shortfall) or 'cash' (collect-cash).
+  settlePayStep: String,
+  // Part of an online payment above what was due, given back to the wallet.
+  onlineExcessRefunded: Number,
   paymentSwitchedToCash: { type: Boolean, default: false },
   couponReimbursed: Number,        // cash ride: coupon Gora credited back to the driver
   paidAt: Date,
@@ -521,6 +550,8 @@ RideSchema.index({ scheduledAt: 1 })
 RideSchema.index({ shareToken: 1 }, { unique: true, partialFilterExpression: { shareToken: { $type: 'string' } } })
 RideSchema.index({ needsReview: 1, needsReviewAt: -1 }, { partialFilterExpression: { needsReview: true } })
 RideSchema.index({ status: 1, refundPending: 1, refundLeaseAt: 1 }, { partialFilterExpression: { refundPending: true } })
+// Unfinished settlements to resume (lib/settlement sweepUnfinishedSettlements).
+RideSchema.index({ settlePending: 1, settleQueuedAt: 1 }, { partialFilterExpression: { settlePending: true } })
 
 // Dev only: mongoose.models survives hot reloads (mongoose is an external
 // package), so a field added here would be silently stripped by the stale

@@ -18,7 +18,6 @@ import { Toast } from '@/components/ui/toast'
 import { PolygonDraw } from '@/components/polygon-draw'
 import { Plus, Edit2, Trash2, ToggleLeft, ToggleRight, Search, Undo2, MapPin, Loader2, X, PenLine } from 'lucide-react'
 
-const API_KEY = 'AIzaSyBUVrSVVulUrs5MZBwW0yLBFByA9Q_HwC4'   // same key as Zones
 const FALLBACK_CENTER = { lat: 26.2389, lng: 73.0243 }
 
 type LatLng = { lat: number; lng: number }
@@ -72,6 +71,9 @@ export default function ParkingAreasPage() {
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
+  // Browser Maps key from Settings → Maps (never a key baked into the bundle).
+  const [mapsKey, setMapsKey] = useState<string | null>(null)
+  useEffect(() => { fetch('/api/settings/maps-key').then(r => r.json()).then(x => setMapsKey(x.key || '')).catch(() => setMapsKey('')) }, [])
   const polyRef = useRef<google.maps.Polygon | null>(null)
   const mapRef = useRef<google.maps.Map | null>(null)
   const autoFound = useRef('')
@@ -450,7 +452,8 @@ export default function ParkingAreasPage() {
 
         {/* ── Right: map ── */}
         <div className="flex-1 relative">
-          <LoadScript googleMapsApiKey={API_KEY}>
+          {mapsKey === null ? <p className="p-6 text-gray-400">Loading map…</p> : !mapsKey ? <p className="p-6 text-red-600" data-no-maps-key>Google Maps browser key is not set (Settings → Maps).</p> : (
+          <LoadScript googleMapsApiKey={mapsKey}>
             <div className="absolute top-3 left-3 z-10 w-80">
               <div className="flex bg-white rounded-lg shadow">
                 <input className="px-3 py-2 text-sm flex-1 rounded-l-lg outline-none" placeholder="Find a place, e.g. Jodhpur Airport" title="Find a place"
@@ -498,6 +501,7 @@ export default function ParkingAreasPage() {
               )}
             </GoogleMap>
           </LoadScript>
+          )}
           <div className="absolute bottom-6 left-3 z-10 bg-white/95 rounded-lg shadow px-3 py-2 text-xs text-gray-600 space-y-1">
             <p className="flex items-center gap-2"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: '#16a34a' }} /> Parking area (charging)</p>
             <p className="flex items-center gap-2"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: FOUND_COLOR }} /> Found on the map, not added</p>

@@ -23,6 +23,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     await SOSContact.findByIdAndDelete(params.id)
     return NextResponse.json({ success: true })
   } catch (error: any) {
+    console.error('[api/support/sos/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

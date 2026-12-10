@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
 
     return withCors({ balance: driver.walletBalance || 0, transactions })
   } catch (e: any) {
+    console.error('[api/auth/driver/wallet]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

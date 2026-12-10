@@ -10,7 +10,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'promo.update', String(params.id))
+    await auditAdminBody(req, (await requireAdmin(req)), 'promo.update', String(params.id))
     await connectDB()
     const body = await req.json()
     const promo = await PromoCode.findByIdAndUpdate(params.id, body, { new: true }).lean()
@@ -25,11 +25,12 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'promo.delete', String(params.id))
+    await auditAdminBody(req, (await requireAdmin(req)), 'promo.delete', String(params.id))
     await connectDB()
     await PromoCode.findByIdAndDelete(params.id)
     return NextResponse.json({ success: true })
   } catch (error: any) {
+    console.error('[api/promos/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

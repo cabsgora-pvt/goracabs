@@ -116,7 +116,7 @@ export async function matrixToDestination(
       `&mode=driving&departure_time=now&traffic_model=best_guess` +
       `&key=${key}`
     try {
-      const r = await fetch(url)
+      const r = await fetch(url, { signal: AbortSignal.timeout(4000) }) // never hang: falls back below
       const data = await r.json()
       if (data.status !== 'OK' || !Array.isArray(data.rows)) {
         console.error('[DistanceMatrix]', data.status, data.error_message)

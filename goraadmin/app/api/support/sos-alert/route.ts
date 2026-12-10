@@ -75,6 +75,7 @@ export async function POST(req: NextRequest) {
     escalateSos(alert, { personId: accountId }).catch(() => {})
     return withCors({ success: true, id: alert._id })
   } catch (error: any) {
+    console.error('[api/support/sos-alert]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }
@@ -120,6 +121,7 @@ export async function GET(req: NextRequest) {
     const alerts = rows.map((a: any) => ({ ...a, rideId: (a.rideId && byId.get(String(a.rideId))) || a.rideId || null }))
     return NextResponse.json({ alerts, total, page, limit, counts })
   } catch (error: any) {
+    console.error('[api/support/sos-alert]', error)
     return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 })
   }
 }
@@ -133,7 +135,7 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
-    const admin: any = requireAdmin(req)
+    const admin: any = (await requireAdmin(req))
     const by = String(admin?.email || 'admin')
     const b = await req.json().catch(() => ({}))
     if (!mongoose.isValidObjectId(String(b.id || ''))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -165,6 +167,7 @@ export async function PATCH(req: NextRequest) {
     })
     return NextResponse.json({ success: true, alert: updated })
   } catch (error: any) {
+    console.error('[api/support/sos-alert]', error)
     return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 })
   }
 }

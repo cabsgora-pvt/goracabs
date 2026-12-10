@@ -8,7 +8,7 @@ import { crowKm, getEtaFactor, predictEtaMin, ETA_CONFIG } from '@/lib/eta'
 import { rideTypesFor } from '@/lib/vehicle-tiers'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
-import { driverIsBusy, driverEligibleFor, cachedGlobalSettings, acquireAcceptLease, releaseAcceptLease, recordDriverEvent } from '@/lib/dispatch'
+import { driverIsBusy, driverEligibleFor, cachedGlobalSettings, acquireAcceptLease, releaseAcceptLease, recordDriverEvent, overlappingBooking, rideDueAt } from '@/lib/dispatch'
 import { driverSafeRide, newShareToken } from '@/lib/ride-view'
 
 export async function OPTIONS() { return corsOptions() }
@@ -57,6 +57,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       // a busy driver; this stops one accepted from a stale screen or by id.
       if (await driverIsBusy(String(driver._id), params.id)) {
         return withCors({ error: 'Finish your current ride before accepting another', code: 'DRIVER_BUSY' }, 409)
+      }
+      // Nor one whose time overlaps a booking they already hold (due → expected
+      // end + 30 min, lib/dispatch overlappingBooking).
+      const clash = await overlappingBooking(String(driver._id), pre)
+      if (clash) {
+        const at = rideDueAt(clash).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+        const message = `This trip overlaps your ${clash.service || 'taxi'} booking at ${at}. You cannot take both.`
+        return withCors({ error: message, message, code: 'OVERLAPPING_BOOKING', overlapRideId: String(clash._id), overlapDueAt: rideDueAt(clash).toISOString() }, 409)
       }
 
       // Atomic claim: only succeeds if still pending, for the vehicle type the
@@ -167,6 +175,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // withholds them from drivers, so this must too.
     return withCors({ success: true, ride: driverSafeRide(ride.toObject ? ride.toObject() : ride), predictedEtaMin })
   } catch (e: any) {
+    console.error('[api/rides/[id]/accept]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

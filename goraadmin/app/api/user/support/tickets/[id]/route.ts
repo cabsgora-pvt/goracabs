@@ -19,7 +19,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const t: any = await SupportTicket.findOne({ _id: params.id, userId: a.id, role: 'user' }).lean()
     if (!t) return withCors({ error: 'Ticket not found' }, 404)
     return withCors({ ticket: ticketView(t) })
-  } catch {
+  } catch (err) {
+    console.error('[api/user/support/tickets/[id]]', err)
     return withCors({ error: 'Server error' }, 500)
   }
 }
@@ -48,7 +49,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       await t.save()
     }
     return withCors({ success: true, ticket: ticketView(t.toObject()) })
-  } catch {
+  } catch (err) {
+    console.error('[api/user/support/tickets/[id]]', err)
     return withCors({ error: 'Server error' }, 500)
   }
 }

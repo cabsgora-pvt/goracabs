@@ -35,13 +35,14 @@ export async function POST(req: NextRequest) {
     await Settings.updateOne({ key: 'global' }, { $set: { captainPass: { ...c.value, changedAt: new Date() } } }, { upsert: true })
     invalidateSettingsCache()
     _clearCaptainPassCache()
-    await auditAdmin(req, requireAdmin(req), 'captain_pass.terms_gst.save', {
+    await auditAdmin(req, (await requireAdmin(req)), 'captain_pass.terms_gst.save', {
       target: 'captainPass',
       summary: `Captain Pass GST ${before.gstPercent}% → ${c.value.gstPercent}%, ${c.value.terms.length ? `${c.value.terms.length} own terms` : 'built-in terms'}`,
       details: { before, after: c.value },
     })
     return NextResponse.json(c.value)
-  } catch {
+  } catch (err) {
+    console.error('[api/settings/captain-pass]', err)
     return NextResponse.json({ error: 'Could not save Captain Pass settings' }, { status: 500 })
   }
 }

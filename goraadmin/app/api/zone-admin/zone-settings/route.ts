@@ -17,6 +17,7 @@ export async function PUT(req: NextRequest) {
     await logZoneActivity(g.admin._id, g.actor, 'zone.support_phone', { zone: z?.name, supportPhone: phone })
     return NextResponse.json({ zone: z })
   } catch (e: any) {
+    console.error('[api/zone-admin/zone-settings]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

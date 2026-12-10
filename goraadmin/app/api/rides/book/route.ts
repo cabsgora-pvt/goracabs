@@ -16,7 +16,8 @@ import mongoose from 'mongoose'
 import { chargedAtBooking, claimPrepayment, refundClaimedPrepayment, refundRefusedPrepayment, refundPrepayExcess, type Linked } from '@/lib/prepay'
 import { quoteRental, type RentalQuote } from '@/lib/rental-pricing'
 import { evaluatePromo, redeemPromo, releasePromo, type PromoResult } from '@/lib/promo'
-import { verifyQuote, quoteCell, ENFORCE_QUOTES, stopsKey, weightKey, hireHours } from '@/lib/quote'
+import { verifyQuote, quoteCell, ENFORCE_QUOTES, stopsKey, weightKey, hireHours, parcelWeight } from '@/lib/quote'
+import { limitHit, limitPeek } from '@/lib/rate-limit'
 import { requireRider, requireActiveRider } from '@/lib/auth'
 import { newRideOtp, ensureRidePin } from '@/lib/ride-otp'
 import { withCors, corsOptions } from '@/lib/cors'
@@ -39,6 +40,11 @@ const MAX_COD = 10000
 const MAX_PREPAY = 100000
 /** A booking this far ahead is a scheduled one (does not block a live ride). */
 const SCHEDULED_AHEAD_MS = 10 * 60 * 1000
+/** Rides one account may create per window (429 BOOKING_LIMIT beyond it). */
+const BOOKING_LIMIT = { count: 10, windowMs: 10 * 60 * 1000 }
+/** Scheduled rides (due more than SCHEDULED_AHEAD_MS ahead) a rider may hold
+ *  open at once — pending or accepted (409 SCHEDULED_LIMIT beyond it). */
+const MAX_OPEN_SCHEDULED = 3
 
 // The reply for a booking that already exists (retry / same clientRequestId).
 function duplicateReply(r: any) {
@@ -77,7 +83,9 @@ async function fetchDirections(originLat: number, originLng: number, destLat: nu
       `&destination=${destLat},${destLng}` +
       `&mode=driving&departure_time=now&traffic_model=best_guess` +
       `&key=${key}`
-    const r = await fetch(url)
+    // Bounded: a slow Google answer must not hold the booking (the client's
+    // distance/duration are the fallback, as on any failure).
+    const r = await fetch(url, { signal: AbortSignal.timeout(4000) })
     const data = await r.json()
     if (data.status !== 'OK' || !data.routes?.length) return null
     const leg = data.routes[0].legs?.[0] || {}
@@ -177,6 +185,13 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     }
     // Admin → Services: a service switched off takes no bookings.
     if (await isServiceOff(service)) return withCors({ error: SERVICE_OFF_MESSAGE, code: 'SERVICE_OFF' }, 403)
+    // A parcel's weight, as /fare/estimate checks it (lib/quote parcelWeight).
+    let parcelKg = 0
+    if (service === 'delivery') {
+      const pw = parcelWeight(b.weightKg)
+      if ('status' in pw) return withCors({ error: pw.error, code: pw.code, maxKg: pw.maxKg }, pw.status)
+      parcelKg = pw.kg
+    }
 
     // ── Money fields the rider may set: bounded here ──
     let tip = 0
@@ -265,6 +280,30 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
           code: 'activeRide', activeRideId: String(active._id), activeRideStatus: active.status,
         }, 409)
       }
+    } else {
+      // At most MAX_OPEN_SCHEDULED rides booked for later, open at once.
+      const later = new Date(soon)
+      const open = await Ride.countDocuments({
+        riderId, status: { $in: ['pending', 'accepted'] },
+        $or: [{ scheduledAt: { $gt: later } }, { departureAt: { $gt: later } }, { hireStartAt: { $gt: later } }],
+      })
+      if (open >= MAX_OPEN_SCHEDULED) {
+        return withCors({
+          error: `You already have ${open} rides booked for later. Cancel one to book another.`,
+          code: 'SCHEDULED_LIMIT', limit: MAX_OPEN_SCHEDULED,
+        }, 409)
+      }
+    }
+
+    // Per account: at most BOOKING_LIMIT.count rides CREATED per window (each
+    // created ride is counted below). Checked before anything is redeemed or
+    // claimed, so a refusal here gives back a prepayment through the wrapper
+    // above; a retry that found its ride above never gets here.
+    if ((await limitPeek(`book:${riderId}`, BOOKING_LIMIT.windowMs)) >= BOOKING_LIMIT.count) {
+      return withCors({
+        error: 'Too many bookings in a short time. Please wait a few minutes and try again.',
+        code: 'BOOKING_LIMIT', limit: BOOKING_LIMIT.count, windowMin: Math.round(BOOKING_LIMIT.windowMs / 60_000),
+      }, 429)
     }
 
     // The zone the pickup is actually in, from its coordinates alone.
@@ -296,7 +335,8 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     let pricingRow: any = null
     let commissionPercent = 20
     if (zone?.pricing) {
-      pricingRow = zone.pricing.find((x: any) => x.vehicleTypeName === b.vehicleType && x.service === service)
+      // An inactive row (kept only for its rates) counts as no row.
+      pricingRow = zone.pricing.find((x: any) => x.vehicleTypeName === b.vehicleType && x.service === service && x.isActive !== false) || null
       if (pricingRow?.commissionPercent != null) commissionPercent = pricingRow.commissionPercent
     }
 
@@ -351,7 +391,11 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     let promo: PromoResult | null = null
     let couponRedeemed = false
     if (service === 'rental') {
-      const startAt = clientTime(b.departureAt) ?? new Date()
+      // The night charge is judged from when the rental really starts: its
+      // departure (or scheduled) time, but never a time already past — a stale
+      // departureAt from the app used to price the night from the past.
+      const asked = clientTime(b.departureAt) ?? clientTime(b.scheduledAt)
+      const startAt = asked && asked.getTime() > Date.now() ? asked : new Date()
       rentalQuote = quoteRental({
         zone,
         vehicleType: b.vehicleType,
@@ -386,7 +430,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       const x: Record<string, string | number> =
         service === 'outstation' ? { tripType, stops: stopsKey(Array.isArray(b.multiStops) && b.multiStops.length ? b.multiStops : b.stops) }
         : service === 'hire_driver' ? { tripType, hours: hireHours(b.hireTotalHours) }
-        : service === 'delivery' ? { weight: weightKey(b.weightKg), stops: stopsKey(b.stops) }
+        : service === 'delivery' ? { weight: weightKey(parcelKg), stops: stopsKey(b.stops) }
         : {}
       let check = verifyQuote(b.quoteToken, {
         service,
@@ -573,7 +617,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       // Delivery fields
       senderName: b.senderName, senderPhone: b.senderPhone,
       receiverName: b.receiverName, receiverPhone: b.receiverPhone,
-      itemType: b.itemType, weightKg: b.weightKg || 0,
+      itemType: b.itemType, weightKg: service === 'delivery' ? parcelKg : (b.weightKg || 0),
       ...(autoToll > 0 ? { autoToll } : {}),
       ...(parkingCharge > 0 ? { parkingCharge, parkingLines } : {}),
       parcelPhotos: Array.isArray(b.parcelPhotos) ? b.parcelPhotos : [],
@@ -602,6 +646,9 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       couponCode: promo?.applied ? promo.code : undefined,
       couponDiscount,
       couponSource: promo?.applied ? promo.source : undefined,
+      // A zone admin's own code: whose it is, fixed now, so the settlement takes
+      // its discount out of THEIR share whatever happens to the zone's share.
+      ...(promo?.applied && promo.zoneAdminId ? { couponZoneAdminId: promo.zoneAdminId } : {}),
       clientRequestId,
     })
     } catch (e: any) {
@@ -617,6 +664,8 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     // From here the payment belongs to this ride — a later error must not
     // also refund it.
     ctx.rideCreated = true
+    // Counts towards BOOKING_LIMIT (checked above).
+    await limitHit(`book:${riderId}`, BOOKING_LIMIT.count, BOOKING_LIMIT.windowMs).catch(() => true)
 
     // Paid more than the booking needs: the excess goes back to the wallet now.
     let excessRefunded = 0
@@ -652,7 +701,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
           // this preview ETA doesn't promise a driver the real dispatch isn't
           // actually about to look for.
           ...(b.preferFemaleDriver ? { gender: 'female' } : {}),
-        })).lean() as Promise<any[]>,
+        })).select('name currentLat currentLng selectedVehicleTypeName driverOnly').lean() as Promise<any[]>,
       ])
 
       const byId = new Map<string, any>((drivers as any[]).map(d => [String(d._id), d]))
@@ -694,7 +743,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
         clientRequestId,
       },
       // Lets the app show "coupon expired" rather than silently charging full price.
-      promo: promo && promo.code ? promo : null,
+      promo: promo && promo.code ? (({ zoneAdminId: _za, ...pub }) => pub)(promo) : null,
       rentalPackage: rentalQuote,
       quoteWarning,
       driverFound: !!nearest,
@@ -706,6 +755,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
         : null,
     })
   } catch (e: any) {
+    console.error('[api/rides/book]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

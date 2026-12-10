@@ -26,6 +26,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     if (!res) return withCors({ error: 'Contact not found' }, 404)
     return withCors({ success: true })
   } catch (e: any) {
+    console.error('[api/auth/driver/sos-contacts/[id]]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

@@ -14,12 +14,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const denied = await guardAdmin(req); if (denied) return denied
   if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   await connectDB()
-  const a: any = await ZoneAdmin.findById(params.id).select('name').lean()
+  const a: any = await ZoneAdmin.findById(params.id).select('name tokenVersion').lean()
   if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const by = requireAdmin(req)?.email || 'super admin'
+  const by = (await requireAdmin(req))?.email || 'super admin'
   await logZoneActivity(a._id, { type: 'super_admin', id: '', name: by }, 'admin.view_as')
   const res = NextResponse.json({ success: true, url: '/zone-panel' })
-  res.cookies.set(ZONE_ADMIN_COOKIE, signZoneAdminToken(String(a._id), { impersonatedBy: by }), {
+  res.cookies.set(ZONE_ADMIN_COOKIE, signZoneAdminToken(String(a._id), { impersonatedBy: by, tv: a.tokenVersion }), {
     httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 2 * 3600,
   })
   return res

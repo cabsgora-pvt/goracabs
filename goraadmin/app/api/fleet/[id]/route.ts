@@ -17,6 +17,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (!owner) return NextResponse.json({ error: 'Fleet owner not found' }, { status: 404 })
     return NextResponse.json(owner)
   } catch (error: any) {
+    console.error('[api/fleet/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -28,7 +29,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Fleet owner not found' }, { status: 404 })
-    await auditAdminBody(req, requireAdmin(req), 'fleet.update', params.id)
+    await auditAdminBody(req, (await requireAdmin(req)), 'fleet.update', params.id)
     await connectDB()
     const b = await req.json().catch(() => ({}))
     const set: any = {}
@@ -58,10 +59,11 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     if (await Driver.exists({ fleetOwnerId: owner._id, status: { $ne: 'deleted' } })) {
       return NextResponse.json({ error: 'Move this owner’s drivers to another owner (or none) first' }, { status: 409 })
     }
-    await auditAdminBody(req, requireAdmin(req), 'fleet.delete', params.id)
+    await auditAdminBody(req, (await requireAdmin(req)), 'fleet.delete', params.id)
     await FleetOwner.deleteOne({ _id: owner._id })
     return NextResponse.json({ success: true })
   } catch (error: any) {
+    console.error('[api/fleet/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

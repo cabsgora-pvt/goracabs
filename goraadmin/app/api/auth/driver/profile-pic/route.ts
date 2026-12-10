@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
     return withCors({ success: true, profilePicUrl: url })
   } catch (e: any) {
+    console.error('[api/auth/driver/profile-pic]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

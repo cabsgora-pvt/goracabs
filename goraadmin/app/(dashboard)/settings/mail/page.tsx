@@ -4,6 +4,7 @@ import { Header } from '@/components/header'
 import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
 import { Mail, CheckCircle } from 'lucide-react'
+import { saveSettingsSections } from '@/lib/save-settings'
 
 export default function MailSettingsPage() {
   const [settings, setSettings] = useState<any>(null)
@@ -31,10 +32,10 @@ export default function MailSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) })
+      await saveSettingsSections({ mail: settings?.mail })
       setToast({ msg: 'Mail settings saved!', type: 'success' })
-    } catch {
-      setToast({ msg: 'Failed to save', type: 'error' })
+    } catch (err: any) {
+      setToast({ msg: err?.message || 'Failed to save', type: 'error' })
     } finally {
       setSaving(false)
     }
@@ -98,7 +99,7 @@ export default function MailSettingsPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Username / Email</label>
-                <input type="email" value={settings?.mail?.username || ''}
+                <input type="text" autoComplete="username" value={settings?.mail?.username || ''}
                   onChange={e => update(['mail', 'username'], e.target.value)}
                   placeholder="your@gmail.com"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />

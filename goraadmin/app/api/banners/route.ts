@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
     const banners = await Banner.find().sort({ sortOrder: 1, createdAt: -1 }).lean()
     return NextResponse.json({ banners })
   } catch (error: any) {
+    console.error('[api/banners]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

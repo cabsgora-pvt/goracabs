@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import { requireRider } from '@/lib/auth'
+import { requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { uiPhaseFor } from '@/lib/ride-phase'
 import { ACTIVE_STATUSES, blocksNewBooking } from '@/lib/ride-view'
@@ -25,7 +25,7 @@ const FIELDS = [
 // over 30 min ago does not stop a new booking).
 export async function GET(req: NextRequest) {
   try {
-    const u = requireRider(req) as any
+    const u = (await requireRiderSession(req)) as any
     if (!u?.id) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
     const rows: any[] = await Ride.find({
@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
       blocksBooking: rows.some(x => blocksNewBooking(x)),
     })
   } catch (e: any) {
+    console.error('[api/rides/active]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

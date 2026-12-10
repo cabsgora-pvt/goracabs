@@ -63,6 +63,9 @@ const DriverSchema = new Schema({
   // from other rides.
   gender: { type: String, enum: ['female', 'male', 'other'] },
   status: { type: String, enum: ['pending', 'approved', 'blocked', 'rejected', 'deleted'], default: 'pending' },
+  // The status the driver had when they were blocked; an unblock puts it back
+  // (approved only if they still pass the approval checks — lib/driver-block).
+  statusBeforeBlock: { type: String, default: undefined },
   // Account hold: the person can still sign in and see their account, but a
   // held driver cannot go online or take rides, and a held rider cannot book.
   // kind 'face' (wrong face scan), 'wallet' (wallet mis-transaction), 'manual'.
@@ -154,6 +157,11 @@ const DriverSchema = new Schema({
   // Razorpay payment ids already credited by a wallet recharge. Checked and
   // pushed in the same update as the credit, so one payment is never added twice.
   walletRechargeRefs: { type: [String], default: undefined, select: false },
+  // Ride settlement steps already applied to this wallet ('<rideId>:<step>',
+  // lib/settlement driverMove): claimed in the same update that moves the
+  // money, so a resumed or retried settlement never pays a step twice. Only
+  // the latest SETTLE_REFS_KEEP are kept (a resume looks back hours, not years).
+  settleRefs: { type: [String], default: undefined, select: false },
   // ── Referral ──
   referralCode: { type: String, index: true },
   referredBy: { type: String, default: '' },      // code the driver signed up with
@@ -196,6 +204,10 @@ const DriverSchema = new Schema({
   currentLng: Number,
   currentHeading: { type: Number, default: 0 },   // 0-360, used to rotate driver marker on map
   locationUpdatedAt: Date,                          // last time location was pushed
+  // Set when the dispatch sweep took an online driver offline because their
+  // location went silent (lib/dispatch sweepStaleOnline). Their next location
+  // ping or heartbeat puts them back online and clears it.
+  autoOfflineAt: Date,
   fleetOwnerId: { type: Schema.Types.ObjectId, ref: 'FleetOwner' },
   // Registration fields
   state: String,

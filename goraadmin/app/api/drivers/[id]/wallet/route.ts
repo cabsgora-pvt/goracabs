@@ -5,6 +5,7 @@ import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
 import Transaction from '@/models/Transaction'
 import { guardAdmin } from '@/lib/admin-guard'
+import { requireAdminPassword } from '@/lib/admin-password'
 import { requireAdmin } from '@/lib/auth'
 import { auditAdminBody } from '@/lib/admin-audit'
 
@@ -16,11 +17,12 @@ import { auditAdminBody } from '@/lib/admin-audit'
 // (admins use it to book dues), as before.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    // A signed-in admin may adjust a wallet without typing the password again
-    // (owner's decision, round 6); every adjust is still in the audit log.
+    // A manual credit/debit is real money: the admin confirms it with their
+    // password (5-minute window), and every adjust is in the audit log.
     const denied = await guardAdmin(req); if (denied) return denied
-    await auditAdminBody(req, requireAdmin(req), 'driver.wallet.adjust', String(params.id))
-    const admin: any = requireAdmin(req)
+    const pwdDenied = await requireAdminPassword(req); if (pwdDenied) return pwdDenied
+    await auditAdminBody(req, (await requireAdmin(req)), 'driver.wallet.adjust', String(params.id))
+    const admin: any = (await requireAdmin(req))
     const adminEmail = String(admin?.email || admin?.id || 'unknown')
     await connectDB()
     const { amount, type = 'credit', note = '' } = await req.json()
@@ -43,6 +45,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     return NextResponse.json({ success: true, walletBalance: driver.walletBalance })
   } catch (e: any) {
+    console.error('[api/drivers/[id]/wallet]', e)
     return NextResponse.json({ error: e.message || 'Failed' }, { status: 500 })
   }
 }

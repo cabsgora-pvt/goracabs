@@ -27,5 +27,9 @@ const SettingsSchema = new Schema({
   // Airport / station parking: { defaults: { airport: { pickupFee, dropFee }, … } }
   // (lib/parking; saved only through /api/parking-spots/defaults).
   parking: { type: Schema.Types.Mixed, default: {} },
+  // Secret paths (lib/settings-secrets SECRET_PATHS) the admin cleared on
+  // purpose: lib/settings keeps them empty instead of falling back to
+  // data/settings.json. Set by POST /api/settings only.
+  cleared: { type: [String], default: undefined },
 }, { timestamps: true })
 export default mongoose.models.Settings || mongoose.model('Settings', SettingsSchema)

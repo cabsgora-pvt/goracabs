@@ -30,12 +30,15 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       if (String(b.password).length < 8) return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 })
       s.password = await bcrypt.hash(String(b.password), 10)
       s.passwordResetRequestedAt = undefined
+      // Ends the staff member's open sessions (tokenVersion).
+      s.tokenVersion = (Number(s.tokenVersion) || 0) + 1
     }
     await s.save()
     await logZoneActivity(g.admin._id, g.actor, 'staff.update', { name: s.name, status: s.status, permissions: s.permissions, passwordReset: !!b.password })
     const out = s.toObject(); delete out.password
     return NextResponse.json({ staff: out })
   } catch (e: any) {
+    console.error('[api/zone-admin/staff/[id]]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

@@ -70,6 +70,7 @@ export async function GET(req: NextRequest) {
 
     return withCors({ required: true, attemptId: attempt._id, deadlineSec: VERIFICATION_WINDOW_SEC })
   } catch (error: any) {
+    console.error('[api/rides/driver/face-check]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

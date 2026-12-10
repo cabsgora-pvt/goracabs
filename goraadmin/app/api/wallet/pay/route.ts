@@ -66,7 +66,8 @@ export async function POST(req: NextRequest) {
       note, source: 'ride', ref: '',
     })
     return withCors({ success: true, balance: updated.walletBalance })
-  } catch {
+  } catch (err) {
+    console.error('[api/wallet/pay]', err)
     return withCors({ error: 'Payment failed' }, 500)
   }
 }

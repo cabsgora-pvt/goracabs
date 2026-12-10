@@ -200,12 +200,16 @@ async function main() {
       zone = await db.collection('zones').findOne({ name: city.name })
       console.log(`zone ${city.name}: created with a default ${city.radiusKm} km boundary — redraw it in the admin panel`)
     }
-    const set = { isActive: true, updatedAt: now }
+    // isActive is set only when the zone is created (above): a zone the admin
+    // switched off stays off when this script runs again.
+    const set = { updatedAt: now }
     const hasPricing = (zone.pricing || []).length > 0
     const hasRental = (zone.rentalPackages || []).length > 0
     if (!hasPricing || FORCE) set.pricing = pricingRows()
     if (!hasRental || FORCE) set.rentalPackages = rentalRows()
-    await db.collection('zones').updateOne({ _id: zone._id }, { $set: set })
+    // New pricing rows: bump pricingVersion so a pricing page left open with
+    // the old rows cannot save over them (PUT /api/zones/[id]/pricing → 409).
+    await db.collection('zones').updateOne({ _id: zone._id }, { $set: set, ...(set.pricing ? { $inc: { pricingVersion: 1 } } : {}) })
     console.log(`zone ${city.name}: pricing ${set.pricing ? `set (${set.pricing.length} rows)` : 'kept (use --force to replace)'}, ` +
       `rental ${set.rentalPackages ? `set (${set.rentalPackages.length} packages)` : 'kept (use --force to replace)'}`)
   }

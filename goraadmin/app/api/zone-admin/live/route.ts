@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
     ])
     return NextResponse.json({ zones, drivers, rides, at: new Date() })
   } catch (e: any) {
+    console.error('[api/zone-admin/live]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

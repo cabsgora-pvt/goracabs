@@ -4,9 +4,9 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
-import { guardRideActor } from '@/lib/admin-guard'
+import { guardRideActor, guardAdmin } from '@/lib/admin-guard'
 import { cancelRide } from '@/lib/refunds'
-import { requireRider, requireDriverAuth, requireAdmin } from '@/lib/auth'
+import { requireRider, requireDriverAuth, requireAdmin, requireRiderSession } from '@/lib/auth'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -34,12 +34,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // caller's token, never from the body: a rider sending cancelledBy:'admin'
     // used to skip the fee (and would now get a full prepaid refund too).
     const asDriver = requireDriverAuth(req) as any
-    const asUser = requireRider(req) as any
-    const asAdmin = requireAdmin(req) as any
+    // A rider whose session was revoked (logged out, blocked) is not the rider.
+    const asUser = (await requireRiderSession(req)) as any
+    const asAdmin = (await requireAdmin(req)) as any
     let by: string
     if (asDriver?.id && _r.driverId && String(_r.driverId) === String(asDriver.id)) by = 'driver'
     else if (asUser?.id && _r.riderId && String(_r.riderId) === String(asUser.id)) by = 'rider'
-    else if (asAdmin) by = ['admin', 'system'].includes(String(cancelledBy)) ? String(cancelledBy) : 'admin'
+    else if (asAdmin) {
+      // An admin / system cancel: guardAdmin re-checks the session (a logged-out
+      // token is refused) and writes the audit row.
+      const denied = await guardAdmin(req)
+      if (denied) return withCors({ error: 'Unauthorized' }, 401)
+      by = ['admin', 'system'].includes(String(cancelledBy)) ? String(cancelledBy) : 'admin'
+    }
+    else if (!asUser && requireRider(req)) return withCors({ error: 'Your session has ended. Please sign in again.', code: 'SESSION_REVOKED' }, 401)
     else return withCors({ error: 'Not a participant in this ride', code: 'NOT_PARTICIPANT' }, 403)
     const out = await cancelRide(params.id, by, reason)
     if (out.error) return withCors({ error: out.error, ...(out.code ? { code: out.code } : {}) }, out.status || 400)
@@ -69,6 +77,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     return withCors({ success: true, cancellationFee, refundedAmount, ...(ride.cancellationFeeUncollected ? { cancellationFeeUncollected: ride.cancellationFeeUncollected } : {}), ...(review ? { refundReview: review } : {}) })
   } catch (e: any) {
+    console.error('[api/rides/[id]/cancel]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

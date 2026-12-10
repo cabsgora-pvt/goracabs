@@ -63,6 +63,7 @@ export async function GET(req: NextRequest) {
       driverOnly: !!driver.driverOnly,
     })
   } catch (e: any) {
+    console.error('[api/auth/driver/idcard]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

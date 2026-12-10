@@ -9,6 +9,7 @@ import SOSAlert, { SOS_OPEN_STATUSES } from '@/models/SOSAlert'
 import AccountRequest from '@/models/AccountRequest'
 import { guardAdmin } from '@/lib/admin-guard'
 import { istMidnight, istMonthStart, FARE_EXPR } from '@/lib/finance'
+import { ETA_CONFIG } from '@/lib/eta'
 
 // Days/months are India time (lib/finance.ts). Revenue and commission count
 // completed rides by completedAt, and only once their payment was collected
@@ -44,7 +45,9 @@ export async function GET(req: NextRequest) {
     ] = await Promise.all([
       User.countDocuments({ status: { $ne: 'deleted' } }),
       Driver.countDocuments({ status: 'approved' }),
-      Driver.countDocuments({ isOnline: true, status: 'approved' }),
+      // Online AND sending location now (as the zone admin dashboard): an
+      // "online" flag left by a dead phone is not a driver who can take a ride.
+      Driver.countDocuments({ isOnline: true, status: 'approved', locationUpdatedAt: { $gte: new Date(Date.now() - ETA_CONFIG.LOCATION_FRESH_MS) } }),
       Ride.countDocuments({ createdAt: { $gte: today } }),
       Driver.countDocuments({ status: 'pending' }),
       SupportTicket.countDocuments({ status: 'open' }),
@@ -131,6 +134,7 @@ export async function GET(req: NextRequest) {
       todayByService: todayByService.map(s => ({ service: s._id, rides: s.n })),
     })
   } catch (error: any) {
+    console.error('[api/dashboard]', error)
     return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 })
   }
 }

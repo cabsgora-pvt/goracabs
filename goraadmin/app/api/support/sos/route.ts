@@ -10,6 +10,7 @@ export async function GET(req: NextRequest) {
     const contacts = await SOSContact.find({ isActive: true }).sort({ createdAt: 1 }).lean()
     return NextResponse.json({ contacts })
   } catch (error: any) {
+    console.error('[api/support/sos]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

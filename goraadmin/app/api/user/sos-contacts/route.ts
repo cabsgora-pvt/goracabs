@@ -29,6 +29,7 @@ export async function GET(req: NextRequest) {
       .sort({ createdAt: 1 }).limit(MAX_CONTACTS).lean()
     return withCors({ contacts: rows.map(view), max: MAX_CONTACTS })
   } catch (e: any) {
+    console.error('[api/user/sos-contacts]', e)
     return withCors({ error: 'Server error' }, 500)
   }
 }
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
     const c: any = await SOSContact.create({ name, phone, relation, addedBy: 'user', ownerId: a.id, isActive: true })
     return withCors({ contact: view(c) }, 201)
   } catch (e: any) {
+    console.error('[api/user/sos-contacts]', e)
     return withCors({ error: 'Server error' }, 500)
   }
 }

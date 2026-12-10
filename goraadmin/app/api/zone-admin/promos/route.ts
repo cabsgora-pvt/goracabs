@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
     await logZoneActivity(g.admin._id, g.actor, 'promo.create', { code, type: promo.type, value: promo.value })
     return NextResponse.json({ promo }, { status: 201 })
   } catch (e: any) {
+    console.error('[api/zone-admin/promos]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

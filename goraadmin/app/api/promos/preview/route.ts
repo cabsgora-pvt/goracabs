@@ -68,6 +68,7 @@ export async function POST(req: NextRequest) {
       payable: Math.max(0, Math.round(fare + tip - discount)),
     })
   } catch (e: any) {
+    console.error('[api/promos/preview]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

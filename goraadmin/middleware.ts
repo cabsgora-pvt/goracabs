@@ -11,10 +11,12 @@ const DASHBOARD_PATHS = [
 // CORS allow-list. The rider/driver apps are native (no Origin header) and the
 // dashboard is same-origin, so only these browser origins may read responses
 // with credentials. Any other Origin gets no Access-Control-Allow-* headers.
+// localhost:3000 only outside production (local development of a separate
+// front end); a production build never trusts it.
 const ALLOWED_ORIGINS = new Set([
   'https://goracabs.com',
   'https://www.goracabs.com',
-  'http://localhost:3000',
+  ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:3000'] : []),
 ])
 
 function corsHeaders(origin: string | null): Record<string, string> {

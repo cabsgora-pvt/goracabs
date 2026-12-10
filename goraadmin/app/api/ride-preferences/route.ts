@@ -17,7 +17,7 @@ export async function OPTIONS() { return corsOptions() }
 // POST (admin) { name, description?, icon?, services?, order? }
 export async function GET(req: NextRequest) {
   await connectDB()
-  const all = req.nextUrl.searchParams.get('all') === '1' && !!requireAdmin(req)
+  const all = req.nextUrl.searchParams.get('all') === '1' && !!(await requireAdmin(req))
   const rows: any[] = await RidePreference.find(all ? {} : { isActive: true }).sort({ order: 1, createdAt: 1 }).lean()
   return withCors({
     preferences: rows.map(p => ({
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'ride_preference.create', undefined)
+  await auditAdminBody(req, (await requireAdmin(req)), 'ride_preference.create', undefined)
   try {
     const b = await req.json().catch(() => ({}))
     const name = String(b.name || '').trim().slice(0, 40)
@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
     })
     return withCors({ success: true, preference: p.toObject() }, 201)
   } catch (e: any) {
+    console.error('[api/ride-preferences]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

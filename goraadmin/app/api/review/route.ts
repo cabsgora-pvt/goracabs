@@ -114,6 +114,7 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json(out)
   } catch (e: any) {
+    console.error('[api/review]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -122,7 +123,7 @@ export async function POST(req: NextRequest) {
   const denied = await guardAdmin(req); if (denied) return denied
   const needPwd = await requireAdminPassword(req); if (needPwd) return needPwd
   try {
-    const admin: any = requireAdmin(req)
+    const admin: any = (await requireAdmin(req))
     const by = String(admin?.email || admin?.id || '')
     const b = await req.json().catch(() => ({}))
     const action = String(b?.action || '')
@@ -179,6 +180,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ error: "action must be 'cod_settled', 'refund_handled' or 'orphan_refund'" }, { status: 400 })
   } catch (e: any) {
+    console.error('[api/review]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

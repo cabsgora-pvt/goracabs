@@ -54,7 +54,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     const ride: any = await Ride.findById(params.id).lean()
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
-    const mine = (ride.splitRequests || []).find((s: any) => s.phone === myPhone && s.status === 'pending')
+    // The rider pays their own part at the end of the ride; a share is for the
+    // people they split with (a split set up before /split refused the rider's
+    // own number could still list it).
+    if (ride.riderId && String(ride.riderId) === String(user._id)) {
+      return withCors({ error: 'You pay your part at the end of the ride', code: 'OWN_RIDE' }, 400)
+    }
+    const mine =(ride.splitRequests || []).find((s: any) => s.phone === myPhone && s.status === 'pending')
     if (!mine) {
       const paid = (ride.splitRequests || []).find((s: any) => s.phone === myPhone && s.status === 'paid')
       if (paid) return withCors({ error: 'This share was already paid', code: 'alreadyPaid' }, 409)
@@ -105,9 +111,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (mineNow?.status === 'paid') return withCors({ error: 'This share was already paid', code: 'alreadyPaid', balance: back?.walletBalance || 0 }, 409)
       return withCors({ error: 'Split shares can be paid only while the ride is on', code: 'rideNotLive', balance: back?.walletBalance || 0 }, 400)
     }
+    // Its own ref (not the ride id): a debit with ref <rideId> is the RIDER's
+    // payment for the ride (lib/refunds gives those back on a cancel as
+    // ridedebit, lib/settlement reads them as "already paid"). The share is
+    // refunded on a cancel as refund:<rideId>:split:<shareId>.
     await WalletTransaction.create({
       userId: user._id, type: 'debit', amount: share, balanceAfter: debited.walletBalance,
-      note: `Split payment for ${ride.riderName || 'a'} ride`, source: 'ride', ref: String(ride._id),
+      note: `Split payment for ${ride.riderName || 'a'} ride`, source: 'ride', ref: `split:${String(ride._id)}:${String(mine._id)}`,
     })
 
     // 3. The driver's cut.
@@ -124,6 +134,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     return withCors({ success: true, balance: debited.walletBalance, splitCollected: claimed.splitCollected || 0 })
   } catch (e: any) {
+    console.error('[api/rides/[id]/split/pay]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

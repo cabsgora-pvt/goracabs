@@ -75,6 +75,7 @@ export async function POST(req: NextRequest) {
 
     return withCors({ matched, cleared, ...(adminHold ? { adminHold: true } : {}) })
   } catch (error: any) {
+    console.error('[api/auth/driver/face-reverify]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

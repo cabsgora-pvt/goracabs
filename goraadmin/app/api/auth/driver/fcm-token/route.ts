@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
     await Driver.findByIdAndUpdate(payload.id, { fcmToken: token })
     return withCors({ success: true })
   } catch (error: any) {
+    console.error('[api/auth/driver/fcm-token]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
   }
 }

@@ -139,7 +139,7 @@ async function csvResponse(req: NextRequest, query: any, sp: URLSearchParams) {
   const total = await Ride.countDocuments(query)
   const istToday = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)
   const name = `rides-${[sp.get('service'), sp.get('status')].filter(s => s && s !== 'all').join('-') || 'all'}-${istToday}.csv`
-  await auditAdmin(req, requireAdmin(req), 'rides.export_csv', {
+  await auditAdmin(req, (await requireAdmin(req)), 'rides.export_csv', {
     summary: `Exported ${Math.min(total, CSV_MAX)} of ${total} rides as CSV`,
     details: Object.fromEntries(['status', 'service', 'dateFrom', 'dateTo', 'search', 'tripType', 'anomaly'].map(k => [k, sp.get(k) || undefined])),
   })
@@ -236,6 +236,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ rides, total, page, limit, ...(stats ? { stats } : {}) })
   } catch (error: any) {
+    console.error('[api/rides]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

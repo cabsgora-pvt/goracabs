@@ -21,6 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
     return withCors({ success: true, driver })
   } catch (error: any) {
+    console.error('[api/drivers/[id]/reject]', error)
     return withCors({ error: error.message }, 500)
   }
 }

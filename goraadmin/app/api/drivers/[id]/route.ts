@@ -11,6 +11,7 @@ import { requireAdmin, bumpTokenVersion } from '@/lib/auth'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdmin } from '@/lib/admin-audit'
 import { approvalBlocker } from '@/lib/driver-approval'
+import { onLiveRide, liveRideRefusal, unblockTarget } from '@/lib/driver-block'
 import Zone from '@/models/Zone'
 import mongoose from 'mongoose'
 import { loadVehicleTypeLookup, vehicleCheckOf } from '@/lib/vehicle-check'
@@ -34,6 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const { vehicles } = await vehiclesView(await ensureVehicles(driver))
     return NextResponse.json({ driver, recentRides, subscriptions, withdrawals, vehicleCheck, vehicles })
   } catch (error: any) {
+    console.error('[api/drivers/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
@@ -75,7 +77,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const bankKeys = Object.keys(body).filter(k => k.startsWith('bankDetails.'))
     if (bankKeys.length) { const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd }
     const prev: any = mongoose.isValidObjectId(params.id)
-      ? await Driver.findById(params.id).select('status registrationStep documents selectedVehicleTypeName vehicleType name acceptLowerTiers driverOnly').lean() : null
+      ? await Driver.findById(params.id).select('status statusBeforeBlock registrationStep documents selectedVehicleTypeName vehicleType name acceptLowerTiers driverOnly').lean() : null
     if (!prev) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     // A deleted account stays deleted: no status (e.g. 'approved') or other edit.
     if (prev.status === 'deleted') return NextResponse.json({ error: 'This driver account was deleted', code: 'DRIVER_DELETED' }, { status: 409 })
@@ -88,13 +90,31 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         return NextResponse.json({ error: `${typeName || 'This vehicle type'} has no lower tiers to take`, code: 'NO_LOWER_TIERS' }, { status: 400 })
       }
     }
-    // Approving from pending/rejected goes through the same checks as /approve;
-    // blocked -> approved (unblock) is allowed as before.
-    if (body.status === 'approved' && prev.status !== 'approved' && prev.status !== 'blocked') {
+    // { unblock: true } puts back the status the driver had before the block
+    // (lib/driver-block): approved only if they still pass the approval checks.
+    let unblockNotice = ''
+    const unblocking = raw?.unblock === true
+    if (unblocking) {
+      if (prev.status !== 'blocked') return NextResponse.json({ error: 'Driver is not blocked', code: 'NOT_BLOCKED' }, { status: 400 })
+      const t = await unblockTarget(prev)
+      body.status = t.status
+      unblockNotice = t.notice || ''
+    }
+    // Blocking: never during a live ride; the current status is kept for the unblock.
+    if (body.status === 'blocked' && prev.status !== 'blocked') {
+      if (await onLiveRide('driver', prev._id)) return NextResponse.json(liveRideRefusal('driver'), { status: 409 })
+      body.statusBeforeBlock = prev.status
+      body.isOnline = false
+    }
+    // Approving goes through the same checks as /approve — from pending /
+    // rejected, and from blocked too (a plain "approved" is not an unblock:
+    // that is { unblock: true } above, which restores the old status).
+    if (body.status === 'approved' && prev.status !== 'approved' && !unblocking) {
       // judged on the state this edit leaves (it may also set the step / vehicle)
-      const chk = await approvalBlocker({ ...prev, ...pick(body, ['registrationStep', 'selectedVehicleTypeName', 'vehicleType']) })
+      const chk = await approvalBlocker({ ...prev, ...(prev.status === 'blocked' ? { status: 'pending' } : {}), ...pick(body, ['registrationStep', 'selectedVehicleTypeName', 'vehicleType']) })
       if (!chk.ok) return NextResponse.json({ error: chk.error, code: chk.code, missing: chk.missing }, { status: chk.status })
     }
+    const leavingBlock = prev.status === 'blocked' && !!body.status && body.status !== 'blocked'
     // Gender cleared in the form: remove it rather than store an empty value.
     const unsetGender = 'gender' in body && body.gender === undefined
     if (unsetGender) delete body.gender
@@ -113,7 +133,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     }
     if (typeof body.selectedVehicleTypeName === 'string') body.vehicleType = body.selectedVehicleTypeName
     const update: any = { $set: body }
-    if (unsetGender) update.$unset = { gender: 1 }
+    if (unsetGender || leavingBlock) update.$unset = { ...(unsetGender ? { gender: 1 } : {}), ...(leavingBlock ? { statusBeforeBlock: 1 } : {}) }
     // Zone moved by the admin (manual): logged in the driver's zone history.
     if (typeof raw?.zoneId === 'string' && raw.zoneId) {
       if (!mongoose.isValidObjectId(raw.zoneId)) return NextResponse.json({ error: 'Invalid zone' }, { status: 400 })
@@ -124,7 +144,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       if (!z) return NextResponse.json({ error: 'Zone not found' }, { status: 404 })
       if (cur && String(cur.zoneId || '') !== String(z._id)) {
         body.zoneId = String(z._id); body.zoneName = z.name
-        const admin: any = requireAdmin(req)
+        const admin: any = (await requireAdmin(req))
         update.$push = { zoneHistory: { from: cur.zoneId || '', fromName: cur.zoneName || '', to: String(z._id), toName: z.name, by: `admin:${admin?.email || 'admin'}`, at: new Date() } }
       }
     }
@@ -150,16 +170,17 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     // Lower-tier rides switched on/off changes which rides the driver is offered.
     const tiersChanged = 'acceptLowerTiers' in body && body.acceptLowerTiers !== (prev.acceptLowerTiers === true)
     if (bankKeys.length || (body.status && body.status !== prev.status) || tiersChanged) {
-      await auditAdmin(req, requireAdmin(req), bankKeys.length ? 'driver.bank.update' : body.status && body.status !== prev.status ? 'driver.status' : 'driver.lower_tiers', {
+      await auditAdmin(req, (await requireAdmin(req)), bankKeys.length ? 'driver.bank.update' : body.status && body.status !== prev.status ? 'driver.status' : 'driver.lower_tiers', {
         target: `driver:${params.id}`,
         summary: [
           body.status && body.status !== prev.status ? `status ${prev.status} -> ${body.status}` : '',
           bankKeys.length ? `bank fields: ${bankKeys.map(k => k.slice(12)).join(', ')}` : '',
           tiersChanged ? `lower-tier rides ${body.acceptLowerTiers ? 'on' : 'off'}` : '',
+          unblockNotice,
         ].filter(Boolean).join('; '),
       })
     }
-    return NextResponse.json(driver)
+    return NextResponse.json(unblockNotice ? { ...driver, unblockNotice } : driver)
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 })
   }
@@ -175,9 +196,10 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     // refused during a live ride or with money in the wallet.
     const del = await softDeleteAccount('driver', params.id, { requireZeroBalance: true })
     if (!del.ok) return NextResponse.json({ error: del.error }, { status: del.status })
-    await auditAdmin(req, requireAdmin(req), 'driver.delete', { target: `driver:${params.id}`, summary: 'Soft-deleted driver account' })
+    await auditAdmin(req, (await requireAdmin(req)), 'driver.delete', { target: `driver:${params.id}`, summary: 'Soft-deleted driver account' })
     return NextResponse.json({ success: true, softDeleted: true })
-  } catch {
+  } catch (err) {
+    console.error('[api/drivers/[id]]', err)
     return NextResponse.json({ error: 'Delete failed' }, { status: 500 })
   }
 }

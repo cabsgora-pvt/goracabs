@@ -27,6 +27,8 @@ import Ride from '@/models/Ride'
 import User from '@/models/User'
 import { isFranchiseMode } from '@/lib/franchise'
 import { ZONE_PROMOS_LIVE } from '@/lib/zone-features'
+import ZoneAdmin from '@/models/ZoneAdmin'
+import { accessState } from '@/lib/zone-admin'
 
 export type PromoResult = {
   code: string
@@ -35,6 +37,8 @@ export type PromoResult = {
   reason?: string
   source?: 'promo' | 'app'
   perRiderLimit?: number
+  /** The zone admin whose own code this is (their share funds the discount). */
+  zoneAdminId?: string
 }
 
 const riderToken = (code: string) => `coupon:${code}`
@@ -70,6 +74,15 @@ export async function evaluatePromo(
       if (promo.createdByZoneAdmin && (!ZONE_PROMOS_LIVE || !(await isFranchiseMode()))) {
         return { code, discount: 0, applied: false, reason: 'Invalid code' }
       }
+      // A zone admin's code pays its discount out of their share, so it is
+      // valid only while their franchise earns one (active, or the read-only
+      // grace after expiry — lib/commission franchiseShareFor): never for a
+      // blocked, expired or never-activated zone admin.
+      if (promo.createdByZoneAdmin) {
+        const za: any = await ZoneAdmin.findById(promo.createdByZoneAdmin).select('status subscriptionEndAt').lean()
+        const st = za ? accessState(za) : 'blocked'
+        if (st !== 'active' && st !== 'grace') return { code, discount: 0, applied: false, reason: 'Invalid code' }
+      }
       const zoneLimited = (Array.isArray(promo.zoneIds) && promo.zoneIds.length > 0) || !!promo.createdByZoneAdmin
       if (zoneLimited && !(promo.zoneIds || []).map(String).includes(String(zoneId || ''))) {
         return { code, discount: 0, applied: false, reason: 'Code not valid in this area' }
@@ -92,7 +105,10 @@ export async function evaluatePromo(
         : (amount * (Number(promo.value) || 0)) / 100
       if (promo.maxDiscount != null && promo.maxDiscount > 0) discount = Math.min(discount, promo.maxDiscount)
       discount = clampDiscount(discount, amount)
-      return { code, discount, applied: discount > 0, source: 'promo', perRiderLimit }
+      return {
+        code, discount, applied: discount > 0, source: 'promo', perRiderLimit,
+        ...(promo.createdByZoneAdmin ? { zoneAdminId: String(promo.createdByZoneAdmin) } : {}),
+      }
     }
 
     // ── Admin AppConfig coupons (what the rider app lists) ──

@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
     const byRule = new Map(paid.map(p => [String(p._id), { count: p.count, total: p.total }]))
     return NextResponse.json({ rules: rules.map((r: any) => ({ ...r, payouts: byRule.get(String(r._id)) || { count: 0, total: 0 } })) })
   } catch (e: any) {
+    console.error('[api/incentives]', e)
     return NextResponse.json({ error: e.message }, { status: 500 })
   }
 }
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-    await auditAdminBody(req, requireAdmin(req), 'incentive.create', undefined)
+    await auditAdminBody(req, (await requireAdmin(req)), 'incentive.create', undefined)
     await connectDB()
     const b = await req.json()
     if (!b.title || !b.target) {

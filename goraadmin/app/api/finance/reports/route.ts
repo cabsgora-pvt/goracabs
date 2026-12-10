@@ -74,6 +74,7 @@ export async function GET(req: NextRequest) {
       zoneId: zoneId || null,
     })
   } catch (error: any) {
+    console.error('[api/finance/reports]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

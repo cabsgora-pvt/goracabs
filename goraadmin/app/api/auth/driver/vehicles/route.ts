@@ -30,6 +30,7 @@ export async function GET(req: NextRequest) {
     await ensureVehicles(d)
     return withCors({ ...(await vehiclesView(d)), onRide: await onActiveRide(d._id) })
   } catch (e: any) {
+    console.error('[api/auth/driver/vehicles]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }
@@ -144,6 +145,7 @@ export async function POST(req: NextRequest) {
     const view = await vehiclesView(fresh)
     return withCors({ success: true, vehicle: view.vehicles.find(x => x.id === String(v._id)), ...view }, 201)
   } catch (e: any) {
+    console.error('[api/auth/driver/vehicles]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

@@ -7,6 +7,8 @@ import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { checkRideOtp } from '@/lib/ride-otp'
 import { uploadRef } from '@/lib/ride-view'
+import { cashDueFor } from '@/lib/settlement'
+import { privatizeDriverUpload } from '@/lib/delivery-proof'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -79,8 +81,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       } else if (action === 'failed') {
         const reason = typeof b.reason === 'string' ? b.reason.trim() : ''
         if (reason.length < 3 || reason.length > 300) return withCors({ error: 'Tell us why the delivery failed', code: 'REASON_REQUIRED' }, 400)
-        const photo = uploadRef(b.photoUrl ?? b.proofPhoto, req)
-        if (!photo) return withCors({ error: 'A photo is required to mark a delivery as failed', code: 'PHOTO_REQUIRED' }, 400)
+        const photoRef = uploadRef(b.photoUrl ?? b.proofPhoto, req)
+        if (!photoRef) return withCors({ error: 'A photo is required to mark a delivery as failed', code: 'PHOTO_REQUIRED' }, 400)
+        // Kept private (lib/delivery-proof): only admins and this ride's rider/driver.
+        const photo = await privatizeDriverUpload(photoRef, String(d.id))
         // Return to sender. The driver still drove the job, so the delivery fare
         // stands — but the receiver never accepted the parcel, so NO cash-on-
         // delivery is collected and none is owed to the sender.
@@ -104,8 +108,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           return withCors({ ...body, ...(chk.code === 'OTP_LOCKED' ? { otpLocked: true } : {}) }, status)
         }
         const set: any = { deliveryPhase: 'delivered', deliveredAt: new Date() }
-        const proof = b.proofPhoto ? uploadRef(b.proofPhoto, req) : null
-        const sign = b.signature ? uploadRef(b.signature, req) : null
+        // Proof photo and signature are moved to private storage (lib/delivery-proof).
+        const proofRef = b.proofPhoto ? uploadRef(b.proofPhoto, req) : null
+        const signRef = b.signature ? uploadRef(b.signature, req) : null
+        const proof = proofRef ? await privatizeDriverUpload(proofRef, String(d.id)) : null
+        const sign = signRef ? await privatizeDriverUpload(signRef, String(d.id)) : null
         if (proof) set.deliveryProofPhoto = proof
         if (sign) set.deliverySignature = sign
         set.deliveryFinalFare = Math.round(ride.fare || 0)
@@ -125,14 +132,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await ride.save()
     return answer(ride)
   } catch (e: any) {
+    console.error('[api/rides/[id]/delivery]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }
 
 function answer(ride: any) {
   // What the driver collects at the door. The delivery fare is only cash-in-
-  // hand when the parcel is paid in cash; COD always is.
-  const fareDue = ride.paymentMode === 'cash' ? (ride.totalFare || 0) : 0
+  // hand when the parcel is paid in cash; COD always is. The fare part is what
+  // the settlement bills the rider (lib/settlement cashDueFor: fare + tip +
+  // toll/parking − coupon − split shares paid), as rental / hire 'end' show —
+  // never the full totalFare: settleCashOnDriver assumes the driver took
+  // fare − coupon and credits the coupon back.
+  const fareDue = ride.paymentMode === 'cash' ? cashDueFor(typeof ride.toObject === 'function' ? ride.toObject() : ride) : 0
   const codDue = ride.deliveryPhase === 'delivered' ? (ride.codCollected || 0) : 0
   return withCors({
     success: true,

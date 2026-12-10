@@ -4,7 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import VehicleType from '@/models/VehicleType'
-import { requireAuth } from '@/lib/auth'
+import { requireAuth, riderSessionLive } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
   try {
     const payload = requireAuth(req) as any
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    if (payload.type === 'user' && !(await riderSessionLive(payload))) return withCors({ error: 'Unauthorized' }, 401)   // logged out / revoked
 
     await connectDB()
     // Paginated: ?limit (1..50, default 50) & ?page (1-based). It used to send
@@ -68,6 +69,7 @@ export async function GET(req: NextRequest) {
 
     return withCors({ rides: hydrated, page, limit, hasMore })
   } catch (e: any) {
+    console.error('[api/rides/user]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
         r.payoutRef || '', r.processedAt ? ist(r.processedAt) : '', r.bankChangedRecently ? 'yes' : '',
       ]),
     )
-    await auditAdmin(req, requireAdmin(req), 'withdrawal.export', {
+    await auditAdmin(req, (await requireAdmin(req)), 'withdrawal.export', {
       summary: `Exported ${rows.length} ${status} withdrawal(s), ₹${Math.round(sum)} — with full account numbers`,
       details: { status, rows: rows.length, amount: Math.round(sum) },
     })
@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
       },
     })
   } catch (error: any) {
+    console.error('[api/finance/withdrawals/export]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

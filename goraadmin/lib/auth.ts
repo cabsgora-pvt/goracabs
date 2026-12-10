@@ -146,6 +146,24 @@ export async function requireActiveRider(req: NextRequest): Promise<ActiveResult
   return checkActive('rider', requireRider(req))
 }
 
+/** Is this rider token's session still current: the account exists, is not
+ *  deleted, and the token carries its tokenVersion (logout, block and delete
+ *  bump it)? A blocked rider still passes — read-only routes keep answering
+ *  them as before; money / booking routes use requireActiveRider. */
+export async function riderSessionLive(p: any): Promise<boolean> {
+  if (!p?.id) return false
+  const a = await loadAccount('rider', String(p.id))
+  return a.exists && a.status !== 'deleted' && tvMatches(p, a.tv)
+}
+
+/** requireRider plus riderSessionLive: the rider token, or null when there is
+ *  none or its session was revoked (e.g. the rider logged out). */
+export async function requireRiderSession(req: NextRequest): Promise<any | null> {
+  const p = requireRider(req)
+  if (!p) return null
+  return (await riderSessionLive(p)) ? p : null
+}
+
 /** Driver counterpart of requireActiveRider. A 'pending'/'rejected' driver is
  *  still "active" here (registration needs it) — check approval separately. */
 export async function requireActiveDriver(req: NextRequest): Promise<ActiveResult> {
@@ -188,25 +206,24 @@ export function signAdminToken(admin: { _id: any; email: string; role?: string; 
 }
 
 /**
- * Signature-only admin check (sync). It also refuses a token this process
- * already knows to be revoked (cached state), but only requireActiveAdmin /
- * guardAdmin are authoritative — use those as the gate.
+ * Admin token whose account still exists and whose session is not revoked
+ * (async). It used to be a sync, signature-only check that consulted the
+ * account cache only when an entry happened to be there — and logout deletes
+ * the entry (invalidateAccountCache), so a logged-out token passed it again.
+ * Now a cache miss reads the account's tokenVersion from the DB; the result is
+ * cached for ACCOUNT_CACHE_MS (logout / revocation in this process clears it).
  */
-export function requireAdmin(req: NextRequest) {
+export async function requireAdmin(req: NextRequest): Promise<any | null> {
   const p = requireAuth(req) as any
   if (!isAdminPayload(p)) return null
-  const cached = accountCache.get(`admin:${p.id}`)
-  if (cached && (!cached.exists || !tvMatches(p, cached.tv))) return null
-  return p
-}
-
-/** Admin token whose account still exists and whose session is not revoked. */
-export async function requireActiveAdmin(req: NextRequest): Promise<any | null> {
-  const p = requireAdmin(req)
-  if (!p) return null
   const a = await loadAccount('admin', String(p.id))
   if (!a.exists || !tvMatches(p, a.tv)) return null
   return p
+}
+
+/** Same as requireAdmin (kept for the routes that already call it). */
+export async function requireActiveAdmin(req: NextRequest): Promise<any | null> {
+  return requireAdmin(req)
 }
 
 // ── Sliding sessions for the apps (POST /api/auth/refresh) ──

@@ -2,13 +2,16 @@ import { NextRequest, NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import { requireAdmin } from '@/lib/auth'
+import { guardAdmin } from '@/lib/admin-guard'
 
 // Shared by /api/users/[id]/hold and /api/drivers/[id]/hold.
 // POST { active: true, kind: 'face'|'wallet'|'manual'|'other', reason }  → put on hold
 // POST { active: false }                                                → release
 // Releasing a driver also clears a failed face check, so they can go online.
 export async function setHold(req: NextRequest, Model: any, id: string, isDriver: boolean) {
-  const admin: any = requireAdmin(req)
+  // guardAdmin: a live admin session (logout / revocation refused) + audit row.
+  const denied = await guardAdmin(req); if (denied) return denied
+  const admin: any = (await requireAdmin(req))
   if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (!mongoose.isValidObjectId(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const b = await req.json().catch(() => ({}))

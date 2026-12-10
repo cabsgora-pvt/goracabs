@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ rides, cancellationReasons, total, page, limit, stats: { total, byCancelledBy } })
   } catch (error: any) {
+    console.error('[api/rides/cancelled]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }

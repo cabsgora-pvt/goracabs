@@ -85,6 +85,7 @@ export async function GET(req: NextRequest) {
       packages: result,
     })
   } catch (e: any) {
+    console.error('[api/rental/packages]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

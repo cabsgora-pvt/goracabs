@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
-import { requireRider } from '@/lib/auth'
+import { requireRiderSession } from '@/lib/auth'
 import { linkReferral } from '@/lib/referral'
 import { withCors, corsOptions } from '@/lib/cors'
 
@@ -20,7 +20,7 @@ function str(v: unknown, max: number): string | undefined | null {
 
 export async function POST(req: NextRequest) {
   try {
-    const payload = requireRider(req) as any
+    const payload = (await requireRiderSession(req)) as any
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
 
     const b = await req.json().catch(() => null)
@@ -57,7 +57,8 @@ export async function POST(req: NextRequest) {
     if (b.referralCode) { try { await linkReferral(payload.id, b.referralCode) } catch { /* ignored */ } }
 
     return withCors({ success: true, user })
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/user/register]', err)
     return withCors({ error: 'Registration failed' }, 500)
   }
 }

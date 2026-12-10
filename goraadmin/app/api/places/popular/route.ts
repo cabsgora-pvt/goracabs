@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
-import { rateLimitAsync } from '@/lib/rate-limit'
+import { rateLimitCallerAsync } from '@/lib/rate-limit'
 import PopularPlacesCache from '@/models/PopularPlacesCache'
 import { POPULAR, cellOf, distanceKm, fetchPopular, isMallLike, displayName } from '@/lib/popular-places'
 
@@ -22,7 +22,7 @@ const inflight = new Map<string, Promise<any>>()
 // cache — Google is called only when a cell is new or older than a week.
 export async function GET(req: NextRequest) {
   try {
-    if (!(await rateLimitAsync(req, 'places-popular', 30, 60_000))) {
+    if (!(await rateLimitCallerAsync(req, 'places-popular', 30, 60_000))) {
       return withCors({ places: [], error: 'Too many requests', code: 'RATE_LIMITED' }, 429)
     }
     const sp = req.nextUrl.searchParams

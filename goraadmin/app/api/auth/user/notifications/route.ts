@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import PushNotification from '@/models/PushNotification'
 import { SENT_ONLY, sweepDueNotifications } from '@/lib/notifications'
-import { requireAuth, isAdminPayload } from '@/lib/auth'
+import { requireAuth, isAdminPayload, riderSessionLive } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
   try {
     const p: any = requireAuth(req)
     if (!p?.id || isAdminPayload(p) || p.type === 'driver') return withCors({ error: 'Unauthorized' }, 401)
+    if (!(await riderSessionLive(p))) return withCors({ error: 'Unauthorized' }, 401)   // logged out / revoked
     await connectDB()
     sweepDueNotifications()
     const rows: any[] = await PushNotification.find({
@@ -31,6 +32,7 @@ export async function GET(req: NextRequest) {
       })),
     })
   } catch (e: any) {
+    console.error('[api/auth/user/notifications]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

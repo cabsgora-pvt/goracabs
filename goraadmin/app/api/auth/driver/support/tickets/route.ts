@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
     const tickets = await SupportTicket.find({ driverId: payload.id }).sort({ updatedAt: -1 }).limit(50).lean()
     return withCors({ tickets })
   } catch (e: any) {
+    console.error('[api/auth/driver/support/tickets]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }
@@ -51,6 +52,7 @@ export async function POST(req: NextRequest) {
     })
     return withCors({ success: true, ticket })
   } catch (e: any) {
+    console.error('[api/auth/driver/support/tickets]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }

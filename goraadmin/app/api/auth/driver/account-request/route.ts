@@ -57,6 +57,7 @@ export async function POST(req: NextRequest) {
     }
     return withCors({ error: 'Unknown request' }, 400)
   } catch (e: any) {
+    console.error('[api/auth/driver/account-request]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
   }
 }

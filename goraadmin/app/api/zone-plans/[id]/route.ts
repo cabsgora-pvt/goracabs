@@ -15,7 +15,7 @@ import { requireAdmin } from '@/lib/auth'
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'zone_plan.update', String(params.id))
+  await auditAdminBody(req, (await requireAdmin(req)), 'zone_plan.update', String(params.id))
   try {
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const b = await req.json()
@@ -44,6 +44,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     return NextResponse.json({ plan })
   } catch (e: any) {
+    console.error('[api/zone-plans/[id]]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }
@@ -51,13 +52,14 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   const denied = await guardAdmin(req); if (denied) return denied
   const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
-  await auditAdminBody(req, requireAdmin(req), 'zone_plan.delete', String(params.id))
+  await auditAdminBody(req, (await requireAdmin(req)), 'zone_plan.delete', String(params.id))
   try {
     if (!mongoose.isValidObjectId(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     await connectDB()
     await ZonePlan.findByIdAndDelete(params.id)
     return NextResponse.json({ success: true })
   } catch (e: any) {
+    console.error('[api/zone-plans/[id]]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
 }

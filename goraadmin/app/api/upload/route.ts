@@ -99,6 +99,7 @@ export async function POST(req: NextRequest) {
     const url = isPrivate ? `${PRIVATE_PREFIX}${filename}` : `/uploads/${filename}`
     return withCors({ url, private: isPrivate })
   } catch (e) {
+    console.error('[api/upload]', e)
     return withCors({ error: 'Upload failed' }, 500)
   }
 }

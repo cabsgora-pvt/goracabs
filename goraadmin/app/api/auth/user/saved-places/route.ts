@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
-import { requireRider } from '@/lib/auth'
+import { requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -28,20 +28,21 @@ const shape = (u: any) => ({ places: { home: u?.savedPlaces?.home || null, work:
 
 export async function GET(req: NextRequest) {
   try {
-    const payload: any = requireRider(req)
+    const payload: any = await requireRiderSession(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
     const u: any = await User.findById(payload.id).select('savedPlaces').lean()
     if (!u) return withCors({ error: 'User not found' }, 404)
     return withCors(shape(u))
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/user/saved-places]', err)
     return withCors({ error: 'Server error' }, 500)
   }
 }
 
 export async function PUT(req: NextRequest) {
   try {
-    const payload: any = requireRider(req)
+    const payload: any = await requireRiderSession(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     const b = await req.json().catch(() => null)
     if (!b || typeof b !== 'object') return withCors({ error: 'Invalid request' }, 400)
@@ -57,7 +58,8 @@ export async function PUT(req: NextRequest) {
       : await User.findById(payload.id).select('savedPlaces').lean()
     if (!u) return withCors({ error: 'User not found' }, 404)
     return withCors(shape(u))
-  } catch {
+  } catch (err) {
+    console.error('[api/auth/user/saved-places]', err)
     return withCors({ error: 'Server error' }, 500)
   }
 }

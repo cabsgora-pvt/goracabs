@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
-import { requireAuth } from '@/lib/auth'
+import { requireAuth, riderSessionLive } from '@/lib/auth'
 import { referralConfig } from '@/lib/referral'
 import { withCors, corsOptions } from '@/lib/cors'
 
@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
   try {
     const payload: any = requireAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    if (payload.type === 'user' && !(await riderSessionLive(payload))) return withCors({ error: 'Unauthorized' }, 401)   // logged out / revoked
     await connectDB()
 
     const user: any = await User.findById(payload.id)
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest) {
       referralEarnings: user.referralEarnings || 0,
     })
   } catch (e: any) {
+    console.error('[api/auth/user/referral]', e)
     return withCors({ error: e.message || 'Failed' }, 500)
   }
 }
