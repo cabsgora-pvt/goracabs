@@ -332,13 +332,7 @@ const Map<String, String> hiMisc = {
   'A new version is available.': 'नया वर्शन आ गया है।',
   'Update': 'अपडेट करें',
   // ── Location disclosure + battery ──
-  'Allow location all the time': 'लोकेशन की अनुमति हमेशा के लिए दें',
-  'Gora Captain collects your location to match you with nearby ride requests and to share your live position with riders during a ride — even when the app is closed or not in use, while you are online.\n\nYour location is not collected while you are offline. You can go offline, or change this permission in Settings, at any time.':
-      'आप ऑनलाइन हों तो Gora Captain आपकी लोकेशन लेता है — ताकि आपको पास की राइड रिक्वेस्ट मिलें और राइड के दौरान राइडर आपकी लाइव लोकेशन देख सकें — तब भी जब ऐप बंद हो या इस्तेमाल में न हो।\n\nऑफ़लाइन रहने पर आपकी लोकेशन नहीं ली जाती। आप कभी भी ऑफ़लाइन हो सकते हैं या सेटिंग्स में यह अनुमति बदल सकते हैं।',
-  'On the next screen, choose "Allow all the time".': 'अगली स्क्रीन पर "हमेशा अनुमति दें" चुनें।',
   'Keep ride alerts on': 'राइड अलर्ट चालू रखें',
-  'Your phone may pause Gora Captain in the background to save battery, and then new ride requests do not ring while the screen is off.\n\nAllow Gora Captain to run without battery restrictions?':
-      'बैटरी बचाने के लिए आपका फ़ोन Gora Captain को बैकग्राउंड में रोक सकता है, तब स्क्रीन बंद होने पर नई राइड रिक्वेस्ट की घंटी नहीं बजेगी।\n\nक्या Gora Captain को बिना बैटरी रोक-टोक के चलने दें?',
   // ── API + session messages ──
   'Your session has expired. Please log in again.': 'आपका सेशन खत्म हो गया। कृपया फिर से लॉग इन करें।',
   'Your session has ended. Please sign in again.': 'आपका सेशन बंद हो गया। कृपया फिर से साइन इन करें।',
@@ -417,8 +411,6 @@ const Map<String, String> hiMisc = {
       'इस समय आपकी पहले से एक बुकिंग है, इसलिए यह स्वीकार नहीं की जा सकती।',
   "Your phone's location (GPS) is off. Gora needs it to find rides near you and to guide you to the rider. Open Location settings to turn it on.":
       'आपके फ़ोन की लोकेशन (GPS) बंद है। आस-पास की राइड ढूँढने और राइडर तक पहुँचाने के लिए Gora को इसकी ज़रूरत है। इसे चालू करने के लिए लोकेशन सेटिंग खोलें।',
-  'Location permission is off for Gora Captain. In the app settings, open Permissions → Location and choose "Allow all the time".':
-      'Gora Captain के लिए लोकेशन की अनुमति बंद है। ऐप सेटिंग में Permissions → Location खोलें और "हमेशा अनुमति दें" चुनें।',
   'You are still offline: notifications are off for Gora Captain, so ride requests could not ring. Turn on notifications, then go online again.':
       'आप अभी भी ऑफ़लाइन हैं: Gora Captain के नोटिफिकेशन बंद हैं, इसलिए राइड रिक्वेस्ट की घंटी नहीं बज पाती। नोटिफिकेशन चालू करें, फिर से ऑनलाइन जाएँ।',
   'Turn on notifications': 'नोटिफिकेशन चालू करें',
@@ -434,15 +426,9 @@ const Map<String, String> hiMisc = {
   'Could not verify the OTP. Check your internet and try again.': 'OTP की जांच नहीं हो पाई। इंटरनेट चेक करके फिर कोशिश करें।',
   'Collect the COD from the receiver': 'रिसीवर से COD लें',
   'Turn on full-screen alerts': 'फ़ुल-स्क्रीन अलर्ट चालू करें',
-  'Remove battery limit': 'बैटरी की पाबंदी हटाएँ',
-  'Allow all the time': 'हमेशा अनुमति दें',
-  'Location all the time': 'हमेशा लोकेशन',
   'Full-screen alerts': 'फ़ुल-स्क्रीन अलर्ट',
   'Battery optimisation': 'बैटरी ऑप्टिमाइज़ेशन',
   'GPS on · location allowed': 'GPS चालू · लोकेशन की अनुमति है',
-  'Allowed all the time': 'हमेशा की अनुमति है',
-  'Not allowed all the time — your position stops when the app is minimised':
-      'हमेशा की अनुमति नहीं — ऐप छोटा करने पर आपकी लोकेशन जाना बंद हो जाती है',
   'On — ride requests can ring': 'चालू — राइड रिक्वेस्ट की घंटी बज सकती है',
   'Notifications are off — ride requests cannot ring': 'नोटिफिकेशन बंद हैं — राइड रिक्वेस्ट की घंटी नहीं बज सकती',
   'Requests show on a locked phone': 'लॉक फ़ोन पर रिक्वेस्ट दिखती हैं',
@@ -459,4 +445,103 @@ const Map<String, String> hiMisc = {
   'Your location stopped reaching Gora for a while, so you were taken offline. Turn on location, then press GO to get rides again.':
       'कुछ देर से आपकी लोकेशन Gora तक नहीं पहुँच रही थी, इसलिए आपको ऑफ़लाइन कर दिया गया। लोकेशन चालू करें, फिर राइड पाने के लिए GO दबाएं।',
   'You were taken offline. Press GO to get rides again.': 'आपको ऑफ़लाइन कर दिया गया है। राइड पाने के लिए फिर से GO दबाएं।',
+  // ── 1.6.8 store readiness: location while in use, battery settings ──
+  'Location permission is off for Gora Captain. In the app settings, open Permissions → Location and choose "Allow only while using the app".':
+      'Gora Captain के लिए लोकेशन की अनुमति बंद है। ऐप सेटिंग में Permissions → Location खोलें और "ऐप इस्तेमाल करते समय ही अनुमति दें" चुनें।',
+  'Allow location while using the app': 'ऐप इस्तेमाल करते समय लोकेशन की अनुमति दें',
+  'While the app is open — online or offline — Gora Captain uses your location to show you and your zone on the map (it is sent to Gora to look up your zone) and to guide you to the rider.\n\n'
+          'While you are online, it is also used to find ride requests near you: your location is sent to Gora and shared with your rider during a ride — also when the app is minimised, while the "You\'re online" notification shows.\n\n'
+          'When you are offline and the app is not on screen, your location is not used.':
+      'ऐप खुला होने पर — ऑनलाइन हों या ऑफ़लाइन — Gora Captain आपकी लोकेशन से मैप पर आपको और आपका ज़ोन दिखाता है (ज़ोन पता करने के लिए यह Gora को भेजी जाती है) और आपको राइडर तक का रास्ता दिखाता है।\n\n'
+          'ऑनलाइन होने पर इससे आपके पास की राइड रिक्वेस्ट भी ढूँढी जाती हैं: आपकी लोकेशन Gora को भेजी जाती है और राइड के दौरान राइडर को दिखती है — ऐप छोटा होने पर भी, जब तक "आप ऑनलाइन हैं" नोटिफिकेशन दिखता है।\n\n'
+          'ऑफ़लाइन होने पर, जब ऐप स्क्रीन पर नहीं है, आपकी लोकेशन इस्तेमाल नहीं होती।',
+  'On the next screen, choose "While using the app".': 'अगली स्क्रीन पर "ऐप इस्तेमाल करते समय" चुनें।',
+  'Your phone may pause Gora Captain in the background to save battery, and then new ride requests do not ring while the screen is off.\n\n'
+          'On the next screen, show all apps, tap Gora Captain and choose "Don\'t optimise" (or "Unrestricted").':
+      'बैटरी बचाने के लिए आपका फ़ोन Gora Captain को बैकग्राउंड में रोक सकता है, तब स्क्रीन बंद होने पर नई राइड रिक्वेस्ट की घंटी नहीं बजती।\n\n'
+          'अगली स्क्रीन पर सभी ऐप दिखाएँ, Gora Captain चुनें और "Don\'t optimise" (या "Unrestricted") चुनें।',
+  'Open battery settings': 'बैटरी सेटिंग खोलें',
+  'You are still offline: open Gora Captain and go online again.': 'आप अभी भी ऑफ़लाइन हैं: Gora Captain खोलें और फिर से ऑनलाइन जाएँ।',
+  // ── 1.6.8 store readiness: camera access ──
+  'Camera access is off': 'कैमरा की अनुमति बंद है',
+  'Gora Captain cannot use the camera because camera access is turned off. Open Settings, tap Permissions → Camera and allow it, then try again.':
+      'कैमरा की अनुमति बंद होने से Gora Captain कैमरा इस्तेमाल नहीं कर सकता। सेटिंग खोलें, Permissions → Camera पर जाकर अनुमति दें, फिर से कोशिश करें।',
+  'Could not open the camera. Please try again.': 'कैमरा नहीं खुला। कृपया फिर से कोशिश करें।',
+  'Could not open your photos. Please try again.': 'आपकी फ़ोटो नहीं खुलीं। कृपया फिर से कोशिश करें।',
+  // ── Face consent (C6) ──
+  'Before your face photo': 'आपकी चेहरे की फ़ोटो से पहले',
+  'Please read this before the camera opens.': 'कैमरा खुलने से पहले इसे पढ़ लें।',
+  'Your face photo': 'आपके चेहरे की फ़ोटो',
+  'What we capture': 'हम क्या लेते हैं',
+  'Why': 'क्यों',
+  'How long we keep it': 'हम इसे कब तक रखते हैं',
+  'A photo of your face, and a face template — numbers worked out from that photo on this phone that describe your face.':
+      'आपके चेहरे की एक फ़ोटो, और एक फ़ेस टेम्पलेट — उसी फ़ोटो से इस फ़ोन पर निकाले गए अंक, जो आपके चेहरे की पहचान बताते हैं।',
+  'To check that the person driving is the registered captain: now, and with occasional face checks during rides. The photo also becomes your profile photo, so riders can recognise you.':
+      'यह जांचने के लिए कि गाड़ी चलाने वाला वही रजिस्टर्ड कैप्टन है: अभी, और राइड के दौरान कभी-कभी होने वाली फ़ेस जांच में। यह फ़ोटो आपकी प्रोफ़ाइल फ़ोटो भी बनती है, ताकि राइडर आपको पहचान सकें।',
+  'Your face photo, face template and the photos from face checks are kept while your account is open, and deleted when your account is deleted. The template and face-check photos are seen only by Gora\'s team, never by riders.':
+      'आपकी चेहरे की फ़ोटो, फ़ेस टेम्पलेट और फ़ेस जांच की फ़ोटो तब तक रखी जाती हैं जब तक आपका अकाउंट खुला है, और अकाउंट डिलीट होने पर हटा दी जाती हैं। टेम्पलेट और फ़ेस जांच की फ़ोटो सिर्फ़ Gora की टीम देखती है, राइडर कभी नहीं।',
+  'I agree that Gora may capture and use my face photo and face template as described above.':
+      'मैं सहमत हूँ कि Gora ऊपर बताए अनुसार मेरी चेहरे की फ़ोटो और फ़ेस टेम्पलेट ले और इस्तेमाल करे।',
+  'Agree and continue': 'सहमत हूँ, आगे बढ़ें',
+  // ── Legal links (C1) ──
+  'The latest version is published on our website.': 'इसका नया संस्करण हमारी वेबसाइट पर है।',
+  'Open {title}': '{title} खोलें',
+  'Could not open {url}': '{url} नहीं खुल सका',
+  'Could not open the store': 'स्टोर नहीं खुल सका',
+  // ── Chat report / block (C3) ──
+  'More': 'और',
+  'Report': 'रिपोर्ट करें',
+  'Block': 'ब्लॉक करें',
+  'Unblock': 'अनब्लॉक करें',
+  'Block messages': 'मैसेज ब्लॉक करें',
+  'Unblock messages': 'मैसेज अनब्लॉक करें',
+  'Block messages from this rider?': 'इस राइडर के मैसेज ब्लॉक करें?',
+  'You will not see their messages or hear alerts for them during this ride. You can unblock at any time.':
+      'इस राइड के दौरान आपको उनके मैसेज नहीं दिखेंगे और उनकी आवाज़ नहीं आएगी। आप कभी भी अनब्लॉक कर सकते हैं।',
+  'You blocked messages from this rider for this ride.': 'आपने इस राइड के लिए इस राइडर के मैसेज ब्लॉक किए हैं।',
+  'Report this chat': 'इस चैट की रिपोर्ट करें',
+  "Gora's team will review the messages in this ride's chat.": 'Gora की टीम इस राइड की चैट के मैसेज देखेगी।',
+  'Abusive language': 'गाली-गलौज',
+  'Harassment': 'परेशान करना',
+  'Spam': 'स्पैम',
+  'Something else': 'कुछ और',
+  'Add details (optional)': 'जानकारी जोड़ें (ज़रूरी नहीं)',
+  'Send report': 'रिपोर्ट भेजें',
+  'Report sent': 'रिपोर्ट भेज दी गई',
+  "Report sent. Gora's team will review this chat.": 'रिपोर्ट भेज दी गई। Gora की टीम यह चैट देखेगी।',
+  "Gora's team will review this chat. Do you also want to block messages from this rider for this ride?":
+      'Gora की टीम यह चैट देखेगी। क्या आप इस राइड के लिए इस राइडर के मैसेज भी ब्लॉक करना चाहते हैं?',
+  "You have already reported this chat. Gora's team will review it.": 'आप यह चैट पहले ही रिपोर्ट कर चुके हैं। Gora की टीम इसे देखेगी।',
+  'Could not send the report. Please try again.': 'रिपोर्ट नहीं भेजी जा सकी। कृपया फिर से कोशिश करें।',
+  // ── Account deletion (C5) ──
+  'Your account will be deleted within {n} days. You can cancel before then.':
+      'आपका अकाउंट {n} दिनों के अंदर डिलीट हो जाएगा। उससे पहले आप इसे रद्द कर सकते हैं।',
+  'Until then you can withdraw the request from this screen. Records of your rides and payments are kept as the law requires.':
+      'तब तक आप इसी स्क्रीन से रिक्वेस्ट वापस ले सकते हैं। आपकी राइड और पेमेंट के रिकॉर्ड क़ानून के अनुसार रखे जाते हैं।',
+  'I understand my wallet balance of {amount} will be lost': 'मैं समझता/समझती हूँ कि मेरे वॉलेट का {amount} बैलेंस खत्म हो जाएगा',
+  'Clear your dues of {amount} first; your request will be processed after that.':
+      'पहले अपना {amount} बकाया चुकाएँ; उसके बाद आपकी रिक्वेस्ट पूरी की जाएगी।',
+  'You have a ride in progress. Your request will be processed after it ends.':
+      'आपकी एक राइड चल रही है। उसके खत्म होने के बाद आपकी रिक्वेस्ट पूरी की जाएगी।',
+  'Your last deletion request was declined': 'आपकी पिछली डिलीट रिक्वेस्ट मना कर दी गई',
+  'Deletion requested on {date}': '{date} को डिलीट की रिक्वेस्ट की गई',
+  'Deletion requested': 'डिलीट की रिक्वेस्ट की गई',
+  'Deletion requested. You can withdraw it until your account is deleted.':
+      'डिलीट की रिक्वेस्ट हो गई। अकाउंट डिलीट होने तक आप इसे वापस ले सकते हैं।',
+  'Your wallet has a balance. Tick the box to confirm it will be lost.':
+      'आपके वॉलेट में बैलेंस है। यह खत्म हो जाएगा, इसकी पुष्टि के लिए बॉक्स पर टिक करें।',
+  // ── Invoice / receipt (C2) ──
+  'Receipt issued by': 'रसीद जारी करने वाले',
+  'Download receipt': 'रसीद डाउनलोड करें',
+  // ── SOS (C4) ──
+  'Gora safety team has been alerted': 'Gora की सेफ़्टी टीम को अलर्ट कर दिया गया है',
+  'Your SOS has been recorded. Call 112 now for immediate help.': 'आपका SOS दर्ज हो गया है। तुरंत मदद के लिए अभी 112 पर कॉल करें।',
+  'Your live location will be sent to Gora with this alert. For immediate help, call 112.':
+      'इस अलर्ट के साथ आपकी लाइव लोकेशन Gora को भेजी जाएगी। तुरंत मदद के लिए 112 पर कॉल करें।',
+  'In an emergency, call 112 first. Press SOS to send Gora your live location.':
+      'आपात स्थिति में पहले 112 पर कॉल करें। Gora को अपनी लाइव लोकेशन भेजने के लिए SOS दबाएँ।',
+  'Call 112': '112 पर कॉल करें',
+  'Call 112 now': 'अभी 112 पर कॉल करें',
+  'Sending your SOS…': 'आपका SOS भेजा जा रहा है…',
 };

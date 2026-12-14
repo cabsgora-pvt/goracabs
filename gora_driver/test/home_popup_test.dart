@@ -32,7 +32,6 @@ import 'package:gora_driver/providers/driver_provider.dart';
 import 'package:gora_driver/providers/theme_provider.dart';
 import 'package:gora_driver/services/app_update.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
-import 'package:gora_driver/widgets/online_bubble.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The admin's app-open popup (GET /api/banners/popup?app=driver): shown once
@@ -225,8 +224,6 @@ void main() {
     HomeSounds.playImpl = (a) async {};
     ScreenAwake.reset();
     ScreenAwake.setImpl = (on) async {};
-    OnlineBubbleController.reset();
-    OnlineBubbleController.supported = () => false;
   });
 
   tearDown(() {

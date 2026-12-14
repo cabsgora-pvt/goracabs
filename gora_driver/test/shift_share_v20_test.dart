@@ -36,7 +36,6 @@ import 'package:gora_driver/providers/driver_provider.dart';
 import 'package:gora_driver/providers/theme_provider.dart';
 import 'package:gora_driver/services/map_start.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
-import 'package:gora_driver/widgets/online_bubble.dart';
 
 import 'ride_shell_test.dart' as shell;
 
@@ -204,8 +203,6 @@ void main() {
     HomeSounds.playImpl = (a) async {};
     ScreenAwake.reset();
     ScreenAwake.setImpl = (on) async {};
-    OnlineBubbleController.reset();
-    OnlineBubbleController.supported = () => false;
   });
   tearDown(() {
     L10n.debugSet('en');

@@ -1,11 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Required for backend API + map tiles + image uploads -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Driver location is required for matching + live tracking -->
+    <!-- Driver location is required for matching + live tracking. Only
+         "while using the app": the online service below is started from the
+         screen (GO), and a location foreground service started that way keeps
+         that access while the app is minimised. No "Allow all the time". -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- Optional: keep tracking while app is backgrounded -->
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Voice messages in the in-ride chat -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Face capture at registration and mid-ride identity re-checks -->
@@ -15,27 +17,33 @@
     <!-- Keep receiving ride requests while the app is minimized (foreground service) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- The online service is a "location" foreground service: it sends the
-         driver's position while the app is in the background. (It used to be
-         dataSync, which Android 15 caps at 6 h a day and which gave no real
-         background location.) -->
+         driver's position while the app is in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Ride requests vibrate (looping) while they are on screen -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Full-screen "incoming ride" alert over the lock screen (Ola/Rapido style) -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- Asked once, with an explanation, when the driver goes online
-         (FlutterForegroundTask.requestIgnoreBatteryOptimization): Doze must not
-         stop the online service from alerting ride requests. -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- The floating "Gora Captain" bubble shown over other apps while the
-         driver is online with the app in the background (flutter_overlay_window).
-         "Display over other apps" is asked once, with an explanation, the first
-         time the driver goes online; the app works without it. -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Implied by camerax's WRITE_EXTERNAL_STORAGE (maxSdkVersion 28); never
+         needed on Android 13+, where photos come from the system picker. -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!-- Not used, and stripped from what plugins/libraries merge in:
+         · ACCESS_BACKGROUND_LOCATION — no "Allow all the time" (see above).
+         · SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE_SPECIAL_USE — the floating
+           bubble (flutter_overlay_window) is gone.
+         · REQUEST_IGNORE_BATTERY_OPTIMIZATIONS — the app opens the battery
+           optimisation settings list instead (no permission needed).
+         · RECEIVE_BOOT_COMPLETED — the online service never starts at boot
+           (autoRunOnBoot is false; flutter_foreground_task declares it). -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
 
     <application
         android:label="Gora Captain"
@@ -49,6 +57,7 @@
             android:launchMode="singleTop"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
@@ -74,21 +83,30 @@
             android:name="com.google.android.geo.API_KEY"
             android:value="AIzaSyC6B8ARqVLWPF04slIHciG3o9eA_gPexIE"/>
         <!-- Foreground service that keeps polling for ride requests and sends the
-             driver's location while minimized. Started only with a location
-             grant (RideAlertService.start). -->
+             driver's position while minimized. Started only from the screen,
+             with a location grant (RideAlertService.start). It keeps running
+             when the app is swiped away from Recents, so the driver stays
+             online (the default stopWithTask="false").
+             flutter_foreground_task restarts the service from the background
+             with an alarm (RestartReceiver, after a swipe or an unexpected
+             stop) and after a reboot (RebootReceiver). A location foreground
+             service cannot be started from the background (Android 12+
+             ForegroundServiceStartNotAllowedException, Android 14+
+             SecurityException without while-in-use location), so those
+             receivers crashed the app: both are removed below, and the
+             alarms they would get go nowhere. -->
         <service
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
             android:foregroundServiceType="location"
             android:exported="false" />
-        <!-- The online bubble over other apps (flutter_overlay_window). -->
-        <service
-            android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Shows a small floating bubble while the driver is online so they can return to the app to take ride requests" />
-        </service>
+        <!-- flutter_foreground_task's restart and boot receivers: never wanted
+             (see above), so they are not in the app at all. -->
+        <receiver
+            android:name="com.pravera.flutter_foreground_task.service.RestartReceiver"
+            tools:node="remove" />
+        <receiver
+            android:name="com.pravera.flutter_foreground_task.service.RebootReceiver"
+            tools:node="remove" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

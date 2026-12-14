@@ -38,7 +38,6 @@ import 'package:gora_driver/providers/theme_provider.dart';
 import 'package:gora_driver/services/driver_api_service.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
 import 'package:gora_driver/widgets/captain_ui/captain_ui.dart';
-import 'package:gora_driver/widgets/online_bubble.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // v2.1 requests (client items 6, 13, 31, 33):
@@ -322,8 +321,6 @@ void main() {
     HomeSounds.playImpl = (a) async {};
     ScreenAwake.reset();
     ScreenAwake.setImpl = (on) async {};
-    OnlineBubbleController.reset();
-    OnlineBubbleController.supported = () => false;
   });
 
   tearDown(() {

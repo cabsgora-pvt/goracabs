@@ -12,6 +12,7 @@ import '../../../services/location_service.dart';
 import '../../../utils/call_util.dart';
 import '../../../models/models.dart';
 import '../../../widgets/captain_ui/cap_tokens.dart';
+import '../logic/chat_block.dart';
 import '../pages/emergency_actions_page.dart';
 import '../pages/ride_chat_page.dart';
 import 'lower_tier_chip.dart';
@@ -378,6 +379,16 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
       final res = await DriverApiService.getRideMessages(widget.rideId);
       if (res['error'] != null || !mounted || _chatOpen) return;
       final n = riderMessageCount((res['messages'] as List?) ?? const []);
+      // Messages blocked for this ride (C3, the chat's ⋮ menu): no beep, no
+      // count — they are taken as seen.
+      if (await ChatBlock.isBlocked(widget.rideId)) {
+        if (!mounted) return;
+        setState(() {
+          _riderMessages = n;
+          _seenByRide[widget.rideId] = n;
+        });
+        return;
+      }
       if (n > _riderMessages && n > (_seenByRide[widget.rideId] ?? 0)) unawaited(DeviceChannel.beep());
       if (n != _riderMessages) setState(() => _riderMessages = n);
     } catch (_) {}

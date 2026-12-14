@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/constants/app_colors.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
+import '../../widgets/camera_permission.dart';
 import '../../core/widgets/date_field.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/token_store.dart';
@@ -166,11 +167,29 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     final source = await pickPhotoSource(context);
     if (source == null || !mounted) return;
     final override = DocumentDetailPage.pickOverride;
-    final file = override != null
-        ? await override(source)
-        : await ImagePicker().pickImage(source: source, imageQuality: 70,
-            maxWidth: DriverApiService.maxImageSide, maxHeight: DriverApiService.maxImageSide);
-    if (file == null) return;
+    XFile? file;
+    try {
+      file = override != null
+          ? await override(source)
+          : await ImagePicker().pickImage(source: source, imageQuality: 70,
+              maxWidth: DriverApiService.maxImageSide, maxHeight: DriverApiService.maxImageSide);
+    } catch (e) {
+      // Camera access refused (or the picker failed): say so plainly, with a
+      // way to Settings, instead of an unhandled error and no feedback.
+      if (!mounted) return;
+      if (isCameraPermissionDenied(e)) {
+        await showCameraBlockedDialog(context);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('doc_pick_failed'),
+          content: Text(source == ImageSource.camera
+              ? 'Could not open the camera. Please try again.'.tr
+              : 'Could not open your photos. Please try again.'.tr),
+          backgroundColor: AppColors.red));
+      }
+      return;
+    }
+    if (file == null || !mounted) return;
     setState(() => front ? _frontBusy = true : _backBusy = true);
     try {
       // KYC documents are private uploads (/api/files/…, shown with the token).

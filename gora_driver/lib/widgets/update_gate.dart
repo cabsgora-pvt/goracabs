@@ -61,6 +61,8 @@ class _RequiredUpdate extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, color: AppColors.textGrey),
           ),
+          // No store link for this platform (C1): no button to a wrong store.
+          if (notice.storeUrl.isNotEmpty) ...[
           const SizedBox(height: 28),
           SizedBox(
             height: 52,
@@ -72,6 +74,7 @@ class _RequiredUpdate extends StatelessWidget {
               child: Text('Update now'.tr, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             ),
           ),
+          ],
         ]),
       ),
     ),
@@ -102,10 +105,12 @@ class _UpdateBanner extends StatelessWidget {
               style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
           ),
-          TextButton(
-            onPressed: () => UpdateGate.openStore(notice.storeUrl),
-            child: Text('Update'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-          ),
+          if (notice.storeUrl.isNotEmpty)
+            TextButton(
+              key: const ValueKey('update_banner_button'),
+              onPressed: () => UpdateGate.openStore(notice.storeUrl),
+              child: Text('Update'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            ),
           // No tooltip: the gate sits above the Navigator (MaterialApp.builder),
           // where there is no Overlay — a Tooltip there throws. The semantic
           // label gives screen readers the same "Close".

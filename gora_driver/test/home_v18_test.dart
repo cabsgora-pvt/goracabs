@@ -42,13 +42,13 @@ import 'package:gora_driver/l10n/strings_hi.dart';
 import 'package:gora_driver/providers/driver_provider.dart';
 import 'package:gora_driver/providers/theme_provider.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
-import 'package:gora_driver/widgets/online_bubble.dart';
+import 'package:gora_driver/services/device_channel.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // v1.8 driver home: GO / offline chimes, 2-tab nav (Home + Rides) with Account
 // on the avatar, the "Can I get rides?" check, SOS while online, the zone
 // border + out-of-zone banner, peak areas, island taps, the screen kept on
-// while online and the floating bubble in the background.
+// while online (the floating bubble was removed in 1.6.8).
 // ─────────────────────────────────────────────────────────────────────────────
 
 http.Response _json(Object body, [int code = 200]) =>
@@ -81,8 +81,6 @@ late LatLng position;
 
 final played = <String>[];
 final wakes = <bool>[];
-final bubble = <String>[];
-var bubbleGranted = true;
 
 MockClient _client() => MockClient((req) async {
       calls.add(req);
@@ -193,18 +191,10 @@ void main() {
     while (tester.takeException() != null) {}
   });
 
-  test('bubble window is sized in physical pixels (76 dp x device ratio)', () {
-    expect(OnlineBubbleController.windowPx(2.625), 200);
-    expect(OnlineBubbleController.windowPx(1), 76);
-    expect(OnlineBubbleController.windowPx(0), 76);
-  });
-
   setUp(() {
     calls.clear();
     played.clear();
     wakes.clear();
-    bubble.clear();
-    bubbleGranted = true;
     extra = (_) => null;
     profile = {
       '_id': 'd1', 'name': 'Suresh', 'status': 'approved', 'zoneId': 'z1', 'zoneName': 'Ahmedabad',
@@ -224,7 +214,7 @@ void main() {
     gpsOn = true;
     permission = 3;
     position = _here;
-    SharedPreferences.setMockInitialValues({'driver_token': 't', 'bg_location_disclosure_seen': true, 'battery_opt_asked': true});
+    SharedPreferences.setMockInitialValues({'driver_token': 't', 'battery_opt_asked': true});
     final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     m.setMockMethodCallHandler(const MethodChannel('flutter.baseflow.com/geolocator'), (c) async {
       switch (c.method) {
@@ -249,15 +239,6 @@ void main() {
     HomeSounds.playImpl = (a) async => played.add(a);
     ScreenAwake.reset();
     ScreenAwake.setImpl = (on) async => wakes.add(on);
-    OnlineBubbleController.reset();
-    OnlineBubbleController.supported = () => true;
-    OnlineBubbleController.isGranted = () async => bubbleGranted;
-    OnlineBubbleController.requestPermission = () async {
-      bubble.add('request');
-      return true;
-    };
-    OnlineBubbleController.showImpl = () async => bubble.add('show');
-    OnlineBubbleController.closeImpl = () async => bubble.add('close');
     L10n.debugSet('en');
   });
 
@@ -450,13 +431,14 @@ void main() {
       expect(internetCheck(const HealthResult(false, 8000)).fix, CheckFix.retry);
     });
 
-    test('location: blocked, not allowed, GPS off, while-in-use (warn), always', () {
+    test('location: blocked, not allowed, GPS off, while-in-use (enough), always', () {
       expect(locationCheck(const LocationState(true, LocationPermission.deniedForever)).fix, CheckFix.appSettings);
       expect(locationCheck(const LocationState(true, LocationPermission.denied)).fix, CheckFix.allowLocation);
       final off = locationCheck(const LocationState(false, LocationPermission.always));
       expect(off.state, CheckState.fail);
       expect(off.fix, CheckFix.locationSettings);
-      expect(locationCheck(const LocationState(true, LocationPermission.whileInUse)).state, CheckState.warn);
+      expect(locationCheck(const LocationState(true, LocationPermission.whileInUse)).state, CheckState.pass,
+          reason: 'while in use is all the app asks for');
       expect(locationCheck(const LocationState(true, LocationPermission.always)).state, CheckState.pass);
     });
 
@@ -596,7 +578,7 @@ void main() {
         expect(_sent('GET', '/health'), isNotEmpty, reason: 'a real round trip to /api/health');
         expect(_sent('GET', '/driver-config'), isNotEmpty, reason: 'wallet against the admin limit');
         expect(find.textContaining('Connected · '), findsOneWidget);
-        expect(find.text('GPS on · allowed all the time'), findsOneWidget);
+        expect(find.text('GPS on · location allowed'), findsOneWidget);
         expect(find.text('Inside Ahmedabad'), findsOneWidget);
         expect(find.text('₹500 balance'), findsOneWidget);
         expect(find.text('Fix 1 thing to get rides'), findsOneWidget, reason: 'only: offline');
@@ -924,26 +906,19 @@ void main() {
     });
   });
 
-  // ── 22. Screen kept on + floating bubble ──────────────────────────────────
-  group('screen on while online, bubble in the background', () {
+  // ── 22. Screen kept on (the floating bubble is gone) ──────────────────────
+  group('screen on while online; no bubble over other apps', () {
     test('wanted: online or on a ride, and the app in front', () {
       expect(ScreenAwake.wanted(online: true, onRide: false, lifecycle: AppLifecycleState.resumed), isTrue);
       expect(ScreenAwake.wanted(online: false, onRide: true, lifecycle: AppLifecycleState.resumed), isTrue);
       expect(ScreenAwake.wanted(online: false, onRide: false, lifecycle: AppLifecycleState.resumed), isFalse);
       expect(ScreenAwake.wanted(online: true, onRide: false, lifecycle: AppLifecycleState.paused), isFalse);
-      expect(OnlineBubbleController.wanted(online: true, lifecycle: AppLifecycleState.paused), isTrue);
-      expect(OnlineBubbleController.wanted(online: true, lifecycle: AppLifecycleState.resumed), isFalse);
-      expect(OnlineBubbleController.wanted(online: false, lifecycle: AppLifecycleState.paused), isFalse);
     });
 
-    testWidgets('wake lock follows online + foreground; the bubble floats only online in the background', (tester) async {
+    testWidgets('wake lock follows online + foreground', (tester) async {
       addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'bg_location_disclosure_seen': true,
-        'battery_opt_asked': true, 'online_bubble_asked': true});
       await _api(() async {
         await _home(tester);
-        expect(bubble, ['close'], reason: 'a bubble left from an earlier run is taken down');
-        bubble.clear();
         expect(wakes.where((w) => w), isEmpty, reason: 'offline: the screen may sleep');
         await _goOnline(tester);
         expect(wakes.last, isTrue, reason: 'online: keep the screen on');
@@ -951,83 +926,47 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
         await _pumpFor(tester, 300);
         expect(wakes.last, isFalse, reason: 'background: released');
-        expect(bubble, ['show']);
         // Back in front.
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
         await _pumpFor(tester, 300);
         expect(wakes.last, isTrue);
-        expect(bubble, ['show', 'close']);
-        // Offline: released, and no bubble when minimised.
+        // Offline: released.
         await tester.tap(find.text('Go offline'));
         await _pumpFor(tester, 800);
         expect(wakes.last, isFalse);
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-        await _pumpFor(tester, 300);
-        expect(bubble, ['show', 'close'], reason: 'offline: no bubble');
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-        await _pumpFor(tester, 300);
         await _teardown(tester);
       });
     });
 
-    testWidgets('no "display over other apps" permission: no bubble, no error', (tester) async {
-      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
-      bubbleGranted = false;
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'bg_location_disclosure_seen': true,
-        'battery_opt_asked': true, 'online_bubble_asked': true});
-      await _api(() async {
-        await _home(tester);
-        bubble.clear();
-        await _goOnline(tester);
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-        await _pumpFor(tester, 300);
-        expect(bubble, isEmpty);
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-        await _pumpFor(tester, 300);
-        await _teardown(tester);
+    testWidgets('first time online: the battery reason once — no bubble, no "display over other apps"', (tester) async {
+      SharedPreferences.setMockInitialValues({'driver_token': 't'});
+      final realIgnoring = BatteryOptimisation.isIgnoring;
+      final realOpen = BatteryOptimisation.openSettings;
+      addTearDown(() {
+        BatteryOptimisation.isIgnoring = realIgnoring;
+        BatteryOptimisation.openSettings = realOpen;
       });
-    });
-
-    testWidgets('first time online: the bubble is explained, then Android is asked — once', (tester) async {
-      bubbleGranted = false;
+      var opened = 0;
+      BatteryOptimisation.isIgnoring = () async => false;
+      BatteryOptimisation.openSettings = () async => opened++;
       await _api(() async {
         await _home(tester);
-        bubble.clear();
         await _goOnline(tester);
-        expect(find.byKey(const ValueKey('bubble_explainer')), findsOneWidget);
-        expect(find.text('Show the Gora Captain bubble?'), findsOneWidget);
-        await tester.tap(find.text('Allow'));
         await _pumpFor(tester, 600);
-        expect(bubble, ['request']);
+        expect(find.byKey(const ValueKey('bubble_explainer')), findsNothing);
+        expect(find.byKey(const ValueKey('battery_explainer')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('battery_open_settings')));
+        await _pumpFor(tester, 600);
+        expect(opened, 1, reason: 'the battery settings list opens — no direct exemption request');
         await tester.tap(find.text('Go offline'));
         await _pumpFor(tester, 800);
         await _goOnline(tester);
-        expect(find.byKey(const ValueKey('bubble_explainer')), findsNothing, reason: 'asked once');
+        await _pumpFor(tester, 600);
+        expect(find.byKey(const ValueKey('battery_explainer')), findsNothing, reason: 'asked once');
         await _teardown(tester);
       });
       final prefs = await tester.runAsync(SharedPreferences.getInstance);
-      expect(prefs!.getBool(OnlineBubbleController.askedKey), isTrue);
-    });
-
-    testWidgets('"Not now": nothing is requested', (tester) async {
-      bubbleGranted = false;
-      await _api(() async {
-        await _home(tester);
-        bubble.clear();
-        await _goOnline(tester);
-        await tester.tap(find.text('Not now'));
-        await _pumpFor(tester, 600);
-        expect(bubble, isEmpty);
-        await _teardown(tester);
-      });
-    });
-
-    testWidgets('the bubble: round logo with a green dot; tap opens the app', (tester) async {
-      var taps = 0;
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: OnlineBubble(onTap: () => taps++)))));
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('online_bubble')));
-      expect(taps, 1);
+      expect(prefs!.getBool(BatteryOptimisation.askedKey), isTrue);
     });
 
     test('the online notification says so and says a tap opens the app', () {

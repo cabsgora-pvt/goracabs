@@ -11,7 +11,7 @@ import '../../../services/session.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../onboarding/language_pick_page.dart';
 import '../../vehicles/my_vehicles_page.dart';
-import 'legal_pages.dart';
+import '../../../services/app_links.dart';
 import '../../ride/widgets/voice_settings_card.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -85,8 +85,11 @@ class SettingsPage extends StatelessWidget {
 
             CapMenuGroup(title: 'Legal'.tr, children: [
               CapMenuRow(icon: Icons.help_outline_rounded, label: 'FAQ'.tr, onTap: () => Navigator.pushNamed(context, '/faq')),
-              CapMenuRow(icon: Icons.privacy_tip_outlined, label: 'Privacy Policy'.tr, onTap: () => Navigator.pushNamed(context, PrivacyPolicyPage.route)),
-              CapMenuRow(icon: Icons.description_outlined, label: 'Terms of Service'.tr, onTap: () => Navigator.pushNamed(context, TermsPage.route)),
+              // The published pages (C1 links), not a copy kept in the app.
+              CapMenuRow(key: const ValueKey('settings-privacy'), icon: Icons.privacy_tip_outlined, label: 'Privacy Policy'.tr,
+                  trailing: const Icon(Icons.open_in_new_rounded, size: 18), onTap: () => AppLinks.openPrivacy(context)),
+              CapMenuRow(key: const ValueKey('settings-terms'), icon: Icons.description_outlined, label: 'Terms of Service'.tr,
+                  trailing: const Icon(Icons.open_in_new_rounded, size: 18), onTap: () => AppLinks.openTerms(context)),
             ]),
 
             CapMenuGroup(title: 'Account'.tr, children: [
@@ -101,8 +104,13 @@ class SettingsPage extends StatelessWidget {
 
             CapMenuGroup(title: 'About'.tr, children: [
               // Showed a hard-coded "1.0.0" and both rows did nothing.
-              CapMenuRow(icon: Icons.info_outline_rounded, label: 'App version {v}'.trf({'v': appVersion}), onTap: () => openStorePage(context)),
-              CapMenuRow(icon: Icons.star_outline_rounded, label: 'Rate the app'.tr, onTap: () => openStorePage(context)),
+              // No store link for this platform (C1): no store rows to tap.
+              CapMenuRow(key: const ValueKey('settings-version'), icon: Icons.info_outline_rounded,
+                  label: 'App version {v}'.trf({'v': appVersion}),
+                  onTap: AppLinks.current.storeUrl.isEmpty ? null : () => openStorePage(context)),
+              if (AppLinks.current.storeUrl.isNotEmpty)
+                CapMenuRow(key: const ValueKey('settings-rate'), icon: Icons.star_outline_rounded, label: 'Rate the app'.tr,
+                    onTap: () => openStorePage(context)),
             ]),
           ],
         ),
@@ -213,16 +221,25 @@ class _ThemeRow extends StatelessWidget {
 /// Gora Captain's Play Store page (the Play Store app, else the browser).
 const kPlayStoreId = 'com.gora.gora_driver';
 
+/// This platform's store page (C1, [AppLinks.storeUrl]): on Android the Play
+/// Store app first when the link is the Play listing, else the link itself.
 Future<void> openStorePage(BuildContext context) async {
-  final market = Uri.parse('market://details?id=$kPlayStoreId');
-  final web = Uri.parse('https://play.google.com/store/apps/details?id=$kPlayStoreId');
-  try {
-    if (await launchUrl(market, mode: LaunchMode.externalApplication)) return;
-  } catch (_) {}
-  try {
-    if (await launchUrl(web, mode: LaunchMode.externalApplication)) return;
-  } catch (_) {}
+  final url = AppLinks.current.storeUrl;
+  if (url.isEmpty) return;
+  final uris = [
+    if (platformName() == 'android' && url.contains('play.google.com')) Uri.parse('market://details?id=$kPlayStoreId'),
+    Uri.parse(url),
+  ];
+  for (final u in uris) {
+    try {
+      if (await openStoreImpl(u)) return;
+    } catch (_) {}
+  }
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the Play Store'.tr)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the store'.tr)));
   }
 }
+
+/// Opens a store link outside the app. A seam for tests.
+@visibleForTesting
+Future<bool> Function(Uri uri) openStoreImpl = (u) => launchUrl(u, mode: LaunchMode.externalApplication);

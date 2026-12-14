@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/l10n.dart';
 import '../models/models.dart' show RideRequestModel, requestMoneyOf;
+import 'alert_launch.dart' show AlertToken;
 import 'driver_api_service.dart';
 import 'location_ping.dart';
 
@@ -80,8 +81,9 @@ String alertMoneyText(Map<String, dynamic> ride) {
 }
 
 /// The persistent notification while online and waiting: it says plainly
-/// that the driver is online and that a tap opens the app (tapping it calls
-/// [RideAlertTaskHandler.onNotificationPressed] → launchApp).
+/// that the driver is online and that a tap opens the app (the
+/// notification's own launch intent; see
+/// [RideAlertTaskHandler.onNotificationPressed]).
 const onlineNotificationTitle = "You're online";
 const onlineNotificationText = 'Tap to open Gora Captain · waiting for ride requests';
 
@@ -111,13 +113,44 @@ const notificationsOffStartText =
 /// when the request leaves the feed, and when the offer lapses (timeoutAfter).
 const insistentFlag = 4;
 
-/// The payload on the full-screen "New ride request" notification. The app's
-/// activity reads it to show over the lock screen for that launch only.
-const rideRequestPayload = 'ride_request';
-
 /// How often the background task sends the driver's position, in 4 s ticks
 /// (every 16 s) — the same rate as the on-screen app's own ping.
 const locationEveryTicks = 4;
+
+/// Why the online service was not started from the background.
+const notInForegroundStartText =
+    'You are still offline: open Gora Captain and go online again.';
+const locationBlockedStartText =
+    'You are still offline: location is turned off for Gora Captain. Allow it in the phone\'s Settings › Apps, then go online again.';
+const locationNeededStartText =
+    'You are still offline: ride alerts need location access. Allow location for Gora Captain, then go online again.';
+
+/// Whether the app is in front, as far as starting a foreground service goes:
+/// resumed, or inactive (a dialog — the permission prompt — over it). Null
+/// (not known yet) counts as in front.
+bool inForegroundFor(AppLifecycleState? s) =>
+    s == null || s == AppLifecycleState.resumed || s == AppLifecycleState.inactive;
+
+/// Why the online service must not start now, or null when it may.
+///
+/// It is a "location" foreground service holding while-in-use location
+/// only (no ACCESS_BACKGROUND_LOCATION). Android lets such a service start
+/// only from the foreground with the location grant — from the background it
+/// throws (12+: ForegroundServiceStartNotAllowedException; 14+:
+/// SecurityException) and the app crashed. So it is started only from the
+/// screen, with "while in use" (or a leftover "always") granted.
+String? serviceStartBlocker({required bool foreground, required LocationPermission permission}) {
+  if (!foreground) return notInForegroundStartText;
+  if (permission == LocationPermission.always || permission == LocationPermission.whileInUse) return null;
+  return permission == LocationPermission.deniedForever ? locationBlockedStartText : locationNeededStartText;
+}
+
+/// The background task was started by the system (a restart after the app's
+/// process died, a reboot, an app update) or without location access: it
+/// stops at once. The plugin's boot and restart receivers are removed (see
+/// AndroidManifest.xml); this is the last guard.
+bool taskShouldStopOnStart({required TaskStarter starter, required bool locationGranted}) =>
+    starter == TaskStarter.system || !locationGranted;
 
 class RideAlertService {
   /// The id of the full-screen "New Ride Request" heads-up. One fixed id, so
@@ -231,6 +264,10 @@ class RideAlertService {
     }
   }
 
+  /// The app's lifecycle for [serviceStartBlocker]. A test replaces it.
+  @visibleForTesting
+  static AppLifecycleState? Function() lifecycle = () => WidgetsBinding.instance.lifecycleState;
+
   static Future<bool> _startService() async {
     lastStartFailure = null;
     // No such service on a desktop host (tests): nothing to start, not a failure.
@@ -243,27 +280,30 @@ class RideAlertService {
       return false;
     }
     if (await FlutterForegroundTask.isRunningService) return true;
-    // The service is a "location" foreground service (it sends the driver's
-    // position while the app is in the background). Android 14+ refuses to
-    // start one without a location grant, so do not try.
-    final loc = await Geolocator.checkPermission();
-    if (loc != LocationPermission.always && loc != LocationPermission.whileInUse) {
-      lastStartFailure = loc == LocationPermission.deniedForever
-          ? 'You are still offline: location is turned off for Gora Captain. Allow it in the phone\'s Settings › Apps, then go online again.'
-          : 'You are still offline: ride alerts need location access. Allow location for Gora Captain, then go online again.';
-      return false;
-    }
-    final r = await FlutterForegroundTask.startService(
-      serviceId: 256,
-      notificationTitle: onlineNotificationTitle.tr,
-      notificationText: onlineNotificationText.tr,
-      callback: startCallback,
+    // Only from the screen, with a location grant (serviceStartBlocker).
+    final blocked = serviceStartBlocker(
+      foreground: inForegroundFor(lifecycle()),
+      permission: await Geolocator.checkPermission(),
     );
-    if (r is! ServiceRequestSuccess) {
-      lastStartFailure = 'You are still offline: the online service could not start. Please try again.';
+    if (blocked != null) {
+      lastStartFailure = blocked;
       return false;
     }
-    return true;
+    try {
+      // The secret the ride alert's payload carries (MainActivity.kt shows
+      // the app over the lock screen only for it): made before the service
+      // reads it.
+      await AlertToken.ensure();
+      final r = await FlutterForegroundTask.startService(
+        serviceId: 256,
+        notificationTitle: onlineNotificationTitle.tr,
+        notificationText: onlineNotificationText.tr,
+        callback: startCallback,
+      );
+      if (r is ServiceRequestSuccess) return true;
+    } catch (_) {}
+    lastStartFailure = 'You are still offline: the online service could not start. Please try again.';
+    return false;
   }
 
   static Future<void> _stopService() async {
@@ -303,14 +343,40 @@ class RideAlertTaskHandler extends TaskHandler {
   DateTime? _appSeenAt;
   int _ticks = 0;
   bool _signedOut = false;
+  bool _stopped = false;
+
+  /// True once [onStart] refused to run (taskShouldStopOnStart).
+  @visibleForTesting
+  bool get stoppedOnStart => _stopped;
+
+  /// The payload the next ride alert carries (tests).
+  @visibleForTesting
+  String get alertPayload => _payload;
 
   @override
   void onReceiveData(Object data) {
     if (data == _fgBeat) _appSeenAt = DateTime.now();
   }
 
+  /// The ride alert's payload: [rideRequestPayload] with this install's
+  /// [AlertToken] (read in [onStart]).
+  String _payload = '';
+
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    // Never wanted from the system, nor without location: stop cleanly (the
+    // server takes a silent driver offline) instead of running half-broken.
+    var located = false;
+    try {
+      final p = await Geolocator.checkPermission();
+      located = p == LocationPermission.always || p == LocationPermission.whileInUse;
+    } catch (_) {}
+    if (taskShouldStopOnStart(starter: starter, locationGranted: located)) {
+      _stopped = true; // the repeat events do nothing more
+      try { await FlutterForegroundTask.stopService(); } catch (_) {}
+      return;
+    }
+    try { _payload = AlertToken.payloadFor(await AlertToken.ensure()); } catch (_) {}
     // This isolate's own copy of the language (Hindi / English) for the
     // online notification's text.
     try { await L10n.instance.load(); } catch (_) {}
@@ -335,7 +401,7 @@ class RideAlertTaskHandler extends TaskHandler {
 
   @override
   void onRepeatEvent(DateTime timestamp) {
-    if (_signedOut) return;
+    if (_signedOut || _stopped) return;
     // While the app is on screen it polls and pings itself.
     if (appOnScreen(_appSeenAt, DateTime.now())) return;
     _poll();
@@ -451,18 +517,20 @@ class RideAlertTaskHandler extends TaskHandler {
         ),
       ),
       // MainActivity shows over the lock screen and turns the screen on only
-      // for a launch carrying this payload (see MainActivity.kt).
-      payload: rideRequestPayload,
+      // for a launch carrying this payload with this install's token (see
+      // AlertToken, MainActivity.kt). No token read: an ordinary launch.
+      payload: _payload.isEmpty ? null : _payload,
     );
   }
 
   @override
   Future<void> onDestroy(DateTime timestamp) async {}
 
-  // Tapping the persistent "online" notification brings the app forward; the
-  // in-app poller then opens the incoming-request screen.
+  // Tapping the persistent "online" notification brings the app forward by
+  // itself (the notification's own launch intent); the in-app poller then
+  // opens the incoming-request screen. Not FlutterForegroundTask.launchApp():
+  // a start from the background, which needs "Display over other apps"
+  // (removed) and which the plugin (8.17) says not to call here.
   @override
-  void onNotificationPressed() {
-    FlutterForegroundTask.launchApp();
-  }
+  void onNotificationPressed() {}
 }

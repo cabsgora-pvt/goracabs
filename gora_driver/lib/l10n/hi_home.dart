@@ -144,9 +144,6 @@ const Map<String, String> hiHome = {
   'Location is blocked for Gora Captain — allow it in Settings': 'Gora Captain के लिए लोकेशन बंद है — सेटिंग में चालू करें',
   'Location permission not given': 'लोकेशन की अनुमति नहीं दी गई',
   'Phone location (GPS) is off': 'फ़ोन की लोकेशन (GPS) बंद है',
-  'Allowed only while the app is open — choose "Allow all the time" so rides come when it is minimised':
-      'सिर्फ़ ऐप खुला होने पर अनुमति है — "हमेशा अनुमति दें" चुनें ताकि ऐप छोटा होने पर भी राइड आएं',
-  'GPS on · allowed all the time': 'GPS चालू · हमेशा अनुमति',
   "You're offline — go online to get ride requests": 'आप ऑफ़लाइन हैं — राइड रिक्वेस्ट के लिए ऑनलाइन जाएं',
   'Gora has you offline — reconnecting': 'Gora पर आप ऑफ़लाइन हैं — फिर से जोड़ रहे हैं',
   'Online · new requests paused for a while after many rejections': 'ऑनलाइन · बहुत सी रिक्वेस्ट मना करने से नई रिक्वेस्ट कुछ देर रुकी हैं',

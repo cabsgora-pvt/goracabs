@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../config/app_version.dart';
+import 'app_links.dart';
 import 'driver_api_service.dart';
 
 /// Compares dotted versions ("1.4.0" vs "1.10"): negative when [a] is older.
@@ -33,17 +34,18 @@ class UpdateNotice {
   int get hashCode => Object.hash(level, latestVersion, message, storeUrl);
 }
 
-/// config.version {latestVersion, minVersion, forceUpdate, message, storeUrl}
-/// against [current]: below minVersion — or forceUpdate with a newer
-/// latestVersion — must update (blocking); a newer latestVersion otherwise is
-/// offered (dismissible); else nothing.
-UpdateNotice updateNoticeFor(String current, dynamic version) {
+/// This platform's version settings {latestVersion, minVersion, forceUpdate,
+/// message, storeUrl} (C1: `config.versions[platform]`, else the old
+/// `config.version`) against [current]: below minVersion — or forceUpdate
+/// with a newer latestVersion — must update (blocking); a newer latestVersion
+/// otherwise is offered (dismissible); else nothing. The store link follows
+/// [storeUrlFor]: empty (no store button) only on iOS without a link.
+UpdateNotice updateNoticeFor(String current, dynamic version, {String platform = 'android'}) {
   if (version is! Map) return const UpdateNotice(UpdateLevel.none);
   final latest = (version['latestVersion'] ?? '').toString().trim();
   final min = (version['minVersion'] ?? '').toString().trim();
   final message = (version['message'] ?? '').toString().trim();
-  final store = (version['storeUrl'] ?? '').toString().trim();
-  final url = store.startsWith('https://') ? store : defaultStoreUrl;
+  final url = storeUrlFor(platform, version['storeUrl']);
   final newer = latest.isNotEmpty && compareVersions(current, latest) < 0;
   final belowMin = min.isNotEmpty && compareVersions(current, min) < 0;
   if (belowMin || (version['forceUpdate'] == true && newer)) {
@@ -69,7 +71,10 @@ class AppUpdate {
       final res = await DriverApiService.getAppConfig();
       final cfg = res['config'];
       if (res['error'] != null || cfg is! Map) return; // offline: keep what we had
-      apply(updateNoticeFor(appVersion, cfg['version']));
+      // The same reply carries the legal links and versions (C1, C6).
+      AppLinks.remember(res);
+      final platform = platformName();
+      apply(updateNoticeFor(appVersion, versionSettingsFor(cfg, platform), platform: platform));
     } catch (_) {}
   }
 

@@ -44,7 +44,6 @@ import 'package:gora_driver/services/ride_alert_service.dart';
 import 'package:gora_driver/services/session.dart';
 import 'package:gora_driver/services/token_store.dart';
 import 'package:gora_driver/utils/phone_input.dart';
-import 'package:gora_driver/widgets/online_bubble.dart';
 
 // v1.6.5 — login / registration (client items 14–21, 25, 30):
 //   14 premium login + OTP (code-drawn hero, trust lines), the registration
@@ -257,19 +256,12 @@ Future<void> _pickYear(WidgetTester tester) async {
 }
 
 int _stops = 0;
-var _bubbleCloses = 0;
 final _wakes = <bool>[];
 
-/// The driver was online with the app minimised: the floating bubble up and
-/// the screen-on lock held (fake plugin seams).
+/// The driver was online with the app minimised: the screen-on lock held
+/// (fake plugin seam). (The floating bubble is gone — driver 1.6.8.)
 Future<void> _onlineInBackground() async {
-  OnlineBubbleController.supported = () => true;
-  OnlineBubbleController.isGranted = () async => true;
-  OnlineBubbleController.showImpl = () async {};
-  OnlineBubbleController.closeImpl = () async => _bubbleCloses++;
-  await OnlineBubbleController.update(online: true, lifecycle: AppLifecycleState.paused);
   ScreenAwake.set(true);
-  expect(OnlineBubbleController.shown, isTrue);
 }
 
 void main() {
@@ -288,10 +280,7 @@ void main() {
     SmsOtp.source = sms;
     RideAlertService.stopImpl = () async { _stops++; };
     RideAlertService.startImpl = () async => true;
-    _bubbleCloses = 0;
     _wakes.clear();
-    OnlineBubbleController.reset();
-    OnlineBubbleController.supported = () => false;
     ScreenAwake.reset();
     ScreenAwake.setImpl = (on) async => _wakes.add(on);
     DriverApiService.onUnauthorized = null;
@@ -1173,8 +1162,6 @@ void main() {
         expect(find.text(hindi ? 'आपने दूसरे फ़ोन पर साइन इन किया है। कृपया फिर से साइन इन करें।'
             : 'You signed in on another phone. Please sign in again.'), findsOneWidget);
         expect(_stops, 1, reason: 'the online service is stopped, as on logout');
-        expect(_bubbleCloses, 1, reason: 'the floating bubble is taken down');
-        expect(OnlineBubbleController.shown, isFalse);
         expect(_wakes.last, isFalse, reason: 'the screen may sleep again');
         expect(await TokenStore.read(), isNull);
         final prefs = await SharedPreferences.getInstance();
@@ -1235,7 +1222,6 @@ void main() {
       expect(find.text('You are logged out from all devices.'), findsOneWidget);
       expect(find.text('You signed in on another phone. Please sign in again.'), findsNothing);
       expect(_stops, 1);
-      expect(_bubbleCloses, 1);
       expect(_wakes.last, isFalse);
       expect(await TokenStore.read(), isNull);
       await _teardown(tester);

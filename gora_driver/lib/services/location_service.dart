@@ -26,6 +26,51 @@ class LocationService {
   /// One explanation at a time: two screens asking together share it.
   static Future<bool>? _explaining;
 
+  /// Shown before Android's own location prompt ("While using the app"):
+  /// what the location is used for, and when. True to go on to the prompt.
+  /// The app sets this (widgets/location_settings_dialog.dart). Unset (the
+  /// background isolate, tests): the prompt shows as before.
+  static Future<bool> Function()? explainBeforeAsk;
+  static Future<bool>? _explainingAsk;
+
+  static Future<bool> _mayAsk() {
+    final explain = explainBeforeAsk;
+    if (explain == null) return Future.value(true);
+    return _explainingAsk ??= () async {
+      try {
+        return await explain();
+      } catch (_) {
+        return false;
+      } finally {
+        _explainingAsk = null;
+      }
+    }();
+  }
+
+  /// Android's location prompt, after the explanation ([explainBeforeAsk]).
+  /// Only "while using the app" is ever asked for. A test replaces it.
+  @visibleForTesting
+  static Future<LocationPermission> Function() requestPermissionImpl = Geolocator.requestPermission;
+
+  /// Asks for location ("while using the app"), the explanation first; when
+  /// it was refused for good, offers the app's settings (explained too).
+  /// The permission after asking.
+  static Future<LocationPermission> requestWhileInUse() async {
+    try {
+      var p = await Geolocator.checkPermission();
+      if (p == LocationPermission.denied) {
+        if (!await _mayAsk()) return p;
+        p = await requestPermissionImpl();
+      }
+      if (p == LocationPermission.deniedForever && await _mayOpenSettings(LocationSettingsReason.permissionBlocked)) {
+        await Geolocator.openAppSettings();
+      }
+      return p;
+    } catch (_) {
+      return LocationPermission.denied;
+    }
+  }
+
   static Future<bool> _mayOpenSettings(LocationSettingsReason why) {
     final explain = explainSettings;
     if (explain == null) return Future.value(true);
@@ -97,8 +142,9 @@ class LocationService {
 
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
-        if (!ask) return null;
-        permission = await Geolocator.requestPermission();
+        // Never a prompt out of nowhere: what it is for, then Android's.
+        if (!ask || !await _mayAsk()) return null;
+        permission = await requestPermissionImpl();
       }
       if (permission == LocationPermission.denied) return null;
       if (permission == LocationPermission.deniedForever) {
@@ -124,26 +170,6 @@ class LocationService {
     }
   }
 
-  /// Asks for "always" location, needed for tracking to survive backgrounding.
-  ///
-  /// Android requires the coarse/fine grant first and only then allows the
-  /// background upgrade, so this is called after a normal permission flow —
-  /// never as the first prompt a driver sees.
-  static Future<bool> ensureBackgroundPermission() async {
-    try {
-      var p = await Geolocator.checkPermission();
-      if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
-      if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return false;
-      if (p == LocationPermission.whileInUse) {
-        // Second request is what surfaces the "Allow all the time" option.
-        p = await Geolocator.requestPermission();
-      }
-      return p == LocationPermission.always || p == LocationPermission.whileInUse;
-    } catch (_) {
-      return false;
-    }
-  }
-
   /// Live position stream.
   ///
   /// [background] keeps the stream alive when the app is not in the foreground
@@ -152,8 +178,10 @@ class LocationService {
   /// driver switches apps — which is why the rental odometer under-counted and
   /// navigation froze mid-ride.
   ///
-  /// The manifest already declares FOREGROUND_SERVICE_LOCATION,
-  /// ACCESS_BACKGROUND_LOCATION, WAKE_LOCK and POST_NOTIFICATIONS.
+  /// The stream starts while the trip screen is in front, so the "location"
+  /// foreground service it runs keeps the while-in-use grant once the app is
+  /// minimised (the manifest declares FOREGROUND_SERVICE_LOCATION, WAKE_LOCK
+  /// and POST_NOTIFICATIONS; no background location).
   static Stream<Position> liveLocation({
     bool background = false,
     int distanceFilter = 10,

@@ -77,22 +77,55 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applyLockScreen(intent)
-        if (isRideAlert(intent)) alertLaunch = true
+        // A re-created activity (savedInstanceState) still holds its first
+        // intent: an old alert is not honoured again.
+        if (savedInstanceState == null && isRideAlert(intent)) {
+            setLockScreen(true)
+            alertLaunch = true
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        applyLockScreen(intent)
         // The app was running: tell it now, so it looks for the request at
         // once instead of on its next poll.
         if (isRideAlert(intent)) {
+            setLockScreen(true)
             alertLaunch = true
             try { channel?.invokeMethod("alertTapped", null) } catch (_: Exception) {}
         }
     }
 
-    private fun isRideAlert(intent: Intent?) = intent?.getStringExtra("payload") == "ride_request"
+    // No longer on screen (screen off, another app, Home): never left showing
+    // over the lock screen. The next ride alert turns it on again.
+    override fun onStop() {
+        setLockScreen(false)
+        super.onStop()
+    }
+
+    // The per-install secret that only this app's own "New ride request"
+    // notification carries (lib/services/alert_launch.dart, AlertToken). Dart
+    // keeps it in shared_preferences — its Android file "FlutterSharedPreferences",
+    // keys prefixed "flutter." — which no other app can read.
+    private fun alertToken(): String? = try {
+        getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .getString("flutter.alert_launch_token", null)
+    } catch (_: Exception) {
+        null
+    }
+
+    // This launcher activity is exported: any app can start it with any extra.
+    // Only a launch from our own notification counts as a ride alert — the
+    // action flutter_local_notifications sets on the notification's intent
+    // AND the payload "ride_request:<token>" with this install's secret.
+    private fun isRideAlert(intent: Intent?): Boolean {
+        if (intent == null || intent.action != "SELECT_NOTIFICATION") return false
+        // Reopened from Recents: the old alert's intent again, not a new alert.
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false
+        val token = alertToken() ?: return false
+        if (token.length < 32) return false
+        return intent.getStringExtra("payload") == "ride_request:$token"
+    }
 
     // Android 14+ lets the user switch off full-screen alerts per app; the
     // "New ride request" alert is then only a small heads-up on a locked phone.
@@ -118,17 +151,12 @@ class MainActivity : FlutterActivity() {
     // This app's own page in Settings, when a more precise page is missing.
     private fun openAppDetails() = openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true)
 
-    // The full-screen "New ride request" notification launches this activity
-    // with payload "ride_request" (flutter_local_notifications puts it in the
-    // "payload" extra). Only for that launch is the app shown over the lock
-    // screen with the screen turned on, so a request is seen on a locked phone.
-    // The app clears it again ("releaseLockScreen") once the request screen
-    // closes — the app is never left reachable over the keyguard.
-    private fun applyLockScreen(intent: Intent?) {
-        if (intent?.getStringExtra("payload") != "ride_request") return
-        setLockScreen(true)
-    }
-
+    // The full-screen "New ride request" notification (isRideAlert) shows the
+    // app over the lock screen with the screen turned on, so a request is seen
+    // on a locked phone. It is switched off again when the request screen
+    // closes or the feed is empty, when any other screen opens (the app's
+    // "releaseLockScreen"), and in onStop — the wallet, bank and withdraw
+    // screens are never reachable over the keyguard.
     private fun setLockScreen(on: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(on)
@@ -170,6 +198,14 @@ class MainActivity : FlutterActivity() {
                 "releaseLockScreen" -> {
                     setLockScreen(false)
                     result.success(true)
+                }
+                // Android's "Battery optimisation" list (no permission needed;
+                // REQUEST_IGNORE_BATTERY_OPTIMIZATIONS is not used), else this
+                // app's own settings page.
+                "openBatteryOptimizationSettings" -> {
+                    val ok = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        openSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, false)
+                    result.success(ok || openAppDetails())
                 }
                 // Ride-request ringtone fallback: the phone's own notification
                 // sound, when the admin ringtone and the bundled one both fail.

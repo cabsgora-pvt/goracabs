@@ -29,6 +29,9 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
 
   bool _callDefault = false;
 
+  /// The SOS alert raised on opening (C4): null while it is on its way.
+  SosOutcome? _sos;
+
   /// The contact "Place call to default contact" rings: the driver's first
   /// SOS contact on the server (Account → SOS contacts). It used to be a
   /// separate phone number kept only on this phone, which the SOS alert and
@@ -71,8 +74,9 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
       final pos = await LocationService.getCurrentLocation();
       if (pos != null) { lat = pos.latitude; lng = pos.longitude; }
     } catch (_) {}
+    var outcome = SosOutcome.failed;
     try {
-      await DriverApiService.sendSosAlert({
+      final res = await DriverApiService.sendSosAlert({
         'rideId': widget.rideId,
         'triggeredBy': 'driver',
         'name': dp.name,
@@ -80,7 +84,52 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
         if (lat != null) 'lat': lat,
         if (lng != null) 'lng': lng,
       });
+      outcome = sosOutcomeOf(res);
     } catch (_) {}
+    if (mounted) setState(() => _sos = outcome);
+  }
+
+  /// What happened to the alert, in the words C4 allows, and 112 — always
+  /// the first thing on this screen.
+  Widget _sosStatus() {
+    final o = _sos;
+    final ok = o == SosOutcome.escalated;
+    final color = ok ? AppColors.green : AppColors.red;
+    return Container(
+      key: const ValueKey('sos-status'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          o == null
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(ok ? Icons.check_circle_rounded : Icons.info_rounded, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(o == null ? 'Sending your SOS…'.tr : sosOutcomeText(o),
+                key: const ValueKey('sos-status-text'),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textDark)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        ElevatedButton.icon(
+          key: const ValueKey('sos-call-112'),
+          onPressed: () => _dial(_policeNumber),
+          icon: const Icon(Icons.local_police_rounded),
+          label: Text('Call 112 now'.tr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.red,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(52),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+      ]),
+    );
   }
 
   Future<void> _load() async {
@@ -129,6 +178,8 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
         title: Text('Emergency Actions'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        _sosStatus(),
+        const SizedBox(height: 16),
         Text('Emergency'.tr, style: TextStyle(color: AppColors.textGrey, fontSize: 14)),
         const SizedBox(height: 12),
         Container(

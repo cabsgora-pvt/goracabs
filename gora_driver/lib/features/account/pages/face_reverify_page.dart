@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
+import '../../registration/face_consent.dart';
 import 'face_single_capture_page.dart';
 import '../../../l10n/l10n.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
@@ -50,11 +51,17 @@ class _FaceReverifyPageState extends State<FaceReverifyPage> {
 
   Future<void> _start() async {
     setState(() { _checking = true; _lastError = null; });
+    // C6: what is captured and why, agreed to, before the camera opens.
+    if (!await FaceConsent.ensure(context)) {
+      if (mounted) setState(() => _checking = false);
+      return;
+    }
+    if (!mounted) return;
     final result = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(
       builder: (_) => FaceSingleCapturePage(
         title: 'Verify your identity'.tr,
         subtitle: 'Look straight at the camera to go back online'.tr,
-        submit: (embedding, photoUrl) => DriverApiService.reverifyFace(embedding, photoUrl),
+        submit: (embedding, photoUrl) => DriverApiService.reverifyFace(embedding, photoUrl, faceConsent: true),
       ),
     ));
     if (!mounted) return;

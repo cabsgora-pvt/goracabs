@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../features/home/logic/screen_awake.dart';
 import '../features/ride/logic/dismissed_requests.dart';
 import '../features/wallet/wallet_sync.dart';
-import '../widgets/online_bubble.dart';
 import 'app_update.dart';
 import 'driver_api_service.dart';
 import 'ride_alert_service.dart';
@@ -62,6 +61,11 @@ class Session {
     'sos_default_contact', 'sos_call_default', refreshAfterKey,
     // Registration drafts (features/registration/registration_draft.dart).
     'reg_draft_personal', 'reg_draft_vehicle',
+    // The face consent (features/registration/face_consent.dart): the next
+    // driver to sign in on this phone gives their own.
+    'face_consent_at',
+    // Chat blocks per ride (features/ride/logic/chat_block.dart).
+    'chat_blocked_rides',
   ];
 
   static bool _ending = false;
@@ -226,12 +230,10 @@ class Session {
   /// navigating.
   static Future<void> clearSession() async {
     // The "You're online" service is what polls for requests and sends the
-    // position in the background: stopped first. The floating bubble and the
-    // screen-on lock go with the home screen when login replaces it; taken
-    // down here too, so they never outlive the session (no navigator yet, a
-    // background end).
+    // position in the background: stopped first. The screen-on lock goes
+    // with the home screen when login replaces it; taken down here too, so it
+    // never outlives the session (no navigator yet, a background end).
     try { await RideAlertService.stop(); } catch (_) {}
-    try { await OnlineBubbleController.hide(); } catch (_) {}
     try { ScreenAwake.set(false); } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();

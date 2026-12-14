@@ -10,7 +10,6 @@ import 'services/map_start.dart';
 import 'services/ride_alert_service.dart';
 import 'services/session.dart';
 import 'widgets/location_settings_dialog.dart';
-import 'widgets/online_bubble.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,14 +33,10 @@ void main() async {
   FlutterForegroundTask.addTaskDataCallback(Session.onTaskData);
   // The phone's location settings open only after the driver is told why.
   LocationService.explainSettings = explainLocationSettings;
+  // …and Android's own location prompt only after what it is used for.
+  LocationService.explainBeforeAsk = explainForegroundLocation;
   // Opened from the "New ride request" alert: straight to the request, no
   // splash pause (see AlertLaunch).
   await AlertLaunch.init();
   runApp(const GoraDriverApp());
 }
-
-/// The floating "Gora Captain" bubble shown over other apps while the driver is
-/// online with the app in the background. flutter_overlay_window runs it in a
-/// separate engine by this exact name (see widgets/online_bubble.dart).
-@pragma('vm:entry-point')
-void overlayMain() => runOnlineBubble();

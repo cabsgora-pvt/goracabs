@@ -33,7 +33,6 @@ enum CheckFix {
   notificationSettings,
   fullScreenSettings,
   batterySettings,
-  backgroundLocation,
 }
 
 /// The button text for [fix].
@@ -51,8 +50,7 @@ String checkFixLabel(CheckFix fix) => switch (fix) {
       CheckFix.showMap => 'Show map'.tr,
       CheckFix.notificationSettings => 'Turn on notifications'.tr,
       CheckFix.fullScreenSettings => 'Turn on full-screen alerts'.tr,
-      CheckFix.batterySettings => 'Remove battery limit'.tr,
-      CheckFix.backgroundLocation => 'Allow all the time'.tr,
+      CheckFix.batterySettings => 'Open battery settings'.tr,
     };
 
 class CheckResult {
@@ -68,9 +66,11 @@ const rideCheckSteps = ['internet', 'location', 'online', 'documents', 'face', '
 
 /// The steps with the phone's alert settings — where they can be read (an
 /// Android phone): a request that arrives but cannot ring, or is paused by the
-/// battery saver, is as missed as one that never came.
+/// battery saver, is as missed as one that never came. (No "location all the
+/// time" step: the app uses location only while in use — the online service,
+/// started from the screen, keeps it while the app is minimised.)
 const rideCheckStepsWithAlerts = [
-  'internet', 'location', 'background', 'notifications', 'fullscreen', 'battery',
+  'internet', 'location', 'notifications', 'fullscreen', 'battery',
   'online', 'documents', 'face', 'wallet', 'zone',
 ];
 
@@ -81,7 +81,6 @@ List<String> rideCheckStepsFor(RideCheckEnv env) =>
 String checkStepTitle(String id) => switch (id) {
       'internet' => 'Internet'.tr,
       'location' => 'Location on'.tr,
-      'background' => 'Location all the time'.tr,
       'notifications' => 'Notifications'.tr,
       'fullscreen' => 'Full-screen alerts'.tr,
       'battery' => 'Battery optimisation'.tr,
@@ -146,9 +145,10 @@ Future<LocationState> probeLocation() async {
   return LocationState(on, perm);
 }
 
-/// [backgroundSeparately]: the "all the time" grant has its own step (see
-/// [backgroundLocationCheck]), so "while in use" passes here.
-CheckResult locationCheck(LocationState s, {bool backgroundSeparately = false}) {
+/// "While using the app" is all the app needs: going online starts the
+/// online service from the screen, and it keeps sending the position while
+/// the app is minimised.
+CheckResult locationCheck(LocationState s) {
   if (s.permission == LocationPermission.deniedForever) {
     return CheckResult(CheckState.fail, 'Location is blocked for Gora Captain — allow it in Settings'.tr, CheckFix.appSettings);
   }
@@ -156,15 +156,7 @@ CheckResult locationCheck(LocationState s, {bool backgroundSeparately = false}) 
     return CheckResult(CheckState.fail, 'Location permission not given'.tr, CheckFix.allowLocation);
   }
   if (!s.serviceOn) return CheckResult(CheckState.fail, 'Phone location (GPS) is off'.tr, CheckFix.locationSettings);
-  if (s.permission == LocationPermission.whileInUse && backgroundSeparately) {
-    return CheckResult(CheckState.pass, 'GPS on · location allowed'.tr);
-  }
-  if (s.permission == LocationPermission.whileInUse) {
-    return CheckResult(CheckState.warn,
-        'Allowed only while the app is open — choose "Allow all the time" so rides come when it is minimised'.tr,
-        CheckFix.appSettings);
-  }
-  return CheckResult(CheckState.pass, 'GPS on · allowed all the time'.tr);
+  return CheckResult(CheckState.pass, 'GPS on · location allowed'.tr);
 }
 
 // ── Ride alerts: the phone's own settings ───────────────────────────────────
@@ -199,12 +191,6 @@ Future<AlertSettings> probeAlertSettings() async {
     safe(BatteryOptimisation.isUnrestricted),
   ]);
   return AlertSettings(notifications: r[0], fullScreen: r[1], batteryUnrestricted: r[2]);
-}
-
-CheckResult backgroundLocationCheck(LocationPermission p) {
-  if (p == LocationPermission.always) return CheckResult(CheckState.pass, 'Allowed all the time'.tr);
-  return CheckResult(CheckState.warn,
-      'Not allowed all the time — your position stops when the app is minimised'.tr, CheckFix.backgroundLocation);
 }
 
 CheckResult notificationsCheck(bool on) => on
@@ -408,7 +394,6 @@ Future<Map<String, CheckResult>> runRideCheck(
   Future<LocationState> loadLocation() => loc ??= env.location();
   Future<AlertSettings>? alerts;
   Future<AlertSettings> loadAlerts() => alerts ??= env.alertSettings!();
-  final withAlerts = env.alertSettings != null;
 
   for (final id in rideCheckStepsFor(env)) {
     if (cancelled?.call() == true) break;
@@ -419,8 +404,7 @@ Future<Map<String, CheckResult>> runRideCheck(
     try {
       r = switch (id) {
         'internet' => internetCheck(await env.health()),
-        'location' => locationCheck(await loadLocation(), backgroundSeparately: withAlerts),
-        'background' => backgroundLocationCheck((await loadLocation()).permission),
+        'location' => locationCheck(await loadLocation()),
         'notifications' => notificationsCheck((await loadAlerts()).notifications),
         'fullscreen' => fullScreenCheck((await loadAlerts()).fullScreen),
         'battery' => batteryCheck((await loadAlerts()).batteryUnrestricted),

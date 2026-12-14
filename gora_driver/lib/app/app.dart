@@ -7,11 +7,15 @@ import '../features/auth/bloc/auth_bloc.dart';
 import '../features/splash/splash_page.dart';
 import '../providers/driver_provider.dart';
 import '../providers/theme_provider.dart';
+import '../services/lock_screen_guard.dart';
 import '../services/session.dart';
 import '../widgets/update_gate.dart';
 import 'app_routes.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import '../l10n/l10n.dart';
+
+/// One for the app's life (MaterialApp is rebuilt on a theme / language change).
+final _lockScreenGuard = LockScreenGuard();
 
 class GoraDriverApp extends StatelessWidget {
   const GoraDriverApp({super.key});
@@ -39,6 +43,8 @@ class GoraDriverApp extends StatelessWidget {
             GlobalCupertinoLocalizations.delegate,
           ],
           navigatorKey: Session.navigatorKey,
+          // Nothing but the ride-request flow over the lock screen.
+          navigatorObservers: [_lockScreenGuard],
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,

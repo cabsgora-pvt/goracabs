@@ -42,7 +42,6 @@ import 'package:gora_driver/services/location_service.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
 import 'package:gora_driver/services/session.dart';
 import 'package:gora_driver/widgets/location_settings_dialog.dart';
-import 'package:gora_driver/widgets/online_bubble.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Driver fixes (Dec 2026), home and alerts: a failed accept no longer freezes
@@ -201,7 +200,7 @@ void main() {
   final realFullScreenApply = fullScreenAlertsApply;
   final realAlertsApply = rideCheckAlertsApply;
   final realIsIgnoring = BatteryOptimisation.isIgnoring;
-  final realRequest = BatteryOptimisation.request;
+  final realOpenSettings = BatteryOptimisation.openSettings;
 
   setUp(() {
     calls.clear();
@@ -222,8 +221,7 @@ void main() {
           escaped.add(r.url);
           return http.Response('{"error":"no network in tests"}', 503);
         });
-    SharedPreferences.setMockInitialValues({'driver_token': 't', 'bg_location_disclosure_seen': true,
-        'battery_opt_asked': true, 'online_bubble_asked': true});
+    SharedPreferences.setMockInitialValues({'driver_token': 't', 'battery_opt_asked': true});
     final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     m.setMockMethodCallHandler(const MethodChannel('flutter.baseflow.com/geolocator'), (c) async {
       geoCalls.add(c.method);
@@ -257,8 +255,6 @@ void main() {
     HomeSounds.playImpl = (_) async {};
     ScreenAwake.reset();
     ScreenAwake.setImpl = (_) async {};
-    OnlineBubbleController.reset();
-    OnlineBubbleController.supported = () => false;
     L10n.debugSet('en');
   });
 
@@ -268,7 +264,7 @@ void main() {
     fullScreenAlertsApply = realFullScreenApply;
     rideCheckAlertsApply = realAlertsApply;
     BatteryOptimisation.isIgnoring = realIsIgnoring;
-    BatteryOptimisation.request = realRequest;
+    BatteryOptimisation.openSettings = realOpenSettings;
     LocationService.explainSettings = null;
     AlertLaunch.reset();
     DriverApiService.resetServerClock();
@@ -679,6 +675,32 @@ void main() {
         await _teardown(tester);
       });
     });
+
+    // 1.6.8: opened over the lock screen by an alert whose request is already
+    // gone — the app does not stay showing over the keyguard.
+    testWidgets('a request in the feed: the lock screen stays for it', (tester) async {
+      pending = [_request('r1')];
+      await _api(() async {
+        await _home(tester);
+        await tester.tap(find.text('GO'));
+        await _pumpFor(tester, 1200);
+        await untilPolled(tester);
+        expect(device, isNot(contains('releaseLockScreen')), reason: 'a request is waiting');
+        await _teardown(tester);
+      });
+    });
+
+    testWidgets('an empty feed lets go of the lock screen', (tester) async {
+      await _api(() async {
+        await _home(tester);
+        await tester.tap(find.text('GO'));
+        await _pumpFor(tester, 1200);
+        await untilPolled(tester);
+        await _pumpFor(tester, 200);
+        expect(device, contains('releaseLockScreen'));
+        await _teardown(tester);
+      });
+    });
   });
 
   // ── 6. The server's order ────────────────────────────────────────────────
@@ -941,7 +963,7 @@ void main() {
   });
 
   // ── 16. The ride check covers the alert settings ─────────────────────────
-  group('16 ride check: notifications, full-screen, battery, location all the time', () {
+  group('16 ride check: notifications, full-screen, battery, location while in use', () {
     test('the steps and their fixes', () {
       expect(notificationsCheck(false).state, CheckState.fail);
       expect(notificationsCheck(false).fix, CheckFix.notificationSettings);
@@ -949,12 +971,12 @@ void main() {
       expect(fullScreenCheck(false).state, CheckState.warn);
       expect(fullScreenCheck(false).fix, CheckFix.fullScreenSettings);
       expect(batteryCheck(false).fix, CheckFix.batterySettings);
-      expect(backgroundLocationCheck(LocationPermission.whileInUse).fix, CheckFix.backgroundLocation);
-      expect(backgroundLocationCheck(LocationPermission.always).state, CheckState.pass);
-      expect(locationCheck(const LocationState(true, LocationPermission.whileInUse), backgroundSeparately: true).state,
-          CheckState.pass, reason: '"all the time" has its own step');
+      expect(locationCheck(const LocationState(true, LocationPermission.whileInUse)).state, CheckState.pass,
+          reason: 'while in use is all the app needs — there is no "all the time" step');
+      expect(locationCheck(const LocationState(true, LocationPermission.always)).state, CheckState.pass);
+      expect(rideCheckStepsWithAlerts, isNot(contains('background')));
       expect(checkFixLabel(CheckFix.notificationSettings), 'Turn on notifications');
-      expect(checkFixLabel(CheckFix.backgroundLocation), 'Allow all the time');
+      expect(checkFixLabel(CheckFix.batterySettings), 'Open battery settings');
     });
 
     RideCheckEnv env({Future<AlertSettings> Function()? alerts, LocationPermission perm = LocationPermission.always}) {
@@ -995,17 +1017,16 @@ void main() {
 
     testWidgets('each alert setting shows its state and a fix that goes there', (tester) async {
       var notificationsOn = false;
-      var batteryAsked = 0;
+      var batteryOpened = 0;
       RideAlertService.notificationsAllowedImpl = () async => notificationsOn;
-      BatteryOptimisation.request = () async {
-        batteryAsked++;
-        return true;
+      BatteryOptimisation.openSettings = () async {
+        batteryOpened++;
       };
       permission = 2; // while in use
       await open(tester, env(perm: LocationPermission.whileInUse,
           alerts: () async => AlertSettings(notifications: notificationsOn, fullScreen: false, batteryUnrestricted: false)));
       expect(inStep('location', find.byKey(const ValueKey('tick'))), findsOneWidget);
-      expect(inStep('background', find.byKey(const ValueKey('warn'))), findsOneWidget);
+      expect(find.byKey(const ValueKey('check_step_background')), findsNothing);
       expect(inStep('notifications', find.byKey(const ValueKey('cross'))), findsOneWidget);
       expect(inStep('fullscreen', find.byKey(const ValueKey('warn'))), findsOneWidget);
       expect(inStep('battery', find.byKey(const ValueKey('warn'))), findsOneWidget);
@@ -1024,20 +1045,20 @@ void main() {
       await _pumpFor(tester, 300);
       expect(device, contains('openFullScreenIntentSettings'));
 
+      // Battery: an explanation first, then the system's battery settings
+      // list (the app never asks Android directly to exempt it).
       await tester.tap(find.byKey(const ValueKey('check_fix_batterySettings')));
       await _pumpFor(tester, 300);
-      expect(batteryAsked, 1);
+      expect(find.byKey(const ValueKey('battery_explainer')), findsOneWidget);
+      expect(batteryOpened, 0);
+      await tester.tap(find.byKey(const ValueKey('battery_open_settings')));
+      await _pumpFor(tester, 300);
+      expect(batteryOpened, 1);
       await _pumpFor(tester, 9000);
 
-      // "All the time": the disclosure first, then Android's prompt.
-      await tester.ensureVisible(find.byKey(const ValueKey('check_fix_backgroundLocation')));
-      await tester.tap(find.byKey(const ValueKey('check_fix_backgroundLocation')));
-      await _pumpFor(tester, 600);
-      expect(find.text('Allow location all the time'), findsOneWidget);
+      expect(find.byKey(const ValueKey('check_fix_backgroundLocation')), findsNothing);
+      expect(find.text('Allow all the time'), findsNothing);
       expect(geoCalls, isNot(contains('requestPermission')));
-      await tester.tap(find.text('Continue'));
-      await _pumpFor(tester, 600);
-      expect(geoCalls, contains('requestPermission'));
       expect(tester.takeException(), isNull, reason: 'the longer fix labels fit (no overflow)');
       await _teardown(tester);
     });

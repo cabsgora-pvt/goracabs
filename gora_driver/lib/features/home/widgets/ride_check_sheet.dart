@@ -8,7 +8,6 @@ import '../../../services/ride_alert_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../account/pages/face_reverify_page.dart';
 import '../logic/ride_check.dart';
-import '../pages/background_location_disclosure.dart';
 
 /// What the check's fix buttons do that needs the home screen.
 class RideCheckActions {
@@ -105,10 +104,8 @@ class _RideCheckSheetState extends State<RideCheckSheet> {
       case CheckFix.locationSettings:
         try { await Geolocator.openLocationSettings(); } catch (_) {}
       case CheckFix.allowLocation:
-        try {
-          final p = await Geolocator.requestPermission();
-          if (p == LocationPermission.deniedForever) await Geolocator.openAppSettings();
-        } catch (_) {}
+        // What it is for first, then Android's "While using the app" prompt.
+        await LocationService.requestWhileInUse();
         if (mounted) unawaited(_start());
       case CheckFix.appSettings:
         try { await Geolocator.openAppSettings(); } catch (_) {}
@@ -143,15 +140,8 @@ class _RideCheckSheetState extends State<RideCheckSheet> {
       case CheckFix.fullScreenSettings:
         await DeviceChannel.openFullScreenAlertSettings();
       case CheckFix.batterySettings:
-        try { await BatteryOptimisation.askSystem(); } catch (_) {}
-        if (mounted) unawaited(_start());
-      case CheckFix.backgroundLocation:
-        // The in-app disclosure first (Play policy), then Android's prompt.
-        final go = await Navigator.of(context).push<bool>(MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (_) => const BackgroundLocationDisclosurePage(),
-        ));
-        if (go == true) await LocationService.ensureBackgroundPermission();
+        // Android's battery optimisation list (the reason first).
+        await BatteryOptimisation.explainAndOpen(context);
         if (mounted) unawaited(_start());
     }
   }

@@ -8,6 +8,7 @@ import 'package:http/io_client.dart' show IOClient;
 import 'package:image_picker/image_picker.dart';
 import '../config/app_config.dart';
 import 'token_store.dart';
+import 'app_links.dart' show platformName;
 import '../l10n/l10n.dart';
 
 const sessionExpiredText = 'Your session has expired. Please log in again.';
@@ -212,14 +213,17 @@ class DriverApiService {
   /// every caller already handles the same way as a dropped connection.
   static const requestTimeout = Duration(seconds: 20);
 
-  static Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body, {bool auth = false}) async {
+  /// [endsSession] false: a 401/403 here is only this call's refusal, never a
+  /// sign-out (see [reportChat]).
+  static Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body,
+      {bool auth = false, bool endsSession = true}) async {
     final headers = await _headers(auth: auth);
     final res = await _withClient((c) => c.post(
       Uri.parse('$baseUrl$path'),
       headers: headers,
       body: jsonEncode(body),
     ).timeout(requestTimeout));
-    return _decode(res, sentToken: _tokenOf(headers));
+    return _decode(res, sentToken: endsSession ? _tokenOf(headers) : null);
   }
 
   static Future<Map<String, dynamic>> delete(String path) async {
@@ -311,8 +315,10 @@ class DriverApiService {
   static Future<Map<String, dynamic>> sendOtp(String phone) =>
       post('/auth/driver/send-otp', {'phone': phone});
 
-  static Future<Map<String, dynamic>> verifyOtp(String phone, String otp) =>
-      post('/auth/driver/verify-otp', {'phone': phone, 'otp': otp});
+  // C6: [consent] = {terms, privacy} — the legal versions the login screen
+  // agreed to (AppLinks.consent), sent only when app-config named both.
+  static Future<Map<String, dynamic>> verifyOtp(String phone, String otp, {Map<String, String>? consent}) =>
+      post('/auth/driver/verify-otp', {'phone': phone, 'otp': otp, if (consent != null) 'consent': consent});
 
   /// {driver, refreshAfter}. refreshAfter (ISO) is when the token may be
   /// exchanged for a fresh one; [onProfile] passes it to the session.
@@ -334,7 +340,8 @@ class DriverApiService {
 
   /// Force-update settings: {config: {version: {latestVersion, minVersion,
   /// forceUpdate, message, storeUrl}, …}}. Public.
-  static Future<Map<String, dynamic>> getAppConfig() => get('/app-config?app=driver');
+  // C1: the platform picks `versions[platform]` (old servers ignore it).
+  static Future<Map<String, dynamic>> getAppConfig() => get('/app-config?app=driver&platform=${platformName()}');
 
   /// The admin's FAQs for drivers (Support → FAQ): {faqs: [{q, a, category}]},
   /// possibly empty. Public.
@@ -560,6 +567,23 @@ class DriverApiService {
   static Future<Map<String, dynamic>> sendRideMessage(String rideId, String text) =>
       // The server takes the sender from the token; 409 CHAT_CLOSED once the trip is over.
       post('/rides/$rideId/messages', {'text': text}, auth: true);
+
+  /// Reports the rider's chat to Gora's team (C3): POST
+  /// /rides/{id}/report-issue {kind: 'chat_report', note?, messageId?} →
+  /// {success, reported}; 429 {code: 'REPORT_LIMIT'} after 5 on one ride.
+  ///
+  /// Servers before C3 take reports from riders only and answer a driver's
+  /// token with 401 — which elsewhere means "signed out". Here it must not
+  /// end the session, so this call never does ([endsSession] false); the
+  /// screen shows it as "could not send".
+  static Future<Map<String, dynamic>> reportChat(String rideId, {String note = '', String? messageId}) {
+    final n = note.trim();
+    return post('/rides/$rideId/report-issue', {
+      'kind': 'chat_report',
+      if (n.isNotEmpty) 'note': n.length > 500 ? n.substring(0, 500) : n,
+      if (messageId != null && messageId.isNotEmpty) 'messageId': messageId,
+    }, auth: true, endsSession: false);
+  }
 
   /// Sends a recorded voice message (.m4a, at most 60 s) to the ride's chat:
   /// {success, messages} like a text message; else {error, code, _status}
@@ -824,8 +848,10 @@ class DriverApiService {
 
   // ── Face verification ─────────────────────────────────────
   // Registration-time signature — the frontal capture also becomes profilePicUrl.
-  static Future<Map<String, dynamic>> saveFaceSignature(List<double> embedding, String photoUrl) =>
-      post('/auth/driver/face-signature', {'embedding': embedding, 'photoUrl': photoUrl}, auth: true);
+  // C6: faceConsent true = the driver ticked the face consent step first.
+  static Future<Map<String, dynamic>> saveFaceSignature(List<double> embedding, String photoUrl, {bool faceConsent = false}) =>
+      post('/auth/driver/face-signature',
+          {'embedding': embedding, 'photoUrl': photoUrl, if (faceConsent) 'faceConsent': true}, auth: true);
 
   // { required, reason, hasSignature } — checked before letting the driver go online.
   static Future<Map<String, dynamic>> getFaceVerificationStatus() => get('/auth/driver/face-verification-status');
@@ -833,8 +859,9 @@ class DriverApiService {
   // Standalone re-verify to clear a faceVerificationRequired lock:
   // {matched, cleared, adminHold?} — no score. photoUrl is required (a private
   // face upload); 429 RATE_LIMITED after 5 tries an hour.
-  static Future<Map<String, dynamic>> reverifyFace(List<double> embedding, String photoUrl) =>
-      post('/auth/driver/face-reverify', {'embedding': embedding, 'photoUrl': photoUrl}, auth: true);
+  static Future<Map<String, dynamic>> reverifyFace(List<double> embedding, String photoUrl, {bool faceConsent = false}) =>
+      post('/auth/driver/face-reverify',
+          {'embedding': embedding, 'photoUrl': photoUrl, if (faceConsent) 'faceConsent': true}, auth: true);
 
   // Polled during an ongoing ride: { required, attemptId?, deadlineSec?, rideCancelled? }
   static Future<Map<String, dynamic>> checkFaceVerificationDue(String rideId) =>

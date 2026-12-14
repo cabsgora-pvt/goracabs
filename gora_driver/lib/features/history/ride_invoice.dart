@@ -19,7 +19,10 @@ import 'ride_record.dart';
 class InvoiceCompany {
   final String name, gstin, address, sac;
   final num gstPercent;
-  const InvoiceCompany({this.name = '', this.gstin = '', this.address = '', this.sac = '', this.gstPercent = 0});
+  /// C2: whether Gora can issue a tax invoice (a GSTIN is set). Null from
+  /// servers before C2.
+  final bool? taxInvoice;
+  const InvoiceCompany({this.name = '', this.gstin = '', this.address = '', this.sac = '', this.gstPercent = 0, this.taxInvoice});
 
   static const fallbackName = 'Gora Cabs';
   String get displayName => name.isNotEmpty ? name : fallbackName;
@@ -32,6 +35,7 @@ class InvoiceCompany {
       name: s('name').isNotEmpty ? s('name') : s('legalName'),
       gstin: s('gstin').toUpperCase(), address: s('address'), sac: s('sac'),
       gstPercent: g is num ? g : num.tryParse('${g ?? ''}') ?? 0,
+      taxInvoice: j['taxInvoice'] is bool ? j['taxInvoice'] as bool : null,
     );
   }
 
@@ -61,6 +65,29 @@ class InvoiceDriver {
   const InvoiceDriver({this.name = '', this.vehicleNumber = ''});
 }
 
+/// What the document is (C2): a TAX INVOICE only when the server says so
+/// (`taxInvoice: true`); a RECEIPT, without any GST line, when it says false.
+/// Servers before C2 say nothing: a receipt when no GST applies (gstPercent
+/// 0), otherwise today's "Ride invoice" with its GST note ([legacy]).
+enum InvoiceKind { taxInvoice, receipt, legacy }
+
+/// The ride's own `taxInvoice` (ride detail), else the company's
+/// (app-config), else the old rule.
+InvoiceKind invoiceKindFor(RideRecord r, InvoiceCompany c) {
+  final own = r.raw['taxInvoice'];
+  final known = own is bool ? own : c.taxInvoice;
+  if (known == true) return InvoiceKind.taxInvoice;
+  if (known == false) return InvoiceKind.receipt;
+  return c.gstPercent > 0 ? InvoiceKind.legacy : InvoiceKind.receipt;
+}
+
+/// The PDF's heading (English: the PDF font has no Devanagari).
+String invoiceHeading(InvoiceKind k) => switch (k) {
+      InvoiceKind.taxInvoice => 'TAX INVOICE',
+      InvoiceKind.receipt => 'RECEIPT',
+      InvoiceKind.legacy => 'Ride invoice',
+    };
+
 /// "GC-1A2B3C4D": the ride's id, short and upper-case.
 String invoiceNumberOf(RideRecord r) {
   final id = r.id.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
@@ -88,8 +115,8 @@ Future<pw.ThemeData> _pdfTheme() async {
 /// The rows of the invoice's ride section (label, value), in order.
 /// In English: the PDF's font (Roboto, for the ₹ sign) has no Devanagari, and
 /// a tax invoice is read by others too. Names only — no phone numbers.
-List<(String, String)> invoiceRideRows(RideRecord r, InvoiceDriver d) => [
-      ('Invoice no.', invoiceNumberOf(r)),
+List<(String, String)> invoiceRideRows(RideRecord r, InvoiceDriver d, {InvoiceKind kind = InvoiceKind.legacy}) => [
+      (kind == InvoiceKind.receipt ? 'Receipt no.' : 'Invoice no.', invoiceNumberOf(r)),
       ('Date', fmtDateTime(r.when, english: true)),
       ('Service', r.serviceLabelIn(english: true)),
       if (r.vehicleType.isNotEmpty) ('Vehicle', r.vehicleType),
@@ -110,7 +137,10 @@ List<(String, String)> invoiceRideRows(RideRecord r, InvoiceDriver d) => [
 /// the ride, the fare line by line, the commission and the driver's earning.
 Future<Uint8List> buildRideInvoicePdf(RideRecord r, {InvoiceCompany company = const InvoiceCompany(), InvoiceDriver driver = const InvoiceDriver()}) async {
   final theme = await _pdfTheme();
-  final doc = pw.Document(title: 'Gora ride invoice ${invoiceNumberOf(r)}', author: company.displayName, theme: theme);
+  final kind = invoiceKindFor(r, company);
+  final receipt = kind == InvoiceKind.receipt;
+  final doc = pw.Document(
+      title: '${receipt ? 'Gora ride receipt' : 'Gora ride invoice'} ${invoiceNumberOf(r)}', author: company.displayName, theme: theme);
   const navy = PdfColor.fromInt(0xFF0A3CC8);
   const grey = PdfColor.fromInt(0xFF6B7280);
   const line = PdfColor.fromInt(0xFFE5E7EB);
@@ -144,7 +174,7 @@ Future<Uint8List> buildRideInvoicePdf(RideRecord r, {InvoiceCompany company = co
     pageFormat: PdfPageFormat.a4,
     margin: const pw.EdgeInsets.fromLTRB(36, 36, 36, 32),
     build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-      // Header: Gora's details · "Ride invoice"
+      // Header: Gora's details · "TAX INVOICE" / "RECEIPT" (C2)
       pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
           pw.Text(company.displayName, style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: navy)),
@@ -152,20 +182,21 @@ Future<Uint8List> buildRideInvoicePdf(RideRecord r, {InvoiceCompany company = co
           if (company.gstin.isNotEmpty) pw.Text('GSTIN: ${company.gstin}', style: const pw.TextStyle(fontSize: 9.5, color: grey)),
         ])),
         pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-          pw.Text('Ride invoice', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          pw.Text(invoiceHeading(kind), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
           pw.Text('Captain copy', style: const pw.TextStyle(fontSize: 9.5, color: grey)),
         ]),
       ]),
       pw.SizedBox(height: 14),
       pw.Container(height: 2, color: navy),
       pw.SizedBox(height: 14),
-      for (final (k, v) in invoiceRideRows(r, driver)) kv(k, v),
+      for (final (k, v) in invoiceRideRows(r, driver, kind: kind)) kv(k, v),
       pw.SizedBox(height: 16),
       pw.Text('Fare details', style: pw.TextStyle(fontSize: 12.5, fontWeight: pw.FontWeight.bold)),
       pw.SizedBox(height: 6),
       for (final l in lines) money(l),
       pw.SizedBox(height: 14),
-      if (company.gstPercent > 0)
+      // A receipt has no GST line (C2).
+      if (!receipt && company.gstPercent > 0)
         pw.Text(
             'Fares include GST at ${company.gstPercent == company.gstPercent.roundToDouble() ? company.gstPercent.toStringAsFixed(0) : company.gstPercent} % '
             '(SAC ${company.sac.isNotEmpty ? company.sac : '996412'}).',
@@ -173,7 +204,8 @@ Future<Uint8List> buildRideInvoicePdf(RideRecord r, {InvoiceCompany company = co
       pw.Spacer(),
       pw.Container(height: 1, color: line),
       pw.SizedBox(height: 6),
-      pw.Text('This is a computer-generated invoice and needs no signature.', style: const pw.TextStyle(fontSize: 8.5, color: grey)),
+      pw.Text(receipt ? 'This is a computer-generated receipt and needs no signature.' : 'This is a computer-generated invoice and needs no signature.',
+          style: const pw.TextStyle(fontSize: 8.5, color: grey)),
     ]),
   ));
   return doc.save();
@@ -237,7 +269,8 @@ class _InvoiceCompanyNoteState extends State<InvoiceCompanyNote> {
       key: const ValueKey('invoice_company'),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Column(children: [
-        Text('Invoice issued by'.tr, textAlign: TextAlign.center, style: Cap.caption(size: 11.5)),
+        Text((c.taxInvoice == false || (c.taxInvoice == null && c.gstPercent <= 0)) ? 'Receipt issued by'.tr : 'Invoice issued by'.tr,
+            key: const ValueKey('invoice_issued_by'), textAlign: TextAlign.center, style: Cap.caption(size: 11.5)),
         const SizedBox(height: 2),
         Text(c.displayName, textAlign: TextAlign.center, style: Cap.body(size: 12.5, weight: FontWeight.w700)),
         if (c.address.isNotEmpty)
@@ -275,7 +308,8 @@ class _InvoiceButtonState extends State<InvoiceButton> {
 
   @override
   Widget build(BuildContext context) {
-    final label = 'Download invoice'.tr;
+    // The ride says it is a receipt (C2): say so on the button too.
+    final label = widget.ride.raw['taxInvoice'] == false ? 'Download receipt'.tr : 'Download invoice'.tr;
     if (widget.compact) {
       return IconButton(
         key: ValueKey('invoice_${widget.ride.id}'),

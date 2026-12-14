@@ -5,6 +5,26 @@ import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
 import '../../../utils/phone_input.dart';
 import '../../../l10n/l10n.dart';
+import '../../../utils/call_util.dart';
+
+/// What an SOS alert reply means (C4). The server says `escalated: true` only
+/// when a real channel took it (an SMS, an email, a call to the ops team);
+/// just recording it — or an older server that does not say — is not that.
+enum SosOutcome { escalated, recorded, failed }
+
+SosOutcome sosOutcomeOf(Map<String, dynamic> res) {
+  if (res['error'] != null || res['success'] != true) return SosOutcome.failed;
+  return res['escalated'] == true ? SosOutcome.escalated : SosOutcome.recorded;
+}
+
+String sosOutcomeText(SosOutcome o) => switch (o) {
+      SosOutcome.escalated => 'Gora safety team has been alerted'.tr,
+      SosOutcome.recorded => 'Your SOS has been recorded. Call 112 now for immediate help.'.tr,
+      SosOutcome.failed => 'Could not send the alert — call 112 directly'.tr,
+    };
+
+/// Before an SOS: what it does — no promise of a call back.
+const sosConfirmText = 'Your live location will be sent to Gora with this alert. For immediate help, call 112.';
 
 // Emergency contacts.
 //
@@ -125,7 +145,7 @@ class _SosPageState extends State<SosPage> {
     if (_sending) return;
     final confirmed = await showDialog<bool>(context: context, builder: (dctx) => AlertDialog(
       title: Text('Send SOS alert?'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
-      content: Text('Your live location will be sent to the control room immediately.'.tr),
+      content: Text(sosConfirmText.tr),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Cancel'.tr)),
         ElevatedButton(
@@ -146,12 +166,17 @@ class _SosPageState extends State<SosPage> {
     });
     if (!mounted) return;
     setState(() => _sending = false);
-    final failed = res['error'] != null || res['success'] != true;
+    // C4: "alerted" only when the server handed it to a person; else it is
+    // only recorded, and 112 is the way to get help now.
+    final outcome = sosOutcomeOf(res);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(failed
-          ? 'Could not send the alert — call 112 directly'.tr
-          : 'SOS alert sent. The control room has your location.'.tr),
-      backgroundColor: failed ? AppColors.red : AppColors.green,
+      key: const ValueKey('sos_result'),
+      content: Text(sosOutcomeText(outcome)),
+      backgroundColor: outcome == SosOutcome.escalated ? AppColors.green : AppColors.red,
+      duration: const Duration(seconds: 8),
+      action: outcome == SosOutcome.escalated
+          ? null
+          : SnackBarAction(label: 'Call 112'.tr, textColor: Colors.white, onPressed: () => dialPhone('112', context: context)),
     ));
   }
 
@@ -174,11 +199,27 @@ class _SosPageState extends State<SosPage> {
           child: Row(children: [
             const Icon(Icons.sos, color: AppColors.red, size: 28),
             const SizedBox(width: 12),
-            Expanded(child: Text('In an emergency, press SOS to alert the control room with your live location.'.tr,
+            Expanded(child: Text('In an emergency, call 112 first. Press SOS to send Gora your live location.'.tr,
                 style: TextStyle(fontSize: 13, color: AppColors.textDark))),
           ]),
         ),
         Expanded(child: _body()),
+        // 112 always in reach (C4), above the alert.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: OutlinedButton.icon(
+            key: const ValueKey('sos_call_112'),
+            icon: const Icon(Icons.local_police_rounded, size: 22),
+            label: Text('Call 112 now'.tr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.red,
+              side: const BorderSide(color: AppColors.red, width: 2),
+              minimumSize: const Size(double.infinity, 54),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: () => dialPhone('112', context: context),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.all(20),
           child: ElevatedButton.icon(

@@ -6,6 +6,7 @@ import '../../services/driver_api_service.dart';
 import '../../services/face_service.dart';
 import '../ride/widgets/face_camera_view.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
+import 'face_consent.dart';
 import 'vehicle_selection_page.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_ui.dart';
@@ -60,6 +61,17 @@ class _FaceCapturePageState extends State<FaceCapturePage> {
   bool _busy = false;
   String? _error;
   bool _saving = false;
+  /// The face consent (C6) on this phone: null while it is read. Until it is
+  /// given the consent step shows and the camera stays closed.
+  bool? _consented;
+
+  @override
+  void initState() {
+    super.initState();
+    FaceConsent.given().then((v) {
+      if (mounted) setState(() => _consented = v);
+    });
+  }
 
   Future<void> _onCapture(Future<XFile?> Function() capture) async {
     if (_busy || _saving) return;
@@ -87,7 +99,8 @@ class _FaceCapturePageState extends State<FaceCapturePage> {
         });
         return;
       }
-      final res = await DriverApiService.saveFaceSignature(vector, url);
+      // Only reached after the consent step (C6).
+      final res = await DriverApiService.saveFaceSignature(vector, url, faceConsent: true);
       if (!mounted) return;
       final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
       if (res['code'] == 'FACE_LOCKED') {
@@ -108,6 +121,13 @@ class _FaceCapturePageState extends State<FaceCapturePage> {
 
   @override
   Widget build(BuildContext context) {
+    final consented = _consented;
+    if (consented == null) {
+      return const Scaffold(backgroundColor: Colors.black, body: Center(child: CircularProgressIndicator(color: Colors.white)));
+    }
+    if (!consented) {
+      return FaceConsentBody(onAgreed: () => setState(() => _consented = true));
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: FaceCameraView(builder: (context, capture) => FaceCaptureChrome(

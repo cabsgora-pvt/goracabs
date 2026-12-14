@@ -6,6 +6,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/app_links.dart';
 import '../../home/pages/home_page.dart';
 import '../../registration/kyc_pending_page.dart';
 import '../../registration/rejection_page.dart';
@@ -135,7 +136,8 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
     final nav = Navigator.of(context);
     setState(() => _loading = true);
     try {
-      final result = await DriverApiService.verifyOtp(phone, _otp);
+      // The Terms / Privacy versions the login screen showed (C6), if known.
+      final result = await DriverApiService.verifyOtp(phone, _otp, consent: AppLinks.current.consent);
       if (!mounted) return;
 
       if (result['error'] != null) {

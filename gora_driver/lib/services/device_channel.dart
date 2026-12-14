@@ -44,6 +44,11 @@ class DeviceChannel {
   /// Android's notification settings for this app (else its app info page).
   static Future<void> openNotificationSettings() => _call('openNotificationSettings');
 
+  /// Android's "Battery optimisation" list
+  /// (Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS — no permission
+  /// needed), else this app's info page.
+  static Future<void> openBatteryOptimizationSettings() => _call('openBatteryOptimizationSettings');
+
   /// True once after the app was opened, or brought back, from the "New ride
   /// request" alert.
   static Future<bool> takeAlertLaunch() async => (await _call('takeAlertLaunch')) == true;
@@ -70,13 +75,14 @@ class DeviceChannel {
   }
 }
 
-/// Asks, once, to leave the app out of battery optimisation — with the reason
-/// first. Doze otherwise stops the online service's polling on many phones,
-/// and requests stop alerting while the screen is off.
+/// Explains, once, how to leave the app out of battery optimisation — Doze
+/// otherwise stops the online service's polling on many phones, and requests
+/// stop alerting while the screen is off — and opens Android's battery
+/// optimisation list. The driver turns it off there.
 ///
-/// Uses flutter_foreground_task's own request (the system dialog for
-/// REQUEST_IGNORE_BATTERY_OPTIMIZATIONS). Never asked again once answered,
-/// whatever the answer.
+/// No REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (the direct system dialog): Play
+/// allows that permission only for a few kinds of apps. Never asked again
+/// once answered, whatever the answer; the ride check offers the same page.
 class BatteryOptimisation {
   static const askedKey = 'battery_opt_asked';
 
@@ -84,13 +90,41 @@ class BatteryOptimisation {
   @visibleForTesting
   static Future<bool> Function() isIgnoring = () => FlutterForegroundTask.isIgnoringBatteryOptimizations;
   @visibleForTesting
-  static Future<bool> Function() request = () => FlutterForegroundTask.requestIgnoreBatteryOptimization();
+  static Future<void> Function() openSettings = DeviceChannel.openBatteryOptimizationSettings;
 
   /// Whether the app is left out of battery optimisation (asks nothing).
   static Future<bool> isUnrestricted() => isIgnoring();
 
-  /// The system dialog to leave the app out of battery optimisation.
-  static Future<bool> askSystem() => request();
+  static const explanation =
+      'Your phone may pause Gora Captain in the background to save battery, '
+      'and then new ride requests do not ring while the screen is off.\n\n'
+      'On the next screen, show all apps, tap Gora Captain and choose "Don\'t optimise" (or "Unrestricted").';
+
+  /// The reason, then (on "Open settings") the battery optimisation list.
+  /// True when the settings were opened.
+  static Future<bool> explainAndOpen(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        key: const ValueKey('battery_explainer'),
+        title: Text('Keep ride alerts on'.tr),
+        content: Text(explanation.tr),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Not now'.tr)),
+          ElevatedButton(
+            key: const ValueKey('battery_open_settings'),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text('Open settings'.tr),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return false;
+    try {
+      await openSettings();
+    } catch (_) {}
+    return true;
+  }
 
   static Future<void> askOnce(BuildContext context) async {
     try {
@@ -100,23 +134,9 @@ class BatteryOptimisation {
         await prefs.setBool(askedKey, true);
         return;
       }
-      if (!context.mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: Text('Keep ride alerts on'.tr),
-          content: Text(
-            'Your phone may pause Gora Captain in the background to save battery, '
-            'and then new ride requests do not ring while the screen is off.\n\n'
-            'Allow Gora Captain to run without battery restrictions?'.tr),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Not now'.tr)),
-            ElevatedButton(onPressed: () => Navigator.pop(c, true), child: Text('Allow'.tr)),
-          ],
-        ),
-      );
       await prefs.setBool(askedKey, true);
-      if (ok == true) await request();
+      if (!context.mounted) return;
+      await explainAndOpen(context);
     } catch (_) {}
   }
 }

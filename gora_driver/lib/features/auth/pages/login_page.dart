@@ -3,7 +3,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../utils/phone_input.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
-import '../../account/pages/legal_pages.dart';
+import '../../../services/app_links.dart';
 import '../../registration/widgets/reg_motion.dart';
 import '../../registration/widgets/reg_ui.dart';
 import '../widgets/auth_hero.dart';
@@ -213,7 +213,8 @@ class _LoginPageState extends State<LoginPage> {
               alignment: PlaceholderAlignment.baseline,
               baseline: TextBaseline.alphabetic,
               child: GestureDetector(
-                onTap: () => Navigator.pushNamed(context, TermsPage.route),
+                key: const ValueKey('login_terms_link'),
+                onTap: () => AppLinks.openTerms(context),
                 child: Text('Terms'.tr, style: Cap.caption(size: 12, color: Cap.accent).copyWith(fontWeight: FontWeight.w700)),
               ),
             ),
@@ -222,7 +223,8 @@ class _LoginPageState extends State<LoginPage> {
               alignment: PlaceholderAlignment.baseline,
               baseline: TextBaseline.alphabetic,
               child: GestureDetector(
-                onTap: () => Navigator.pushNamed(context, PrivacyPolicyPage.route),
+                key: const ValueKey('login_privacy_link'),
+                onTap: () => AppLinks.openPrivacy(context),
                 child: Text('Privacy Policy'.tr, style: Cap.caption(size: 12, color: Cap.accent).copyWith(fontWeight: FontWeight.w700)),
               ),
             ),

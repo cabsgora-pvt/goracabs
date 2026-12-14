@@ -20,6 +20,7 @@ import 'package:gora_driver/features/account/pages/settings_page.dart';
 import 'package:gora_driver/features/auth/bloc/auth_bloc.dart';
 import 'package:gora_driver/features/onboarding/language_pick_page.dart';
 import 'package:gora_driver/features/onboarding/onboarding_page.dart';
+import 'package:gora_driver/features/registration/face_consent.dart';
 import 'package:gora_driver/features/registration/face_capture_page.dart';
 import 'package:gora_driver/features/registration/kyc_pending_page.dart';
 import 'package:gora_driver/features/registration/vehicle_details_page.dart';
@@ -436,6 +437,20 @@ void main() {
       await http.runWithClient(() async {
         await tester.pumpWidget(_app(const FaceCapturePage(), args: {'zoneId': 'z1', 'zoneName': 'Jodhpur'}));
         await _pumpFor(tester, 800);
+        // 1.6.8 (C6): the consent step comes before the camera opens.
+        expect(find.byKey(const ValueKey('face_shutter')), findsNothing);
+        expect(find.text('What we capture'), findsOneWidget);
+        expect(find.text('Step 2 of 4'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('face_consent_agree')));
+        await _pumpFor(tester, 300);
+        expect(find.byKey(const ValueKey('face_shutter')), findsNothing, reason: 'not before the box is ticked');
+        await tester.ensureVisible(find.byKey(const ValueKey('face_consent_check')));
+        await tester.tap(find.byKey(const ValueKey('face_consent_check')));
+        await _pumpFor(tester, 200);
+        await tester.ensureVisible(find.byKey(const ValueKey('face_consent_agree')));
+        await tester.tap(find.byKey(const ValueKey('face_consent_agree')));
+        await _pumpFor(tester, 800);
+        expect(_captures, 0);
         expect(find.text('Look straight at the camera'), findsOneWidget);
         expect(find.textContaining('Turn'), findsNothing, reason: 'no side poses any more');
         expect(find.textContaining('Tilt'), findsNothing);
@@ -461,6 +476,7 @@ void main() {
         final body = _bodyOf(sig.single);
         expect((body['embedding'] as List).map((e) => (e as num).toDouble()).toList(), _vec);
         expect(body['photoUrl'].toString(), contains('/api/files/face-qa.jpg'));
+        expect(body['faceConsent'], isTrue, reason: 'C6');
         expect(find.byType(VehicleSelectionPage), findsOneWidget);
         expect(ModalRoute.of(tester.element(find.byType(VehicleSelectionPage)))!.settings.arguments, {'zoneId': 'z1', 'zoneName': 'Jodhpur'});
       }, () => _client);
@@ -474,6 +490,8 @@ void main() {
       _api = (r) => _is(r, 'POST', '/auth/driver/face-signature')
           ? _json({'error': 'Your face is already registered. Contact support to reset it.', 'code': 'FACE_LOCKED'}, 409)
           : null;
+      // Consent already given on this phone: straight to the camera.
+      SharedPreferences.setMockInitialValues({'face_consent_at': '2026-12-14T05:00:00.000Z'});
       await http.runWithClient(() async {
         await tester.pumpWidget(_app(const FaceCapturePage()));
         await _pumpFor(tester, 600);
@@ -504,6 +522,16 @@ void main() {
         await _pumpFor(tester, 600);
         await tester.tap(find.text('Verify now'));
         await _pumpFor(tester, 800);
+        // 1.6.8 (C6): consent first, then the camera.
+        expect(find.byType(FaceConsentPage), findsOneWidget);
+        expect(find.byType(FaceSingleCapturePage), findsNothing);
+        await tester.scrollUntilVisible(find.byKey(const ValueKey('face_consent_check')), 200,
+            scrollable: find.descendant(of: find.byType(FaceConsentPage), matching: find.byType(Scrollable)).first);
+        await tester.tap(find.byKey(const ValueKey('face_consent_check')));
+        await _pumpFor(tester, 200);
+        await tester.ensureVisible(find.byKey(const ValueKey('face_consent_agree')));
+        await tester.tap(find.byKey(const ValueKey('face_consent_agree')));
+        await _pumpFor(tester, 800);
         expect(find.byType(FaceSingleCapturePage), findsOneWidget);
         expect(find.text('Verify your identity'), findsOneWidget);
         expect(find.text('Step 2 of 4'), findsNothing, reason: 'not a registration step');
@@ -518,6 +546,7 @@ void main() {
         final sent = _sent('POST', '/auth/driver/face-reverify');
         expect(sent, hasLength(1));
         expect((_bodyOf(sent.single)['embedding'] as List).length, 20);
+        expect(_bodyOf(sent.single)['faceConsent'], isTrue, reason: 'C6');
         expect(result, isTrue, reason: 'cleared → the reverify page pops true');
       }, () => _client);
       await _teardown(tester);

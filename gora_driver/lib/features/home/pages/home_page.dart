@@ -7,7 +7,6 @@ import 'package:geolocator/geolocator.dart' show Geolocator;
 import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import '../../../l10n/l10n.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
-import '../../../widgets/online_bubble.dart';
 import '../../../providers/driver_provider.dart';
 import '../../account/service_prefs.dart' show servicesSummaryOf;
 import '../../../services/alert_launch.dart';
@@ -36,6 +35,7 @@ import '../widgets/home_popup.dart';
 import '../widgets/ride_check_sheet.dart';
 import '../widgets/zone_ask_host.dart';
 import '../../account/pages/face_reverify_page.dart';
+import '../../account/pages/sos_page.dart' show sosConfirmText;
 import '../../../services/location_ping.dart';
 import '../bloc/home_bloc.dart';
 import '../logic/feed_status.dart';
@@ -44,7 +44,6 @@ import '../logic/home_sounds.dart';
 import '../logic/ride_check.dart';
 import '../logic/screen_awake.dart';
 import 'account_host_page.dart';
-import 'background_location_disclosure.dart';
 import 'map_placeholder.dart';
 import 'rides_tab.dart';
 import '../../vehicles/my_vehicles_page.dart';
@@ -85,8 +84,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<DriverProvider>().loadProfile();
     });
-    // The app is in front: no bubble, even one left from an earlier run.
-    unawaited(OnlineBubbleController.clearStale());
   }
 
   @override
@@ -96,17 +93,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _feed.dispose();
     _follow.dispose();
     _bloc.close();
-    // Signed out / replaced: the screen may sleep and the bubble goes.
+    // Signed out / replaced: the screen may sleep.
     ScreenAwake.set(false);
-    unawaited(OnlineBubbleController.hide());
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _syncAwake(state);
-    // Online and minimised: the floating bubble; back in front: gone.
-    unawaited(OnlineBubbleController.update(online: _bloc.isOnline, lifecycle: state));
   }
 
   void _syncAwake([AppLifecycleState? state]) {
@@ -129,24 +123,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   // ── Actions shared by the tabs ────────────────────────────────────────────
 
-  // GO tapped, its background-location explanation not answered yet.
-  bool _goAsking = false;
-
   Future<void> _toggleOnline(bool online) async {
     // A GO / "Go offline" already on its way: the tap is ignored (a double
-    // tap used to start two flows at once).
-    if (_goAsking || _bloc.toggling.value) return;
-    // Before going online: explain why location is used in the background and
-    // only then show Android's "Allow all the time" prompt (Play policy).
-    if (online) {
-      _goAsking = true;
-      try {
-        await maybeAskBackgroundLocation(context);
-      } finally {
-        _goAsking = false;
-      }
-      if (!mounted) return;
-    }
+    // tap used to start two flows at once). Location is "while using the
+    // app" only: GO asks for it (with the explanation first, see
+    // LocationService.explainBeforeAsk) and starts the online service from
+    // this screen, which keeps it while the app is minimised.
+    if (_bloc.toggling.value) return;
     if (!online) feedBlock.value = null;
     _bloc.add(ToggleOnlineEvent(online));
   }
@@ -177,7 +160,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         key: const ValueKey('home_sos_confirm'),
         icon: const Icon(Icons.sos_rounded, color: Colors.red, size: 36),
         title: Text('Send an SOS alert?'.tr),
-        content: Text("Gora's safety team will see your location and call you.".tr),
+        // C4: no promise that someone calls back — 112 is the sure way.
+        content: Text(sosConfirmText.tr),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel'.tr)),
           FilledButton(
@@ -231,7 +215,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           await _feed.refreshZone();
           return (status: _feed.zoneStatus, map: _feed.zoneMap, hasPosition: _feed.position != null);
         },
-        // Notifications, full-screen alerts, battery, location all the time:
+        // Notifications, full-screen alerts, battery:
         // read on an Android phone only.
         alertSettings: rideCheckAlertsApply() ? probeAlertSettings : null,
       ),
@@ -290,7 +274,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       showVehicleOnlineRefusal(context, state.message);
     } else if (state is ServerOfflineState) {
       // Taken offline by the server: why, and GO from right here.
-      unawaited(OnlineBubbleController.hide());
       unawaited(_showServerOffline(context, state.message));
     } else if (state is GoOnlineFailedState) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -309,7 +292,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // The chime once the change really happened — GO, "Go offline", or the
       // ride check's "Go online".
       unawaited(state.isOnline ? HomeSounds.playOnline() : HomeSounds.playOffline());
-      if (!state.isOnline) unawaited(OnlineBubbleController.hide());
       if (state.isOnline && _feed.zoneStatus.isOutside && state.zoneChangedTo == null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           key: const ValueKey('online_outside_zone'),
@@ -320,16 +302,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     }
     _syncAwake();
-    // Online for the first time on this phone: ask (once, with the reason) to
-    // be left out of battery optimisation, so the online service keeps
-    // alerting requests with the screen off — then, once, for the bubble.
+    // Online for the first time on this phone: say (once, with the reason)
+    // how to leave the app out of battery optimisation, so the online service
+    // keeps alerting requests with the screen off.
     if (state is OnlineStatusChanged && state.isOnline) {
       unawaited(() async {
         await BatteryOptimisation.askOnce(context);
         // Android 14+: full-screen alerts switched off for the app — a
         // request on a locked phone is then only a small banner.
         if (context.mounted) await maybeAskFullScreenAlerts(context);
-        if (context.mounted) await OnlineBubbleController.askOnce(context);
       }());
     }
   }
@@ -1190,7 +1171,12 @@ class _RidePollerState extends State<_RidePoller> with WidgetsBindingObserver {
       // reopen the screen in a loop; a row the app cannot read is skipped
       // without hiding the others.
       final rides = pendingRequestsOf(res['rides']);
-      if (rides.isEmpty) return;
+      if (rides.isEmpty) {
+        // Opened over the lock screen by a ride alert whose request is gone:
+        // not left showing the app over the keyguard.
+        unawaited(DeviceChannel.releaseLockScreen());
+        return;
+      }
       // Open the multi-request screen (shows up to 5 pending requests at once).
       if (!mounted) return;
       _navigating = true;
