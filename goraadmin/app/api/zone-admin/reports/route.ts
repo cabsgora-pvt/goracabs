@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
 
     const [counts, money] = await Promise.all([
       Ride.aggregate([
-        { $match: match },
+        { $match: { ...match, isDemo: { $ne: true } } },
         { $group: {
           _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' } },
           rides: { $sum: 1 },
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
         } },
       ]),
       Ride.aggregate([
-        { $match: { zoneId: match.zoneId, status: 'completed', paymentStatus: 'paid', completedAt: { $gte: from, $lt: to } } },
+        { $match: { zoneId: match.zoneId, status: 'completed', paymentStatus: 'paid', isDemo: { $ne: true }, completedAt: { $gte: from, $lt: to } } },
         { $group: {
           _id: { $dateToString: { format: '%Y-%m-%d', date: '$completedAt', timezone: '+05:30' } },
           revenue: { $sum: { $ifNull: ['$totalFare', 0] } },

@@ -10,6 +10,7 @@ import AccountRequest from '@/models/AccountRequest'
 import { guardAdmin } from '@/lib/admin-guard'
 import { istMidnight, istMonthStart, FARE_EXPR } from '@/lib/finance'
 import { ETA_CONFIG } from '@/lib/eta'
+import { NOT_DEMO } from '@/lib/review-access'
 
 // Days/months are India time (lib/finance.ts). Revenue and commission count
 // completed rides by completedAt, and only once their payment was collected
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
     const monthStart = istMonthStart()
 
     const sumRides = (match: any) => Ride.aggregate([
-      { $match: match },
+      { $match: { ...match, ...NOT_DEMO } },
       {
         $group: {
           _id: null, n: { $sum: 1 },
@@ -43,12 +44,12 @@ export async function GET(req: NextRequest) {
       heldDrivers, heldRiders, negativeWalletDrivers, owedAgg,
       openSos, pendingRequests,
     ] = await Promise.all([
-      User.countDocuments({ status: { $ne: 'deleted' } }),
-      Driver.countDocuments({ status: 'approved' }),
+      User.countDocuments({ status: { $ne: 'deleted' }, ...NOT_DEMO }),
+      Driver.countDocuments({ status: 'approved', ...NOT_DEMO }),
       // Online AND sending location now (as the zone admin dashboard): an
       // "online" flag left by a dead phone is not a driver who can take a ride.
-      Driver.countDocuments({ isOnline: true, status: 'approved', locationUpdatedAt: { $gte: new Date(Date.now() - ETA_CONFIG.LOCATION_FRESH_MS) } }),
-      Ride.countDocuments({ createdAt: { $gte: today } }),
+      Driver.countDocuments({ isOnline: true, status: 'approved', ...NOT_DEMO, locationUpdatedAt: { $gte: new Date(Date.now() - ETA_CONFIG.LOCATION_FRESH_MS) } }),
+      Ride.countDocuments({ createdAt: { $gte: today }, ...NOT_DEMO }),
       Driver.countDocuments({ status: 'pending' }),
       SupportTicket.countDocuments({ status: 'open' }),
       Withdrawal.countDocuments({ status: 'pending' }),
@@ -56,17 +57,17 @@ export async function GET(req: NextRequest) {
       sumRides({ status: 'completed', completedAt: { $gte: today } }),
       sumRides({ status: 'completed', completedAt: { $gte: weekAgo } }),
       sumRides({ status: 'completed', completedAt: { $gte: monthStart } }),
-      Ride.countDocuments({ status: 'cancelled', createdAt: { $gte: today } }),
-      Ride.countDocuments({ status: { $in: ['accepted', 'arrived', 'ongoing'] } }),
-      Ride.countDocuments({ status: 'pending' }),
+      Ride.countDocuments({ status: 'cancelled', createdAt: { $gte: today }, ...NOT_DEMO }),
+      Ride.countDocuments({ status: { $in: ['accepted', 'arrived', 'ongoing'] }, ...NOT_DEMO }),
+      Ride.countDocuments({ status: 'pending', ...NOT_DEMO }),
       Ride.countDocuments({ status: { $in: ['pending', 'accepted'] }, $or: [{ scheduledAt: { $gte: new Date() } }, { departureAt: { $gte: new Date() } }] }),
-      User.countDocuments({ createdAt: { $gte: today } }),
-      User.countDocuments({ createdAt: { $gte: weekAgo } }),
-      Driver.countDocuments({ createdAt: { $gte: weekAgo } }),
+      User.countDocuments({ createdAt: { $gte: today }, ...NOT_DEMO }),
+      User.countDocuments({ createdAt: { $gte: weekAgo }, ...NOT_DEMO }),
+      Driver.countDocuments({ createdAt: { $gte: weekAgo }, ...NOT_DEMO }),
       Driver.countDocuments({ $or: [{ 'accountHold.active': true }, { faceVerificationRequired: true }] }),
       User.countDocuments({ 'accountHold.active': true }),
-      Driver.countDocuments({ walletBalance: { $lt: 0 }, status: { $ne: 'deleted' } }),
-      Driver.aggregate([{ $match: { walletBalance: { $lt: 0 } } }, { $group: { _id: null, total: { $sum: '$walletBalance' } } }]),
+      Driver.countDocuments({ walletBalance: { $lt: 0 }, status: { $ne: 'deleted' }, ...NOT_DEMO }),
+      Driver.aggregate([{ $match: { walletBalance: { $lt: 0 }, ...NOT_DEMO } }, { $group: { _id: null, total: { $sum: '$walletBalance' } } }]),
       // Unresolved: raised and not yet closed (acknowledged ones still need help).
       SOSAlert.countDocuments({ status: { $in: SOS_OPEN_STATUSES } }),
       AccountRequest.countDocuments({ status: 'pending' }),
@@ -74,11 +75,11 @@ export async function GET(req: NextRequest) {
 
     const [ridesByDay, revenueByDay] = await Promise.all([
       Ride.aggregate([
-        { $match: { createdAt: { $gte: weekAgo } } },
+        { $match: { createdAt: { $gte: weekAgo }, ...NOT_DEMO } },
         { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' } }, rides: { $sum: 1 } } },
       ]),
       Ride.aggregate([
-        { $match: { status: 'completed', paymentStatus: 'paid', completedAt: { $gte: weekAgo } } },
+        { $match: { status: 'completed', paymentStatus: 'paid', completedAt: { $gte: weekAgo }, ...NOT_DEMO } },
         { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$completedAt', timezone: '+05:30' } }, revenue: { $sum: FARE_EXPR } } },
       ]),
     ])
@@ -88,11 +89,11 @@ export async function GET(req: NextRequest) {
     const chartAgg = Array.from(days.values()).sort((a, b) => a._id.localeCompare(b._id))
 
     const serviceAgg = await Ride.aggregate([
-      { $match: { status: 'completed', paymentStatus: 'paid', completedAt: { $gte: weekAgo } } },
+      { $match: { status: 'completed', paymentStatus: 'paid', completedAt: { $gte: weekAgo }, ...NOT_DEMO } },
       { $group: { _id: '$service', revenue: { $sum: FARE_EXPR }, rides: { $sum: 1 } } },
     ])
     const todayByService = await Ride.aggregate([
-      { $match: { createdAt: { $gte: today } } },
+      { $match: { createdAt: { $gte: today }, ...NOT_DEMO } },
       { $group: { _id: { $ifNull: ['$service', 'taxi'] }, n: { $sum: 1 } } },
     ])
 

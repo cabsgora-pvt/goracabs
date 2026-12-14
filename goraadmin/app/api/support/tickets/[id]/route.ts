@@ -5,6 +5,8 @@ import SupportTicket from '@/models/SupportTicket'
 import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdmin } from '@/lib/auth'
 import { auditAdmin } from '@/lib/admin-audit'
+import PushNotification from '@/models/PushNotification'
+import { pushToDriverAsync, pushToUserAsync } from '@/lib/push'
 
 const STATUSES = ['open', 'in_progress', 'resolved', 'closed']
 
@@ -20,6 +22,27 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     console.error('[api/support/tickets/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
+}
+
+// A reply reaches the person in the app: a personal notification in their
+// Notifications feed (PushNotification target 'specific', source
+// 'support_reply' — hidden from the admin broadcast list) and a push.
+async function notifyReply(ticket: any, message: string) {
+  try {
+    const isDriver = ticket.role === 'driver'
+    const to = isDriver ? ticket.driverId : ticket.userId
+    if (!to) return
+    const title = 'Support replied to your ticket'
+    const subject = String(ticket.subject || '').trim().slice(0, 80)
+    const body = `${subject ? `${subject}: ` : ''}${message}`.slice(0, 300)
+    await PushNotification.create({
+      title, message: body, target: 'specific', targetUserId: String(to),
+      source: 'support_reply', ticketId: String(ticket._id), status: 'sent', sentAt: new Date(),
+    })
+    const push = { title, body, data: { type: 'support_reply', ticketId: String(ticket._id) } }
+    if (isDriver) pushToDriverAsync(to, push)
+    else pushToUserAsync(to, push)
+  } catch (e) { console.error('[support reply notify]', e) }
 }
 
 // PUT { message?, status? } — reply and status are separate actions: a reply
@@ -51,6 +74,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       target: `ticket:${params.id}`,
       summary: `${message ? 'Replied' : 'Status'}${from !== ticket.status ? ` ${from} → ${ticket.status}` : ''} — ${String(ticket.subject || '').slice(0, 80)}`,
     })
+    if (message) await notifyReply(ticket, message)
     return NextResponse.json(ticket.toObject())
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 })

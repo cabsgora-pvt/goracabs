@@ -27,6 +27,14 @@ const SettingsSchema = new Schema({
   // Airport / station parking: { defaults: { airport: { pickupFee, dropFee }, … } }
   // (lib/parking; saved only through /api/parking-spots/defaults).
   parking: { type: Schema.Types.Mixed, default: {} },
+  // Account deletion: { autoDays (1–30, default 7) } — lib/account-deletion.
+  accountDeletion: { type: Schema.Types.Mixed, default: {} },
+  // Store reviewer demo login: { enabled, expiresAt, riderPhones[], driverPhones[],
+  // otpHash, updatedAt, updatedBy } (lib/review-access; saved only through
+  // /api/settings/review-access, never returned by /api/settings).
+  reviewAccess: { type: Schema.Types.Mixed, default: undefined },
+  // Last time the OTP SMS caps refused a send: { at, scope, count, cap } (lib/otp).
+  smsCapHit: { type: Schema.Types.Mixed, default: undefined },
   // Secret paths (lib/settings-secrets SECRET_PATHS) the admin cleared on
   // purpose: lib/settings keeps them empty instead of falling back to
   // data/settings.json. Set by POST /api/settings only.

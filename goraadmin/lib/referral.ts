@@ -50,13 +50,15 @@ export async function rewardReferralAfterRide(riderId: any): Promise<boolean> {
   if (!riderId) return false
   const cfg = await referralConfig()
   if (!cfg.enabled) return false
+  // C8: no referral payouts to or from reviewer demo accounts.
   const u: any = await User.findOneAndUpdate(
-    { _id: riderId, referredBy: { $ne: null }, referralRewardedAt: null },
+    { _id: riderId, referredBy: { $ne: null }, referralRewardedAt: null, isDemo: { $ne: true } },
     { $set: { referralRewardedAt: new Date() } },
     { new: true },
   ).lean()
   if (!u) return false
   const amount = cfg.rewardAmount
+  if (await User.exists({ _id: u.referredBy, isDemo: true })) return false
   await credit(u._id, amount, 'Referral reward: welcome to Gora', `referral:new:${u._id}`)
   await credit(u.referredBy, amount, `Referral reward: ${u.name || 'your friend'} took their first ride`, `referral:by:${u._id}`)
   await User.updateOne({ _id: u.referredBy }, { $inc: { referredCount: 1, referralEarnings: amount } })

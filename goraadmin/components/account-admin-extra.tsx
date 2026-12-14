@@ -5,16 +5,18 @@ import { Modal } from '@/components/ui/modal'
 const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 type ToastFn = (t: { msg: string; type: 'success' | 'error' }) => void
 
-/** Upload one image through /api/upload; returns its URL or throws. */
-export async function uploadImage(f: File): Promise<string> {
+/** Upload one image through /api/upload; returns its URL or throws.
+ *  purpose 'kyc' (documents, ID photos) is stored privately (C9). */
+export async function uploadImage(f: File, purpose?: 'kyc'): Promise<string> {
   const fd = new FormData(); fd.append('file', f)
+  if (purpose) { fd.append('purpose', purpose); fd.append('private', '1') }
   const r = await fetch('/api/upload', { method: 'POST', body: fd })
   const d = await r.json().catch(() => ({}))
   if (!r.ok || !d.url) throw new Error(d.error || 'Upload failed')
   return d.url
 }
 
-export function PhotoSlot({ label, url, onChange, onError }: { label: string; url: string; onChange: (u: string) => void; onError: (m: string) => void }) {
+export function PhotoSlot({ label, url, onChange, onError, purpose }: { label: string; url: string; onChange: (u: string) => void; onError: (m: string) => void; purpose?: 'kyc' }) {
   const [busy, setBusy] = useState(false)
   return (
     <div>
@@ -26,7 +28,7 @@ export function PhotoSlot({ label, url, onChange, onError }: { label: string; ur
         <input type="file" accept="image/*" className="hidden" aria-label={`${label} photo`} onChange={async e => {
           const f = e.target.files?.[0]; if (!f) return
           setBusy(true)
-          try { onChange(await uploadImage(f)) } catch (err: any) { onError(err.message) }
+          try { onChange(await uploadImage(f, purpose)) } catch (err: any) { onError(err.message) }
           setBusy(false)
         }} />
       </label>
@@ -85,9 +87,9 @@ export function DriverDocModal({ driverId, doc, docTypes, presetType, onClose, o
             <label className="block col-span-2"><span className="block text-xs font-medium text-gray-500 mb-1">{spec.numberLabel || 'Document number'}</span>
               <input className={input} value={form.number} onChange={e => setForm({ ...form, number: e.target.value })} /></label>
           )}
-          <PhotoSlot label={spec.frontLabel || 'Front side'} url={form.frontUrl} onChange={u => setForm((f: any) => ({ ...f, frontUrl: u }))} onError={m => onToast({ msg: m, type: 'error' })} />
+          <PhotoSlot purpose="kyc" label={spec.frontLabel || 'Front side'} url={form.frontUrl} onChange={u => setForm((f: any) => ({ ...f, frontUrl: u }))} onError={m => onToast({ msg: m, type: 'error' })} />
           {(spec.needsBack || form.backUrl) && (
-            <PhotoSlot label={spec.backLabel || 'Back side'} url={form.backUrl} onChange={u => setForm((f: any) => ({ ...f, backUrl: u }))} onError={m => onToast({ msg: m, type: 'error' })} />
+            <PhotoSlot purpose="kyc" label={spec.backLabel || 'Back side'} url={form.backUrl} onChange={u => setForm((f: any) => ({ ...f, backUrl: u }))} onError={m => onToast({ msg: m, type: 'error' })} />
           )}
           {(spec.needsExpiry || form.expiryDate) && (
             <label className="block"><span className="block text-xs font-medium text-gray-500 mb-1">Expiry date</span>
@@ -119,5 +121,5 @@ export function RiderPhotoCard({ userId, label, field, url, onSaved, onToast }: 
     if (!res.ok) { onToast({ msg: d.error || 'Could not save', type: 'error' }); return }
     onSaved(d); onToast({ msg: `${label} updated`, type: 'success' })
   }
-  return <PhotoSlot label={label} url={url || ''} onChange={save} onError={m => onToast({ msg: m, type: 'error' })} />
+  return <PhotoSlot label={label} url={url || ''} purpose={field === 'idPhotoUrl' ? 'kyc' : undefined} onChange={save} onError={m => onToast({ msg: m, type: 'error' })} />
 }

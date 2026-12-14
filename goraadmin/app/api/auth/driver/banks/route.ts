@@ -101,6 +101,8 @@ export async function PUT(req: NextRequest) {
       else {
         const ok = await cleanTicketAttachments([raw], { type: 'driver', id: String(payload.id) })
         if ('error' in ok) return withCors({ error: 'Upload your UPI QR image from the app', code: 'INVALID_QR' }, 400)
+        // C9: a payout QR is a private upload only, never a public /uploads/ link.
+        if (!ok.urls[0].startsWith('/api/files/')) return withCors({ error: 'Upload your UPI QR image from the app', code: 'PRIVATE_UPLOAD_REQUIRED' }, 400)
         set.upiQrUrl = ok.urls[0]; set.upiQrChangedAt = new Date()
       }
     }

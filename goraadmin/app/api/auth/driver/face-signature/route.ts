@@ -4,19 +4,21 @@ import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
-import { uploadRef } from '@/lib/ride-view'
+import { uploadRef, isPrivateUpload } from '@/lib/ride-view'
 
 export async function OPTIONS() { return corsOptions() }
 
-// POST { embedding: number[], photoUrl: string } → save the driver's
-// registration-time face signature, once. Called after the guided capture
-// step in the driver app's registration flow.
+// POST { embedding: number[], photoUrl: string, faceConsent?: true } → save
+// the driver's registration-time face signature, once. Called after the guided
+// capture step in the driver app's registration flow. faceConsent (C6): the
+// driver ticked the face-capture consent → faceConsentAt now; older apps send
+// nothing → stored as null. photoUrl must be a PRIVATE upload (C9).
 export async function POST(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
 
-    const { embedding, photoUrl } = await req.json()
+    const { embedding, photoUrl, faceConsent } = await req.json()
     if (!Array.isArray(embedding) || embedding.length === 0 || embedding.some((n) => typeof n !== 'number')) {
       return withCors({ error: 'Valid embedding required' }, 400)
     }
@@ -29,6 +31,8 @@ export async function POST(req: NextRequest) {
     }
     const photo = uploadRef(photoUrl, req)
     if (!photo) return withCors({ error: 'photoUrl must be an uploaded file (/uploads/…)' }, 400)
+    // C9: a face photo is never a public /uploads/ link.
+    if (!isPrivateUpload(photo)) return withCors({ error: 'Take the face photo again (it must be stored privately)', code: 'PRIVATE_UPLOAD_REQUIRED' }, 400)
 
     await connectDB()
     const d: any = await Driver.findById(payload.id).select('status registrationStep faceSignature faceResetAllowed').lean()
@@ -57,6 +61,7 @@ export async function POST(req: NextRequest) {
           // picture — there is no separate gallery-picked photo anymore.
           profilePicUrl: photo,
           faceResetAllowed: false,
+          faceConsentAt: faceConsent === true ? new Date() : null,
         },
       },
     )

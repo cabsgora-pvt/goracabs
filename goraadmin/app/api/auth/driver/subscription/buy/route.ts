@@ -7,7 +7,8 @@ import SubscriptionPlan from '@/models/SubscriptionPlan'
 import DriverSubscription from '@/models/DriverSubscription'
 import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
-import { verifyRazorpaySignature, fetchRazorpayOrder } from '@/lib/razorpay'
+import { verifyRazorpaySignature, fetchRazorpayOrder, razorpayGate } from '@/lib/razorpay'
+import { isDemoAccount } from '@/lib/review-access'
 import { applyDriverSubscription } from '@/lib/payment-credit'
 import { planRules } from '@/lib/driver-gates'
 import { captainPassSettings, passCharge, passChargeOfOrder, passTotalProblem, type PassCharge } from '@/lib/captain-pass'
@@ -57,6 +58,12 @@ export async function POST(req: NextRequest) {
     let charge: PassCharge
 
     if (paidViaGateway) {
+      // Task 5 / C8: test mode in production is for demo accounts only; a demo
+      // account makes no live payment (lib/razorpay razorpayModeRefusal).
+      {
+        const refusal = await razorpayGate(await isDemoAccount('driver', payload.id))
+        if (refusal) return withCors({ error: refusal.error, code: refusal.code }, refusal.status)
+      }
       if (!orderId || !paymentId || !signature) return withCors({ error: 'Missing payment fields' }, 400)
       const valid = await verifyRazorpaySignature(String(orderId), String(paymentId), String(signature))
       if (!valid) return withCors({ error: 'Payment verification failed' }, 400)

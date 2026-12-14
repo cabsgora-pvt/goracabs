@@ -107,6 +107,15 @@ export default function AccountRequestsPage() {
                         : <p className="font-medium">{r.reason}</p>}
                       {r.note && <p className="text-xs text-gray-500 mt-0.5">“{r.note}”</p>}
                       {r.adminNote && <p className="text-xs text-gray-400 mt-1">Admin: {r.adminNote}</p>}
+                      {r.kind === 'delete' && r.status === 'pending' && (
+                        <p className="text-[11px] text-gray-500 mt-1" data-delete-meta>
+                          {r.walletAck === true ? `Agreed to lose the wallet balance${typeof r.walletAckBalance === 'number' && r.walletAckBalance > 0 ? ` (₹${Number(r.walletAckBalance).toFixed(2)} at the time)` : ''}` : r.walletAck === false ? 'Did not agree to lose the balance' : 'Older app (no balance consent)'}
+                          {r.source === 'web' ? ' · from the website' : ''}
+                          {r.autoBlockedReason ? ` · auto-delete waiting: ${r.autoBlockedReason}` : ''}
+                        </p>
+                      )}
+                      {r.forfeited > 0 && <p className="text-[11px] text-red-600 mt-1">Wallet ₹{Number(r.forfeited).toFixed(2)} forfeited (they agreed)</p>}
+                      {r.autoApproved && <p className="text-[11px] text-gray-500 mt-1">Deleted automatically</p>}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap" data-wallet>{balanceCell(r)}</td>
                     <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase ${STATUS_CLS[r.status] || ''}`}>{r.status}</span>
@@ -133,18 +142,25 @@ export default function AccountRequestsPage() {
               <p className="p-3 rounded bg-red-50 text-red-700">This closes <b>{act.r.name}</b>&apos;s {act.r.userType} account: their name, phone and email are removed and they are signed out. Ride and payment history is kept. This cannot be undone.</p>
             )}
             {act.action === 'approve' && act.r.kind === 'delete' && act.r.walletBalance != null && Math.abs(act.r.walletBalance) >= 0.01 && (
-              <p className="p-3 rounded bg-yellow-50 text-yellow-800">Their wallet holds <b>₹{Number(act.r.walletBalance).toFixed(2)}</b>. The account can be deleted only at ₹0 — settle the wallet first (refund or recover it), then approve.</p>
+              act.r.walletBalance > 0 && act.r.walletAck === true && act.r.walletBalance <= Number(act.r.walletAckBalance || 0) + 0.005
+                ? <p className="p-3 rounded bg-yellow-50 text-yellow-800">Their wallet holds <b>₹{Number(act.r.walletBalance).toFixed(2)}</b>. They agreed to lose it: approving forfeits it (recorded in the ledger).</p>
+                : act.r.walletBalance > 0 && act.r.walletAck === true
+                ? <p className="p-3 rounded bg-yellow-50 text-yellow-800">Their wallet holds <b>₹{Number(act.r.walletBalance).toFixed(2)}</b>, more than the ₹{Number(act.r.walletAckBalance || 0).toFixed(2)} they agreed to lose. Settle the difference first, then approve.</p>
+                : <p className="p-3 rounded bg-yellow-50 text-yellow-800">Their wallet holds <b>₹{Number(act.r.walletBalance).toFixed(2)}</b>{act.r.walletBalance < 0 ? ' (dues)' : ' and they did not agree to lose it'}. The account can be deleted only at ₹0 — settle the wallet first, then approve.</p>
+            )}
+            {act.action === 'reject' && act.r.kind === 'delete' && (
+              <p className="p-3 rounded bg-red-50 text-red-700">Decline only for a legal or fraud hold. Write the reason — the person sees it in the app.</p>
             )}
             {act.action === 'approve' && act.r.kind === 'zone_change' && (
               <p className="p-3 rounded bg-blue-50 text-blue-800">{act.r.name} will be moved from {act.r.fromZoneName || 'no zone'} to <b>{act.r.toZoneName}</b>.</p>
             )}
             <label className="block">
-              <span className="text-xs text-gray-500">Note {act.action === 'reject' ? '(shown to them)' : '(optional)'}</span>
-              <textarea className="w-full border rounded-lg px-3 py-2 mt-1" rows={2} value={note} onChange={e => setNote(e.target.value)} />
+              <span className="text-xs text-gray-500">{act.action === 'reject' && act.r.kind === 'delete' ? 'Reason (required, shown to them)' : act.action === 'reject' ? 'Note (shown to them)' : 'Note (optional)'}</span>
+              <textarea data-decision-note className="w-full border rounded-lg px-3 py-2 mt-1" rows={2} value={note} onChange={e => setNote(e.target.value)} />
             </label>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setAct(null)} className="px-4 py-2 border rounded-lg">Cancel</button>
-              <button type="button" disabled={busy} onClick={decide}
+              <button type="button" disabled={busy || (act.action === 'reject' && act.r.kind === 'delete' && note.trim().length < 5)} onClick={decide}
                 className={`px-4 py-2 rounded-lg text-white font-semibold disabled:opacity-60 ${act.action === 'approve' ? 'bg-green-600' : 'bg-red-600'}`}>
                 {busy ? 'Saving…' : act.action === 'approve' ? 'Approve' : 'Reject'}
               </button>

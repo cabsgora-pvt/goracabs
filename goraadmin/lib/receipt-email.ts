@@ -53,12 +53,12 @@ export async function emailRideReceipt(rideId: any): Promise<boolean> {
   const what = SERVICE[ride.service] || 'Ride'
   const ref = String(ride._id).slice(-8).toUpperCase()
   const rows: [string, string][] = [
-    [`${what} fare (incl. ${company.gstPercent}% GST)`, inr(l.fare)],
-    ...(l.fare > 0 && company.gstPercent > 0 ? [[`  Taxable value`, inr(l.taxable)], [`  CGST ${company.gstPercent / 2}%`, inr(l.cgst)], [`  SGST ${company.gstPercent / 2}%`, inr(l.sgst)]] as [string, string][] : []),
+    [company.taxInvoice && company.gstPercent > 0 ? `${what} fare (incl. ${company.gstPercent}% GST)` : `${what} fare`, inr(l.fare)],
+    ...(company.taxInvoice && l.fare > 0 && company.gstPercent > 0 ? [[`  Taxable value`, inr(l.taxable)], [`  CGST ${company.gstPercent / 2}%`, inr(l.cgst)], [`  SGST ${company.gstPercent / 2}%`, inr(l.sgst)]] as [string, string][] : []),
     ...(l.discount > 0 ? [[`Discount${ride.couponCode ? ` (${ride.couponCode})` : ''}`, `− ${inr(l.discount)}`]] as [string, string][] : []),
-    ...(l.tip > 0 ? [['Tip (not subject to GST)', inr(l.tip)]] as [string, string][] : []),
-    ...(l.autoToll > 0 ? [['Toll charges (not subject to GST)', inr(l.autoToll)]] as [string, string][] : []),
-    ...(l.parking > 0 ? [['Parking charges (not subject to GST)', inr(l.parking)]] as [string, string][] : []),
+    ...(l.tip > 0 ? [[company.taxInvoice ? 'Tip (not subject to GST)' : 'Tip', inr(l.tip)]] as [string, string][] : []),
+    ...(l.autoToll > 0 ? [[company.taxInvoice ? 'Toll charges (not subject to GST)' : 'Toll charges', inr(l.autoToll)]] as [string, string][] : []),
+    ...(l.parking > 0 ? [[company.taxInvoice ? 'Parking charges (not subject to GST)' : 'Parking charges', inr(l.parking)]] as [string, string][] : []),
     ...(l.tolls > 0 ? [['Tolls (paid to the driver)', inr(l.tolls)]] as [string, string][] : []),
   ]
   const text = [
@@ -66,7 +66,7 @@ export async function emailRideReceipt(rideId: any): Promise<boolean> {
     `From: ${ride.pickupAddress || '—'}`, ...(ride.dropAddress ? [`To: ${ride.dropAddress}`] : []), '',
     ...rows.map(([a, b]) => `${a}: ${b}`), `Total: ${inr(l.paid)} (${ride.paymentMode || 'cash'})`, '',
     company.name ? `${company.name}${company.gstin ? ` · GSTIN ${company.gstin}` : ''}${company.address ? ` · ${company.address}` : ''}` : 'Gora Cabs',
-    `SAC ${company.sac}. The full tax invoice is in the app under your ride.`,
+    company.taxInvoice ? `SAC ${company.sac}. The full tax invoice is in the app under your ride.` : 'The full receipt is in the app under your ride.',
   ].join('\n')
   const html = `<div style="font-family:Arial,sans-serif;max-width:520px;color:#111">
 <h2 style="color:#1C2656;margin:0 0 4px">Your Gora Cabs receipt</h2>
@@ -74,7 +74,7 @@ export async function emailRideReceipt(rideId: any): Promise<boolean> {
 <p style="margin:0">From: ${esc(ride.pickupAddress || '—')}</p>${ride.dropAddress ? `<p style="margin:0">To: ${esc(ride.dropAddress)}</p>` : ''}
 <table style="width:100%;border-collapse:collapse;margin:16px 0">${rows.map(([a, b]) => `<tr><td style="padding:4px 0;color:#333">${esc(a)}</td><td style="padding:4px 0;text-align:right">${esc(b)}</td></tr>`).join('')}
 <tr><td style="padding:8px 0;border-top:1px solid #ddd;font-weight:bold">Total (${esc(ride.paymentMode || 'cash')})</td><td style="padding:8px 0;border-top:1px solid #ddd;text-align:right;font-weight:bold">${esc(inr(l.paid))}</td></tr></table>
-<p style="color:#666;font-size:12px">${esc(company.name || 'Gora Cabs')}${company.gstin ? ` · GSTIN ${esc(company.gstin)}` : ''}${company.address ? ` · ${esc(company.address)}` : ''} · SAC ${esc(company.sac)}<br>The full tax invoice is in the app under your ride.</p></div>`
+<p style="color:#666;font-size:12px">${esc(company.name || 'Gora Cabs')}${company.gstin ? ` · GSTIN ${esc(company.gstin)}` : ''}${company.address ? ` · ${esc(company.address)}` : ''}${company.taxInvoice ? ` · SAC ${esc(company.sac)}<br>The full tax invoice is in the app under your ride.` : '<br>The full receipt is in the app under your ride.'}</p></div>`
   const sent = await trySendMail({ to, subject: `Your Gora Cabs receipt — ${what} ${ref}`, text, html })
   // Not sent (server refused / unreachable): drop the claim so the ride does
   // not claim a receipt that never went out. Nothing retries automatically.

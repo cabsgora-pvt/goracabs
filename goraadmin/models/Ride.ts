@@ -3,6 +3,9 @@ const RideSchema = new Schema({
   riderId: { type: Schema.Types.ObjectId, ref: 'User' },
   riderName: String,
   riderPhone: String,
+  // Booked by a reviewer demo account (lib/review-access): only demo drivers
+  // see / take it, and it is left out of dashboards and finance totals.
+  isDemo: { type: Boolean, default: undefined },
   // Booked for someone else: the person who will travel. The rider (account
   // holder) still pays and tracks; the driver calls / greets the passenger.
   bookingFor: { type: String, enum: ['self', 'other'], default: 'self' },
@@ -464,9 +467,13 @@ const RideSchema = new Schema({
   reviewResolvedBy: String,
   reviewNote: String,
   issueReports: {
-    type: [{ kind: String, note: String, by: String, at: Date, _id: false }],
+    // messageId: the chat message a 'chat_report' is about (optional).
+    type: [{ kind: String, note: String, messageId: String, by: String, at: Date, _id: false }],
     default: undefined,
   },
+  // Chat reports made on this ride per side (C3: at most 5 each; counted here
+  // because issueReports keeps only the last 20 of all kinds).
+  chatReports: { rider: Number, driver: Number },
   // report-issue 'driver_unreachable' claims the ride with this before
   // cancelling it, so a /start racing the cancel cannot land.
   unreachableCancelAt: Date,

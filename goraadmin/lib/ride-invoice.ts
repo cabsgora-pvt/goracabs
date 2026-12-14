@@ -27,14 +27,20 @@ export function cleanRideGstPercent(raw: unknown): { value: number | undefined }
   return { value: Math.round(n * 100) / 100 }
 }
 
+// taxInvoice (contract C2): only a company with a GSTIN can issue a tax
+// invoice. Without one the apps print a plain RECEIPT: taxInvoice false and
+// gstPercent 0, so no GST rate, amount or CGST/SGST split is shown anywhere.
 export function rideInvoiceCompany(general: any) {
   const g = general || {}
   const s = (v: any) => (typeof v === 'string' ? v.trim() : '')
+  const gstin = s(g.companyGstin).toUpperCase()
+  const taxInvoice = !!gstin
   return {
     name: s(g.companyLegalName),
-    gstin: s(g.companyGstin).toUpperCase(),
+    gstin,
     address: s(g.companyAddress),
     sac: RIDE_SAC,
-    gstPercent: rideGstPercent(g),
+    gstPercent: taxInvoice ? rideGstPercent(g) : 0,
+    taxInvoice,
   }
 }

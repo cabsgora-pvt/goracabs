@@ -4,7 +4,8 @@ import mongoose from 'mongoose'
 import { requireActiveRider } from '@/lib/auth'
 import { connectDB } from '@/lib/mongodb'
 import { withCors, corsOptions } from '@/lib/cors'
-import { createRazorpayOrder } from '@/lib/razorpay'
+import { createRazorpayOrder, razorpayGate } from '@/lib/razorpay'
+import { isDemoAccount } from '@/lib/review-access'
 import Ride from '@/models/Ride'
 
 export async function OPTIONS() { return corsOptions() }
@@ -26,6 +27,12 @@ export async function POST(req: NextRequest) {
     const auth = await requireActiveRider(req)
     if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
     const payload = { id: auth.id }
+    // Task 5 / C8: test mode in production is for demo accounts only; a demo
+    // account makes no live payment (lib/razorpay razorpayModeRefusal).
+    {
+      const refusal = await razorpayGate(await isDemoAccount('rider', payload.id))
+      if (refusal) return withCors({ error: refusal.error, code: refusal.code }, refusal.status)
+    }
 
     const body = await req.json().catch(() => ({}))
     const purpose = String(body.purpose || 'wallet')

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_SERVICE_TILES, SERVICE_TILE_LABEL_MAX, isTileImageUrl } from '@/lib/service-tiles'
 import { DEFAULT_PARCEL_SIZES, PARCEL_SIZE_LIMITS } from '@/lib/parcel-sizes'
+import { AppVersionEditor } from '@/components/app-version-editor'
 
 type Cfg = any
 // 'Places' and 'Why Choose Us' were removed: nothing in the app reads them.
@@ -21,7 +22,10 @@ export default function UserAppSettings() {
   async function save() {
     setSaving(true); setMsg('')
     try {
-      const r = await fetch('/api/app-config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cfg, app: 'user' }) }).then(r => r.json())
+      // Versions are saved by their own editor (App Version tab): never posted
+      // from here, so a stale copy cannot undo a version change.
+      const { version: _v, versions: _vs, ...rest } = cfg || {}
+      const r = await fetch('/api/app-config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...rest, app: 'user' }) }).then(r => r.json())
       if (r.config) { setCfg(r.config); setMsg('Saved ✓') } else setMsg(r.error || 'Failed')
     } catch (e: any) { setMsg(e.message) }
     setSaving(false)
@@ -168,17 +172,8 @@ export default function UserAppSettings() {
         </div>
       )}
 
-      {/* APP VERSION (force update) */}
-      {tab === 'App Version' && (
-        <div className="bg-white border rounded-xl p-4 space-y-3 max-w-md">
-          <p className="text-xs text-gray-500">Riders on a version below the minimum must update before using the app. With &quot;Force update&quot; on, anyone below the latest version must update.</p>
-          <Field label="Latest version"><input className={inp} title="Latest version" placeholder="1.5.0" value={cfg.version?.latestVersion || ''} onChange={e => setCfg({ ...cfg, version: { ...cfg.version, latestVersion: e.target.value } })} /></Field>
-          <Field label="Minimum supported version"><input className={inp} title="Minimum version" placeholder="1.4.0" value={cfg.version?.minVersion || ''} onChange={e => setCfg({ ...cfg, version: { ...cfg.version, minVersion: e.target.value } })} /></Field>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!cfg.version?.forceUpdate} onChange={e => setCfg({ ...cfg, version: { ...cfg.version, forceUpdate: e.target.checked } })} /> Force update to the latest version</label>
-          <Field label="Message"><input className={inp} title="Update message" placeholder="A new version is available" value={cfg.version?.message || ''} onChange={e => setCfg({ ...cfg, version: { ...cfg.version, message: e.target.value } })} /></Field>
-          <Field label="Store link (https://)"><input className={inp} title="Store link" placeholder="https://play.google.com/store/apps/details?id=…" value={cfg.version?.storeUrl || ''} onChange={e => setCfg({ ...cfg, version: { ...cfg.version, storeUrl: e.target.value } })} /></Field>
-        </div>
-      )}
+      {/* APP VERSION (force update, per platform; saved on its own) */}
+      {tab === 'App Version' && <AppVersionEditor app="user" />}
 
         </div>
       </div>

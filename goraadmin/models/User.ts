@@ -49,5 +49,11 @@ const UserSchema = new Schema({
   // Not unique. Not selected by default, so no user listing carries it; the
   // rider's own profile and the book route ask for it.
   ridePin: { type: String, select: false, default: () => String(randomInt(1000, 10000)) },
+  // Reviewer demo account (settings.reviewAccess, lib/review-access): isolated
+  // from real drivers, payments, payouts, SOS SMS, dashboards and finance.
+  isDemo: { type: Boolean, default: undefined },
+  // The Terms / Privacy versions accepted at the last successful OTP sign-in
+  // (lib/legal recordConsent).
+  consent: { termsVersion: String, privacyVersion: String, at: Date, ip: String },
 }, { timestamps: true })
 export default mongoose.models.User || mongoose.model('User', UserSchema)

@@ -19,17 +19,18 @@ export async function GET(req: NextRequest) {
     // n = completed rides; fare = only the PAID ones (an online ride still
     // awaiting payment has earned nothing yet) — the settlement's rule
     // (lib/zone-admin computeSettlement), by completedAt.
+    // Reviewer demo rides/drivers (isDemo) never count.
     const sum = (match: any) => Ride.aggregate([
-      { $match: match },
+      { $match: { ...match, isDemo: { $ne: true } } },
       { $group: { _id: null, n: { $sum: 1 }, fare: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, { $ifNull: ['$totalFare', 0] }, 0] } } } },
     ])
     const [totalRides, today, allTime, ongoing, drivers, onlineDrivers, recent] = await Promise.all([
-      Ride.countDocuments({ zoneId: { $in: zoneObjIds } }),
+      Ride.countDocuments({ zoneId: { $in: zoneObjIds }, isDemo: { $ne: true } }),
       sum({ zoneId: { $in: zoneObjIds }, status: 'completed', completedAt: { $gte: startOfDay } }),
       sum({ zoneId: { $in: zoneObjIds }, status: 'completed' }),
-      Ride.countDocuments({ zoneId: { $in: zoneObjIds }, status: { $in: ['accepted', 'arrived', 'ongoing'] } }),
-      Driver.countDocuments({ zoneId: { $in: g.zoneIds } }),
-      Driver.countDocuments({ zoneId: { $in: g.zoneIds }, isOnline: true, locationUpdatedAt: { $gte: fresh } }),
+      Ride.countDocuments({ zoneId: { $in: zoneObjIds }, status: { $in: ['accepted', 'arrived', 'ongoing'] }, isDemo: { $ne: true } }),
+      Driver.countDocuments({ zoneId: { $in: g.zoneIds }, isDemo: { $ne: true } }),
+      Driver.countDocuments({ zoneId: { $in: g.zoneIds }, isDemo: { $ne: true }, isOnline: true, locationUpdatedAt: { $gte: fresh } }),
       Ride.find({ zoneId: { $in: zoneObjIds } }).sort({ createdAt: -1 }).limit(8)
         .select('riderName driverName pickupAddress dropAddress service vehicleType totalFare status createdAt').lean(),
     ])

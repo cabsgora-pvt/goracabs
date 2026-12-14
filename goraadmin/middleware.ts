@@ -67,7 +67,13 @@ function isZonePanelPath(pathname: string): boolean {
   return (pathname === '/zone-panel' || pathname.startsWith('/zone-panel/')) && pathname !== '/zone-panel/login'
 }
 
+// Public pages (no login): /privacy, /terms, /delete-account, /track/* and
+// /support itself — the admin's support tools are /support/* (chats, tickets,
+// SOS, FAQ) and stay behind the admin login.
+const PUBLIC_EXACT = new Set(['/support'])
+
 function isDashboardPath(pathname: string): boolean {
+  if (PUBLIC_EXACT.has(pathname.replace(/\/+$/, '') || '/')) return false
   return DASHBOARD_PATHS.some(p => pathname === p || pathname.startsWith(`${p}/`))
 }
 

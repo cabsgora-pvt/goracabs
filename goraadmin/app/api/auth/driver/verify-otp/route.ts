@@ -8,6 +8,7 @@ import { checkOtp } from '@/lib/otp'
 import { normalizePhone } from '@/lib/phone'
 import { rateLimitAsync } from '@/lib/rate-limit'
 import { DRIVER_PRIVATE_SELECT, publicDriver } from '@/lib/driver-public'
+import { afterOtpSignIn } from '@/lib/consent'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -35,6 +36,10 @@ export async function POST(req: NextRequest) {
       const created = await Driver.create({ phone, registrationStep: 'otp', status: 'pending' })
       driver = created.toObject()
     }
+
+    // C6 consent record (+ C8 reviewer demo flag) — never fails the sign-in.
+    // Optional body.consent: { terms, privacy } = the versions the app showed.
+    await afterOtpSignIn('driver', driver._id, phone, body, req)
 
     // One phone per account: signing in ends every other session of this
     // driver (their tokens carry the old tokenVersion, so the next request

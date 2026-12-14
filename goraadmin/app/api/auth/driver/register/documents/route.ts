@@ -6,7 +6,7 @@ import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { missingRequiredDocs } from '@/lib/doc-types'
 import { registrationLocked, LOCKED_CODE } from '@/lib/driver-registration'
-import { uploadRef } from '@/lib/ride-view'
+import { uploadRef, isPrivateUpload } from '@/lib/ride-view'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -36,10 +36,13 @@ export async function POST(req: NextRequest) {
     for (const doc of documents.slice(0, 30)) {
       const front = uploadRef(doc?.frontUrl || doc?.fileUrl, req)
       if (!front) return withCors({ error: `${doc?.name || 'Document'}: upload the photo again`, code: 'BAD_FILE_URL' }, 400)
+      // C9: KYC images are private uploads only — a public /uploads/ link is refused.
+      if (!isPrivateUpload(front)) return withCors({ error: `${doc?.name || 'Document'}: upload the photo again`, code: 'PRIVATE_UPLOAD_REQUIRED' }, 400)
       let back: string | undefined
       if (doc?.backUrl) {
         const b2 = uploadRef(doc.backUrl, req)
         if (!b2) return withCors({ error: `${doc?.name || 'Document'}: upload the back photo again`, code: 'BAD_FILE_URL' }, 400)
+        if (!isPrivateUpload(b2)) return withCors({ error: `${doc?.name || 'Document'}: upload the back photo again`, code: 'PRIVATE_UPLOAD_REQUIRED' }, 400)
         back = b2
       }
       docsIn.push({

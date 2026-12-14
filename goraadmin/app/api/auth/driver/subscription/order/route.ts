@@ -5,7 +5,8 @@ import { connectDB } from '@/lib/mongodb'
 import SubscriptionPlan from '@/models/SubscriptionPlan'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
-import { createRazorpayOrder } from '@/lib/razorpay'
+import { createRazorpayOrder, razorpayGate } from '@/lib/razorpay'
+import { isDemoAccount } from '@/lib/review-access'
 import { planRules } from '@/lib/driver-gates'
 import { captainPassSettings, passCharge, passTotalProblem } from '@/lib/captain-pass'
 
@@ -24,6 +25,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (!(await planRules()).captainPass) return withCors({ error: 'Captain Pass is not available right now.', code: 'PASS_OFF' }, 409)
+    // Task 5 / C8: test mode in production is for demo accounts only; a demo
+    // account makes no live payment (lib/razorpay razorpayModeRefusal).
+    {
+      const refusal = await razorpayGate(await isDemoAccount('driver', payload.id))
+      if (refusal) return withCors({ error: refusal.error, code: refusal.code }, refusal.status)
+    }
     const { planId, expectedTotal } = await req.json()
     if (!planId || !mongoose.isValidObjectId(String(planId))) return withCors({ error: 'planId required' }, 400)
     console.log(`[SubOrder] driver=${payload.id} planId=${planId}`)

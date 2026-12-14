@@ -8,18 +8,23 @@ import AccountRequest from '@/models/AccountRequest'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { DELETE_REASONS, publicRequest } from '@/lib/account-requests'
+import { deletionInfo, createDeletionRequest } from '@/lib/account-deletion'
 
 export async function OPTIONS() { return corsOptions() }
 
-// GET  → { reasons, requests }
-// POST { kind: 'delete', reason, note? }
+// GET  → { reasons, requests, deletion } — deletion: { processInDays,
+//        walletBalance, needsWalletAck, blockedReason ('ACTIVE_RIDE' |
+//        'DRIVER_DUES'), duesAmount?, declineReason } (C5, lib/account-deletion)
+// POST { kind: 'delete', reason, note?, walletAck? } — positive balance needs
+//        walletAck: true from apps that send it (400 WALLET_ACK_REQUIRED). A
+//        driver with dues may still ask; it is processed once they are cleared.
 //      { kind: 'zone_change', toZoneId, note? }   — the admin approves the move
 // DELETE ?id= → withdraw a pending request
 export async function GET(req: NextRequest) {
   const p: any = requireDriverAuth(req); if (!p) return withCors({ error: 'Unauthorized' }, 401)
   await connectDB()
   const rows = await AccountRequest.find({ userType: 'driver', userId: p.id }).sort({ createdAt: -1 }).limit(10).lean()
-  return withCors({ reasons: DELETE_REASONS, requests: rows.map(publicRequest) })
+  return withCors({ reasons: DELETE_REASONS, requests: rows.map(publicRequest), deletion: await deletionInfo('driver', p.id) })
 }
 
 export async function POST(req: NextRequest) {
@@ -32,12 +37,8 @@ export async function POST(req: NextRequest) {
     const base = { userType: 'driver', userId: p.id, name: d.name || '', phone: d.phone || '', note: String(b.note || '').trim().slice(0, 500) }
 
     if (b.kind === 'delete') {
-      const reason = String(b.reason || '').trim().slice(0, 120)
-      if (!reason) return withCors({ error: 'Please choose a reason' }, 400)
-      const existing = await AccountRequest.findOne({ userType: 'driver', userId: p.id, kind: 'delete', status: 'pending' }).lean()
-      if (existing) return withCors({ success: true, request: publicRequest(existing), already: true })
-      const r = await AccountRequest.create({ ...base, kind: 'delete', reason })
-      return withCors({ success: true, request: publicRequest(r.toObject()) }, 201)
+      const out = await createDeletionRequest('driver', p.id, { reason: b.reason, note: b.note, walletAck: b.walletAck }, publicRequest)
+      return withCors(out.body, out.status)
     }
 
     if (b.kind === 'zone_change') {

@@ -5,7 +5,7 @@ import { connectDB } from '@/lib/mongodb'
 import AccountRequest from '@/models/AccountRequest'
 import Driver from '@/models/Driver'
 import Zone from '@/models/Zone'
-import { softDeleteAccount } from '@/lib/account-delete'
+import { approveDeletionRequest } from '@/lib/account-deletion'
 import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdmin } from '@/lib/auth'
 
@@ -13,6 +13,12 @@ import { requireAdmin } from '@/lib/auth'
 //   delete + approve      → account closed: personal data cleared, the phone
 //                           freed so the person can sign up again later. Ride
 //                           and money history stay (needed for accounts).
+//                           Same rules as the automatic step (lib/account-
+//                           deletion): no active ride, no driver dues, and a
+//                           positive balance only when the person agreed to
+//                           give it up (then forfeited with a ledger row).
+//   delete + reject       → needs a reason (legal / fraud hold), shown to the
+//                           person in the app.
 //   zone_change + approve → driver moved to the requested zone (logged).
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const denied = await guardAdmin(req); if (denied) return denied
@@ -29,13 +35,19 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const by = admin?.email || 'admin'
     const note = String(b.note || '').trim().slice(0, 500)
 
+    if (action === 'reject' && r.kind === 'delete' && note.length < 5) {
+      return NextResponse.json({ error: 'Write the reason for declining (the person will see it)', code: 'REASON_REQUIRED' }, { status: 400 })
+    }
+
     if (action === 'approve' && r.kind === 'delete') {
-      // Shared soft delete (lib/account-delete): refuses during a live ride or
-      // while the wallet is not ₹0 (as the admin DELETE buttons do — money must
-      // not be stranded on an account nobody can sign in to), blanks PII,
-      // frees the phone, keeps ride and money history.
-      const del = await softDeleteAccount(r.userType === 'driver' ? 'driver' : 'rider', String(r.userId), { requireZeroBalance: true })
-      if (!del.ok) return NextResponse.json({ error: del.error }, { status: del.status })
+      // Shared rules (lib/account-deletion approveDeletionRequest → lib/account-
+      // delete): refuses during a live ride, with driver dues, or a positive
+      // balance the person did not agree to give up; blanks PII, frees the
+      // phone, keeps ride and money history.
+      const del = await approveDeletionRequest(r.toObject(), by, { note })
+      if (!del.ok) return NextResponse.json({ error: del.error, ...(del.code ? { code: del.code } : {}) }, { status: del.status })
+      const done: any = await AccountRequest.findById(r._id).lean()
+      return NextResponse.json({ success: true, request: done, forfeited: del.forfeited })
     }
 
     if (action === 'approve' && r.kind === 'zone_change') {

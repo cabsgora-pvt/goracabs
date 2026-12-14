@@ -19,6 +19,8 @@ const UPLOADS_PER_HOUR = 30
 const ADMIN_UPLOADS_PER_HOUR = 200
 const DAILY_QUOTA_BYTES = 100 * 1024 * 1024
 const PURPOSES = new Set(['kyc', 'document', 'face', 'delivery_proof', 'profile', 'vehicle', 'banner', 'support', 'upi_qr', 'other'])
+// C9: identity / payout images are ALWAYS private, whatever the client sent.
+const FORCE_PRIVATE = new Set(['kyc', 'document', 'face', 'upi_qr'])
 
 /**
  * POST multipart { file, private?, purpose? }   (also ?private=1&purpose=kyc)
@@ -63,9 +65,9 @@ export async function POST(req: NextRequest) {
 
     const sp = req.nextUrl.searchParams
     const flag = String(sp.get('private') ?? formData.get('private') ?? '').toLowerCase()
-    const isPrivate = flag === '1' || flag === 'true'
     const purposeRaw = String(sp.get('purpose') ?? formData.get('purpose') ?? '').toLowerCase()
     const purpose = PURPOSES.has(purposeRaw) ? purposeRaw : undefined
+    const isPrivate = flag === '1' || flag === 'true' || (!!purpose && FORCE_PRIVATE.has(purpose))
 
     await connectDB()
     if (kind !== 'admin') {

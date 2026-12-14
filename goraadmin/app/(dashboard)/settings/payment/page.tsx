@@ -101,6 +101,13 @@ export default function PaymentSettingsPage() {
                   <p className="text-xs text-gray-500 mt-1">
                     App uses the <strong>{(settings?.payment?.razorpay?.mode || 'test') === 'live' ? 'Live' : 'Test'}</strong> keys below. Test mode charges no real money.
                   </p>
+                  {(settings?.payment?.razorpay?.mode || 'test') !== 'live' && (
+                    <div data-test-mode-warning role="alert" className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">
+                      <strong>Test mode is ON.</strong> On the live server, online payments, wallet top-ups and Captain Pass purchases are
+                      turned off for every real rider and driver while test mode is selected (no real money would be collected).
+                      Only store-reviewer demo accounts may use test mode. Switch to Live Mode with live keys before launch.
+                    </div>
+                  )}
                 </div>
 
                 {/* Test keys */}

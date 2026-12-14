@@ -15,7 +15,7 @@ import { Lock } from 'lucide-react'
 const ALL = ['POST', 'PUT', 'PATCH', 'DELETE']
 const GUARDED: [RegExp, string[]][] = [
   ...[
-    'settings(/franchise)?', 'app-config', 'finance/wallet',
+    'settings(/franchise|/review-access)?', 'app-config', 'finance/wallet',
     'services/[^/]+', 'zones/[^/]+/(pricing|rental-packages)', 'vehicles/types(/[^/]+)?',
     'surge(/[^/]+)?', 'promos(/[^/]+)?', 'subscription-plans(/[^/]+)?', 'zone-plans(/[^/]+)?',
     // Manual driver / rider wallet credits and debits need the password too

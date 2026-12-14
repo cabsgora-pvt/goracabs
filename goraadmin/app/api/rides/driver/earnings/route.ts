@@ -167,11 +167,16 @@ export async function GET(req: NextRequest) {
     const now = new Date()
     const range = rangeOf(req.nextUrl.searchParams.get('from'), req.nextUrl.searchParams.get('to'), now)
     if (range && 'error' in range) return withCors({ error: range.error, code: 'BAD_RANGE' }, 400)
+    // Days are India days (IST), whatever the server's clock (UTC on the VPS):
+    // a ride at 1 AM IST counts on that IST day, not the previous UTC day.
     const dateParam = req.nextUrl.searchParams.get('date')
-    const end = dateParam ? new Date(dateParam) : now
-    const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate())
-    const windowStart = new Date(endDay); windowStart.setDate(windowStart.getDate() - 6)
-    const windowEnd = new Date(endDay); windowEnd.setDate(windowEnd.getDate() + 1) // exclusive
+    const DAY_MS = 86400000
+    const istStartOf = (ymd: string) => Date.parse(ymd + 'T00:00:00Z') - IST_MS   // UTC instant of IST midnight
+    let endYmd = istDay(now)
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && Number.isFinite(Date.parse(dateParam + 'T00:00:00Z'))) endYmd = dateParam
+    else if (dateParam && Number.isFinite(new Date(dateParam).getTime())) endYmd = istDay(new Date(dateParam))
+    const windowStart = new Date(istStartOf(endYmd) - 6 * DAY_MS)
+    const windowEnd = new Date(istStartOf(endYmd) + DAY_MS) // exclusive
 
     const windowRides = await Ride.find({
       driverId: payload.id, status: 'completed',
@@ -181,15 +186,15 @@ export async function GET(req: NextRequest) {
     // 7 day buckets (oldest → newest)
     const daily: any[] = []
     for (let i = 0; i < 7; i++) {
-      const dStart = new Date(windowStart); dStart.setDate(dStart.getDate() + i)
-      const dEnd = new Date(dStart); dEnd.setDate(dEnd.getDate() + 1)
+      const dStart = new Date(windowStart.getTime() + i * DAY_MS)
+      const dEnd = new Date(dStart.getTime() + DAY_MS)
       let amt = 0, rides = 0, dist = 0, dur = 0
       for (const r of windowRides) {
         const t = new Date(r.completedAt)
         if (t >= dStart && t < dEnd) { amt += r.driverEarning || 0; rides++; dist += r.distance || 0; dur += r.duration || 0 }
       }
       daily.push({
-        date: DAY[dStart.getDay()],
+        date: DAY[new Date(dStart.getTime() + IST_MS).getUTCDay()],
         amount: String(Math.round(amt)),
         rides: String(rides),
         distance: `${Math.round(dist)} km`,
@@ -197,10 +202,11 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    // Overall summary — always current (independent of the picked window)
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    const weekStart = new Date(todayStart); weekStart.setDate(weekStart.getDate() - 6)
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+    // Overall summary — always current (independent of the picked window), IST.
+    const todayStart = new Date(istStartOf(istDay(now)))
+    const weekStart = new Date(todayStart.getTime() - 6 * DAY_MS)
+    const istNow = new Date(now.getTime() + IST_MS)
+    const monthStart = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), 1) - IST_MS)
     const earliest = new Date(Math.min(monthStart.getTime(), weekStart.getTime()))
     const recent = await Ride.find({
       driverId: payload.id, status: 'completed', completedAt: { $gte: earliest },

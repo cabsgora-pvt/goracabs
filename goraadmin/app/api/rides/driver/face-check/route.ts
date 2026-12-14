@@ -33,6 +33,8 @@ export async function GET(req: NextRequest) {
     const ride: any = await Ride.findOne({ _id: rideId, driverId: payload.id }).lean()
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
     if (ride.status !== 'ongoing') return withCors({ required: false })
+    // C8: reviewer demo rides get no face checks.
+    if (ride.isDemo === true) return withCors({ required: false })
 
     const now = new Date()
 

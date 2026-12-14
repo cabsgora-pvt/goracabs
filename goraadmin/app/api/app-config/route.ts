@@ -10,28 +10,22 @@ import { getSettingsAsync } from '@/lib/settings'
 import { cleanServiceTiles } from '@/lib/service-tiles'
 import { cleanParcelSizes, parcelSizesOf } from '@/lib/parcel-sizes'
 import { rideInvoiceCompany } from '@/lib/ride-invoice'
+import { cleanVersion, cleanVersions, versionsOf } from '@/lib/app-versions'
+import { legalLinks, legalVersions } from '@/lib/legal'
 
 // Only these top-level sections of the AppConfig document may be written. The
 // dashboard posts the whole doc back (with _id / timestamps / __v) — anything
 // outside this list is dropped rather than $set.
-const WRITABLE_KEYS = ['banners', 'offers', 'coupons', 'places', 'faqs', 'whyChooseUs', 'support', 'referral', 'version', 'services', 'parcel'] as const
+const WRITABLE_KEYS = ['banners', 'offers', 'coupons', 'places', 'faqs', 'whyChooseUs', 'support', 'referral', 'version', 'versions', 'services', 'parcel'] as const
 const APPS = ['user', 'driver']
 
 export async function OPTIONS() { return corsOptions() }
 
-// Force update: the apps compare their own version with `version` (public in
-// GET): below minVersion — or forceUpdate with a newer latestVersion — they
-// block with `message` and a button to storeUrl.
-const VER_RE = /^\d{1,4}(\.\d{1,4}){0,3}$/
-function cleanVersion(v: any): { version: any } | { error: string } {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: 'Invalid version settings' }
-  const latestVersion = String(v.latestVersion ?? '1.0.0').trim()
-  const minVersion = String(v.minVersion ?? '1.0.0').trim()
-  if (!VER_RE.test(latestVersion) || !VER_RE.test(minVersion)) return { error: 'Versions must look like 1.4.0' }
-  const storeUrl = String(v.storeUrl ?? '').trim()
-  if (storeUrl && !/^https:\/\/[^\s]+$/i.test(storeUrl)) return { error: 'Store link must start with https://' }
-  return { version: { latestVersion, minVersion, forceUpdate: v.forceUpdate === true, message: String(v.message ?? '').slice(0, 300), storeUrl: storeUrl.slice(0, 300) } }
-}
+// Force update: the apps compare their own version with `versions[platform]`
+// (C1; older apps: `version` = versions.android): below minVersion — or
+// forceUpdate with a newer latestVersion — they block with `message` and a
+// button to storeUrl (none when it is empty). lib/app-versions.
+const PLATFORM_Q = ['android', 'ios']
 
 // GET /api/app-config?app=user  → returns the config (creates a default doc if none)
 //   config.services: the admin's home service tiles ([] = the app keeps its own).
@@ -39,6 +33,11 @@ function cleanVersion(v: any): { version: any } | { error: string } {
 //                    list (the defaults when the admin saved none).
 //   config.company:  legal name / GSTIN / address / SAC / GST % for the ride
 //                    invoice (settings.general; read-only here, also top-level).
+//   config.versions: { android, ios } force-update settings (C1); config.version
+//                    = versions.android for installed apps. Also top-level.
+//   config.links:    { privacyUrl, termsUrl, supportUrl, deleteAccountUrl } (C1).
+//   config.legal:    { privacyUrl, termsUrl, termsVersion, privacyVersion } (C6).
+//   &platform=android|ios is accepted (optional); the response is the same.
 export async function GET(req: NextRequest) {
   try {
     await connectDB()
@@ -48,14 +47,21 @@ export async function GET(req: NextRequest) {
     if (!cfg) {
       cfg = (await AppConfig.create({ app })).toObject()
     }
-    let general: any = {}
-    try { general = (await getSettingsAsync())?.general || {} } catch { /* company falls back in the app */ }
+    const platform = req.nextUrl.searchParams.get('platform')
+    if (platform && !PLATFORM_Q.includes(platform)) return withCors({ error: 'Unknown platform' }, 400)
+    let settings: any = {}
+    try { settings = (await getSettingsAsync()) || {} } catch { /* company falls back in the app */ }
+    const general: any = settings?.general || {}
     const company = rideInvoiceCompany(general)
-    // Public pages served by this site (app/(public)/privacy, /terms).
-    const site = (process.env.PUBLIC_SITE_URL || 'https://goracabs.com').replace(/\/$/, '')
-    const legal = { privacyUrl: `${site}/privacy`, termsUrl: `${site}/terms` }
+    // Public pages served by this site (app/privacy, /terms, /support, /delete-account).
+    const links = legalLinks()
+    const legal = { privacyUrl: links.privacyUrl, termsUrl: links.termsUrl, ...legalVersions(settings) }
+    const versions = versionsOf(cfg)
     const parcel = app === 'user' ? { parcel: { sizes: parcelSizesOf(cfg.parcel) } } : {}
-    return withCors({ config: { ...cfg, services: Array.isArray(cfg.services) ? cfg.services : [], ...parcel, company, legal }, company })
+    return withCors({
+      config: { ...cfg, services: Array.isArray(cfg.services) ? cfg.services : [], ...parcel, company, legal, version: versions.android, versions, links },
+      company, versions, links, legal,
+    })
   } catch (e: any) {
     console.error('[api/app-config]', e)
     return withCors({ error: e.message }, 500)
@@ -76,10 +82,22 @@ export async function POST(req: NextRequest) {
     const set: Record<string, any> = {}
     for (const k of WRITABLE_KEYS) if (k in body) set[k] = body[k]
     if (!Object.keys(set).length) return withCors({ error: 'Nothing to update' }, 400)
-    if ('version' in set) {
-      const v = cleanVersion(set.version)
-      if ('error' in v) return withCors({ error: v.error }, 400)
-      set.version = v.version
+    // versions (per platform) wins over version; either way `version` and
+    // versions.android stay equal, and a platform not sent keeps its value.
+    if ('versions' in set || 'version' in set) {
+      const current = versionsOf(await AppConfig.findOne({ app }).select('version versions').lean())
+      let next = current
+      if ('versions' in set) {
+        const v = cleanVersions(set.versions, current)
+        if ('error' in v) return withCors({ error: v.error }, 400)
+        next = v.versions
+      } else {
+        const v = cleanVersion(set.version)
+        if ('error' in v) return withCors({ error: v.error }, 400)
+        next = { ...current, android: v.version }
+      }
+      set.versions = next
+      set.version = next.android
     }
     if ('parcel' in set) {
       const p = cleanParcelSizes(set.parcel?.sizes)

@@ -105,6 +105,8 @@ export async function driverIncentives(driverId: any, now = new Date()): Promise
 /** After a completed ride: pay every rule this driver has just reached. */
 export async function payIncentivesAfterRide(driverId: any, now = new Date()): Promise<number> {
   if (!driverId) return 0
+  // C8: no incentive payouts to reviewer demo drivers.
+  if (await Driver.exists({ _id: driverId, isDemo: true })) return 0
   let total = 0
   for (const it of await driverIncentives(driverId, now)) {
     if (!it.achieved || it.paid || !(it.reward > 0)) continue

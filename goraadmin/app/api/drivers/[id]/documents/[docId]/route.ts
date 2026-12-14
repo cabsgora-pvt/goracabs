@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
 import { guardAdmin } from '@/lib/admin-guard'
 import { cleanDriverDoc } from '@/lib/admin-account'
+import { isPrivateUpload } from '@/lib/ride-view'
 
 // PUT { status?, number?, expiryDate?, frontUrl?, backUrl?, name? }
 // The admin can verify / reject a driver's document or correct any part of it
@@ -22,6 +23,14 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string; 
     const doc = driver.documents.id(params.docId)
     if (!doc) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
 
+    // C9: a NEW photo must be a private upload (an old public link left as it
+    // is may stay until it is replaced).
+    for (const k of ['frontUrl', 'backUrl']) {
+      const v = clean.fields[k]
+      if (v && v !== (doc as any)[k] && !isPrivateUpload(v)) {
+        return NextResponse.json({ error: 'Upload the document photo again (it must be stored privately)', code: 'PRIVATE_UPLOAD_REQUIRED' }, { status: 400 })
+      }
+    }
     for (const [k, v] of Object.entries(clean.fields)) (doc as any)[k] = v
     if (clean.fields.frontUrl) doc.fileUrl = clean.fields.frontUrl
     await driver.save()

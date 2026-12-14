@@ -6,6 +6,7 @@ import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdminBody } from '@/lib/admin-audit'
 import { requireAdmin } from '@/lib/auth'
+import { checkVehicleTypeName } from '@/lib/vehicle-type-rename'
 
 export async function GET() {
   try {
@@ -31,6 +32,11 @@ export async function POST(req: NextRequest) {
     await auditAdminBody(req, (await requireAdmin(req)), 'vehicle_type.create', undefined)
     await connectDB()
     const body = cleanTierFields(await req.json())
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
+    // Names are trimmed and unique (any case): dispatch matches by name.
+    const c = await checkVehicleTypeName(body.name)
+    if ('error' in c) return NextResponse.json({ error: c.error }, { status: c.status })
+    body.name = c.name
     const type = await VehicleType.create(body)
     await warmVehicleTiers(true)
     return NextResponse.json(type, { status: 201 })

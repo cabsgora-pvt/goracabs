@@ -18,6 +18,11 @@ const PushSchema = new Schema({
   scheduledAt: { type: Date, default: null },
   sentAt: { type: Date, default: Date.now },
   deliveredCount: { type: Number, default: 0 },
+  // Written by the server, not the Notifications page: 'support_reply' = an
+  // admin answered the person's support ticket (ticketId). Hidden from the
+  // admin's broadcast list.
+  source: { type: String, default: undefined },
+  ticketId: { type: String, default: undefined },
 }, { timestamps: true })
 PushSchema.index({ status: 1, scheduledAt: 1 })
 PushSchema.index({ targetUserIds: 1 }, { sparse: true })

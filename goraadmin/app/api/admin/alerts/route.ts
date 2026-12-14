@@ -8,6 +8,7 @@ import Driver from '@/models/Driver'
 import Withdrawal from '@/models/Withdrawal'
 import AccountRequest from '@/models/AccountRequest'
 import Ride from '@/models/Ride'
+import Settings from '@/models/Settings'
 
 // GET — what needs an admin now, for the topbar bell, the SOS banner and the
 // sidebar badges (one poll, every 10 s while the tab is visible). Counts plus
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
     const denied = await guardAdmin(req); if (denied) return denied
     await connectDB()
     const [sosActive, sosAcknowledged, ticketsOpen, driversPending, withdrawalsPending, accountRequests, needsReview,
-      sos, tickets, drivers, withdrawals, requests] = await Promise.all([
+      sos, tickets, drivers, withdrawals, requests, sosNotEscalated, smsCap] = await Promise.all([
       SOSAlert.countDocuments({ status: 'active' }),
       SOSAlert.countDocuments({ status: 'acknowledged' }),
       SupportTicket.countDocuments({ status: { $in: ['open', 'in_progress'] } }),
@@ -26,15 +27,22 @@ export async function GET(req: NextRequest) {
       Withdrawal.countDocuments({ status: 'pending' }),
       AccountRequest.countDocuments({ status: 'pending' }),
       Ride.countDocuments({ needsReview: true }),
-      SOSAlert.find({ status: { $in: SOS_OPEN_STATUSES } }).sort({ createdAt: -1 }).limit(5).select('name phone triggeredBy status createdAt').lean(),
+      SOSAlert.find({ status: { $in: SOS_OPEN_STATUSES } }).sort({ createdAt: -1 }).limit(5).select('name phone triggeredBy status createdAt escalated').lean(),
       SupportTicket.find({ status: 'open' }).sort({ createdAt: -1 }).limit(3).select('subject userName priority createdAt').lean(),
       Driver.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(3).select('name phone createdAt').lean(),
       Withdrawal.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(3).select('driverName amount createdAt').lean(),
       AccountRequest.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(3).select('name kind createdAt').lean(),
+      // Open SOS alerts no outside channel took (C4): only the panel knows.
+      SOSAlert.countDocuments({ status: { $in: SOS_OPEN_STATUSES }, escalated: false }),
+      Settings.findOne({ key: 'global' }).select('smsCapHit').lean(),
     ])
+    const capHit: any = (smsCap as any)?.smsCapHit
+    const capRecent = capHit?.at && Date.now() - new Date(capHit.at).getTime() < 24 * 3600e3
     const items = [
+      ...(capRecent ? [{ kind: 'sms_cap', id: `sms_cap:${new Date(capHit.at).getTime()}`, at: capHit.at, href: '/settings/sms',
+        text: `OTP SMS ${capHit.scope} limit reached (${capHit.cap}) — logins could not get an OTP` }] : []),
       ...sos.map((s: any) => ({ kind: 'sos', id: String(s._id), at: s.createdAt, href: '/support/sos',
-        text: `SOS${s.status === 'acknowledged' ? ' (acknowledged)' : ''}: ${s.triggeredBy === 'driver' ? 'driver' : 'rider'} ${s.name || s.phone || ''}` })),
+        text: `SOS${s.status === 'acknowledged' ? ' (acknowledged)' : ''}${s.escalated === false ? ' — NOT sent to ops/contacts' : ''}: ${s.triggeredBy === 'driver' ? 'driver' : 'rider'} ${s.name || s.phone || ''}` })),
       ...tickets.map((t: any) => ({ kind: 'ticket', id: String(t._id), at: t.createdAt, href: '/support/tickets',
         text: `Ticket: ${String(t.subject || 'No subject').slice(0, 60)}${t.userName ? ' — ' + t.userName : ''}` })),
       ...drivers.map((d: any) => ({ kind: 'driver', id: String(d._id), at: d.createdAt, href: `/drivers/${d._id}`,
@@ -45,7 +53,7 @@ export async function GET(req: NextRequest) {
         text: `${r.kind === 'delete' ? 'Account deletion' : 'Zone change'} request — ${r.name || ''}` })),
     ]
     return NextResponse.json({
-      counts: { sosActive, sosAcknowledged, ticketsOpen, driversPending, withdrawalsPending, accountRequests, needsReview },
+      counts: { sosActive, sosAcknowledged, ticketsOpen, driversPending, withdrawalsPending, accountRequests, needsReview, sosNotEscalated, smsCapHit: capRecent ? 1 : 0 },
       items,
       at: new Date(),
     }, { headers: { 'Cache-Control': 'no-store' } })

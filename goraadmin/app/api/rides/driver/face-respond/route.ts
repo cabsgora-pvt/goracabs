@@ -48,7 +48,13 @@ export async function POST(req: NextRequest) {
       return withCors({ matched: false, late: true })
     }
 
-    const driver: any = await Driver.findById(payload.id).select('faceSignature').lean()
+    const driver: any = await Driver.findById(payload.id).select('faceSignature isDemo').lean()
+    // C8: a reviewer demo driver is never face-checked — answer success so the
+    // app's face screen completes, and never cancel or lock.
+    if (driver?.isDemo === true) {
+      await FaceVerification.updateOne({ _id: attempt._id, status: 'pending' }, { $set: { status: 'matched', matchScore: 1, respondedAt: now } })
+      return withCors({ matched: true, score: 1 })
+    }
     if (!driver || !Array.isArray(driver.faceSignature) || driver.faceSignature.length === 0) {
       return withCors({ error: 'No face signature on file — contact support' }, 400)
     }

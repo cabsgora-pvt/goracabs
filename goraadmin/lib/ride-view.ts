@@ -125,6 +125,8 @@ export function uploadPath(u: any): string | null {
   return path
 }
 export function isUploadPath(u: any): boolean { return uploadPath(u) !== null }
+/** C9: a private upload (/api/files/<name>), never a public /uploads/ link. */
+export function isPrivateUpload(u: any): boolean { return !!uploadPath(u)?.startsWith('/api/files/') }
 
 /**
  * The value to STORE for an uploaded-file reference sent by an app, or null

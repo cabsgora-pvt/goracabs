@@ -2,7 +2,9 @@ import bcrypt from 'bcryptjs'
 import { connectDB } from '@/lib/mongodb'
 import Otp from '@/models/Otp'
 import OtpSendLog from '@/models/OtpSendLog'
+import Settings from '@/models/Settings'
 import { sendOtpSms, generateOtp } from '@/lib/sms'
+import { isReviewPhone } from '@/lib/review-access'
 
 const OTP_TTL_MS = 5 * 60 * 1000 // 5 minutes
 const RESEND_COOLDOWN_MS = 30 * 1000 // 30 seconds
@@ -12,10 +14,48 @@ const MAX_ATTEMPTS = 5
 export const MAX_SENDS_PER_PHONE_PER_DAY = 10
 export const MAX_SENDS_PER_IP_PER_DAY = 30
 
+// Global OTP SMS caps (cost guard): every SMS-sending OTP request in the last
+// hour / 24 hours, across all numbers. Over a cap, send-otp answers 503 with
+// code SMS_CAP_HOURLY / SMS_CAP_DAILY and the admin sees it (Settings → SMS,
+// the alerts bell). settings.sms.otpHourlyCap / otpDailyCap; 0 or blank = the
+// default. SOS SMS never count and are never capped.
+export const SMS_CAP_DEFAULTS = { hourly: 300, daily: 2000 }
+export const SMS_CAP_MAX = 100000
+
+export function smsCaps(sms: any): { hourly: number; daily: number } {
+  const n = (v: any, d: number) => { const x = Number(v); return Number.isInteger(x) && x > 0 && x <= SMS_CAP_MAX ? x : d }
+  return { hourly: n(sms?.otpHourlyCap, SMS_CAP_DEFAULTS.hourly), daily: n(sms?.otpDailyCap, SMS_CAP_DEFAULTS.daily) }
+}
+
+/** OTP SMS sent (attempted) in the last hour / 24 h — reviewer numbers excluded. */
+export async function smsUsage(now = Date.now()): Promise<{ lastHour: number; last24h: number }> {
+  await connectDB()
+  const real = { noSms: { $ne: true } }
+  const [lastHour, last24h] = await Promise.all([
+    OtpSendLog.countDocuments({ ...real, createdAt: { $gt: new Date(now - 3600_000) } }),
+    OtpSendLog.countDocuments({ ...real, createdAt: { $gt: new Date(now - 24 * 3600_000) } }),
+  ])
+  return { lastHour, last24h }
+}
+
+let capNotedAt = 0
+async function noteCapHit(scope: 'hourly' | 'daily', count: number, cap: number) {
+  // A flood must not become a write flood: at most one try every 5 s per
+  // process, and the stored note is rewritten at most once a minute.
+  if (Date.now() - capNotedAt < 5_000) return
+  capNotedAt = Date.now()
+  const r = await Settings.updateOne(
+    { key: 'global', $or: [{ smsCapHit: null }, { 'smsCapHit.at': { $lt: new Date(Date.now() - 60_000) } }] },
+    { $set: { smsCapHit: { at: new Date(), scope, count, cap } } },
+  ).catch(() => null)
+  if (r?.modifiedCount) console.error(`[otp] global SMS ${scope} cap reached (${count}/${cap}) — OTP sends refused`)
+}
+
 export interface OtpActionResult {
   ok: boolean
   status: number
   error?: string
+  code?: string
 }
 
 // Generate, store (hashed) and SMS an OTP for a phone+role.
@@ -38,6 +78,32 @@ export async function issueOtp(phone: string, role: 'user' | 'driver', ip = ''):
   const existing: any = await Otp.findOne({ phone, role })
   if (existing?.lastSentAt && Date.now() - new Date(existing.lastSentAt).getTime() < RESEND_COOLDOWN_MS) {
     return { ok: false, status: 429, error: 'Please wait a few seconds before requesting another OTP' }
+  }
+
+  // Reviewer demo number (lib/review-access): the admin's fixed OTP, no SMS,
+  // not counted against the global SMS caps.
+  const review = await isReviewPhone(phone, role)
+  if (review.active && review.otpHash) {
+    await OtpSendLog.create({ phone, role, ip, noSms: true })
+    await Otp.findOneAndUpdate(
+      { phone, role },
+      { phone, role, otpHash: review.otpHash, attempts: 0, lastSentAt: new Date(), expiresAt: new Date(Date.now() + OTP_TTL_MS) },
+      { upsert: true, new: true },
+    )
+    return { ok: true, status: 200 }
+  }
+
+  // Global cost guard (see SMS_CAP_DEFAULTS).
+  const smsCfg: any = (await Settings.findOne({ key: 'global' }).select('sms').lean() as any)?.sms || {}
+  const caps = smsCaps(smsCfg)
+  const used = await smsUsage()
+  if (used.lastHour >= caps.hourly || used.last24h >= caps.daily) {
+    const scope = used.lastHour >= caps.hourly ? 'hourly' : 'daily'
+    await noteCapHit(scope, scope === 'hourly' ? used.lastHour : used.last24h, scope === 'hourly' ? caps.hourly : caps.daily)
+    return {
+      ok: false, status: 503, code: scope === 'hourly' ? 'SMS_CAP_HOURLY' : 'SMS_CAP_DAILY',
+      error: 'We cannot send OTPs right now because of very high demand. Please try again in a while.',
+    }
   }
 
   await OtpSendLog.create({ phone, role, ip })

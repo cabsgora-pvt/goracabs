@@ -22,8 +22,25 @@ function normalizeNumber(phone: string): string {
   return p
 }
 
+/** A phone number for the logs: country code + last 4 digits only. */
+export function maskPhoneForLog(p: string): string {
+  const d = String(p || '').replace(/\D/g, '')
+  return d.length <= 4 ? '****' : `${d.length > 10 ? d.slice(0, d.length - 10) : ''}******${d.slice(-4)}`
+}
+/** Provider answers can echo the number: mask any long digit run in a log line. */
+function maskDigitsForLog(t: string): string {
+  return String(t || '').replace(/\d{6,}(\d{4})/g, '******$1').slice(0, 300)
+}
+
+// NOTE (owner): the SMS Indori default URL below is plain http://. It is left
+// as it is on purpose in this round (changing the provider URL scheme needs a
+// check with SMS Indori first); prefer an https:// apiUrl in Settings → SMS
+// when the provider supports it.
+
 // Low-level: send an arbitrary (already DLT-compliant) message to one number.
-export async function sendSms(phone: string, message: string): Promise<SmsResult> {
+// opts.templateId: the DLT template of THIS message (the SOS SMS passes its own
+// template id); without it the provider's OTP template id is used.
+export async function sendSms(phone: string, message: string, opts: { templateId?: string } = {}): Promise<SmsResult> {
   const sms = await getSmsConfig()
   const provider = (sms.provider || 'smsindori').toLowerCase()
   const number = normalizeNumber(phone)
@@ -33,7 +50,8 @@ export async function sendSms(phone: string, message: string): Promise<SmsResult
     if (provider === 'smsindori') {
       const c = sms.smsindori || {}
       const apiUrl = c.apiUrl || 'http://sms.smsindori.com/http-tokenkeyapi.php'
-      if (!c.authKey || !c.senderId || !c.templateId) {
+      const templateId = opts.templateId || c.templateId
+      if (!c.authKey || !c.senderId || !templateId) {
         return { success: false, message: 'SMS Indori not configured (auth key / sender id / template id missing)' }
       }
       const routeVal = encodeURIComponent(c.route || '16')
@@ -43,14 +61,14 @@ export async function sendSms(phone: string, message: string): Promise<SmsResult
         `&route=${routeVal}&routeid=${routeVal}` +
         `&number=${encodeURIComponent(number)}` +
         `&message=${encodeURIComponent(message)}` +
-        `&templateid=${encodeURIComponent(c.templateId)}`
+        `&templateid=${encodeURIComponent(templateId)}`
       const res = await fetch(url, { method: 'GET' })
       const text = await res.text()
       // SMS Indori answers HTTP 200 even on rejection, e.g. "Please Provide
       // valid routeid" / "Please Assign Mobile Number", so match the text too.
       const ok = res.ok && !/error|invalid|fail|insufficient|not\s*found|please\s+(provide|assign)/i.test(text)
-      // Log for VPS debugging (key masked)
-      console.log(`[SMS Indori] number=${number} sender=${c.senderId} tpl=${c.templateId} route=${c.route || '16'} httpStatus=${res.status} response=${text}`)
+      // Log for VPS debugging: key never logged, number and answer masked.
+      console.log(`[SMS Indori] number=${maskPhoneForLog(number)} sender=${c.senderId} tpl=${templateId} route=${c.route || '16'} httpStatus=${res.status} response=${maskDigitsForLog(text)}`)
       return { success: ok, message: ok ? 'SMS sent' : `SMS Indori error: ${text}`, raw: text }
     }
 
@@ -62,7 +80,7 @@ export async function sendSms(phone: string, message: string): Promise<SmsResult
         `https://api.msg91.com/api/sendhttp.php?authkey=${encodeURIComponent(c.authKey)}` +
         `&mobiles=${encodeURIComponent(number)}&message=${encodeURIComponent(message)}` +
         `&sender=${encodeURIComponent(c.senderId)}&route=4&country=91` +
-        (c.templateId ? `&DLT_TE_ID=${encodeURIComponent(c.templateId)}` : '')
+        ((opts.templateId || c.templateId) ? `&DLT_TE_ID=${encodeURIComponent(opts.templateId || c.templateId)}` : '')
       const res = await fetch(url)
       const text = await res.text()
       const ok = res.ok && !/error/i.test(text)

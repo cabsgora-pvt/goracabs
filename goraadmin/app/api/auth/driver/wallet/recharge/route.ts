@@ -5,7 +5,8 @@ import Driver from '@/models/Driver'
 import { requireDriverAuth, requireActiveDriver } from '@/lib/auth'
 import { creditDriverRecharge } from '@/lib/payment-credit'
 import { withCors, corsOptions } from '@/lib/cors'
-import { createRazorpayOrder, fetchRazorpayOrder, getRazorpayConfig, verifyRazorpaySignature } from '@/lib/razorpay'
+import { createRazorpayOrder, fetchRazorpayOrder, getRazorpayConfig, verifyRazorpaySignature, razorpayGate, razorpayModeRefusal } from '@/lib/razorpay'
+import { isDemoAccount } from '@/lib/review-access'
 import { DRIVER_RECHARGE } from '@/lib/driver-recharge'
 
 export async function OPTIONS() { return corsOptions() }
@@ -22,7 +23,10 @@ export async function GET(req: NextRequest) {
   const payload = requireDriverAuth(req)
   if (!payload) return withCors({ error: 'Unauthorized' }, 401)
   const cfg = await getRazorpayConfig()
-  return withCors({ enabled: cfg.enabled, min: DRIVER_RECHARGE.MIN, max: DRIVER_RECHARGE.MAX, presets: DRIVER_RECHARGE.PRESETS })
+  // Not offered when this account may not pay in the active mode (test mode in
+  // production for a real driver; live mode for a demo driver).
+  const blocked = !!razorpayModeRefusal(cfg.mode, await isDemoAccount('driver', (payload as any).id))
+  return withCors({ enabled: cfg.enabled && !blocked, min: DRIVER_RECHARGE.MIN, max: DRIVER_RECHARGE.MAX, presets: DRIVER_RECHARGE.PRESETS })
 }
 
 export async function POST(req: NextRequest) {
@@ -32,6 +36,12 @@ export async function POST(req: NextRequest) {
     const payload = { id: auth.id }
     const b = await req.json().catch(() => ({}))
     await connectDB()
+    // Task 5 / C8: test mode in production is for demo accounts only; a demo
+    // account makes no live payment (lib/razorpay razorpayModeRefusal).
+    {
+      const refusal = await razorpayGate(await isDemoAccount('driver', payload.id))
+      if (refusal) return withCors({ error: refusal.error, code: refusal.code }, refusal.status)
+    }
 
     // ── Step 2: verify + credit ──
     if (b.orderId || b.paymentId || b.signature) {

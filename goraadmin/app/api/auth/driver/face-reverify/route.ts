@@ -43,6 +43,17 @@ export async function POST(req: NextRequest) {
     await connectDB()
     const driver: any = await Driver.findById(payload.id).lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
+    // C8: reviewer demo drivers skip the face check: success, any system face
+    // lock cleared (an admin hold stays).
+    if (driver.isDemo === true) {
+      const adminHoldDemo = !!driver.accountHold?.active
+      let clearedDemo = false
+      if (driver.faceVerificationRequired && !adminHoldDemo) {
+        const res = await Driver.updateOne({ _id: driver._id, faceVerificationRequired: true }, { $set: { faceVerificationRequired: false, faceVerificationReason: null } })
+        clearedDemo = res.modifiedCount > 0
+      }
+      return withCors({ matched: true, cleared: clearedDemo, ...(adminHoldDemo ? { adminHold: true } : {}) })
+    }
     if (!Array.isArray(driver.faceSignature) || driver.faceSignature.length === 0) {
       return withCors({ error: 'No face signature on file — contact support' }, 400)
     }

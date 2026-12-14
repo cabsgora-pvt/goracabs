@@ -181,7 +181,7 @@ export default function DriversPage() {
                           <div className="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center text-green-700 font-semibold text-xs">
                             {d.name?.charAt(0) || '?'}
                           </div>
-                          <span className="font-medium text-gray-800">{d.name || '—'}</span>
+                          <span className="font-medium text-gray-800">{d.name || '—'} {d.isDemo && <span data-demo-badge className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold align-middle" title="Store reviewer demo account: kept out of real dispatch, payments and totals">DEMO</span>}</span>
                         </Link>
                       </td>
                       <td className="px-4 py-3 text-gray-600">{d.phone}</td>

@@ -12,6 +12,11 @@ const SOSAlertSchema = new Schema({
   lat: Number,
   lng: Number,
   address: String,
+  // True when at least one outside channel took the alert (SMS with the SOS
+  // template, or email to the ops address) — lib/sos-escalate. Recording the
+  // alert alone is not escalation.
+  escalated: { type: Boolean, default: undefined },
+  escalation: { channels: [String], skipped: String, _id: false },
   status: { type: String, enum: ['active', 'acknowledged', 'resolved'], default: 'active' },
   // Who handled it and when (admin email, or "zone:<email>" from the zone panel).
   acknowledgedAt: Date,

@@ -15,6 +15,19 @@ const AccountRequestSchema = new Schema({
   toZoneName: String,
   fromZoneId: String,
   fromZoneName: String,
+  // Delete requests from apps that know about it (C5): true = the person
+  // agreed to lose their positive wallet balance. Unset = an older app.
+  walletAck: { type: Boolean, default: undefined },
+  // The balance shown when the person ticked the box: never forfeit more.
+  walletAckBalance: { type: Number, default: undefined },
+  // Where the request came from: 'app' (default) or 'web' (/delete-account).
+  source: { type: String, default: undefined },
+  // Auto-approval (lib/account-deletion sweepDueDeletions): last check and
+  // why it could not run yet; forfeited = the balance given up on approval.
+  autoCheckedAt: Date,
+  autoBlockedReason: String,
+  forfeited: Number,
+  autoApproved: Boolean,
   status: { type: String, enum: ['pending', 'approved', 'rejected', 'cancelled'], default: 'pending', index: true },
   adminNote: String,
   handledAt: Date,

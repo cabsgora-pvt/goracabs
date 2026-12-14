@@ -7,6 +7,7 @@ import VehicleType from '@/models/VehicleType'
 import { withCors, corsOptions } from '@/lib/cors'
 import { rateLimitCallerAsync } from '@/lib/rate-limit'
 import { serviceOptInFilter } from '@/lib/dispatch'
+import { requestDemoSide } from '@/lib/review-access'
 
 // Services a rider can book; `service` narrows the map to drivers who could
 // take that service (vehicle types the admin enabled for it + the driver's own
@@ -74,6 +75,8 @@ export async function GET(req: NextRequest) {
       currentLng: { $gte: lng - lngDelta, $lte: lng + lngDelta },
     }
     if (vehicleType) query.selectedVehicleTypeName = vehicleType
+    // C8: demo drivers are shown only to demo riders (and real ones never to them).
+    query.isDemo = await requestDemoSide(req)
     const service = (searchParams.get('service') || '').trim()
     if (SERVICES.has(service)) {
       Object.assign(query, serviceOptInFilter(service))

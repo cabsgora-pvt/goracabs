@@ -15,15 +15,22 @@ import Ride from '@/models/Ride'
 import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
 import { escalateSos } from '@/lib/sos-escalate'
+import SosEscalation from '@/models/SosEscalation'
 
 const SOS_RATE = { LIMIT: 3, WINDOW_MS: 10 * 60_000 }
 const SOS_DEDUPE_MS = 2 * 60_000
+// How long the answer waits for the outside channels (SMS / email) before it
+// reports escalated:false; the escalation itself carries on and is recorded.
+const ESCALATE_WAIT_MS = 8_000
 
 export async function OPTIONS() {
   return corsOptions()
 }
 
 // POST — raise an SOS alert (called by rider or driver apps when SOS is tapped).
+//   ← { success, id, escalated }  escalated (C4): true only when an SMS with the
+//     SOS template or an ops email was handed over (lib/sos-escalate). The
+//     apps say "safety team alerted" only then, else "recorded — call 112".
 // GET  — admin lists alerts (newest first, with ride details).
 export async function POST(req: NextRequest) {
   try {
@@ -36,8 +43,8 @@ export async function POST(req: NextRequest) {
     const b = await req.json().catch(() => ({}))
     await connectDB()
     const person: any = asDriver?.id
-      ? await Driver.findById(asDriver.id).select('name phone').lean()
-      : await User.findById(asRider.id).select('name phone').lean()
+      ? await Driver.findById(asDriver.id).select('name phone isDemo').lean()
+      : await User.findById(asRider.id).select('name phone isDemo').lean()
     if (!person) return withCors({ error: 'Account not found' }, 404)
 
     // A ride id is kept only when the caller is on that ride.
@@ -53,8 +60,8 @@ export async function POST(req: NextRequest) {
     const dup: any = await SOSAlert.findOne({
       triggeredBy, phone: person.phone || '', rideId: rideId ?? null, status: { $in: SOS_OPEN_STATUSES },
       createdAt: { $gte: new Date(Date.now() - SOS_DEDUPE_MS) },
-    }).sort({ createdAt: -1 }).select('_id').lean()
-    if (dup) return withCors({ success: true, id: dup._id, deduped: true })
+    }).sort({ createdAt: -1 }).select('_id escalated').lean()
+    if (dup) return withCors({ success: true, id: dup._id, deduped: true, escalated: dup.escalated === true })
     // 3 alerts per 10 min per account — enough for any real emergency, not a flood.
     const accountId = String(asDriver?.id || asRider?.id)
     if (!(await limitHit(`sos:${triggeredBy}:${accountId}`, SOS_RATE.LIMIT, SOS_RATE.WINDOW_MS))) {
@@ -71,9 +78,12 @@ export async function POST(req: NextRequest) {
       address: typeof b.address === 'string' ? b.address.slice(0, 300) : '',
       status: 'active',
     })
-    // Escalation (admins / SOS contacts) never delays or fails the answer.
-    escalateSos(alert, { personId: accountId }).catch(() => {})
-    return withCors({ success: true, id: alert._id })
+    // Escalation (ops phones / SOS contacts / ops email): awaited for at most
+    // ESCALATE_WAIT_MS so the answer can say truthfully whether anyone outside
+    // was told; it never fails the SOS itself.
+    const esc = escalateSos(alert, { personId: accountId, isDemo: person.isDemo === true }).catch(() => null)
+    const out: any = await Promise.race([esc, new Promise(r => setTimeout(() => r(null), ESCALATE_WAIT_MS))])
+    return withCors({ success: true, id: alert._id, escalated: out?.escalated === true })
   } catch (error: any) {
     console.error('[api/support/sos-alert]', error)
     return withCors({ error: error.message || 'Server error' }, 500)
@@ -117,8 +127,23 @@ export async function GET(req: NextRequest) {
       ? await Ride.find({ _id: { $in: rideIds } }).select('service pickupAddress dropAddress status driverName riderName riderPhone driverPhone').lean()
       : []
     const byId = new Map(rides.map(r => [String(r._id), r]))
+    // Escalation outcome per alert (C4): the latest SosEscalation row — who was
+    // told, or why nobody was (skipped: demo / no_sos_template / no_recipients
+    // / not_production / all_failed). Older alerts have no copy on the alert.
+    const escRows: any[] = rows.length
+      ? await SosEscalation.find({ alertId: { $in: rows.map((a: any) => a._id) } }).sort({ at: -1 }).lean()
+      : []
+    const escBy = new Map<string, any>()
+    for (const e of escRows) if (!escBy.has(String(e.alertId))) escBy.set(String(e.alertId), e)
+    const escView = (e: any) => e ? {
+      escalated: e.escalated === true || (e.recipients || []).some((r: any) => r.ok),
+      skipped: e.skipped || '', stubbed: !!e.stubbed,
+      sent: (e.recipients || []).filter((r: any) => r.ok).length,
+      failed: (e.recipients || []).filter((r: any) => !r.ok).length,
+      results: (e.recipients || []).slice(0, 10).map((r: any) => ({ kind: r.kind, to: r.email || (r.phone ? '••••••' + String(r.phone).slice(-4) : ''), ok: !!r.ok, result: r.result || '' })),
+    } : null
     // rideId stays the populated ride, as the page always read it.
-    const alerts = rows.map((a: any) => ({ ...a, rideId: (a.rideId && byId.get(String(a.rideId))) || a.rideId || null }))
+    const alerts = rows.map((a: any) => ({ ...a, rideId: (a.rideId && byId.get(String(a.rideId))) || a.rideId || null, escalationInfo: escView(escBy.get(String(a._id))) }))
     return NextResponse.json({ alerts, total, page, limit, counts })
   } catch (error: any) {
     console.error('[api/support/sos-alert]', error)

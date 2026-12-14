@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import { requireActiveRider, requireAdmin } from '@/lib/auth'
+import { requireActiveRider, requireActiveDriver, requireDriverAuth, requireAdmin } from '@/lib/auth'
 import { guardAdmin } from '@/lib/admin-guard'
 import { auditAdmin } from '@/lib/admin-audit'
 import { limitHit } from '@/lib/rate-limit'
@@ -18,6 +18,47 @@ export async function OPTIONS() { return corsOptions() }
 const KINDS = ['driver_unreachable', 'driver_not_arrived', 'other'] as const
 const REPORTABLE = ['pending', 'accepted', 'arrived', 'ongoing']
 const REPORT_RATE = { LIMIT: 5, WINDOW_MS: 10 * 60_000 }
+const CHAT_REPORT_MAX = 5                                   // per person per ride (C3)
+const CHAT_REPORT_RATE = { LIMIT: 20, WINDOW_MS: 10 * 60_000 } // per person, all rides
+
+// C3 — { kind: 'chat_report', note? (≤500), messageId? } from the ride's rider
+// (rider token) or the ride's driver (driver token). Never cancels anything:
+// records the report, flags the ride for /review and opens a review ticket.
+//   ← 200 { success: true, reported: true }
+//   ← 429 { code: 'REPORT_LIMIT' } after CHAT_REPORT_MAX on this ride
+//   ← 403 NOT_PARTICIPANT (someone else's ride) / 404 (no such ride)
+async function chatReport(req: NextRequest, rideId: string, b: any) {
+  const by: 'rider' | 'driver' = requireDriverAuth(req) ? 'driver' : 'rider'
+  const act = by === 'driver' ? await requireActiveDriver(req) : await requireActiveRider(req)
+  if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+  const note = typeof b.note === 'string' ? b.note.trim().slice(0, 500) : ''
+  const messageId = typeof b.messageId === 'string' ? b.messageId.trim().slice(0, 64) : ''
+  if (!(await limitHit(`chat-report:${by}:${act.id}`, CHAT_REPORT_RATE.LIMIT, CHAT_REPORT_RATE.WINDOW_MS))) {
+    return withCors({ error: 'Too many reports. Please wait a few minutes or call support.', code: 'RATE_LIMITED' }, 429)
+  }
+  await connectDB()
+  const ride: any = await Ride.findById(rideId).select('riderId riderName driverId driverName status needsReview').lean()
+  if (!ride) return withCors({ error: 'Ride not found' }, 404)
+  const mine = by === 'driver' ? String(ride.driverId || '') === act.id : String(ride.riderId || '') === act.id
+  if (!mine) return withCors({ error: 'Not your ride', code: 'NOT_PARTICIPANT' }, 403)
+  const now = new Date()
+  const counter = `chatReports.${by}`
+  // One atomic write: the cap check, the count and the report together.
+  const res = await Ride.updateOne(
+    { _id: ride._id, [counter]: { $not: { $gte: CHAT_REPORT_MAX } } },
+    {
+      $inc: { [counter]: 1 },
+      $push: { issueReports: { $each: [{ kind: 'chat_report', note, ...(messageId ? { messageId } : {}), by, at: now }], $slice: -20 } },
+      $set: { needsReview: true, reviewReason: `chat_report_by_${by}`, ...(ride.needsReview ? {} : { needsReviewAt: now }) },
+    },
+  )
+  if (!res.modifiedCount) {
+    return withCors({ error: 'You have already reported this chat. Our team will look into it.', code: 'REPORT_LIMIT' }, 429)
+  }
+  await openReviewTicket(ride, `Chat reported by the ${by}`,
+    `The ${by} (${by === 'driver' ? ride.driverName || 'driver' : ride.riderName || 'rider'}) reported the ride chat. Ride status: ${ride.status}.${messageId ? ` Message: ${messageId}.` : ''}${note ? ` Note: ${note}` : ''}`)
+  return withCors({ success: true, reported: true })
+}
 
 // POST /api/rides/{id}/report-issue
 //
@@ -62,6 +103,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       await auditAdmin(req, admin, 'ride.review.resolve', { target: `ride:${params.id}`, summary: `Resolved review (${r.reviewReason || 'n/a'})`, details: { note } })
       return withCors({ success: true, needsReview: false, status: r.status })
     }
+
+    // ── Rider or driver: chat report (C3) ──
+    if (b?.kind === 'chat_report') return await chatReport(req, params.id, b)
 
     // ── Rider: report ──
     const act = await requireActiveRider(req)

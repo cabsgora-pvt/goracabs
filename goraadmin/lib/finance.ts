@@ -71,9 +71,10 @@ function within(range: Range | undefined): any {
 
 export const FARE_EXPR = { $ifNull: ['$totalFare', { $ifNull: ['$fare', 0] }] }
 
-/** $match for completed rides in a range (by completedAt). */
+/** $match for completed rides in a range (by completedAt). Reviewer demo
+ *  rides (isDemo) never count in money figures. */
 export function completedMatch(range?: Range, extra: any = {}): any {
-  const m: any = { status: 'completed', ...extra }
+  const m: any = { status: 'completed', isDemo: { $ne: true }, ...extra }
   const w = within(range)
   if (w) m.completedAt = w
   return m
@@ -149,7 +150,7 @@ export async function financeTotals(range?: Range, opts: { zoneId?: string } = {
     // A cancelled ride has no cancelledAt; updatedAt is when it was cancelled
     // (the refund sweep touches it right after).
     Ride.aggregate([
-      { $match: { status: 'cancelled', cancellationFee: { $gt: 0 }, ...(w ? { updatedAt: w } : {}), ...z } },
+      { $match: { status: 'cancelled', cancellationFee: { $gt: 0 }, isDemo: { $ne: true }, ...(w ? { updatedAt: w } : {}), ...z } },
       {
         $group: {
           _id: null,
@@ -185,7 +186,7 @@ export async function financeTotals(range?: Range, opts: { zoneId?: string } = {
   const ids = Array.from(new Set(refundList.map(x => idOf(x.ref)).filter(Boolean))) as string[]
   let refundsOnCompletedRides = 0
   if (ids.length) {
-    const done = new Set((await Ride.find({ _id: { $in: ids }, status: 'completed' }).select('_id').lean()).map((x: any) => String(x._id)))
+    const done = new Set((await Ride.find({ _id: { $in: ids }, status: 'completed', isDemo: { $ne: true } }).select('_id').lean()).map((x: any) => String(x._id)))
     refundsOnCompletedRides = refundList
       .filter(x => { const id = idOf(x.ref); return id && done.has(id) })
       .reduce((t, x) => t + (Number(x.amount) || 0), 0)

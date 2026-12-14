@@ -15,6 +15,7 @@
 // this shipped (offerRound 0, offeredTo null) are treated as open-pool too.
 // ─────────────────────────────────────────────────────────────────────────────
 import { takersFilter, driverMayTakeRide, warmVehicleTiers } from '@/lib/vehicle-tiers'
+import { demoSide } from '@/lib/review-access'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import SupportTicket from '@/models/SupportTicket'
@@ -262,6 +263,8 @@ export function driverFilterFor(ride: any): Record<string, any> {
     ? { $or: [vehicle, { driverOnly: true }] }
     : { $and: [vehicle, { driverOnly: { $ne: true } }] }
   const filter: Record<string, any> = { $and: [vehicleRule], ...serviceOptInFilter(ride.service) }
+  // C8: a demo ride goes only to demo drivers, a real ride never to one.
+  filter.isDemo = demoSide(ride.isDemo)
   if (ride.zoneId) filter.zoneId = String(ride.zoneId)
   // Cash rides need a non-negative wallet; a service may also need a minimum
   // (lib/driver-gates — warmServiceWalletMins() first).
@@ -363,7 +366,12 @@ export async function driverEligibleFor(
   if (driver.status !== 'approved') {
     return { status: 403, code: 'NOT_APPROVED', error: 'Your account is not approved yet' }
   }
-  if (driver.faceVerificationRequired) {
+  // C8: reviewer demo drivers and demo rides only ever meet each other.
+  if ((driver.isDemo === true) !== (ride.isDemo === true)) {
+    return { status: 403, code: 'RIDE_NOT_AVAILABLE', error: 'This ride is not available to you' }
+  }
+  // Demo drivers get no face checks (C8).
+  if (driver.faceVerificationRequired && driver.isDemo !== true) {
     return { status: 403, code: 'FACE_VERIFICATION_REQUIRED', error: 'Face verification required before taking rides', faceVerificationRequired: true, accountHold: true }
   }
   const hold = holdOf(driver)

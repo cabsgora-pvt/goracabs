@@ -18,6 +18,7 @@ import { hireRates } from '@/lib/ride-extras'
 import { tollFor, tollRateOf } from '@/lib/toll'
 import { parkingFrom, parkingKey, parkingSpotsNow, parkingAreasFrom } from '@/lib/parking'
 import { roundTripDays, chargeableRoundTripKm } from '@/lib/round-trip'
+import { requestDemoSide } from '@/lib/review-access'
 
 // Category / tier / admin tagline per vehicle, for the rider's vehicle list.
 function tierBits(vt: any) {
@@ -57,6 +58,9 @@ export async function POST(req: NextRequest) {
     }
     const { pickupLat, pickupLng, dropLat, dropLng, service = 'taxi', tripType = 'one_way', totalHours = 0, weightKg = 0, stops = [], departureAt, returnAt } = await req.json()
     if (pickupLat == null || pickupLng == null) return withCors({ error: 'pickup required' }, 400)
+    // C8: a reviewer demo rider is quoted from demo drivers only (and a real
+    // rider never from one).
+    const demo = await requestDemoSide(req)
     // A parcel's weight (lib/quote parcelWeight): 0 / missing = none given (old
     // apps); negative, not a number or above the cap → 400 with a code.
     let parcelKg = 0
@@ -91,7 +95,7 @@ export async function POST(req: NextRequest) {
       const nearH = await etaByVehicleType(
         Driver,
         { lat: pickupLat, lng: pickupLng },
-        { acceptsHireDriver: true, allowHireDriver: { $ne: false }, zoneId: String(zoneH._id) },
+        { acceptsHireDriver: true, allowHireDriver: { $ne: false }, zoneId: String(zoneH._id), isDemo: demo },
       )
       // Vehicle images + capacity by type name
       const vtsH: any[] = await VehicleType.find({ isActive: true }).select('name imageUrl capacity').lean()
@@ -184,7 +188,7 @@ export async function POST(req: NextRequest) {
       const nearestByType = await etaByVehicleType(
         Driver,
         { lat: pickupLat, lng: pickupLng },
-        { acceptsOutstation: true, allowOutstation: { $ne: false } },
+        { acceptsOutstation: true, allowOutstation: { $ne: false }, isDemo: demo },
         { maxRadiusKm: 40, maxEtaMin: 90 },
       )
 
@@ -387,7 +391,7 @@ export async function POST(req: NextRequest) {
       { lat: pickupLat, lng: pickupLng },
       // Taxi: only drivers who take taxi rides (Ride preferences — a driver
       // may turn Taxi off and keep other services), as dispatch offers them.
-      { zoneId: String(zone._id), ...(service === 'taxi' ? serviceOptInFilter('taxi') : {}) },
+      { zoneId: String(zone._id), ...(service === 'taxi' ? serviceOptInFilter('taxi') : {}), isDemo: demo },
     )
 
     // Vehicle images by type name (for delivery/taxi vehicle cards)

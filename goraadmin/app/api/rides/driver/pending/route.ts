@@ -6,6 +6,7 @@ import Driver from '@/models/Driver'
 import User from '@/models/User'
 import { requireActiveDriver } from '@/lib/auth'
 import { getEtaFactor, crowKm, predictEtaMin, displayRoadKm } from '@/lib/eta'
+import { demoSide } from '@/lib/review-access'
 import { driverIsBusy, driverEligibleFor, cachedGlobalSettings, kickDispatchSweeps, rideDueAt, rideIsOpenForDispatch, isAdvanceService, NO_DRIVER, activeServiceAllows } from '@/lib/dispatch'
 import { holdOf } from '@/lib/account-hold'
 import { warmVehicleTiers, rideTypesFor } from '@/lib/vehicle-tiers'
@@ -21,7 +22,7 @@ export async function OPTIONS() { return corsOptions() }
 const FEED_SCAN_LIMIT = 60
 const FEED_MAX = 20
 const FEED_FIELDS = [
-  'riderId', 'riderName', 'bookingFor', 'passengerName', 'pickupAddress', 'dropAddress', 'pickupLat', 'pickupLng', 'dropLat', 'dropLng',
+  'isDemo', 'riderId', 'riderName', 'bookingFor', 'passengerName', 'pickupAddress', 'dropAddress', 'pickupLat', 'pickupLng', 'dropLat', 'dropLng',
   'fare', 'tip', 'totalFare', 'autoToll', 'parkingCharge', 'parkingLines', 'distance', 'duration', 'vehicleType', 'paymentMode',
   'createdAt', 'stops', 'service', 'tripType', 'cityFrom', 'cityTo', 'departureAt', 'returnAt', 'scheduledAt', 'rtDays', 'rtMinKm',
   'numPassengers', 'packageHours', 'packageKm', 'hireTotalHours', 'transmission', 'hireStartAt', 'hireEndAt',
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
     const driver: any = await Driver.findById(payload.id)
-      .select('status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt')
+      .select('isDemo status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt')
       .lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
 
@@ -113,6 +114,8 @@ export async function GET(req: NextRequest) {
     const query: any = {
       status: 'pending',
       rejectedBy: { $ne: driverId },
+      // C8: demo drivers see only demo rides, real drivers never see one.
+      isDemo: demoSide(driver.isDemo),
       $and: [
         { $or: branches },
         { $or: [{ createdAt: { $gte: since } }, { scheduledAt: { $gte: since } }, { departureAt: { $gte: since } }, { hireStartAt: { $gte: since } }] },

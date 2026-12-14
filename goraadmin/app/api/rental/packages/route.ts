@@ -7,6 +7,7 @@ import VehicleType from '@/models/VehicleType'
 import { pointInPolygon, distanceKm } from '@/lib/geo'
 import { etaByVehicleType } from '@/lib/eta'
 import { withCors, corsOptions } from '@/lib/cors'
+import { requestDemoSide } from '@/lib/review-access'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
     const etaByType = await etaByVehicleType(
       Driver,
       { lat: pickupLat, lng: pickupLng },
-      { acceptsRental: true, allowRental: { $ne: false }, zoneId: String(zone._id) },
+      { acceptsRental: true, allowRental: { $ne: false }, zoneId: String(zone._id), isDemo: await requestDemoSide(req) },
     )
 
     // Attach vehicle image + ETA to each package

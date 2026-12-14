@@ -28,12 +28,13 @@ export async function POST(req: NextRequest) {
 
     // A client could skip the app's own lock screen — this is the real gate.
     if (isOnline) {
-      const existing: any = await Driver.findById(payload.id).select('faceVerificationRequired faceVerificationReason accountHold status').lean()
+      const existing: any = await Driver.findById(payload.id).select('faceVerificationRequired faceVerificationReason accountHold status isDemo').lean()
       if (existing?.accountHold?.active) {
         const hold = holdOf(existing)
         return withCors({ error: holdMessage(hold), accountHold: true, holdKind: hold.kind, holdReason: hold.reason }, 403)
       }
-      if (existing?.faceVerificationRequired) {
+      // Reviewer demo drivers (C8) are not face-gated.
+      if (existing?.faceVerificationRequired && existing.isDemo !== true) {
         return withCors({
           error: 'Face verification required before going online',
           faceVerificationRequired: true,

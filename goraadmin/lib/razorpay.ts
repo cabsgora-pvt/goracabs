@@ -30,6 +30,27 @@ export async function getRazorpayConfig(): Promise<RazorpayActiveConfig> {
   }
 }
 
+// ── Who may pay online in the active mode (task 5 / contract C8) ──
+//   • test mode in PRODUCTION: refused for real accounts — a test-card payment
+//     must never become real wallet money or a "paid" ride. Allowed for
+//     reviewer demo accounts (their money is not real anyway).
+//   • live mode: refused for demo accounts (403 DEMO_ACCOUNT) — no live
+//     payments from a reviewer account.
+// Settings → Payment shows a red warning while test mode is selected.
+export type PaymentRefusal = { status: number; code: string; error: string }
+export function razorpayModeRefusal(mode: string, isDemo: boolean, nodeEnv: string | undefined = process.env.NODE_ENV): PaymentRefusal | null {
+  if (isDemo && mode === 'live') return { status: 403, code: 'DEMO_ACCOUNT', error: 'This is a demo account: real payments and payouts are turned off.' }
+  if (!isDemo && mode !== 'live' && nodeEnv === 'production') {
+    return { status: 503, code: 'PAYMENTS_TEST_MODE', error: 'Online payment is not available right now. Please pay by cash or wallet.' }
+  }
+  return null
+}
+/** razorpayModeRefusal for the active Settings mode. */
+export async function razorpayGate(isDemo: boolean): Promise<PaymentRefusal | null> {
+  const cfg = await getRazorpayConfig()
+  return razorpayModeRefusal(cfg.mode, isDemo)
+}
+
 // Create a Razorpay order via REST API (no SDK needed). amount is in rupees.
 export async function createRazorpayOrder(
   amountRupees: number,

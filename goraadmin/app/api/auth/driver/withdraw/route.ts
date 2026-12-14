@@ -7,6 +7,7 @@ import Withdrawal from '@/models/Withdrawal'
 import Settings from '@/models/Settings'
 import Transaction from '@/models/Transaction'
 import { requireDriverAuth, requireActiveDriver } from '@/lib/auth'
+import { DEMO_REFUSAL } from '@/lib/review-access'
 import { withCors, corsOptions } from '@/lib/cors'
 import { holdOf, holdMessage } from '@/lib/account-hold'
 
@@ -86,6 +87,8 @@ export async function POST(req: NextRequest) {
     await connectDB()
     const driver: any = await Driver.findById(auth.id).lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
+    // C8: no payouts from a reviewer demo account.
+    if (driver.isDemo === true) return withCors(DEMO_REFUSAL, 403)
     if (driver.status !== 'approved') {
       return withCors({ error: 'Withdrawals are available once your account is approved.', code: 'notApproved' }, 403)
     }

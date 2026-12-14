@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     if (!phone) return withCors({ error: 'Valid 10-digit mobile number required' }, 400)
 
     const result = await issueOtp(phone, 'user', clientIp(req))
-    if (!result.ok) return withCors({ error: result.error }, result.status)
+    if (!result.ok) return withCors({ error: result.error, ...(result.code ? { code: result.code } : {}) }, result.status)
 
     return withCors({ success: true, message: 'OTP sent' })
   } catch (err) {

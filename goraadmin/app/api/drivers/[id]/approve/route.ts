@@ -43,8 +43,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 async function payReferralOnApproval(driver: any) {
   const code = String(driver.referredBy || '').trim().toUpperCase()
   if (!code || driver.referralRewardPaid) return null
-  const referrer: any = await Driver.findOne({ referralCode: code, _id: { $ne: driver._id } }).select('_id name').lean()
-  if (!referrer) return null
+  // C8: no referral payouts to or from reviewer demo accounts.
+  if (driver.isDemo === true) return null
+  const referrer: any = await Driver.findOne({ referralCode: code, _id: { $ne: driver._id } }).select('_id name isDemo').lean()
+  if (!referrer || referrer.isDemo === true) return null
 
   const claimed: any = await Driver.findOneAndUpdate(
     { _id: driver._id, status: 'approved', referralRewardPaid: { $ne: true } },

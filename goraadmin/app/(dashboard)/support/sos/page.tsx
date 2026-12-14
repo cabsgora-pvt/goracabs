@@ -16,6 +16,23 @@ const SOS_FILTERS = [
 ]
 const SOS_LIMIT = 50
 const fmt = (d?: string) => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : ''
+// Why nobody outside was told (lib/sos-escalate skipped reasons).
+const SKIP_TEXT: Record<string, string> = {
+  demo: 'demo account — no SMS by design',
+  no_sos_template: 'no SOS SMS template set (Settings → SMS)',
+  no_recipients: 'no ops phone / email and no emergency contacts',
+  not_production: 'local server — nothing sent',
+  all_failed: 'every SMS / email failed',
+}
+function EscalationBadge({ e }: { e: any }) {
+  if (!e) return <p data-escalation="unknown" className="text-[11px] text-gray-400 mt-1">Escalation: not recorded</p>
+  if (e.escalated) return <p data-escalation="sent" className="text-[11px] text-green-700 mt-1 whitespace-nowrap">Alerted: {e.sent} sent{e.failed ? `, ${e.failed} failed` : ''}</p>
+  return (
+    <p data-escalation="failed" className="text-[11px] font-semibold text-red-700 mt-1 max-w-[220px]" title={(e.results || []).map((r: any) => `${r.to}: ${r.result}`).join('\n')}>
+      NOT escalated: {SKIP_TEXT[e.skipped] || e.skipped || 'failed'} — call the person / 112
+    </p>
+  )
+}
 
 export default function SOSPage() {
   const [contacts, setContacts] = useState<any[]>([])
@@ -152,6 +169,7 @@ export default function SOSPage() {
                           {a.acknowledgedBy && <p className="text-gray-500 mt-1 whitespace-nowrap">Seen: {a.acknowledgedBy} · {fmt(a.acknowledgedAt)}</p>}
                           {a.resolvedBy && <p className="text-gray-500 whitespace-nowrap">Resolved: {a.resolvedBy} · {fmt(a.resolvedAt)}</p>}
                           {a.resolutionNote && <p className="text-gray-600 italic max-w-[220px] break-words">&ldquo;{a.resolutionNote}&rdquo;</p>}
+                          <EscalationBadge e={a.escalationInfo} />
                         </td>
                         <td className="px-4 py-3">
                           <span className="text-xs px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full capitalize">{a.triggeredBy === 'user' ? 'rider' : a.triggeredBy}</span>

@@ -7,6 +7,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { checkOtp } from '@/lib/otp'
 import { normalizePhone } from '@/lib/phone'
 import { rateLimitAsync } from '@/lib/rate-limit'
+import { afterOtpSignIn } from '@/lib/consent'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -33,6 +34,10 @@ export async function POST(req: NextRequest) {
       user = await User.create({ phone, status: 'active' })
       isNewUser = true
     }
+
+    // C6 consent record (+ C8 reviewer demo flag) — never fails the sign-in.
+    // Optional body.consent: { terms, privacy } = the versions the app showed.
+    await afterOtpSignIn('rider', user._id, phone, body, req)
 
     // tv: the account's tokenVersion — bumped on block / delete to revoke.
     const token = signToken({ id: user._id, phone: user.phone, type: 'user', tv: Number(user.tokenVersion || 0) })

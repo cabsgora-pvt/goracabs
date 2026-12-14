@@ -53,7 +53,8 @@ export async function GET(req: NextRequest) {
     }
     // Anything already due goes out before the list is shown.
     await sendDueNotifications().catch(() => 0)
-    const notifications = await PushNotification.find().select('-targetUserIds').sort({ createdAt: -1 }).limit(100).lean()
+    // Support replies (source 'support_reply') are personal, not broadcasts.
+    const notifications = await PushNotification.find({ source: { $ne: 'support_reply' } }).select('-targetUserIds').sort({ createdAt: -1 }).limit(100).lean()
     return NextResponse.json({ notifications })
   } catch (error: any) {
     console.error('[api/notifications]', error)

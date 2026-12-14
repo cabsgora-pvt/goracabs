@@ -48,6 +48,13 @@ const DriverSchema = new Schema({
   faceSignature: { type: [Number], default: undefined },
   faceReferencePhotoUrl: String,       // the frontal shot the signature was derived from
   faceSignatureSavedAt: Date,
+  // When the driver ticked the face-capture consent (face enrolment sends
+  // faceConsent: true). null = enrolled by an app without the consent step.
+  faceConsentAt: { type: Date, default: undefined },
+  // Reviewer demo account (lib/review-access) and the Terms / Privacy versions
+  // accepted at the last OTP sign-in (lib/legal recordConsent).
+  isDemo: { type: Boolean, default: undefined },
+  consent: { termsVersion: String, privacyVersion: String, at: Date, ip: String },
   // Set when a mid-ride check comes back mismatched or unanswered. Blocks the
   // driver from going online again until they pass a fresh check.
   faceVerificationRequired: { type: Boolean, default: false },

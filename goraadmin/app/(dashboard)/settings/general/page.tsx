@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Toast } from '@/components/ui/toast'
 import { FranchiseModeCard } from '@/components/franchise-mode'
 import { saveSettingsSections } from '@/lib/save-settings'
+import { ReviewAccessCard } from '@/components/review-access-card'
 
 export default function GeneralSettingsPage() {
   const [settings, setSettings] = useState<any>(null)
@@ -23,8 +24,9 @@ export default function GeneralSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      // Only this page's sections (general + the SOS ops phones in support).
-      await saveSettingsSections({ general: settings?.general, support: settings?.support })
+      // Only this page's sections (general + the SOS ops contacts in support +
+      // the account deletion delay).
+      await saveSettingsSections({ general: settings?.general, support: settings?.support, accountDeletion: settings?.accountDeletion || {} })
       setToast({ msg: 'General settings saved!', type: 'success' })
     } catch (err: any) {
       setToast({ msg: err?.message || 'Failed to save settings', type: 'error' })
@@ -108,6 +110,13 @@ export default function GeneralSettingsPage() {
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 <p className="text-xs text-gray-500 mt-1">Each SOS alert is texted to these numbers and to the person&apos;s own emergency contacts.</p>
               </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">SOS ops emails (comma separated, max 5)</label>
+                <input data-field="opsEmails" value={settings?.support?.opsEmails ?? ''} placeholder="safety@example.com"
+                  onChange={e => setSettings({ ...settings, support: { ...(settings.support || {}), opsEmails: e.target.value } })}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <p className="text-xs text-gray-500 mt-1">Each SOS alert is also emailed here (needs Settings → Mail).</p>
+              </div>
               {/* Shown on zone admin (franchise) subscription invoices. */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Company legal name (invoices)</label>
@@ -144,6 +153,41 @@ export default function GeneralSettingsPage() {
               </div>
             </div>
 
+            {/* Public pages (goracabs.com/privacy, /terms, /support, /delete-account). */}
+            <div className="border-t border-gray-100 pt-5">
+              <h3 className="text-sm font-semibold text-gray-800">Legal &amp; privacy (public pages)</h3>
+              <p className="text-xs text-gray-500 mt-0.5">Company name and address above are printed on the Privacy Policy, Terms and Support pages. The grievance officer is required by the IT Rules 2021 — fill in a real person.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mt-4">
+                {(['name', 'email', 'phone'] as const).map(k => (
+                  <div key={k}>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Grievance officer {k}</label>
+                    <input data-field={`grievance-${k}`} value={settings?.general?.grievanceOfficer?.[k] ?? ''}
+                      onChange={e => setSettings({ ...settings, general: { ...settings.general, grievanceOfficer: { ...(settings.general?.grievanceOfficer || {}), [k]: e.target.value } } })}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  </div>
+                ))}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Terms version (YYYY-MM-DD)</label>
+                  <input value={settings?.general?.termsVersion ?? ''} placeholder="blank = built-in"
+                    onChange={e => setSettings({ ...settings, general: { ...settings.general, termsVersion: e.target.value } })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Privacy version (YYYY-MM-DD)</label>
+                  <input value={settings?.general?.privacyVersion ?? ''} placeholder="blank = built-in"
+                    onChange={e => setSettings({ ...settings, general: { ...settings.general, privacyVersion: e.target.value } })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Delete accounts after (days)</label>
+                  <input data-field="autoDays" type="number" min={1} max={30} value={settings?.accountDeletion?.autoDays ?? 7}
+                    onChange={e => setSettings({ ...settings, accountDeletion: { ...(settings.accountDeletion || {}), autoDays: e.target.value } })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </div>
+              <p className="text-xs text-gray-500 mt-2">A version only counts when it is later than the built-in text; set it after you change what the policy says. Deletion requests with no active ride and no driver dues are processed automatically after the days above (admins can approve earlier).</p>
+            </div>
+
             <div className="flex justify-end pt-2">
               <button type="submit" disabled={saving}
                 className="px-8 py-2.5 bg-primary text-white rounded-lg text-sm font-semibold hover:bg-primary-dark disabled:opacity-60">
@@ -152,6 +196,8 @@ export default function GeneralSettingsPage() {
             </div>
           </div>
         </form>
+
+        <ReviewAccessCard />
       </div>
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     </div>

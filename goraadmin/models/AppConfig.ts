@@ -79,6 +79,10 @@ const AppConfigSchema = new Schema({
     // Play Store / App Store link the update prompt opens.
     storeUrl: { type: String, default: '' },
   },
+  // Per platform (C1): { android: V, ios: V }, V = the fields of `version`.
+  // Unset on older docs: GET fills android from `version` and ios with the
+  // defaults (lib/app-versions). `version` is kept equal to versions.android.
+  versions: { type: Schema.Types.Mixed, default: undefined },
 }, { timestamps: true })
 
 // Dev hot reload re-runs this file with a changed schema while mongoose keeps

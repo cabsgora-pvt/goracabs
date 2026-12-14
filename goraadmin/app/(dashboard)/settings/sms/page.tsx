@@ -15,8 +15,10 @@ export default function SMSSettingsPage() {
   const [testing, setTesting] = useState(false)
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
 
+  const [usage, setUsage] = useState<any>(null)
   useEffect(() => {
     fetch('/api/settings').then(r => r.json()).then(data => { setSettings(data); setLoading(false) })
+    fetch('/api/settings/sms-usage').then(r => r.json()).then(d => { if (d?.caps) setUsage(d) }).catch(() => {})
   }, [])
 
   const update = (path: string[], value: any) => {
@@ -141,6 +143,25 @@ export default function SMSSettingsPage() {
                     placeholder="http://sms.smsindori.com/http-tokenkeyapi.php" title="API URL"
                     className={`${inputCls} font-mono`} />
                 </div>
+                <div className="rounded-lg border border-red-100 bg-red-50/40 p-3 space-y-3" data-sos-template="smsindori">
+                  <p className="text-sm font-semibold text-gray-800">SOS alert SMS (separate DLT template)</p>
+                  <p className="text-xs text-gray-600">SOS alerts are texted to the ops phones and the person&apos;s emergency contacts ONLY with this template — never with the OTP template. Without it, SOS SMS are not sent and the SOS page shows the alert as not escalated.</p>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">SOS DLT Template ID</label>
+                    <input value={settings?.sms?.smsindori?.sosTemplateId || ''}
+                      onChange={e => update(['sms', 'smsindori', 'sosTemplateId'], e.target.value)}
+                      placeholder="Register a separate SOS template on DLT" title="SOS DLT Template ID" className={`${inputCls} font-mono`} />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">SOS Template Text (must match DLT)</label>
+                    <textarea value={settings?.sms?.smsindori?.sosTemplateText || ''}
+                      onChange={e => update(['sms', 'smsindori', 'sosTemplateText'], e.target.value)}
+                      rows={2} title="SOS DLT Template Text"
+                      placeholder="GORA SOS: {#var#} {#var#} needs help. Ride {#var#}. Location {#var#} - Gora Cabs"
+                      className={inputCls} />
+                    <p className="text-xs text-gray-500 mt-1">The four <code className="bg-gray-100 px-1 rounded">{'{#var#}'}</code> are filled in order: rider/driver, name and phone, ride id, map link or address. Blank uses the text shown.</p>
+                  </div>
+                </div>
               </>
             )}
 
@@ -187,8 +208,52 @@ export default function SMSSettingsPage() {
                     onChange={e => update(['sms', 'msg91', 'templateId'], e.target.value)}
                     placeholder="DLT Template ID" title="MSG91 Template ID" className={`${inputCls} font-mono`} />
                 </div>
+                <div className="rounded-lg border border-red-100 bg-red-50/40 p-3 space-y-3" data-sos-template="msg91">
+                  <p className="text-sm font-semibold text-gray-800">SOS alert SMS (separate DLT template)</p>
+                  <p className="text-xs text-gray-600">SOS alerts are texted to the ops phones and the person&apos;s emergency contacts ONLY with this template — never with the OTP template. Without it, SOS SMS are not sent and the SOS page shows the alert as not escalated.</p>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">SOS DLT Template ID</label>
+                    <input value={settings?.sms?.msg91?.sosTemplateId || ''}
+                      onChange={e => update(['sms', 'msg91', 'sosTemplateId'], e.target.value)}
+                      placeholder="Register a separate SOS template on DLT" title="SOS DLT Template ID" className={`${inputCls} font-mono`} />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">SOS Template Text (must match DLT)</label>
+                    <textarea value={settings?.sms?.msg91?.sosTemplateText || ''}
+                      onChange={e => update(['sms', 'msg91', 'sosTemplateText'], e.target.value)}
+                      rows={2} title="SOS DLT Template Text"
+                      placeholder="GORA SOS: {#var#} {#var#} needs help. Ride {#var#}. Location {#var#} - Gora Cabs"
+                      className={inputCls} />
+                    <p className="text-xs text-gray-500 mt-1">The four <code className="bg-gray-100 px-1 rounded">{'{#var#}'}</code> are filled in order: rider/driver, name and phone, ride id, map link or address. Blank uses the text shown.</p>
+                  </div>
+                </div>
               </>
             )}
+
+            {/* OTP cost guard (lib/otp): global caps across all numbers. */}
+            <div className="border-t border-gray-100 pt-4 space-y-3" data-sms-caps>
+              <p className="text-sm font-semibold text-gray-800">OTP SMS limits (cost guard)</p>
+              {usage?.capHit && Date.now() - new Date(usage.capHit.at).getTime() < 24 * 3600e3 && (
+                <div role="alert" data-cap-hit className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  The {usage.capHit.scope} OTP SMS limit ({usage.capHit.cap}) was reached at {new Date(usage.capHit.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}: new logins could not get an OTP. Check for abuse, or raise the limit.
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Max OTP SMS per hour</label>
+                  <input type="number" min={1} value={settings?.sms?.otpHourlyCap ?? ''} placeholder="300"
+                    onChange={e => update(['sms', 'otpHourlyCap'], e.target.value)} title="Hourly OTP SMS cap" className={inputCls} />
+                  {usage && <p className="text-xs text-gray-500 mt-1" data-usage-hour>Last hour: <strong>{usage.usage.lastHour}</strong> / {usage.caps.hourly}</p>}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Max OTP SMS per 24 hours</label>
+                  <input type="number" min={1} value={settings?.sms?.otpDailyCap ?? ''} placeholder="2000"
+                    onChange={e => update(['sms', 'otpDailyCap'], e.target.value)} title="Daily OTP SMS cap" className={inputCls} />
+                  {usage && <p className="text-xs text-gray-500 mt-1" data-usage-day>Last 24 hours: <strong>{usage.usage.last24h}</strong> / {usage.caps.daily}</p>}
+                </div>
+              </div>
+              <p className="text-xs text-gray-500">Over a limit, login OTPs are refused (the app shows &quot;try again later&quot;) until the count drops. SOS alerts and store-reviewer numbers never count. Blank = the default shown.</p>
+            </div>
 
             <div className="border-t border-gray-100 pt-4 space-y-3">
               <label className="block text-sm font-medium text-gray-700">Test OTP (save settings first)</label>

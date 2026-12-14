@@ -289,7 +289,10 @@ export function predictEtaMin(
 }
 
 // ── Driver availability ──────────────────────────────────────────────────────
-/** Mongo fragment: approved, online, located, and pinged recently. */
+/** Mongo fragment: approved, online, located, and pinged recently. Reviewer
+ *  demo drivers (C8) are left out unless the caller asks for them with
+ *  `isDemo: true` (lib/review-access demoSide) — then the face gate is
+ *  skipped too, as demo drivers get no face checks. */
 export function availableDriverFilter(
   extra: Record<string, any> = {},
   freshMs: number = ETA_CONFIG.LOCATION_FRESH_MS,
@@ -298,7 +301,8 @@ export function availableDriverFilter(
     status: 'approved',
     isOnline: true,
     'accountHold.active': { $ne: true },
-    faceVerificationRequired: { $ne: true },
+    ...(extra.isDemo === true ? {} : { faceVerificationRequired: { $ne: true } }),
+    isDemo: { $ne: true },
     currentLat: { $ne: null },
     currentLng: { $ne: null },
     locationUpdatedAt: { $gte: new Date(Date.now() - freshMs) },

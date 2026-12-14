@@ -10,6 +10,8 @@ import { requireAuth, requireDriverAuth, isAdminPayload, riderSessionLive } from
 import { expireIfNoDriver, driverEligibleFor, cachedGlobalSettings } from '@/lib/dispatch'
 import { driverSafeRide, withoutPhones, ACTIVE_STATUSES } from '@/lib/ride-view'
 import mongoose from 'mongoose'
+import { getSettingsAsync } from '@/lib/settings'
+import { rideInvoiceCompany } from '@/lib/ride-invoice'
 
 // GET ride by id — also returns hydrated driver + rider sub-objects
 // (driver photo, plate, model, rating; rider photo) so both apps can render rich cards.
@@ -141,6 +143,10 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       ride.liveFoodCharge = ex.foodCharge
       ride.liveOvernightCharge = ex.overnightCharge
     }
+
+    // C2: whether this ride's bill is a TAX INVOICE (company GSTIN set) or a
+    // plain receipt. Same rule as app-config config.company.taxInvoice.
+    try { ride.taxInvoice = rideInvoiceCompany((await getSettingsAsync())?.general).taxInvoice } catch { ride.taxInvoice = false }
 
     return NextResponse.json(ride)
   } catch (error: any) {

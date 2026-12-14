@@ -8,6 +8,7 @@ import Zone from '@/models/Zone'
 import { distanceKm, pointInPolygon } from '@/lib/geo'
 // NB: local `roadDistanceKm` below is the trip distance — do not import the
 // eta.ts helper of the same name into this file.
+import { demoSide } from '@/lib/review-access'
 import { availableDriverFilter, getEtaFactor, rankCandidates, refineCandidatesWithTraffic, MATRIX_REFINE, ETA_CONFIG } from '@/lib/eta'
 import { holdOf, holdMessage } from '@/lib/account-hold'
 import RidePreference from '@/models/RidePreference'
@@ -560,6 +561,8 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     ride = await Ride.create({
       _id: rideObjectId,
       riderId, riderName, riderPhone,
+      // C8: a reviewer demo rider's ride is a demo ride (isolated dispatch).
+      ...(user.isDemo === true ? { isDemo: true } : {}),
       bookingFor: forOther ? 'other' : 'self',
       ...(forOther ? { passengerName, passengerPhone } : {}),
       pickupAddress: b.pickupAddress, dropAddress: b.dropAddress,
@@ -696,6 +699,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
         getEtaFactor(pickup),
         Driver.find(availableDriverFilter({
           ...(zoneId ? { zoneId: String(zoneId) } : {}),
+          isDemo: demoSide(user.isDemo),
           selectedVehicleTypeName: b.vehicleType,
           // Matches offerNext()'s own female-first-then-everyone fallback, so
           // this preview ETA doesn't promise a driver the real dispatch isn't

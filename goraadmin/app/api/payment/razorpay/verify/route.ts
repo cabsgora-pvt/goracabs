@@ -4,7 +4,8 @@ import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import { requireActiveRider } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
-import { verifyRazorpaySignature, fetchRazorpayOrder } from '@/lib/razorpay'
+import { verifyRazorpaySignature, fetchRazorpayOrder, razorpayGate } from '@/lib/razorpay'
+import { isDemoAccount } from '@/lib/review-access'
 import { creditRiderTopUp, payRideWithPayment } from '@/lib/payment-credit'
 
 export async function OPTIONS() { return corsOptions() }
@@ -20,6 +21,12 @@ export async function POST(req: NextRequest) {
     const auth = await requireActiveRider(req)
     if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
     const payload = { id: auth.id }
+    // Task 5 / C8: test mode in production is for demo accounts only; a demo
+    // account makes no live payment (lib/razorpay razorpayModeRefusal).
+    {
+      const refusal = await razorpayGate(await isDemoAccount('rider', payload.id))
+      if (refusal) return withCors({ error: refusal.error, code: refusal.code }, refusal.status)
+    }
 
     // No 'amount' here: what to credit comes from Razorpay, never from the app.
     const body = await req.json().catch(() => ({}))

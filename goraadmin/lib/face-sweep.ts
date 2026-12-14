@@ -45,7 +45,8 @@ async function resolveOverdue(attempts: any[], now: Date) {
     if (attempt.rideId) await cancelForFailedFaceCheck(attempt.rideId)
   }
   for (const id of Array.from(drivers)) {
-    await Driver.findByIdAndUpdate(id, { faceVerificationRequired: true, faceVerificationReason: 'no_response' })
+    // Reviewer demo drivers (C8) are never face-locked.
+    await Driver.updateOne({ _id: id, isDemo: { $ne: true } }, { faceVerificationRequired: true, faceVerificationReason: 'no_response' })
   }
   return drivers.size
 }
