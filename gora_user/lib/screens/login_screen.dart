@@ -6,6 +6,7 @@ import 'package:animated_text_kit/animated_text_kit.dart';
 import '../services/api_service.dart';
 import '../l10n/l10n.dart';
 import '../widgets/ride_ui/ride_tokens.dart';
+import 'legal_screens.dart';
 import 'otp_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -75,7 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 stops: const [0.0, 0.3, 0.7, 1.0],
               ).createShader(rect),
               blendMode: BlendMode.dstIn,
-              child: Image.asset('assets/images/123456789.png', fit: BoxFit.cover),
+              child: Image.asset('assets/images/login_bg.webp', fit: BoxFit.cover),
             ),
           ),
           SafeArea(
@@ -144,6 +145,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           // Google / Apple buttons removed: they did nothing (no
                           // social sign-in exists) — sign-in is by phone OTP only.
+                          const SizedBox(height: 16),
+                          // Signing in is the consent: the Terms and the
+                          // Privacy Policy (web pages), the versions recorded
+                          // with the OTP check (OtpScreen).
+                          const LegalConsentText(key: ValueKey('login-legal')),
                         ]),
                       ),
                     ]),

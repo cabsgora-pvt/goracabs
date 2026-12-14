@@ -41,7 +41,7 @@ import 'active_ride_screen_test.dart' as ride;
 //  C  No fixed rupee "terms": hire extras gone, intercity terms from the
 //     estimate, the parcel bill's "100% fee" line replaced.
 //  D  Support email and legal links from the app config; the welcome screen's
-//     T&Cs / Privacy Policy open the texts.
+//     T&Cs / Privacy Policy open the web pages.
 //  E  iOS gets the same Google Maps key as Android.
 //  F  Home / Work saved on the server (sync logic; the home screen side is in
 //     home_v17_test.dart).
@@ -197,13 +197,10 @@ void main() {
         await tester.enterText(find.widgetWithText(TextField, 'Type to search city'), 'Jodhpur');
         await tester.pump();
         if (code != null) await tester.enterText(find.byKey(const ValueKey('signup-referral')), code);
-        // The privacy policy: tick the box, agree in the sheet.
-        await tester.tap(find.byType(Checkbox).first);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byType(Checkbox).last);
-        await tester.pump();
-        await tester.tap(find.text('Agree & Continue'));
-        await tester.pumpAndSettle();
+        // No tick box any more: "By continuing, you agree…" sits above the
+        // button (consent is recorded when the OTP is verified).
+        expect(find.byKey(const ValueKey('signup-legal')), findsOneWidget);
+        expect(find.byType(Checkbox), findsNothing);
         await tester.tap(find.widgetWithText(ElevatedButton, 'Create Account'));
         await wait(tester, 500);
       });
@@ -447,38 +444,43 @@ void main() {
       expect(referralEnabledOf(null), isFalse);
     });
 
+    // The in-app copies are gone: the policy and terms are the web pages.
     for (final terms in [false, true]) {
       final name = terms ? 'terms' : 'privacy';
-      testWidgets('$name: the support email from the config, and the full text online', (tester) async {
+      testWidgets('$name: opens the web page from the config', (tester) async {
         server.config = {
           'app': 'user',
-          'support': {'email': 'help@gora.test', 'phone': ''},
-          'legal': {'privacyUrl': 'https://goracabs.com/privacy', 'termsUrl': 'https://goracabs.com/terms'},
+          'legal': {'privacyUrl': 'https://goracabs.com/privacy-2026', 'termsUrl': 'https://goracabs.com/terms-2026'},
         };
-        _size(tester, const Size(400, 1800));
+        await act(() => ApiService.getAppConfig());
+        await tester.pumpWidget(MaterialApp(
+          home: Builder(
+              builder: (c) => TextButton(
+                  onPressed: () => terms ? openTerms(c) : openPrivacyPolicy(c), child: const Text('open'))),
+        ));
         await act(() async {
-          await tester.pumpWidget(_app(terms ? const RiderTermsScreen() : const RiderPrivacyScreen()));
-          await wait(tester, 300);
-        });
-        expect(find.textContaining('help@gora.test'), findsOneWidget);
-        expect(find.textContaining('support@goracabs.com'), findsNothing);
-        expect(find.textContaining('{email}'), findsNothing);
-        await act(() async {
-          await tester.tap(find.text('Read the full version online'));
+          await tester.tap(find.text('open'));
           await tester.pump();
         });
-        expect(launched, ['https://goracabs.com/$name']);
+        expect(launched, ['https://goracabs.com/$name-2026']);
       });
     }
 
-    testWidgets('privacy: no support email set → the default address', (tester) async {
-      server.config = {'app': 'user', 'support': {'email': ''}};
-      _size(tester, const Size(400, 1800));
+    testWidgets('no config yet: the default goracabs.com pages', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (c) => Column(children: [
+                  TextButton(onPressed: () => openTerms(c), child: const Text('terms')),
+                  TextButton(onPressed: () => openPrivacyPolicy(c), child: const Text('privacy')),
+                ])),
+      ));
       await act(() async {
-        await tester.pumpWidget(_app(const RiderPrivacyScreen()));
-        await wait(tester, 300);
+        await tester.tap(find.text('terms'));
+        await tester.pump();
+        await tester.tap(find.text('privacy'));
+        await tester.pump();
       });
-      expect(find.textContaining('support@goracabs.com'), findsOneWidget);
+      expect(launched, ['https://goracabs.com/terms', 'https://goracabs.com/privacy']);
     });
 
     testWidgets('help & support: the configured address', (tester) async {
@@ -504,7 +506,12 @@ void main() {
       expect(find.textContaining('Support: help@gora.test'), findsOneWidget);
     });
 
-    testWidgets('welcome: "Terms & Conditions" and "Privacy Policy" open the texts', (tester) async {
+    testWidgets('welcome: "Terms & Conditions" and "Privacy Policy" open the web pages', (tester) async {
+      server.config = {
+        'app': 'user',
+        'links': {'termsUrl': 'https://goracabs.com/t', 'privacyUrl': 'https://goracabs.com/p'},
+      };
+      await act(() => ApiService.getAppConfig());
       _size(tester, const Size(400, 860));
       await act(() async {
         await tester.pumpWidget(_app(const WelcomeScreen()));
@@ -527,16 +534,11 @@ void main() {
       // (The welcome line animates for ever: pumped, never settled.)
       await act(() async {
         (link('Terms & Conditions').recognizer as TapGestureRecognizer).onTap!();
-        await wait(tester, 800);
-      });
-      expect(find.byType(RiderTermsScreen), findsOneWidget);
-      await act(() async {
-        Navigator.of(tester.element(find.byType(RiderTermsScreen))).pop();
-        await wait(tester, 800);
+        await wait(tester, 300);
         (link('Privacy Policy').recognizer as TapGestureRecognizer).onTap!();
-        await wait(tester, 800);
+        await wait(tester, 300);
       });
-      expect(find.byType(RiderPrivacyScreen), findsOneWidget);
+      expect(launched, ['https://goracabs.com/t', 'https://goracabs.com/p']);
       await _teardown(tester);
     });
   });

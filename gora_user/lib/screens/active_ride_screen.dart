@@ -32,6 +32,8 @@ import '../widgets/cancel_reasons_sheet.dart';
 import '../widgets/no_driver_found.dart';
 import '../widgets/ride_cancelled_dialog.dart';
 import '../utils/book_again.dart';
+import '../utils/chat_block.dart';
+import '../utils/share_origin.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'emergency_actions_screen.dart';
 import 'live_trip_details_screen.dart';
@@ -925,6 +927,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// Counts the driver's messages for the chat badge. Lite polls carry no
   /// messages, so the chat endpoint is read on every 3rd poll (~15 s) — the
   /// first read only sets the baseline, so old messages are never "new".
+  /// A chat the rider blocked (ChatBlockStore) counts nothing: its messages
+  /// are read as seen.
   Future<void> _maybeCountChat(Map<String, dynamic> r) async {
     final status = (r['status'] ?? '').toString();
     if (!const {'accepted', 'arrived', 'ongoing'}.contains(status)) return;
@@ -934,6 +938,12 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       final list = res['messages'];
       if (list is! List || !mounted) return;
       final fromDriver = list.where((m) => m is Map && m['sender'] == 'driver').length;
+      if (await ChatBlockStore.isBlocked(widget.rideId)) {
+        _chatSeen = fromDriver;
+        if (mounted && _unreadChat != 0) setState(() => _unreadChat = 0);
+        return;
+      }
+      if (!mounted) return;
       final seen = _chatSeen;
       if (seen == null) { _chatSeen = fromDriver; return; }
       final unread = (fromDriver - seen).clamp(0, 99);
@@ -1576,14 +1586,21 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// was sent.
   ///
   /// The link carries the ride's share token (GET /rides/{id}/share-token):
-  /// the public tracker answers only to it, never to the ride id. The ride-id
-  /// link is used only when the token cannot be had.
+  /// the public tracker answers only to it, never to the ride id. Without the
+  /// token nothing is shared: "Link not ready, try again".
   Future<void> _shareTrip(Map<String, dynamic> r) async {
     final dr = r['driver'] as Map<String, dynamic>?;
     final name = (dr?['name'] ?? r['driverName'] ?? 'Driver'.tr).toString();
     final veh = [dr?['vehicleModel'], dr?['vehicleNumber']].where((s) => (s as String?)?.isNotEmpty == true).join(' ');
     final track = await trackingLinkFor(widget.rideId);
     if (!mounted) return;
+    if (track == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Link not ready, try again'.tr)));
+      return;
+    }
+    final origin = shareOriginOf(context);
 
     // A parcel's share usually goes to the receiver, who needs two things: where
     // the parcel is, and the PIN to hand the driver. Not the pickup PIN, which
@@ -1597,6 +1614,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           if (dropOtp.isNotEmpty) 'Delivery PIN: {pin} (give this to the driver when it arrives)'.trf({'pin': dropOtp}),
         ].join('\n'),
         subject: 'Track your Gora parcel'.tr,
+        sharePositionOrigin: origin,
       );
       return;
     }
@@ -1612,7 +1630,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       if ((r['dropAddress'] ?? '').toString().isNotEmpty) 'To: {address}'.trf({'address': r['dropAddress']}),
       if (otp.isNotEmpty) 'OTP: $otp',
     ].join('\n');
-    Share.share(msg, subject: 'Track my Gora ride'.tr);
+    Share.share(msg, subject: 'Track my Gora ride'.tr, sharePositionOrigin: origin);
   }
 
   /// Lets the rider add up to 3 co-riders to split this ride's fare with.
@@ -2938,9 +2956,10 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
 }
 
 /// The public live-tracking link for [rideId]: the share-token page
-/// (`/track/<shareToken>`) — the tracker no longer answers to a ride id. Falls
-/// back to the ride-id link only when the token cannot be fetched.
-Future<String> trackingLinkFor(String rideId) async {
+/// (`/track/<shareToken>`), the only link the tracker answers to. Null when
+/// the token cannot be had (offline, an error): the caller says "Link not
+/// ready, try again" — a link by ride id is never built.
+Future<String?> trackingLinkFor(String rideId) async {
   try {
     final res = await ApiService.getShareToken(rideId);
     final token = (res['shareToken'] ?? '').toString().trim();
@@ -2948,7 +2967,7 @@ Future<String> trackingLinkFor(String rideId) async {
       return '${AppConfig.serverBaseUrl}/track/${Uri.encodeComponent(token)}';
     }
   } catch (_) {}
-  return '${AppConfig.serverBaseUrl}/track/$rideId';
+  return null;
 }
 
 /// What the rider reported about the driver: a kind the server knows

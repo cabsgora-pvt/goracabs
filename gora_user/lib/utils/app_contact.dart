@@ -26,14 +26,44 @@ String supportEmailOf(Map? cfg) => _text(_part(cfg, 'support')?['email']) ?? kFa
 /// shown (never a made-up one).
 String? supportPhoneOf(Map? cfg) => _text(_part(cfg, 'support')?['phone']);
 
-/// config.legal.privacyUrl / termsUrl when it is a web address, else the
-/// default page.
-String legalUrlOf(Map? cfg, {required bool terms}) {
-  final raw = _text(_part(cfg, 'legal')?[terms ? 'termsUrl' : 'privacyUrl']);
-  final u = raw == null ? null : Uri.tryParse(raw);
-  if (u != null && (u.scheme == 'https' || u.scheme == 'http') && u.host.isNotEmpty) return raw!;
-  return terms ? kDefaultTermsUrl : kDefaultPrivacyUrl;
+/// [raw] when it is a web address, else null.
+String? _webUrl(dynamic raw) {
+  final s = _text(raw);
+  final u = s == null ? null : Uri.tryParse(s);
+  return u != null && (u.scheme == 'https' || u.scheme == 'http') && u.host.isNotEmpty ? s : null;
 }
+
+/// The Terms / Privacy Policy web page: config.links.termsUrl / privacyUrl
+/// (a newer server), else config.legal.termsUrl / privacyUrl, else the
+/// default page. Only web addresses are used.
+String legalUrlOf(Map? cfg, {required bool terms}) {
+  final key = terms ? 'termsUrl' : 'privacyUrl';
+  return _webUrl(_part(cfg, 'links')?[key]) ??
+      _webUrl(_part(cfg, 'legal')?[key]) ??
+      (terms ? kDefaultTermsUrl : kDefaultPrivacyUrl);
+}
+
+/// The versions of the Terms and the Privacy Policy the rider agrees to by
+/// signing in (config.legal.termsVersion / privacyVersion), sent with
+/// verify-otp as `consent: {terms, privacy}`. Null when the config does not
+/// carry both (an older server): nothing is sent then, and the server records
+/// its own current versions.
+Map<String, String>? consentVersionsOf(Map? cfg) {
+  final legal = _part(cfg, 'legal');
+  final terms = _text(legal?['termsVersion']);
+  final privacy = _text(legal?['privacyVersion']);
+  if (terms == null || privacy == null) return null;
+  return {'terms': terms, 'privacy': privacy};
+}
+
+/// A mailto: link to [email] with [subject]. Spaces are written %20:
+/// Uri(queryParameters: ...) writes "+", which mail apps show as is
+/// ("Gora+Cabs+support").
+Uri mailtoUri(String email, {String subject = ''}) => Uri(
+      scheme: 'mailto',
+      path: email,
+      query: subject.isEmpty ? null : 'subject=${Uri.encodeComponent(subject)}',
+    );
 
 /// Refer & Earn is shown only when the admin switched it on
 /// (config.referral.enabled == true). Off by default: nothing is paid then.

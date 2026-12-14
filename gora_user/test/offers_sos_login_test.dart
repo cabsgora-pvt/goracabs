@@ -402,7 +402,11 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
         await tester.pump();
         expect(jsonDecode(hits('/support/sos-alert').single.body)['rideId'], 'r9');
-        expect(find.textContaining('safety team has been alerted'), findsOneWidget);
+        // {success: true} with no `escalated` (an older server, or nobody
+        // reached yet): recorded, never "the team has been alerted" (C4).
+        expect(find.text('Your SOS has been recorded. Call 112 now for immediate help.'), findsOneWidget);
+        expect(find.textContaining('safety team has been alerted'), findsNothing);
+        expect(find.byKey(const ValueKey('sos-call-112')), findsOneWidget);
         // The "manage contacts" link is a full-size tap target.
         final size = tester.getSize(find.byKey(const ValueKey('sos-manage-contacts')));
         expect(size.height, greaterThanOrEqualTo(48));

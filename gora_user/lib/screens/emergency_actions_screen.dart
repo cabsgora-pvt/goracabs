@@ -14,6 +14,8 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/call_util.dart';
 import '../utils/emergency_contacts_store.dart';
+import '../utils/share_origin.dart';
+import '../utils/siren.dart';
 import 'active_ride_screen.dart' show trackingLinkFor;
 import 'settings_screen.dart' show EmergencyContactsScreen;
 
@@ -215,15 +217,22 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
     } catch (_) {/* 112 stays */}
   }
 
-  void _siren() => Navigator.push(context, MaterialPageRoute(builder: (_) => const _SirenScreen()));
+  void _siren() => Navigator.push(context, MaterialPageRoute(builder: (_) => const SirenScreen()));
 
   /// "Share live trip with contacts": the public tracking page (share-token
   /// link) by SMS to the saved contacts, WhatsApp, or the system share sheet.
+  /// Without the token there is no link to send (never one by ride id).
   Future<void> _shareTrip() async {
     final id = _shareRideId;
     if (id == null) return;
     final link = await trackingLinkFor(id);
     if (!mounted) return;
+    if (link == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Link not ready, try again'.tr)));
+      return;
+    }
     final text = sosShareMessage(link);
     final phones = _contacts.map((c) => c['phone'] ?? '').where((p) => p.isNotEmpty).toList();
     final how = await showModalBottomSheet<String>(
@@ -267,7 +276,8 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
       opened = false;
     }
     if (how == 'share' || !opened) {
-      await Share.share(text, subject: 'My live Gora trip'.tr);
+      if (!mounted) return;
+      await Share.share(text, subject: 'My live Gora trip'.tr, sharePositionOrigin: shareOriginOf(context));
     }
   }
 
@@ -345,6 +355,23 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
         Text('Emergency'.tr, style: TextStyle(color: muted, fontSize: 14)),
         const SizedBox(height: 12),
         _alertBanner(),
+        const SizedBox(height: 12),
+        // 112 first, always: an SOS recorded by Gora is not help arriving.
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            key: const ValueKey('sos-call-112'),
+            onPressed: _callPolice,
+            icon: const Icon(Icons.call_rounded, size: 24),
+            label: Text('Call 112 now'.tr, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFD32F2F),
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(56),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+          ),
+        ),
         if (_shareRideId != null) ...[
           const SizedBox(height: 12),
           Material(
@@ -413,7 +440,8 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
         if (_lastRecordingPath != null) ...[
           const SizedBox(height: 4),
           _linkButton('Share last recording'.tr,
-              () => Share.shareXFiles([XFile(_lastRecordingPath!)], text: 'SOS audio recording'.tr),
+              () => Share.shareXFiles([XFile(_lastRecordingPath!)],
+                  text: 'SOS audio recording'.tr, sharePositionOrigin: shareOriginOf(context)),
               icon: Icons.ios_share_rounded),
         ],
         const SizedBox(height: 20),
@@ -444,7 +472,7 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
           border: Border.all(color: Colors.red.withValues(alpha: 0.45)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Alerting our safety team in {s} s…'.trf({'s': left}),
+          Text('Sending your SOS alert in {s} s…'.trf({'s': left}),
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.red)),
           const SizedBox(height: 4),
           Text('Opened SOS by mistake? Cancel now.'.tr, style: const TextStyle(fontSize: 13)),
@@ -493,9 +521,15 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
     }
     final a = _alert;
     final sent = a?.sent;
-    final color = sent == false ? Colors.red : (sent == true ? Colors.green[700]! : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7));
+    // Green only when Gora's safety team really has it (escalated); an alert
+    // only recorded is amber, with "call 112" in its words.
+    final color = sent == false
+        ? Colors.red
+        : sent == true
+            ? (a!.escalated ? Colors.green[700]! : const Color(0xFFB45309))
+            : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7);
     // The status keeps its English message; it is translated for display.
-    final text = a == null ? 'Alerting our safety team…'.tr : a.message.tr;
+    final text = a == null ? 'Sending your SOS alert…'.tr : a.message.tr;
     return Container(
       key: const ValueKey('sos-alert-status'),
       padding: const EdgeInsets.all(12),
@@ -505,8 +539,14 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(children: [
-        Icon(sent == false ? Icons.error_outline : (sent == true ? Icons.check_circle : Icons.sos),
-            color: color, size: 20),
+        Icon(
+            sent == false
+                ? Icons.error_outline
+                : sent == true
+                    ? (a!.escalated ? Icons.check_circle : Icons.info_outline_rounded)
+                    : Icons.sos,
+            color: color,
+            size: 20),
         const SizedBox(width: 10),
         Expanded(child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color))),
         if (sent == false)
@@ -575,30 +615,68 @@ Uri sosSmsUri(List<String> phones, String body) {
   return Uri.parse('sms:$to?body=${Uri.encodeComponent(body)}');
 }
 
-// Full-screen flashing siren (visual + system alert sound + strong haptics).
-class _SirenScreen extends StatefulWidget {
-  const _SirenScreen();
+/// Full-screen siren: a loud looping siren sound (SirenKit, at full volume),
+/// a flashing screen and strong haptics, until STOP or the rider leaves.
+class SirenScreen extends StatefulWidget {
+  const SirenScreen({super.key});
   @override
-  State<_SirenScreen> createState() => _SirenScreenState();
+  State<SirenScreen> createState() => _SirenScreenState();
 }
 
-class _SirenScreenState extends State<_SirenScreen> {
+class _SirenScreenState extends State<SirenScreen> {
   Timer? _t;
   bool _on = true;
+  SirenSound? _sound;
+  // The sound could not be played (no audio output): the screen still flashes.
+  bool _soundFailed = false;
+  bool _stopped = false;
 
   @override
   void initState() {
     super.initState();
     _t = Timer.periodic(const Duration(milliseconds: 600), (_) {
+      if (!mounted) return;
       setState(() => _on = !_on);
-      SystemSound.play(SystemSoundType.alert);
       HapticFeedback.heavyImpact();
     });
+    _startSound();
+  }
+
+  Future<void> _startSound() async {
+    try {
+      final sound = _sound = SirenKit.create();
+      await sound.start();
+      // STOP pressed (or the screen left) while it was starting.
+      if (_stopped) await sound.stop();
+    } catch (_) {
+      if (mounted) setState(() => _soundFailed = true);
+    }
+  }
+
+  /// Silences the siren; safe to call twice.
+  Future<void> _silence() async {
+    if (_stopped) return;
+    _stopped = true;
+    _t?.cancel();
+    try {
+      await _sound?.stop();
+    } catch (_) {}
+  }
+
+  Future<void> _stop() async {
+    await _silence();
+    if (mounted) Navigator.pop(context);
   }
 
   @override
   void dispose() {
-    _t?.cancel();
+    // Leaving any way (back, a route change) silences it.
+    final sound = _sound;
+    _silence().whenComplete(() async {
+      try {
+        await sound?.dispose();
+      } catch (_) {}
+    });
     super.dispose();
   }
 
@@ -611,9 +689,20 @@ class _SirenScreenState extends State<_SirenScreen> {
           Icon(Icons.volume_up, size: 96, color: _on ? Colors.white : Colors.red),
           const SizedBox(height: 16),
           Text('SIREN ON'.tr, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: _on ? Colors.white : Colors.red)),
+          if (_soundFailed) ...[
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text('The siren sound could not play. Call 112 if you need help.'.tr,
+                  key: const ValueKey('siren-sound-failed'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _on ? Colors.white : Colors.red)),
+            ),
+          ],
           const SizedBox(height: 40),
           ElevatedButton(
-            onPressed: () => Navigator.pop(context),
+            key: const ValueKey('siren-stop'),
+            onPressed: _stop,
             style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 16)),
             child: Text('STOP'.tr, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
           ),
@@ -625,23 +714,35 @@ class _SirenScreenState extends State<_SirenScreen> {
 
 /// What the SOS alert call came back with, in the rider's words.
 class SosAlertStatus {
-  /// True: the safety team has it. False: it did not go (retry).
+  /// True: Gora has the alert. False: it did not go (retry).
   final bool sent;
+
+  /// True only when the server handed it to a person (an SMS, an email or a
+  /// call to Gora's safety team): `escalated: true`. An alert only recorded
+  /// says so, and says to call 112.
+  final bool escalated;
   final String message;
-  const SosAlertStatus(this.sent, this.message);
+  const SosAlertStatus(this.sent, this.message, {this.escalated = false});
 }
 
-/// POST /support/sos-alert → {success, id, deduped?} or 429 RATE_LIMITED.
-/// deduped (the same alert within the minute) and 429 (one was just sent)
-/// both mean the team already has it.
+/// POST /support/sos-alert → {success, id, deduped?, escalated?} or 429
+/// RATE_LIMITED.
+///
+/// "Gora safety team has been alerted" only when the server says it reached
+/// someone (`escalated: true`). Otherwise — an alert only stored, or an older
+/// server that does not say — the rider is told it was recorded and to call
+/// 112: recording it is not help on the way. A 429 means one was just sent.
 SosAlertStatus sosAlertStatusOf(Map<String, dynamic> res) {
   if (res['success'] == true) {
-    return const SosAlertStatus(true, 'Our safety team has been alerted with your ride and location.');
+    if (res['escalated'] == true) {
+      return const SosAlertStatus(true, 'Gora safety team has been alerted', escalated: true);
+    }
+    return const SosAlertStatus(true, 'Your SOS has been recorded. Call 112 now for immediate help.');
   }
   if (res['code'] == 'RATE_LIMITED' || res['httpStatus'] == 429) {
-    return const SosAlertStatus(true, 'SOS already sent — our safety team has been alerted. If you are in danger, call 112.');
+    return const SosAlertStatus(true, 'Your SOS was already sent. Call 112 now for immediate help.');
   }
-  return const SosAlertStatus(false, 'Could not alert our safety team. Call 112 or the safety team below.');
+  return const SosAlertStatus(false, 'Could not send your SOS. Call 112 now.');
 }
 
 /// The number "Call safety team" dials: the configured support number, or

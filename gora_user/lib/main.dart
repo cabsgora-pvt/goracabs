@@ -15,6 +15,9 @@ import 'utils/map_start.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Portrait only, like the iOS Info.plist and the Android manifest: the
+  // screens are laid out for a phone held upright.
+  await SystemChrome.setPreferredOrientations(kRiderOrientations);
   // Headings in the display font (see AppTheme.useDisplayFont).
   AppTheme.useDisplayFont = true;
   // The saved language (English / Hindi) before the first frame.
@@ -31,6 +34,9 @@ void main() async {
     ),
   );
 }
+
+/// The only orientation the rider app runs in.
+const kRiderOrientations = [DeviceOrientation.portraitUp];
 
 class GoraCabsApp extends StatefulWidget {
   const GoraCabsApp({super.key});

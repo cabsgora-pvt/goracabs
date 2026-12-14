@@ -9,6 +9,9 @@ import 'package:customer_app/services/location_service.dart';
 import 'package:customer_app/services/session_guard.dart';
 import 'package:customer_app/services/session_refresh.dart';
 import 'package:customer_app/services/update_gate.dart';
+import 'package:customer_app/utils/chat_block.dart';
+import 'package:customer_app/utils/siren.dart';
+import 'package:customer_app/utils/store_links.dart';
 import 'package:customer_app/widgets/app_open_popup.dart';
 
 /// Runs around every test file in this directory.
@@ -37,6 +40,21 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     AppOpenPopups.reset();
     // The location explanation dialog is the real one unless a test swaps it.
     LocationService.reset();
+    // The phone's real platform (Android under flutter_tester) for store links.
+    StoreLinks.debugPlatform = null;
+    // No audio plugin under flutter_tester: the SOS siren plays nothing.
+    SirenKit.create = SilentSiren.new;
+    ChatBlockStore.blocked.value = <String>{};
   });
   await testMain();
+}
+
+/// The SOS siren in tests: records nothing, plays nothing.
+class SilentSiren implements SirenSound {
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
 }

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
 import '../utils/parcel_sizes.dart' show kMaxParcelKg;
 import '../utils/server_errors.dart';
+import '../utils/store_links.dart';
 import 'session_guard.dart';
 
 class ApiService {
@@ -350,10 +351,16 @@ class ApiService {
       put('/auth/user/saved-places', body);
 
   // ── Account requests (delete my account) ─────────────────
-  // GET → { reasons: [..], requests: [{id, kind, status, reason, note, createdAt, handledAt, adminNote}] }
+  // GET → { reasons: [..], requests: [{id, kind, status, reason, note, createdAt, handledAt, adminNote}],
+  //         deletion?: {processInDays, walletBalance, needsWalletAck, blockedReason, duesAmount?} }
+  // (deletion: a newer server; see DeletionInfo in delete_account_screen.dart).
+  // POST: [walletAck] — the rider ticked "my wallet balance of ₹X will be
+  // lost" — is sent only when ticked; without it a server that needs it
+  // answers 400 {code: 'WALLET_ACK_REQUIRED', walletBalance}.
   static Future<Map<String, dynamic>> getAccountRequests() => get('/auth/user/account-request');
-  static Future<Map<String, dynamic>> requestAccountDeletion(String reason, String note) =>
-      post('/auth/user/account-request', {'kind': 'delete', 'reason': reason, 'note': note}, auth: true);
+  static Future<Map<String, dynamic>> requestAccountDeletion(String reason, String note, {bool walletAck = false}) =>
+      post('/auth/user/account-request',
+          {'kind': 'delete', 'reason': reason, 'note': note, if (walletAck) 'walletAck': true}, auth: true);
   static Future<Map<String, dynamic>> withdrawAccountRequest(String id) =>
       delete('/auth/user/account-request?id=${Uri.encodeQueryComponent(id)}');
 
@@ -373,7 +380,9 @@ class ApiService {
   static Future<Map<String, dynamic>> getAppConfig({bool force = false}) async {
     if (_appConfigCache != null && !force) return _appConfigCache!;
     try {
-      final res = await get('/app-config?app=user');
+      // platform: a newer server answers with this platform's versions too
+      // (config.versions.{android,ios}); an older one ignores it.
+      final res = await get('/app-config?app=user&platform=${StoreLinks.platformName}');
       final cfg = res['config'];
       if (cfg is Map && res['error'] == null) {
         return _appConfigCache = cfg.cast<String, dynamic>();
@@ -469,14 +478,18 @@ class ApiService {
   static Future<Map<String, dynamic>> sendOtp(String phone) =>
       post('/auth/user/send-otp', {'phone': phone});
 
-  static Future<Map<String, dynamic>> verifyOtp(String phone, String otp) =>
-      post('/auth/user/verify-otp', {'phone': phone, 'otp': otp});
+  /// [consent]: the Terms / Privacy Policy versions the rider agreed to by
+  /// continuing ({terms, privacy}, from config.legal); left out when the
+  /// config did not name them — the server then records its current ones.
+  static Future<Map<String, dynamic>> verifyOtp(String phone, String otp, {Map<String, String>? consent}) =>
+      post('/auth/user/verify-otp', {'phone': phone, 'otp': otp, 'consent': ?consent});
 
   static Future<Map<String, dynamic>> register({
     required String name,
     required String city,
     required String email,
-    required String idNumber,
+    // Sign-up asks for no ID any more; the profile still sends its own field.
+    String? idNumber,
     String profilePicUrl = '',
     String? referralCode,
   }) =>
@@ -484,7 +497,7 @@ class ApiService {
         'name': name,
         'city': city,
         'email': email,
-        'idNumber': idNumber,
+        'idNumber': ?idNumber,
         'profilePicUrl': profilePicUrl,
         // A friend's code, at sign-up only. The server ignores a code it does
         // not know; it never fails the sign-up over one.
@@ -659,6 +672,19 @@ class ApiService {
   /// such report.) 429 RATE_LIMITED, 409 NOT_ACTIVE.
   static Future<Map<String, dynamic>> reportRideIssue(String rideId, String kind, {String note = ''}) =>
       post('/rides/$rideId/report-issue', {'kind': kind, if (note.trim().isNotEmpty) 'note': note.trim()}, auth: true);
+
+  /// Reports the driver's messages in this ride's chat:
+  /// {kind: 'chat_report', note (at most 500), messageId?} → 200 {success,
+  /// reported}. It never cancels the ride; the ride goes to Gora's review
+  /// list. 429 {code: 'REPORT_LIMIT'} after 5 reports on one ride.
+  static Future<Map<String, dynamic>> reportChat(String rideId, {required String note, String? messageId}) {
+    final n = note.trim();
+    return post('/rides/$rideId/report-issue', {
+      'kind': 'chat_report',
+      if (n.isNotEmpty) 'note': n.length > 500 ? n.substring(0, 500) : n,
+      if (messageId != null && messageId.isNotEmpty) 'messageId': messageId,
+    }, auth: true);
+  }
 
   /// What the server WILL take off for [code] on this trip - nothing redeemed.
   /// -> {valid, discount, reason?, code, fare, tip, payable}. For an outstation

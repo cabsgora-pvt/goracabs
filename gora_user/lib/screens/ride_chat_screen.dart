@@ -4,6 +4,7 @@ import '../l10n/l10n.dart';
 import '../services/api_service.dart';
 import '../services/live_location_share.dart';
 import '../utils/call_util.dart';
+import '../utils/chat_block.dart';
 import '../widgets/premium.dart';
 import '../widgets/ride_ui/chat_location.dart';
 import '../widgets/ride_ui/chat_ui.dart';
@@ -23,6 +24,12 @@ import '../widgets/ride_ui/ride_tokens.dart';
 // at most 60 s; the driver plays it in their chat), and the rider's live
 // location (the 📍: the driver sees it on a map until pickup, so a driver at
 // the wrong place can find them — services/live_location_share.dart).
+//
+// The ⋮ menu: "Report" (a reason and an optional note to Gora: POST
+// /rides/{id}/report-issue, kind chat_report — it never cancels the ride) and
+// "Block messages" (this phone only, this ride only: the driver's messages
+// are hidden and no longer counted on the ride screen's chat badge, with a
+// banner to unblock — utils/chat_block.dart).
 class RideChatScreen extends StatefulWidget {
   final String rideId;
   final String otherName; // driver's name
@@ -55,6 +62,9 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
   // The quick-chat card: open while the chat is empty, folded once there are
   // messages, unless the rider opened or closed it themselves.
   bool? _quickOpen;
+  // The rider blocked the driver's messages for this ride (on this phone).
+  bool _blocked = false;
+  bool _reporting = false;
 
   // Recording a voice message.
   ChatRecorder? _recorder;
@@ -69,6 +79,9 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller.addListener(_onText);
+    ChatBlockStore.isBlocked(widget.rideId).then((b) {
+      if (mounted && b != _blocked) setState(() => _blocked = b);
+    });
     _load();
     _startPoll();
   }
@@ -359,12 +372,102 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
     if (res['error'] != null) _say(_sendError(res));
   }
 
+  // ── Report / block ──
+
+  Future<void> _setBlocked(bool block) async {
+    if (block) {
+      await ChatBlockStore.block(widget.rideId);
+    } else {
+      await ChatBlockStore.unblock(widget.rideId);
+    }
+    if (!mounted) return;
+    setState(() => _blocked = block);
+    _say(block ? 'Messages from {name} are hidden for this trip.'.trf({'name': _driverName}) : 'Messages unblocked'.tr);
+  }
+
+  /// Report: a reason and an optional note, sent to Gora for review. Once
+  /// it went, the rider is offered to block the driver's messages too.
+  Future<void> _report() async {
+    if (_reporting) return;
+    FocusScope.of(context).unfocus();
+    final r = await showChatReportSheet(context);
+    if (r == null || !mounted) return;
+    setState(() => _reporting = true);
+    Map<String, dynamic> res;
+    try {
+      res = await ApiService.reportChat(widget.rideId, note: chatReportNote(r.reason, r.note));
+    } catch (_) {
+      res = {'offline': true};
+    }
+    if (!mounted) return;
+    setState(() => _reporting = false);
+    if (res['success'] == true) {
+      if (_blocked) return _say('Thanks. Gora will review this chat.'.tr);
+      final block = await showDialog<bool>(
+        context: context,
+        builder: (dctx) => AlertDialog(
+          title: Text('Thanks. Gora will review this chat.'.tr),
+          content: Text('Also block messages from {name} for this trip?'.trf({'name': _driverName})),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Not now'.tr)),
+            TextButton(
+              key: const ValueKey('chat-report-block'),
+              onPressed: () => Navigator.pop(dctx, true),
+              child: Text('Block'.tr),
+            ),
+          ],
+        ),
+      );
+      if (block == true && mounted) await _setBlocked(true);
+      return;
+    }
+    if (res['code'] == 'REPORT_LIMIT') {
+      return _say('You have already reported this chat. Gora will review it.'.tr);
+    }
+    if (res['httpStatus'] == 429) return _say('Too many reports. Please try again later.'.tr);
+    if (res['offline'] == true) return _say('No connection — report not sent.'.tr);
+    _say('Could not send the report. Please try again.'.tr);
+  }
+
+  void _onMenu(String v) {
+    if (v == 'report') {
+      _report();
+    } else if (v == 'block') {
+      _setBlocked(true);
+    } else if (v == 'unblock') {
+      _setBlocked(false);
+    }
+  }
+
+  /// "You blocked messages from this driver for this trip" · Unblock.
+  Widget _blockedBanner() => Container(
+        key: const ValueKey('chat-blocked-banner'),
+        width: double.infinity,
+        color: RideUi.tile(context),
+        padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+        child: Row(children: [
+          Icon(Icons.block_rounded, size: 18, color: RideUi.muted(context)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('You blocked messages from this driver for this trip'.tr,
+                style: RideUi.body(context, size: 13, weight: FontWeight.w600)),
+          ),
+          TextButton(
+            key: const ValueKey('chat-unblock'),
+            onPressed: () => _setBlocked(false),
+            child: Text('Unblock'.tr),
+          ),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     final name = _driverName;
-    final quickOpen = _quickOpen ?? _messages.isEmpty;
+    // A blocked chat hides the driver's messages; the rider's own stay.
+    final shown = _blocked ? _messages.where((m) => m['sender'] != 'driver').toList() : _messages;
+    final quickOpen = _quickOpen ?? shown.isEmpty;
     // Newest first: the list runs from the bottom up.
-    final items = _messages.reversed.toList();
+    final items = shown.reversed.toList();
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
@@ -391,9 +494,29 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
                 onTap: () => dialPhone(widget.phone, context: context),
               ),
             ),
+          PopupMenuButton<String>(
+            key: const ValueKey('chat-menu'),
+            tooltip: 'More options'.tr,
+            icon: Icon(Icons.more_vert_rounded, color: RideUi.ink(context)),
+            enabled: !_reporting,
+            onSelected: _onMenu,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                key: const ValueKey('chat-menu-report'),
+                value: 'report',
+                child: Text('Report'.tr),
+              ),
+              PopupMenuItem(
+                key: ValueKey(_blocked ? 'chat-menu-unblock' : 'chat-menu-block'),
+                value: _blocked ? 'unblock' : 'block',
+                child: Text(_blocked ? 'Unblock messages'.tr : 'Block messages'.tr),
+              ),
+            ],
+          ),
         ],
       ),
       body: Column(children: [
+        if (_blocked) _blockedBanner(),
         Expanded(
           child: ListView.builder(
             controller: _scroll,
@@ -609,6 +732,103 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
             key: const ValueKey('msg-time'),
             style: TextStyle(color: mine ? Colors.white70 : RideUi.muted(context), fontSize: 11, fontWeight: FontWeight.w500)),
       ],
+    );
+  }
+}
+
+/// The reasons a rider can report the driver's chat for: the English word
+/// that goes to Gora (in the note) and what the sheet shows.
+const kChatReportReasons = <(String, String)>[
+  ('Abusive', 'Abusive or offensive messages'),
+  ('Harassment', 'Harassment'),
+  ('Spam', 'Spam'),
+  ('Other', 'Something else'),
+];
+
+/// The note sent with a chat report: the reason, then what the rider wrote
+/// ("Harassment — keeps calling me"), at most 500 characters.
+String chatReportNote(String reason, String note) {
+  final n = note.trim();
+  final s = n.isEmpty ? reason : '$reason — $n';
+  return s.length > 500 ? s.substring(0, 500) : s;
+}
+
+/// The "Report" sheet: one reason (required) and an optional note. Null when
+/// the rider backs out.
+Future<({String reason, String note})?> showChatReportSheet(BuildContext context) {
+  return showModalBottomSheet<({String reason, String note})>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: RideUi.surface(context),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (_) => const _ChatReportSheet(),
+  );
+}
+
+class _ChatReportSheet extends StatefulWidget {
+  const _ChatReportSheet();
+  @override
+  State<_ChatReportSheet> createState() => _ChatReportSheetState();
+}
+
+class _ChatReportSheetState extends State<_ChatReportSheet> {
+  String? _reason;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = RideUi.accent(context);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Report this chat'.tr, style: RideUi.title(context, size: 18)),
+            const SizedBox(height: 4),
+            Text('Gora\'s team will review the messages. Your ride is not cancelled.'.tr,
+                style: RideUi.caption(context, size: 13)),
+            const SizedBox(height: 8),
+            for (final (key, label) in kChatReportReasons)
+              InkWell(
+                key: ValueKey('chat-report-$key'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _reason = key),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+                  child: Row(children: [
+                    Icon(_reason == key ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                        size: 22, color: _reason == key ? accent : RideUi.muted(context)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(label.tr, style: RideUi.body(context, size: 14.5, weight: FontWeight.w600))),
+                  ]),
+                ),
+              ),
+            const SizedBox(height: 6),
+            TextField(
+              key: const ValueKey('chat-report-note'),
+              controller: _note,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 400,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(hintText: 'Add details (optional)'.tr),
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              key: const ValueKey('chat-report-send'),
+              onPressed: _reason == null ? null : () => Navigator.pop(context, (reason: _reason!, note: _note.text)),
+              style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              child: Text('Send report'.tr),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

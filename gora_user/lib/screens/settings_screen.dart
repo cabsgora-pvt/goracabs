@@ -4,8 +4,10 @@ import 'legal_screens.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
 import '../providers/theme_provider.dart';
+import '../services/api_service.dart';
 import '../utils/emergency_contacts_store.dart';
 import '../utils/phone_input_formatter.dart';
+import '../utils/store_links.dart';
 import 'delete_account_screen.dart';
 import '../widgets/premium.dart';
 import '../l10n/l10n.dart';
@@ -19,9 +21,21 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  // The admin's config: this platform's store page ("Rate us" only with one).
+  Map<String, dynamic>? _cfg = ApiService.cachedAppConfig;
+
+  @override
+  void initState() {
+    super.initState();
+    ApiService.getAppConfig().then((c) {
+      if (mounted && c.isNotEmpty) setState(() => _cfg = c);
+    }).catchError((_) {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final themeProv = context.watch<ThemeProvider>();
+    final storeUrl = riderStoreUrl(_cfg);
     return Scaffold(
       backgroundColor: Premium.page(context),
       appBar: AppBar(
@@ -64,13 +78,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Icons.shield_rounded,
               'Privacy Policy'.tr,
               'Read our privacy policy'.tr,
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RiderPrivacyScreen())),
+              () => openPrivacyPolicy(context),
             ),
             _buildSettingTile(
               Icons.description_rounded,
               'Terms & Conditions'.tr,
               'Read terms of service'.tr,
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RiderTermsScreen())),
+              () => openTerms(context),
             ),
           ]),
           PremiumSection('About'.tr),
@@ -81,17 +95,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Version {v}'.trf({'v': kAppVersion}),
               () => showAboutGora(context),
             ),
-            _buildSettingTile(
-              Icons.star_rounded,
-              'Rate Us'.tr,
-              'Rate us on Play Store'.tr,
-              () => openRiderStorePage(context),
-            ),
+            // Only with a store page for this platform (never Google Play on
+            // an iPhone).
+            if (storeUrl.isNotEmpty)
+              _buildSettingTile(
+                Icons.star_rounded,
+                'Rate Us'.tr,
+                StoreLinks.platform == StorePlatform.ios ? 'Rate us on the App Store'.tr : 'Rate us on Play Store'.tr,
+                () => openRiderStorePage(context),
+                key: const ValueKey('settings-rate-us'),
+              ),
             _buildSettingTile(
               Icons.ios_share_rounded,
               'Share App'.tr,
               'Invite friends to Gora Cabs'.tr,
-              () => shareRiderApp(),
+              () => shareRiderApp(context),
+              key: const ValueKey('settings-share-app'),
             ),
           ]),
           const SizedBox(height: 12),
@@ -165,8 +184,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ]),
       );
 
-  Widget _buildSettingTile(IconData icon, String title, String subtitle, VoidCallback onTap, {Color? color}) {
+  Widget _buildSettingTile(IconData icon, String title, String subtitle, VoidCallback onTap, {Color? color, Key? key}) {
     return ListTile(
+      key: key,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       leading: PremiumIcon(icon, color: color, size: 40),
       title: Text(title, style: Premium.body(context, size: 15, weight: FontWeight.w700, color: color)),

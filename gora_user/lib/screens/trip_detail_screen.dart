@@ -5,6 +5,7 @@ import '../config/app_config.dart';
 import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import '../utils/receipt.dart';
+import '../utils/share_origin.dart';
 import '../utils/trip_map.dart';
 import '../widgets/ride_service_panels.dart';
 import '../widgets/ride_ui/ride_ui.dart';
@@ -44,7 +45,8 @@ class TripDetailScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: Icon(Icons.share_outlined, color: Theme.of(context).colorScheme.onSurface),
-            onPressed: () => Share.share(_receiptText(), subject: 'Your Gora Cabs receipt'.tr),
+            onPressed: () => Share.share(_receiptText(),
+                subject: 'Your Gora Cabs receipt'.tr, sharePositionOrigin: shareOriginOf(context)),
           ),
         ],
       ),

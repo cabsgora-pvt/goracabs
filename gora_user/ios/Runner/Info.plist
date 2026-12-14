@@ -5,11 +5,16 @@
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
 		<key>CFBundleDisplayName</key>
-		<string>Customer App</string>
+		<string>Gora Cabs</string>
 		<key>CFBundleExecutable</key>
 		<string>$(EXECUTABLE_NAME)</string>
 		<key>CFBundleIdentifier</key>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<key>CFBundleLocalizations</key>
+		<array>
+			<string>en</string>
+			<string>hi</string>
+		</array>
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
@@ -22,6 +27,17 @@
 		<string>????</string>
 		<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
+		<key>ITSAppUsesNonExemptEncryption</key>
+		<false/>
+		<key>LSApplicationQueriesSchemes</key>
+		<array>
+			<string>tez</string>
+			<string>phonepe</string>
+			<string>paytmmp</string>
+			<string>credpay</string>
+			<string>bhim</string>
+			<string>upi</string>
+		</array>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 		<key>UILaunchStoryboardName</key>
@@ -31,8 +47,6 @@
 		<key>UISupportedInterfaceOrientations</key>
 		<array>
 			<string>UIInterfaceOrientationPortrait</string>
-			<string>UIInterfaceOrientationLandscapeLeft</string>
-			<string>UIInterfaceOrientationLandscapeRight</string>
 		</array>
 		<key>UISupportedInterfaceOrientations~ipad</key>
 		<array>
@@ -45,10 +59,16 @@
 		<true/>
 		<key>UIApplicationSupportsIndirectInputEvents</key>
 		<true/>
-		<key>UIStatusBarHidden</key>
-		<true/>
 		<key>UIViewControllerBasedStatusBarAppearance</key>
 		<false/>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>Gora uses your location to set your pickup, show nearby drivers and track your trip.</string>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>Gora uses your location to set your pickup, show nearby drivers and track your trip. The app only asks for your location while you are using it.</string>
+		<key>NSCameraUsageDescription</key>
+		<string>Gora uses the camera when you take a photo of your parcel or a profile photo.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>Gora opens your photos when you choose a profile photo or a parcel photo.</string>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>To record a voice message to your driver, or audio in an emergency.</string>
 	</dict>

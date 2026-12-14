@@ -10,6 +10,7 @@ import '../widgets/ride_ui/ride_tokens.dart';
 import '../providers/user_provider.dart';
 import '../config/app_config.dart';
 import 'home_screen.dart';
+import 'legal_screens.dart';
 
 class SignupScreen extends StatefulWidget {
   final String phone;
@@ -24,22 +25,19 @@ class _SignupScreenState extends State<SignupScreen> {
   final _cityController = TextEditingController();
   late final _phoneController = TextEditingController(text: widget.phone);
   final _emailController = TextEditingController();
-  final _idNumberController = TextEditingController();
   final _referralController = TextEditingController();
   final _cityFocusNode = FocusNode();
 
   // The admin's app config: the Refer & Earn switch (a friend's code is asked
-  // for only while it is on) and the support email.
+  // for only while it is on).
   Map<String, dynamic>? _cfg;
 
-  bool _agreedToPolicy = false;
   bool _loading = false;
   bool _showCityDropdown = false;
   List<String> _filteredCities = [];
 
   XFile? _profilePhoto;
   Uint8List? _profilePhotoBytes;
-  Uint8List? _idPhotoBytes;
   final _picker = ImagePicker();
 
   static const List<String> _indianCities = [
@@ -74,14 +72,6 @@ class _SignupScreenState extends State<SignupScreen> {
     if (picked != null) {
       final bytes = await picked.readAsBytes();
       setState(() { _profilePhoto = picked; _profilePhotoBytes = bytes; });
-    }
-  }
-
-  Future<void> _captureIdPhoto() async {
-    final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
-    if (picked != null) {
-      final bytes = await picked.readAsBytes();
-      setState(() { _idPhotoBytes = bytes; });
     }
   }
 
@@ -128,7 +118,6 @@ class _SignupScreenState extends State<SignupScreen> {
         name: _nameController.text.trim(),
         city: _cityController.text.trim(),
         email: _emailController.text.trim(),
-        idNumber: _idNumberController.text.trim(),
         profilePicUrl: picUrl,
         referralCode: _referralOn ? _referralController.text : null,
       );
@@ -157,103 +146,12 @@ class _SignupScreenState extends State<SignupScreen> {
     }
   }
 
-  void _showPrivacyPolicy() {
-    bool tempAgreed = _agreedToPolicy;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: 0.85,
-              maxChildSize: 0.95,
-              minChildSize: 0.5,
-              builder: (context, scrollController) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 40, height: 4,
-                        decoration: BoxDecoration(color: RideUi.divider(context), borderRadius: BorderRadius.circular(2)),
-                      ),
-                      const SizedBox(height: 16),
-                      Text('Privacy Policy'.tr, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 16),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          controller: scrollController,
-                          child: Text(
-                            'Last updated: January 2025\n\n'
-                            '1. Information We Collect\n'
-                            'We collect information you provide directly to us, such as your name, phone number, email address, city, and ID proof when you create an account.\n\n'
-                            '2. How We Use Your Information\n'
-                            'We use the information we collect to provide, maintain, and improve our services, process transactions, send you technical notices and support messages, and respond to your comments and questions.\n\n'
-                            '3. Sharing of Information\n'
-                            'We do not share your personal information with third parties except as described in this policy. We may share your information with drivers to facilitate your ride bookings.\n\n'
-                            '4. Data Security\n'
-                            'We take reasonable measures to help protect information about you from loss, theft, misuse, unauthorized access, disclosure, alteration, and destruction.\n\n'
-                            '5. Location Information\n'
-                            'We collect location information when you use our app to provide ride services. You can disable location access in your device settings, but this may affect app functionality.\n\n'
-                            '6. Your Rights\n'
-                            'You have the right to access, update, or delete your personal information at any time through the app settings or by contacting our support team.\n\n'
-                            '7. Contact Us\n'
-                            'If you have any questions about this Privacy Policy, please contact us at ${supportEmailOf(_cfg)}.',
-                            style: TextStyle(fontSize: 14, height: 1.6, color: Theme.of(context).colorScheme.onSurface),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Checkbox(
-                            value: tempAgreed,
-                            activeColor: AppTheme.primaryBlue,
-                            onChanged: (val) => setModalState(() => tempAgreed = val ?? false),
-                          ),
-                          Expanded(
-                            child: Text('I have read and agree to the Privacy Policy'.tr,
-                                style: const TextStyle(fontWeight: FontWeight.w500)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: tempAgreed
-                              ? () {
-                                  setState(() => _agreedToPolicy = true);
-                                  Navigator.pop(context);
-                                }
-                              : null,
-                          style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-                          child: Text('Agree & Continue'.tr),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
   @override
   void dispose() {
     _nameController.dispose();
     _cityController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
-    _idNumberController.dispose();
     _referralController.dispose();
     _cityFocusNode.dispose();
     super.dispose();
@@ -281,7 +179,7 @@ class _SignupScreenState extends State<SignupScreen> {
                 ).createShader(rect);
               },
               blendMode: BlendMode.dstIn,
-              child: Image.asset('assets/images/123456789.png', fit: BoxFit.cover),
+              child: Image.asset('assets/images/login_bg.webp', fit: BoxFit.cover),
             ),
           ),
 
@@ -415,39 +313,6 @@ class _SignupScreenState extends State<SignupScreen> {
 
                               _buildLabel('Mail ID'.tr),
                               _buildField(controller: _emailController, hint: 'Enter your email'.tr, icon: Icons.email_outlined, keyboardType: TextInputType.emailAddress),
-                              const SizedBox(height: 16),
-
-                              _buildLabel('ID Number'.tr),
-                              _buildField(controller: _idNumberController, hint: 'Enter your ID number'.tr, icon: Icons.badge_outlined),
-                              const SizedBox(height: 16),
-
-                              _buildLabel('ID Proof (Real-time capture)'.tr),
-                              const SizedBox(height: 8),
-                              GestureDetector(
-                                onTap: _captureIdPhoto,
-                                child: Container(
-                                  width: double.infinity,
-                                  height: 120,
-                                  decoration: BoxDecoration(
-                                    border: Border.all(color: RideUi.divider(context)),
-                                    borderRadius: BorderRadius.circular(12),
-                                    color: Theme.of(context).cardColor,
-                                  ),
-                                  child: _idPhotoBytes == null
-                                      ? Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Icon(Icons.image_outlined, size: 32, color: AppTheme.primaryBlue),
-                                            const SizedBox(height: 8),
-                                            Text('Tap to pick ID photo'.tr, style: TextStyle(color: RideUi.muted(context), fontSize: 13)),
-                                          ],
-                                        )
-                                      : ClipRRect(
-                                          borderRadius: BorderRadius.circular(12),
-                                          child: Image.memory(_idPhotoBytes!, fit: BoxFit.cover, width: double.infinity, height: double.infinity),
-                                        ),
-                                ),
-                              ),
 
                               // A friend's Refer & Earn code — optional, and only
                               // while the admin has Refer & Earn on.
@@ -471,46 +336,16 @@ class _SignupScreenState extends State<SignupScreen> {
 
                               const SizedBox(height: 20),
 
-                              // Privacy policy checkbox
-                              Row(
-                                children: [
-                                  Checkbox(
-                                    value: _agreedToPolicy,
-                                    activeColor: AppTheme.primaryBlue,
-                                    onChanged: (_) => _showPrivacyPolicy(),
-                                  ),
-                                  Expanded(
-                                    child: GestureDetector(
-                                      onTap: _showPrivacyPolicy,
-                                      child: RichText(
-                                        text: TextSpan(
-                                          style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 13),
-                                          children: [
-                                            TextSpan(text: _agreeParts.first),
-                                            TextSpan(
-                                              text: 'Privacy Policy'.tr,
-                                              style: TextStyle(
-                                                color: AppTheme.primaryBlue,
-                                                fontWeight: FontWeight.bold,
-                                                decoration: TextDecoration.underline,
-                                              ),
-                                            ),
-                                            if (_agreeParts.length > 1 && _agreeParts[1].isNotEmpty)
-                                              TextSpan(text: _agreeParts[1]),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                              // The Terms and the Privacy Policy (web pages):
+                              // agreed to at sign-in, restated here.
+                              const LegalConsentText(key: ValueKey('signup-legal'), fontSize: 12.5),
 
                               const SizedBox(height: 16),
 
                               SizedBox(
                                   width: double.infinity,
                                   child: ElevatedButton(
-                                    onPressed: (_agreedToPolicy && !_loading) ? _register : null,
+                                    onPressed: _loading ? null : _register,
                                     style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
                                     child: _loading
                                         ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
@@ -531,10 +366,6 @@ class _SignupScreenState extends State<SignupScreen> {
       ),
     );
   }
-
-  /// "I agree to the {policy}" around the Privacy Policy link — Hindi puts
-  /// the link in the middle ("मैं {policy} से सहमत हूँ").
-  List<String> get _agreeParts => 'I agree to the {policy}'.tr.split('{policy}');
 
   Widget _buildLabel(String text) {
     return Padding(

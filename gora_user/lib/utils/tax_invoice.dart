@@ -14,12 +14,17 @@ library;
 /// always printed — except the GSTIN: none set, none printed, never a made-up
 /// one. With no server answer at all the rate is unknown, so no GST split is
 /// printed ("Fare inclusive of all applicable taxes").
+///
+/// [taxInvoice]: the server's word on whether its invoices are tax invoices
+/// (`company.taxInvoice`, true only while a GSTIN is set); null from an older
+/// server, which does not say. See [TaxInvoice.isTaxInvoice].
 class InvoiceCompany {
   final String name;
   final String gstin;
   final String address;
   final String sac;
   final num gstPercent;
+  final bool? taxInvoice;
 
   const InvoiceCompany({
     required this.name,
@@ -27,6 +32,7 @@ class InvoiceCompany {
     required this.address,
     required this.sac,
     required this.gstPercent,
+    this.taxInvoice,
   });
 
   static const fallbackName = 'Gora Cabs & Travels Pvt Ltd';
@@ -46,15 +52,21 @@ class InvoiceCompany {
     final legal = _s(company['name']);
     final name = legal.isNotEmpty ? legal : _s(company['legalName']);
     final address = _s(company['address']), sac = _s(company['sac']);
+    final t = company['taxInvoice'];
     return InvoiceCompany(
       name: name.isEmpty ? fallbackName : name,
       gstin: _s(company['gstin']).toUpperCase(),
       address: address.isEmpty ? fallbackAddress : address,
       sac: sac.isEmpty ? fallbackSac : sac,
       gstPercent: rate,
+      taxInvoice: t is bool ? t : null,
     );
   }
 }
+
+/// `taxInvoice` of a ride / invoice payload: true or false when the server
+/// says, null when it does not (an older server).
+bool? taxInvoiceFlagOf(Object? v) => v is bool ? v : null;
 
 /// A GST-inclusive [total] split into taxable value + CGST + SGST, in paise.
 /// CGST and SGST are each half the rate and equal; the taxable value takes the
@@ -195,6 +207,9 @@ class TaxInvoice {
   final int outsideGst;
   final String paymentLine;
   final String statusLine;
+  /// The ride's own `taxInvoice` (GET /rides/:id), which wins over the
+  /// company's; null when the ride does not carry it.
+  final bool? taxInvoiceFlag;
 
   const TaxInvoice({
     required this.company,
@@ -221,13 +236,30 @@ class TaxInvoice {
     this.outsideGst = 0,
     required this.paymentLine,
     required this.statusLine,
+    this.taxInvoiceFlag,
   });
 
   /// What GST applies to: the total less the tip and tolls.
   int get gstBase => (invoiceTotal - outsideGst).clamp(0, invoiceTotal);
 
-  GstSplit get gst => GstSplit.inclusive(gstBase, company.gstPercent);
+  /// The server's word: the ride's flag, else the company's; null when
+  /// neither says.
+  bool? get _flag => taxInvoiceFlag ?? company.taxInvoice;
 
-  /// "Gora-Invoice-GC-20261014-00ABCD.pdf"
-  String get fileName => 'Gora-Invoice-${invoiceNo.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}.pdf';
+  /// The GST split. None when the server says this is not a tax invoice
+  /// (no GSTIN: it sends a 0 rate then too).
+  GstSplit get gst => GstSplit.inclusive(gstBase, _flag == false ? 0 : company.gstPercent);
+
+  /// "TAX INVOICE" only when the server says so (`taxInvoice: true`, sent
+  /// while the company's GSTIN is set); "RECEIPT", with no GST lines, when it
+  /// says false. An older server says nothing: a receipt when there is no GST
+  /// to show, else the tax invoice it always printed.
+  bool get isTaxInvoice => _flag ?? (gst.cgstPaise + gst.sgstPaise > 0);
+
+  /// The document's title: "TAX INVOICE" or "RECEIPT".
+  String get title => isTaxInvoice ? 'TAX INVOICE' : 'RECEIPT';
+
+  /// "Gora-Invoice-GC-20261014-00ABCD.pdf" (a receipt: "Gora-Receipt-…").
+  String get fileName =>
+      'Gora-${isTaxInvoice ? 'Invoice' : 'Receipt'}-${invoiceNo.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '')}.pdf';
 }

@@ -6,8 +6,9 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../utils/app_contact.dart';
 import '../utils/pending_coupon.dart';
+import '../utils/share_origin.dart';
+import '../utils/store_links.dart';
 import '../l10n/l10n.dart';
-import 'legal_screens.dart' show kRiderPlayStoreUrl;
 
 class OffersScreen extends StatefulWidget {
   const OffersScreen({super.key});
@@ -556,10 +557,12 @@ class _OffersScreenState extends State<OffersScreen> {
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
                   onPressed: _referralCode == null ? null : () {
+                    // This platform's store page (the admin's), else the website.
                     Share.share(
                       'Ride with Gora Cabs! Sign up with my code {code} and after your first ride we both get {reward} in our Gora wallets. Download: {url}'
-                          .trf({'code': _referralCode, 'reward': rewardText, 'url': kRiderPlayStoreUrl}),
+                          .trf({'code': _referralCode, 'reward': rewardText, 'url': StoreLinks.shareUrlOf(_cfg)}),
                       subject: 'Join me on Gora Cabs'.tr,
+                      sharePositionOrigin: shareOriginOf(context),
                     );
                   },
                   icon: const Icon(Icons.share),

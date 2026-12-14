@@ -28,6 +28,7 @@ class RiderLocalData {
     'recent_passengers_v1', // RecentPassengers ("booking for")
     'home_hidden_recents', // HiddenRecents
     'pending_coupon_v1', // PendingCoupon
+    'chat_blocked_rides_v1', // ChatBlockStore: chats blocked on this phone
   ];
 
   /// The account id in a server user object (`id` from verify-otp, `_id`

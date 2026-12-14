@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -5,30 +6,57 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config/app_version.dart';
 import '../l10n/l10n.dart';
 import '../services/api_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/app_contact.dart';
-import '../widgets/premium.dart';
+import '../utils/share_origin.dart';
+import '../utils/store_links.dart';
 
-/// Gora Cabs on the Play Store.
-const kRiderPlayStoreId = 'com.gora.gora_cabs';
-const kRiderPlayStoreUrl = 'https://play.google.com/store/apps/details?id=$kRiderPlayStoreId';
+// ─────────────────────────────────────────────────────────────────────────────
+// Legal pages, the store page and "Share App".
+//
+// The Privacy Policy and the Terms are the web pages (config.links, else
+// config.legal, else goracabs.com/privacy and /terms), opened in the in-app
+// browser. The app keeps no copy of its own: three different in-app versions
+// had drifted apart from the real policy.
+//
+// "Rate us" and the store link in the share text are this platform's store
+// page from the admin (StoreLinks): none set, no "Rate us", and the share text
+// links the website. An iPhone never gets a Google Play link.
+// ─────────────────────────────────────────────────────────────────────────────
 
-/// Opens the Play Store page (the Play Store app, else the browser).
+/// The app config as already fetched, or null. Asks for it in the background
+/// when it is not there yet, so the next tap has the admin's links.
+Map<String, dynamic>? _configNow() {
+  final cfg = ApiService.cachedAppConfig;
+  if (cfg == null) ApiService.getAppConfig().catchError((_) => <String, dynamic>{});
+  return cfg;
+}
+
+/// This platform's store page from the admin, or '' when none is set.
+String riderStoreUrl([Map? cfg]) => StoreLinks.storeUrlOf(cfg ?? ApiService.cachedAppConfig);
+
+/// Opens this platform's store page; does nothing without one ("Rate us" is
+/// hidden then).
 Future<void> openRiderStorePage(BuildContext context) async {
-  for (final u in [Uri.parse('market://details?id=$kRiderPlayStoreId'), Uri.parse(kRiderPlayStoreUrl)]) {
-    try {
-      if (await launchUrl(u, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-  }
-  if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the Play Store'.tr)));
+  final url = riderStoreUrl();
+  if (url.isEmpty) return;
+  var ok = false;
+  try {
+    ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the store'.tr)));
   }
 }
 
-/// The text "Share App" sends, in the app's language.
-String shareAppText() =>
-    'Book bikes, autos and cabs with Gora Cabs — safe, fast and reliable. Download: {url}'.trf({'url': kRiderPlayStoreUrl});
+/// The text "Share App" sends, in the app's language: the store page for
+/// this platform, else the website.
+String shareAppText([Map? cfg]) =>
+    'Book bikes, autos and cabs with Gora Cabs — safe, fast and reliable. Download: {url}'
+        .trf({'url': StoreLinks.shareUrlOf(cfg ?? ApiService.cachedAppConfig)});
 
-Future<void> shareRiderApp() => Share.share(shareAppText(), subject: 'Gora Cabs');
+Future<void> shareRiderApp(BuildContext context) =>
+    Share.share(shareAppText(), subject: 'Gora Cabs', sharePositionOrigin: shareOriginOf(context));
 
 /// The support address in the About box is the admin's (app config, already
 /// fetched by home), else the default one.
@@ -40,124 +68,93 @@ void showAboutGora(BuildContext context) => showAboutDialog(
           .trf({'email': supportEmailOf(ApiService.cachedAppConfig)}),
     );
 
-/// Opens [url] in the browser; says so when it cannot.
+/// Opens [url] in the in-app browser (the phone's browser when that cannot
+/// be used); says so when neither opens.
 Future<void> openLegalPage(BuildContext context, String url) async {
+  final uri = Uri.parse(url);
   var ok = false;
   try {
-    ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    ok = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
   } catch (_) {}
+  if (!ok) {
+    try {
+      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
   if (!ok && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open the page'.tr)));
   }
 }
 
-// The legal texts below are the in-app summary; the full version is online
-// (config.legal.privacyUrl / termsUrl). "{email}" in a section is the support
-// address from the config.
-class RiderPrivacyScreen extends StatelessWidget {
-  const RiderPrivacyScreen({super.key});
-  @override
-  Widget build(BuildContext context) => const _LegalScaffold(
-        title: 'Privacy Policy',
-        terms: false,
-        sections: [
-          ['Information We Collect',
-              'Your name, phone number, email (optional), the places you book rides to and from, payments and wallet activity, and your location while you use the app.'],
-          ['How We Use It',
-              'To find you a driver, show the route and fare, process payments and refunds, keep trips safe and give you support.'],
-          ['Location Data',
-              'We use your location to set the pickup and show nearby vehicles and places. During a trip your driver sees the pickup and drop you chose.'],
-          ['Sharing',
-              'Your driver sees your first name, pickup and drop during an active trip. Payments go through certified payment partners. We never sell your personal data.'],
-          ['Safety',
-              'If you use SOS, we share your trip and location with our safety team and the emergency contacts you choose.'],
-          ['Your Rights',
-              'You can ask to see, correct or delete your data from Help & Support, or close your account from Settings → Delete Account.'],
-          ['Contact',
-              'For privacy questions, write to us from Help & Support or email {email}.'],
-        ],
-      );
-}
+/// The Privacy Policy web page.
+Future<void> openPrivacyPolicy(BuildContext context) =>
+    openLegalPage(context, legalUrlOf(_configNow(), terms: false));
 
-class RiderTermsScreen extends StatelessWidget {
-  const RiderTermsScreen({super.key});
-  @override
-  Widget build(BuildContext context) => const _LegalScaffold(
-        title: 'Terms & Conditions',
-        terms: true,
-        sections: [
-          ['Using Gora Cabs',
-              'Gora Cabs connects you with independent drivers for rides, rentals, outstation trips, parcels and hire-a-driver. Bookings are made at the fare shown in the app.'],
-          ['Fares & Payment',
-              'The app shows the fare before you book. Waiting time, extra stops, extensions, tolls and tips are added as shown during the trip. Pay by cash, wallet or online.'],
-          ['Cancellations',
-              'Cancelling before a driver accepts is free. After a driver is on the way a cancellation fee may apply — the app shows it before you confirm.'],
-          ['Parcels',
-              'Do not send illegal, dangerous or restricted items. You are responsible for what you send and for sharing the delivery PIN only with the receiver.'],
-          ['Your Conduct',
-              'Treat drivers with respect, be at the pickup on time and do not damage the vehicle. Accounts can be held or blocked for misuse.'],
-          ['Refunds',
-              'Refunds for cancelled or prepaid trips go back to your Gora wallet. Raise any payment issue in Help & Support.'],
-          ['Changes',
-              'We may update these terms and fares. Continuing to use the app means you accept the changes.'],
-          ['Contact',
-              'Questions? Reach us via Help & Support or email {email}.'],
-        ],
-      );
-}
+/// The Terms & Conditions web page.
+Future<void> openTerms(BuildContext context) => openLegalPage(context, legalUrlOf(_configNow(), terms: true));
 
-class _LegalScaffold extends StatefulWidget {
-  final String title;
-  final bool terms;
-  final List<List<String>> sections;
-  const _LegalScaffold({required this.title, required this.terms, required this.sections});
+/// "By continuing, you agree that you have read and accept our Terms &
+/// Conditions and Privacy Policy", the two names opening the web pages. On the
+/// welcome, login and sign-up screens: continuing (the OTP) is the consent,
+/// which the server records with the versions in config.legal (verify-otp).
+class LegalConsentText extends StatefulWidget {
+  final TextAlign textAlign;
+  final double fontSize;
+  const LegalConsentText({super.key, this.textAlign = TextAlign.center, this.fontSize = 12});
 
   @override
-  State<_LegalScaffold> createState() => _LegalScaffoldState();
+  State<LegalConsentText> createState() => _LegalConsentTextState();
 }
 
-class _LegalScaffoldState extends State<_LegalScaffold> {
-  Map<String, dynamic>? _cfg = ApiService.cachedAppConfig;
+class _LegalConsentTextState extends State<LegalConsentText> {
+  late final TapGestureRecognizer _termsTap = TapGestureRecognizer()..onTap = () => openTerms(context);
+  late final TapGestureRecognizer _privacyTap = TapGestureRecognizer()..onTap = () => openPrivacyPolicy(context);
 
   @override
   void initState() {
     super.initState();
-    // Usually already fetched (home asks at start); asked for here when not.
-    if (_cfg == null) {
-      ApiService.getAppConfig().then((c) {
-        if (mounted && c.isNotEmpty) setState(() => _cfg = c);
-      }).catchError((_) {});
-    }
+    // Before the first tap: the admin's links (and the policy versions the
+    // OTP sign-in sends) when the server is reachable.
+    _configNow();
+  }
+
+  @override
+  void dispose() {
+    _termsTap.dispose();
+    _privacyTap.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final email = supportEmailOf(_cfg);
-    final url = legalUrlOf(_cfg, terms: widget.terms);
-    return Scaffold(
-      // The title is translated; the legal text itself stays in English.
-      appBar: AppBar(title: Text(widget.title.tr), elevation: 0),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          for (final s in widget.sections) ...[
-            Text(s[0], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
-            Text(s[1].replaceAll('{email}', email), style: const TextStyle(fontSize: 14.5, height: 1.45)),
-            const SizedBox(height: 18),
-          ],
-          // The full, binding text lives online.
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: const ValueKey('legal-full-online'),
-              onPressed: () => openLegalPage(context, url),
-              style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: Premium.accent(context)),
-              icon: const Icon(Icons.open_in_new_rounded, size: 18),
-              label: Text('Read the full version online'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
-            ),
-          ),
-        ],
+    final link = TextStyle(
+      color: Theme.of(context).brightness == Brightness.dark ? AppTheme.darkPrimary : AppTheme.primaryBlue,
+      fontWeight: FontWeight.w700,
+      decoration: TextDecoration.underline,
+    );
+    final text = 'By continuing, you agree that you have read and accept our {terms} and {privacy}'.tr;
+    final spans = <InlineSpan>[];
+    var at = 0;
+    // The two links wherever the language puts them.
+    for (final m in RegExp(r'\{(terms|privacy)\}').allMatches(text)) {
+      if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
+      final terms = m.group(1) == 'terms';
+      spans.add(TextSpan(
+        text: terms ? 'Terms & Conditions'.tr : 'Privacy Policy'.tr,
+        style: link,
+        recognizer: terms ? _termsTap : _privacyTap,
+      ));
+      at = m.end;
+    }
+    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+    return Text.rich(
+      TextSpan(children: spans),
+      textAlign: widget.textAlign,
+      style: TextStyle(
+        fontSize: widget.fontSize,
+        color: Theme.of(context).colorScheme.onSurface,
+        fontWeight: FontWeight.w500,
+        height: 1.4,
       ),
     );
   }

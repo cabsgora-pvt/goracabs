@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -186,6 +187,10 @@ MockClient mockApi(
       'durationMin': 14,
       'distanceKm': 6.2,
     }), 200);
+  }
+  if (path.endsWith('/share-token')) {
+    // The live-trip link is only ever the share-token one (never /track/<rideId>).
+    return http.Response(jsonEncode({'shareToken': 'tok_${ride['_id'] ?? 'ride123'}', 'status': ride['status']}), 200);
   }
   if (path.contains('/rides/')) {
     if (rideDelay > Duration.zero) await Future<void>.delayed(rideDelay);
@@ -1219,26 +1224,53 @@ void main() {
         );
       });
 
+      // The tap asks the server for the share token, so it runs with the mock.
+      Future<void> tapShare(WidgetTester tester, Map<String, dynamic> ride,
+          {Future<http.Response?> Function(http.Request req)? override}) async {
+        await http.runWithClient(() async {
+          await tester.tap(find.byTooltip('Share trip'));
+          for (var i = 0; i < 3; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }, () => mockApi(ride, override: override));
+      }
+
       testWidgets('a ride shares the live tracking page', (tester) async {
         await pumpRide(tester, phases['ongoing']!, kCommon);
-        await tester.tap(find.byTooltip('Share trip'));
-        await tester.pump();
+        await tapShare(tester, phases['ongoing']!);
         final text = (shared.single.arguments as Map)['text'] as String;
-        expect(text, contains('/track/ride123'));
+        expect(text, contains('/track/tok_ride123'));
+        expect(text, isNot(contains('/track/ride123')), reason: 'never the ride-id link');
         expect(text, isNot(contains('google.com/maps')));
         await teardown(tester);
       });
 
       testWidgets('a parcel shares the delivery PIN for the receiver, not the pickup PIN', (tester) async {
-        await pumpRide(tester, parcel(status: 'ongoing', uiPhase: 'ongoing', deliveryPhase: 'in_transit'), kCommon);
-        await tester.tap(find.byTooltip('Share trip'));
-        await tester.pump();
+        final p = parcel(status: 'ongoing', uiPhase: 'ongoing', deliveryPhase: 'in_transit');
+        await pumpRide(tester, p, kCommon);
+        await tapShare(tester, p);
         final text = (shared.single.arguments as Map)['text'] as String;
-        expect(text, contains('/track/ride123'));
+        expect(text, contains('/track/tok_ride123'));
         expect(text, contains('Delivery PIN: 7390'));
         expect(text, isNot(contains('4821')));
         await teardown(tester);
       });
+
+      for (final failure in ['no token', 'server error', 'offline']) {
+        testWidgets('$failure: "Link not ready, try again" and nothing shared (no ride-id link)', (tester) async {
+          await pumpRide(tester, phases['ongoing']!, kCommon);
+          await tapShare(tester, phases['ongoing']!, override: (req) async {
+            if (!req.url.path.endsWith('/share-token')) return null;
+            if (failure == 'offline') throw const SocketException('offline');
+            return failure == 'no token'
+                ? http.Response(jsonEncode({'status': 'ongoing'}), 200)
+                : http.Response(jsonEncode({'error': 'Server error'}), 500);
+          });
+          expect(shared, isEmpty);
+          expect(find.text('Link not ready, try again'), findsOneWidget);
+          await teardown(tester);
+        });
+      }
     });
 
     // ── Cancel ──

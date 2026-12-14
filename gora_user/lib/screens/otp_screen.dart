@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../l10n/l10n.dart';
 import '../widgets/ride_ui/ride_tokens.dart';
 import '../providers/user_provider.dart';
+import '../utils/app_contact.dart';
 import '../utils/rider_local_data.dart';
 import '../utils/sms_otp.dart';
 import 'signup_screen.dart';
@@ -47,6 +48,11 @@ class _OtpScreenState extends State<OtpScreen> {
     super.initState();
     _startCooldown();
     _listenForSms();
+    // The policy versions the sign-in agrees to (config.legal), when the
+    // login screen's fetch has not brought them yet. Never waited for.
+    if (ApiService.cachedAppConfig == null) {
+      ApiService.getAppConfig().catchError((_) => <String, dynamic>{});
+    }
   }
 
   @override
@@ -112,7 +118,11 @@ class _OtpScreenState extends State<OtpScreen> {
     _submitted = code;
     setState(() => _loading = true);
     try {
-      final res = await ApiService.verifyOtp(widget.phone, code);
+      // Continuing is the consent to the Terms and the Privacy Policy shown
+      // on the login screen: their versions go with the check (an older
+      // config names none, and the server records its current ones).
+      final res = await ApiService.verifyOtp(widget.phone, code,
+          consent: consentVersionsOf(ApiService.cachedAppConfig));
       if (!mounted) return;
 
       if (res['token'] != null) {
@@ -195,7 +205,7 @@ class _OtpScreenState extends State<OtpScreen> {
                 stops: const [0.0, 0.3, 0.7, 1.0],
               ).createShader(rect),
               blendMode: BlendMode.dstIn,
-              child: Image.asset('assets/images/123456123.png', fit: BoxFit.cover),
+              child: Image.asset('assets/images/otp_bg.webp', fit: BoxFit.cover),
             ),
           ),
           SafeArea(

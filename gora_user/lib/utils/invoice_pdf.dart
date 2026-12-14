@@ -9,7 +9,8 @@ import 'package:share_plus/share_plus.dart';
 
 import 'tax_invoice.dart';
 
-/// The ride's tax invoice as an A4 PDF.
+/// The ride's tax invoice — or receipt, when Gora issues no tax invoice
+/// (TaxInvoice.isTaxInvoice) — as an A4 PDF.
 ///
 /// A paper document: fixed black-on-white, whatever the app theme. Roboto is
 /// embedded (assets/fonts) because the PDF standard fonts have no ₹; if a
@@ -34,7 +35,7 @@ class InvoicePdf {
     final bld = bold ?? await rootBundle.load(boldAsset);
     final rupee = hasRupee(reg) && hasRupee(bld) ? '₹' : 'Rs. ';
     final doc = pw.Document(
-      title: 'Tax invoice ${inv.invoiceNo}',
+      title: '${inv.isTaxInvoice ? 'Tax invoice' : 'Receipt'} ${inv.invoiceNo}',
       author: inv.company.name,
       creator: 'Gora Cabs',
     );
@@ -67,6 +68,7 @@ class InvoicePdf {
     String rupees(int r) => money(r * 100);
     final c = inv.company;
     final gst = inv.gst;
+    final tax = inv.isTaxInvoice;
 
     pw.Widget kv(String k, String v, {pw.TextStyle? style}) => pw.Padding(
           padding: const pw.EdgeInsets.only(bottom: 3),
@@ -157,20 +159,24 @@ class InvoicePdf {
             pw.Text(c.name, style: _bold.copyWith(fontSize: 15)),
             pw.SizedBox(height: 3),
             pw.Text(c.address, style: _small),
-            if (c.gstin.isNotEmpty) ...[
+            // A receipt carries no GST lines, the GSTIN included (C2).
+            if (tax && c.gstin.isNotEmpty) ...[
               pw.SizedBox(height: 3),
               pw.Text('GSTIN: ${c.gstin}', style: _bold),
             ],
-            pw.SizedBox(height: 2),
-            pw.Text('Details of ECO under GST', style: _small),
+            if (tax) ...[
+              pw.SizedBox(height: 2),
+              pw.Text('Details of ECO under GST', style: _small),
+            ],
           ]),
         ),
         pw.SizedBox(width: 16),
         pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-          pw.Text('TAX INVOICE', style: _bold.copyWith(fontSize: 17, letterSpacing: 1)),
+          pw.Text(inv.title, style: _bold.copyWith(fontSize: 17, letterSpacing: 1)),
           pw.SizedBox(height: 6),
-          pw.Text('Invoice no. ${inv.invoiceNo}', style: _bold),
-          if (inv.invoiceDate != null) pw.Text('Invoice date ${invoiceDateTime(inv.invoiceDate!)}', style: _text),
+          pw.Text('${tax ? 'Invoice' : 'Receipt'} no. ${inv.invoiceNo}', style: _bold),
+          if (inv.invoiceDate != null)
+            pw.Text('${tax ? 'Invoice date' : 'Date'} ${invoiceDateTime(inv.invoiceDate!)}', style: _text),
           if (inv.rideId.isNotEmpty) pw.Text('Ride ID ${inv.rideId}', style: _small),
         ]),
       ]),
@@ -216,10 +222,13 @@ class InvoicePdf {
       ]),
       pw.SizedBox(height: 14),
 
-      // ── GST (fare is GST-inclusive) ──
-      ...flat('GST', [gstBlock]),
-      pw.SizedBox(height: 18),
-      pw.Text('This is a computer-generated invoice and needs no signature.', style: _small),
+      // ── GST (fare is GST-inclusive); a receipt has no GST lines ──
+      if (tax) ...[
+        ...flat('GST', [gstBlock]),
+        pw.SizedBox(height: 18),
+      ] else
+        pw.SizedBox(height: 4),
+      pw.Text('This is a computer-generated ${tax ? 'invoice' : 'receipt'} and needs no signature.', style: _small),
     ];
   }
 
@@ -249,7 +258,7 @@ class InvoicePdf {
     final dir = await directory();
     final file = File('${dir.path}${Platform.pathSeparator}${inv.fileName}');
     await file.writeAsBytes(bytes, flush: true);
-    await share(file.path, 'Gora Cabs tax invoice ${inv.invoiceNo}');
+    await share(file.path, 'Gora Cabs ${inv.isTaxInvoice ? 'tax invoice' : 'receipt'} ${inv.invoiceNo}');
     return file;
   }
 }

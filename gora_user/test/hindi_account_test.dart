@@ -469,8 +469,11 @@ void main() {
       });
       await _show(tester, const SignupScreen(phone: '9876543210'), check: () async {
         expect(find.text('अकाउंट बनाएँ'), findsWidgets);
-        // The policy link sits inside the Hindi sentence.
-        expect(find.textContaining('मैं गोपनीयता नीति से सहमत हूँ', findRichText: true), findsOneWidget);
+        // "By continuing, you agree…" with the links inside the Hindi sentence.
+        expect(find.textContaining('आगे बढ़कर आप मानते हैं', findRichText: true), findsOneWidget);
+      });
+      await _show(tester, const LoginScreen(), check: () async {
+        expect(find.textContaining('आगे बढ़कर आप मानते हैं', findRichText: true), findsOneWidget);
       });
     });
   });

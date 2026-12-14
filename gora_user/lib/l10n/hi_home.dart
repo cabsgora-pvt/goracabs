@@ -339,4 +339,13 @@ const Map<String, String> hiHome = {
       'आपके फ़ोन की लोकेशन बंद है। आपका पिकअप सेट करने और पास के ड्राइवर दिखाने के लिए गोरा को इसकी ज़रूरत है।',
   'Location access for Gora is turned off. Allow it in Settings to set your pickup automatically.':
       'गोरा के लिए लोकेशन की अनुमति बंद है। पिकअप अपने-आप सेट करने के लिए सेटिंग्स में इसकी अनुमति दें।',
+  // Receipt when the trip is not a tax invoice (v1.7.9)
+  'Receipt':
+      'रसीद',
+  'Gora-Cabs Receipt · {service}':
+      'Gora-Cabs रसीद · {service}',
+  'Gora Cabs — {service} receipt':
+      'Gora Cabs — {service} रसीद',
+  'Receipt no: {no}':
+      'रसीद नंबर: {no}',
 };

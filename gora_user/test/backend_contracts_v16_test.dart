@@ -194,7 +194,7 @@ void main() {
       final pubspec = File('pubspec.yaml').readAsStringSync();
       final m = RegExp(r'^version:\s*([0-9.]+)\+(\d+)\s*$', multiLine: true).firstMatch(pubspec)!;
       expect(kAppVersion, m.group(1));
-      expect(kAppVersion, '1.7.8');
+      expect(kAppVersion, '1.7.9');
     });
   });
 
@@ -259,13 +259,16 @@ void main() {
       expect(link, '${AppConfig.serverBaseUrl}/track/tok_AbC123');
     });
 
-    test('falls back to the ride-id link only when the token cannot be had', () async {
+    test('no token, no link: never the guessable ride-id link (C7)', () async {
       final a = await http.runWithClient(() => trackingLinkFor('ride1'),
           () => MockClient((_) async => _json({'error': 'Server error'}, 500)));
-      expect(a, '${AppConfig.serverBaseUrl}/track/ride1');
+      expect(a, isNull);
       final b = await http.runWithClient(() => trackingLinkFor('ride1'),
           () => MockClient((_) async => throw const SocketException('offline')));
-      expect(b, '${AppConfig.serverBaseUrl}/track/ride1');
+      expect(b, isNull);
+      final c = await http.runWithClient(() => trackingLinkFor('ride1'),
+          () => MockClient((_) async => _json({'shareToken': '  ', 'status': 'accepted'})));
+      expect(c, isNull);
     });
   });
 

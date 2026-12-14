@@ -129,7 +129,7 @@ class _SupportScreenState extends State<SupportScreen> {
           ],
           const SizedBox(height: 10),
           _buildContactCard(context, Icons.email, 'Email Us'.tr, email, id: 'Email Us',
-              onTap: () => _open(Uri(scheme: 'mailto', path: email, queryParameters: {'subject': 'Gora Cabs support'}))),
+              onTap: () => _open(mailtoUri(email, subject: 'Gora Cabs support'))),
           if (whatsapp != null) ...[
             const SizedBox(height: 10),
             _buildContactCard(context, Icons.chat, 'WhatsApp', whatsapp,

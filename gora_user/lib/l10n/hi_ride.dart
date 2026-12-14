@@ -1203,4 +1203,61 @@ const Map<String, String> hiRide = {
       'आप {windowMin} मिनट में ज़्यादा से ज़्यादा {limit} राइड बुक कर सकते हैं। कृपया कुछ मिनट रुककर फिर से कोशिश करें।',
   'You can have up to {limit} rides booked for later. Cancel one to book another.':
       'आप बाद के लिए ज़्यादा से ज़्यादा {limit} राइड बुक रख सकते हैं। दूसरी बुक करने के लिए एक कैंसिल करें।',
+  // Chat report / block, share link, SOS wording, siren (v1.7.9)
+  'Link not ready, try again':
+      'लिंक अभी तैयार नहीं है, फिर से कोशिश करें',
+  'Messages from {name} are hidden for this trip.':
+      'इस यात्रा के लिए {name} के मैसेज छिपा दिए गए हैं।',
+  'Messages unblocked':
+      'मैसेज अनब्लॉक कर दिए गए',
+  'Thanks. Gora will review this chat.':
+      'धन्यवाद। गोरा इस चैट की जाँच करेगा।',
+  'Also block messages from {name} for this trip?':
+      'क्या इस यात्रा के लिए {name} के मैसेज भी ब्लॉक करें?',
+  'Block':
+      'ब्लॉक करें',
+  'You have already reported this chat. Gora will review it.':
+      'आप इस चैट की रिपोर्ट पहले ही कर चुके हैं। गोरा इसकी जाँच करेगा।',
+  'Too many reports. Please try again later.':
+      'बहुत ज़्यादा रिपोर्ट। कृपया बाद में फिर से कोशिश करें।',
+  'No connection — report not sent.':
+      'इंटरनेट नहीं है — रिपोर्ट नहीं भेजी गई।',
+  'Could not send the report. Please try again.':
+      'रिपोर्ट नहीं भेजी जा सकी। कृपया फिर से कोशिश करें।',
+  'You blocked messages from this driver for this trip':
+      'आपने इस यात्रा के लिए इस ड्राइवर के मैसेज ब्लॉक किए हैं',
+  'Unblock':
+      'अनब्लॉक करें',
+  'Unblock messages':
+      'मैसेज अनब्लॉक करें',
+  'Block messages':
+      'मैसेज ब्लॉक करें',
+  'Report this chat':
+      'इस चैट की रिपोर्ट करें',
+  "Gora's team will review the messages. Your ride is not cancelled.":
+      'गोरा की टीम मैसेज की जाँच करेगी। आपकी राइड कैंसिल नहीं होगी।',
+  'Add details (optional)':
+      'जानकारी जोड़ें (वैकल्पिक)',
+  'Abusive or offensive messages':
+      'गाली-गलौज या आपत्तिजनक मैसेज',
+  'Harassment':
+      'परेशान करना',
+  'Spam':
+      'स्पैम',
+  'Call 112 now':
+      'अभी 112 पर कॉल करें',
+  'Sending your SOS alert in {s} s…':
+      '{s} सेकंड में आपका SOS अलर्ट भेजा जाएगा…',
+  'Sending your SOS alert…':
+      'आपका SOS अलर्ट भेजा जा रहा है…',
+  'The siren sound could not play. Call 112 if you need help.':
+      'सायरन की आवाज़ नहीं चल सकी। मदद चाहिए तो 112 पर कॉल करें।',
+  'Gora safety team has been alerted':
+      'गोरा सेफ़्टी टीम को अलर्ट भेज दिया गया है',
+  'Your SOS has been recorded. Call 112 now for immediate help.':
+      'आपका SOS दर्ज हो गया है। तुरंत मदद के लिए अभी 112 पर कॉल करें।',
+  'Your SOS was already sent. Call 112 now for immediate help.':
+      'आपका SOS पहले ही भेजा जा चुका है। तुरंत मदद के लिए अभी 112 पर कॉल करें।',
+  'Could not send your SOS. Call 112 now.':
+      'आपका SOS नहीं भेजा जा सका। अभी 112 पर कॉल करें।',
 };

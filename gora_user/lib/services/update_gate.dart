@@ -3,6 +3,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_version.dart';
+import '../utils/store_links.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import '../l10n/l10n.dart';
 import 'api_service.dart';
@@ -10,8 +11,13 @@ import 'api_service.dart';
 /// What the server's version settings mean for this build.
 enum UpdateLevel { none, optional, required }
 
-/// The admin's version settings for the rider app (GET /api/app-config?app=user
-/// → config.version {latestVersion, minVersion, forceUpdate, message, storeUrl}).
+/// The admin's version settings for the rider app on this phone's platform
+/// (GET /api/app-config?app=user&platform=… → config.versions.{android,ios},
+/// each {latestVersion, minVersion, forceUpdate, message, storeUrl}; an older
+/// server sends only config.version, which is the Android one).
+///
+/// [storeUrl] is the store page for this platform, or '' — no store button
+/// then. An iPhone never gets a Google Play link (StoreLinks.usable).
 class AppVersionPolicy {
   final String latestVersion;
   final String minVersion;
@@ -26,17 +32,21 @@ class AppVersionPolicy {
     this.storeUrl = '',
   });
 
-  static AppVersionPolicy? fromConfig(Map<String, dynamic> config) {
-    final v = config['version'];
-    if (v is! Map) return null;
+  /// [platform]: whose settings (default: this phone's).
+  static AppVersionPolicy? fromConfig(Map<String, dynamic> config, {StorePlatform? platform}) {
+    final v = StoreLinks.versionBlockOf(config, on: platform);
+    if (v == null) return null;
     return AppVersionPolicy(
       latestVersion: '${v['latestVersion'] ?? ''}'.trim(),
       minVersion: '${v['minVersion'] ?? ''}'.trim(),
       forceUpdate: v['forceUpdate'] == true,
       message: '${v['message'] ?? ''}'.trim(),
-      storeUrl: '${v['storeUrl'] ?? ''}'.trim(),
+      storeUrl: StoreLinks.usable('${v['storeUrl'] ?? ''}', on: platform),
     );
   }
+
+  /// Whether there is a store page to send the rider to.
+  bool get hasStore => storeUrl.isNotEmpty;
 }
 
 /// Compares two dotted versions ("1.6.0", "1.10"), numerically, segment by
@@ -71,8 +81,6 @@ UpdateLevel updateLevelFor(String current, AppVersionPolicy? p) {
 /// a dismissible banner (once per session) for an optional one.
 class UpdateGate {
   UpdateGate._();
-
-  static const _playStore = 'https://play.google.com/store/apps/details?id=com.gora.gora_cabs';
 
   /// What is shown now; [UpdateOverlay] listens.
   static final ValueNotifier<({UpdateLevel level, AppVersionPolicy? policy})> state =
@@ -146,8 +154,11 @@ class UpdateGate {
     rideLive.value = false;
   }
 
+  /// Opens this platform's store page. With none set there is no button to
+  /// call this (a hard-coded Play link used to open, on iPhones too).
   static Future<void> openStore(AppVersionPolicy? p) async {
-    final url = (p?.storeUrl ?? '').isNotEmpty ? p!.storeUrl : _playStore;
+    final url = StoreLinks.usable(p?.storeUrl);
+    if (url.isEmpty) return;
     try {
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (_) {}
@@ -210,11 +221,13 @@ class _UpdateBanner extends StatelessWidget {
               child: Text(msg, maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
             ),
-            TextButton(
-              onPressed: () => UpdateGate.openStore(policy),
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
-              child: Text('Update'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
-            ),
+            if (policy?.hasStore == true)
+              TextButton(
+                key: const ValueKey('update-banner-store'),
+                onPressed: () => UpdateGate.openStore(policy),
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                child: Text('Update'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
             IconButton(
               key: const ValueKey('update-banner-close'),
               // No tooltip: this sits above the navigator, where no Overlay exists.
@@ -263,19 +276,29 @@ class _UpdateRequired extends StatelessWidget {
                       style: RideUi.caption(context, size: 12)),
                 ],
                 const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () => UpdateGate.openStore(policy),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: RideUi.navy,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                // No store page set for this platform: no button that goes
+                // nowhere (or to the wrong store) — the rider updates from
+                // their store app.
+                if (policy?.hasStore != true)
+                  Text('Please update Gora Cabs from your app store.'.tr,
+                      key: const ValueKey('update-no-store'),
+                      textAlign: TextAlign.center,
+                      style: RideUi.body(context, size: 13.5, weight: FontWeight.w700))
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      key: const ValueKey('update-store'),
+                      onPressed: () => UpdateGate.openStore(policy),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: RideUi.navy,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: Text('Update'.tr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     ),
-                    child: Text('Update'.tr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                   ),
-                ),
               ]),
             ),
           ),

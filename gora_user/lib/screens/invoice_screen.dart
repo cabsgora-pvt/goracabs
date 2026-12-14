@@ -4,6 +4,7 @@ import '../l10n/l10n.dart';
 import '../services/api_service.dart';
 import '../utils/invoice_pdf.dart';
 import '../utils/receipt.dart';
+import '../utils/share_origin.dart';
 import '../utils/tax_invoice.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'home_screen.dart';
@@ -23,7 +24,9 @@ import 'home_screen.dart';
 /// "Download PDF" saves the same invoice as a GST tax invoice
 /// (utils/invoice_pdf.dart) — the same fare lines ([_lines]) plus the
 /// company's GSTIN and the GST-inclusive split at the server's rate
-/// (GET /app-config → config.company) — and opens the share sheet.
+/// (GET /app-config → config.company) — and opens the share sheet. When the
+/// server says Gora issues no tax invoice (`taxInvoice: false`: no GSTIN), it
+/// is a "Receipt" instead, with no GST lines (TaxInvoice.isTaxInvoice).
 class InvoiceScreen extends StatefulWidget {
   final Map<String, dynamic> ride;
 
@@ -328,8 +331,12 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
       outsideGst: r.isCancelled ? 0 : r.tip + r.tolls + r.autoToll + r.parking,
       paymentLine: _paymentLineIn(english: true),
       statusLine: status,
+      taxInvoiceFlag: taxInvoiceFlagOf(_f['taxInvoice'] ?? _s['taxInvoice']),
     );
   }
+
+  /// A tax invoice, or (the server says no GSTIN) a receipt.
+  bool get _isTaxInvoice => _taxInvoice(_company).isTaxInvoice;
 
   Future<void> _downloadPdf() async {
     if (_makingPdf) return;
@@ -349,8 +356,13 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
   /// The invoice as text for the share sheet (in the app's language).
   String _receiptText() {
     final lines = <String>[
-      'Gora Cabs — {service} invoice'.trf({'service': _serviceLabel}),
-      if (_rideId.isNotEmpty) 'Invoice no: {no}'.trf({'no': invoiceNumberFor(_rideId, _bookedAt)}),
+      if (_isTaxInvoice) ...[
+        'Gora Cabs — {service} invoice'.trf({'service': _serviceLabel}),
+        if (_rideId.isNotEmpty) 'Invoice no: {no}'.trf({'no': invoiceNumberFor(_rideId, _bookedAt)}),
+      ] else ...[
+        'Gora Cabs — {service} receipt'.trf({'service': _serviceLabel}),
+        if (_rideId.isNotEmpty) 'Receipt no: {no}'.trf({'no': invoiceNumberFor(_rideId, _bookedAt)}),
+      ],
       if (_rideId.isNotEmpty) 'Ride ID: {id}'.trf({'id': _rideId}),
       if (_tripDate.isNotEmpty) 'Date: {date}'.trf({'date': _tripDate}),
       if (_riderName.isNotEmpty) 'Rider: {name}'.trf({'name': _riderName}),
@@ -377,6 +389,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
   Widget build(BuildContext context) {
     final drop = _pick('dropAddress', 'to');
     final small = RideUi.caption(context, size: 13);
+    final tax = _isTaxInvoice;
     return Scaffold(
       backgroundColor: RideUi.surface(context),
       body: Column(
@@ -392,7 +405,11 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
               IconButton(
                 key: const ValueKey('invoice-share-text'),
                 tooltip: 'Share invoice'.tr,
-                onPressed: _loading ? null : () => Share.share(_receiptText(), subject: 'Your Gora Cabs invoice'.tr),
+                onPressed: _loading
+                    ? null
+                    : () => Share.share(_receiptText(),
+                        subject: _isTaxInvoice ? 'Your Gora Cabs invoice'.tr : 'Your Gora Cabs receipt'.tr,
+                        sharePositionOrigin: shareOriginOf(context)),
                 icon: Icon(Icons.share_outlined, color: RideUi.ink(context)),
               ),
             ]),
@@ -402,7 +419,13 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               children: [
-                ServiceTitle(title: 'Invoice'.tr, subtitle: 'Gora-Cabs Invoice · {service}'.trf({'service': _serviceLabel})),
+                ServiceTitle(
+                  key: const ValueKey('invoice-title'),
+                  title: tax ? 'Invoice'.tr : 'Receipt'.tr,
+                  subtitle: tax
+                      ? 'Gora-Cabs Invoice · {service}'.trf({'service': _serviceLabel})
+                      : 'Gora-Cabs Receipt · {service}'.trf({'service': _serviceLabel}),
+                ),
 
                 // ── Trip summary card ──
                 RideTile(
@@ -457,14 +480,16 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
                 ]),
 
                 const SizedBox(height: 40),
-                Text('Details of ECO under GST:'.tr, textAlign: TextAlign.center, style: RideUi.caption(context, size: 11)),
-                const SizedBox(height: 4),
+                if (tax) ...[
+                  Text('Details of ECO under GST:'.tr, textAlign: TextAlign.center, style: RideUi.caption(context, size: 11)),
+                  const SizedBox(height: 4),
+                ],
                 Text(
                   '${_company.name}, ${_company.address}',
                   style: RideUi.caption(context, size: 10.5),
                   textAlign: TextAlign.center,
                 ),
-                if (_company.gstin.isNotEmpty)
+                if (tax && _company.gstin.isNotEmpty)
                   Text('GSTIN: ${_company.gstin}', style: RideUi.caption(context, size: 10.5), textAlign: TextAlign.center),
               ],
             ),

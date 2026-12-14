@@ -361,4 +361,29 @@ const Map<String, String> hiAccount = {
   'Phone number is not available yet': 'फ़ोन नंबर अभी उपलब्ध नहीं है',
   'Could not open the dialer. {number} copied to clipboard.':
       'डायलर नहीं खुल सका। {number} क्लिपबोर्ड पर कॉपी किया गया।',
+  // Store links, update gate, account deletion (v1.7.9)
+  'Rate us on the App Store':
+      'App Store पर हमें रेटिंग दें',
+  'Could not open the store':
+      'स्टोर नहीं खुल सका',
+  'Please update Gora Cabs from your app store.':
+      'कृपया अपने ऐप स्टोर से Gora Cabs अपडेट करें।',
+  'Your account will be deleted within 1 day. You can cancel before then.':
+      'आपका अकाउंट 1 दिन के अंदर डिलीट हो जाएगा। आप उससे पहले इसे रद्द कर सकते हैं।',
+  'Your account will be deleted within {n} days. You can cancel before then.':
+      'आपका अकाउंट {n} दिनों के अंदर डिलीट हो जाएगा। आप उससे पहले इसे रद्द कर सकते हैं।',
+  'Your ride and payment history is kept for our records.':
+      'आपकी राइड और पेमेंट हिस्ट्री हमारे रिकॉर्ड के लिए रखी जाती है।',
+  'Please confirm that your wallet balance will be lost.':
+      'कृपया पुष्टि करें कि आपका वॉलेट बैलेंस खत्म हो जाएगा।',
+  'Tell us why you want to delete your account.':
+      'बताएँ कि आप अपना अकाउंट क्यों डिलीट करना चाहते हैं।',
+  'You have a ride in progress. Your request will be processed after it ends.':
+      'आपकी एक राइड चल रही है। राइड खत्म होने के बाद आपका अनुरोध पूरा किया जाएगा।',
+  'Your account is closed and you are signed out after {n} days':
+      '{n} दिनों के बाद आपका अकाउंट बंद हो जाएगा और आप साइन आउट हो जाएँगे',
+  'You can cancel the request before then':
+      'आप उससे पहले अनुरोध रद्द कर सकते हैं',
+  'I understand my wallet balance of ₹{amount} will be lost':
+      'मुझे पता है कि मेरा ₹{amount} का वॉलेट बैलेंस खत्म हो जाएगा',
 };
