@@ -4,7 +4,7 @@ import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import SupportTicket from '@/models/SupportTicket'
-import { requireDriverAuth, requireRiderSession } from '@/lib/auth'
+import { requireRiderSession, requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { reverseGeocode } from '@/lib/geocode'
 import { pushToUserAsync } from '@/lib/push'
@@ -68,7 +68,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // Drivers add and remove; only the rider reports. Auth is per action:
     // requireDriverAuth only ever admits driver tokens, so the rider's report
     // (which used to go through it) always answered 401.
-    const who = (action === 'report' ? await requireRiderSession(req) : requireDriverAuth(req)) as any
+    let who: any
+    if (action === 'report') who = await requireRiderSession(req)
+    else {
+      // Blocked / deleted / signed-out drivers are refused, like accept/start/complete.
+      const act = await requireActiveDriver(req)
+      if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+      who = act.payload
+    }
     if (!who?.id) return withCors({ error: 'Unauthorized' }, 401)
 
     await connectDB()

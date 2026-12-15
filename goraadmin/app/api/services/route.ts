@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     const service = await ServiceConfig.findOneAndUpdate(
       { service: body.service },
       { $set: { isActive: body.isActive } },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     ).lean()
     return NextResponse.json(service, { status: 201 })
   } catch (error: any) {

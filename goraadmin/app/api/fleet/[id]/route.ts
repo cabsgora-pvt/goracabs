@@ -38,7 +38,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if ('email' in b) set.email = String(b.email || '').trim().slice(0, 120)
     if ('commissionPercent' in b) { const c = Number(b.commissionPercent); if (!Number.isFinite(c) || c < 0 || c > 100) return NextResponse.json({ error: 'Commission must be 0–100%' }, { status: 400 }); set.commissionPercent = c }
     if ('status' in b) set.status = b.status === 'blocked' ? 'blocked' : 'active'
-    const owner = await FleetOwner.findByIdAndUpdate(params.id, { $set: set }, { new: true }).lean()
+    const owner = await FleetOwner.findByIdAndUpdate(params.id, { $set: set }, { returnDocument: 'after' }).lean()
     if (!owner) return NextResponse.json({ error: 'Fleet owner not found' }, { status: 404 })
     return NextResponse.json(owner)
   } catch (error: any) {

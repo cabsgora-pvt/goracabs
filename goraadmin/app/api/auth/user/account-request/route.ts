@@ -47,7 +47,7 @@ export async function DELETE(req: NextRequest) {
   const id = req.nextUrl.searchParams.get('id') || ''
   await connectDB()
   const r = await AccountRequest.findOneAndUpdate({ _id: id, userType: 'rider', userId: p.id, status: 'pending' },
-    { $set: { status: 'cancelled', handledAt: new Date(), handledBy: 'self' } }, { new: true }).lean().catch(() => null)
+    { $set: { status: 'cancelled', handledAt: new Date(), handledBy: 'self' } }, { returnDocument: 'after' }).lean().catch(() => null)
   if (!r) return withCors({ error: 'Request not found' }, 404)
   return withCors({ success: true })
 }

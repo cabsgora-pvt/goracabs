@@ -40,7 +40,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     // also change a zone admin's features directly on their profile.
     if (b.features !== undefined) set.features = cleanFeatures(b.features)
     await connectDB()
-    const plan = await ZonePlan.findByIdAndUpdate(params.id, { $set: set }, { new: true }).lean()
+    const plan = await ZonePlan.findByIdAndUpdate(params.id, { $set: set }, { returnDocument: 'after' }).lean()
     if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     return NextResponse.json({ plan })
   } catch (e: any) {

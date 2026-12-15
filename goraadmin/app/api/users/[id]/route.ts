@@ -64,7 +64,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if (body.status === 'blocked' && prev.status !== 'blocked' && await onLiveRide('rider', prev._id)) {
       return NextResponse.json(liveRideRefusal('rider'), { status: 409 })
     }
-    const user = await User.findOneAndUpdate({ _id: params.id, status: { $ne: 'deleted' } }, { $set: body, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { new: true, runValidators: true }).lean()
+    const user = await User.findOneAndUpdate({ _id: params.id, status: { $ne: 'deleted' } }, { $set: body, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { returnDocument: 'after', runValidators: true }).lean()
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
     // Blocking ends the rider's open sessions (tokenVersion).
     if (body.status && body.status !== prev.status) {

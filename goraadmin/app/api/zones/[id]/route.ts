@@ -39,7 +39,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const c = cleanZoneBody(await req.json().catch(() => null))
     if ('error' in c) return NextResponse.json({ error: c.error }, { status: 400 })
     if (!Object.keys(c.fields).length) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
-    const zone = await Zone.findByIdAndUpdate(params.id, { $set: c.fields }, { new: true, runValidators: true }).lean()
+    const zone = await Zone.findByIdAndUpdate(params.id, { $set: c.fields }, { returnDocument: 'after', runValidators: true }).lean()
     if (!zone) return NextResponse.json({ error: 'Zone not found' }, { status: 404 })
     return NextResponse.json(zone)
   } catch (error: any) {

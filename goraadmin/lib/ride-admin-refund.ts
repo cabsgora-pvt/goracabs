@@ -119,7 +119,7 @@ export async function adminRefundRide(rideId: string, opts: { amount: number; re
   const leased: any = await Ride.findOneAndUpdate(
     { _id: rideId, $or: [{ adminRefundLeaseAt: null }, { adminRefundLeaseAt: { $lt: new Date(now.getTime() - ADMIN_REFUND_LEASE_MS) } }] },
     { $set: { adminRefundLeaseAt: now } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!leased) {
     if (!(await Ride.exists({ _id: rideId }))) return { ok: false, status: 404, error: 'Ride not found', code: 'NOT_FOUND' }
@@ -138,7 +138,7 @@ export async function adminRefundRide(rideId: string, opts: { amount: number; re
     const u: any = await User.findOneAndUpdate(
       { _id: leased.riderId, walletRechargeRefs: { $ne: token } },
       { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: token } },
-      { new: true },
+      { returnDocument: 'after' },
     ).select('walletBalance').lean()
     if (!u) {
       if (!(await User.exists({ _id: leased.riderId }))) return { ok: false, status: 404, error: "The rider's account no longer exists", code: 'NO_RIDER' }

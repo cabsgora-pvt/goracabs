@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import { Header } from '@/components/header'
 import { Badge } from '@/components/ui/badge'
@@ -123,6 +123,7 @@ import { EditAccountButton, HoldCard, ZoneCard } from '@/components/account-admi
 import { DriverDocModal } from '@/components/account-admin-extra'
 import { DriverFleetSelect } from '@/components/driver-fleet-select'
 import { lowerTierNames } from '@/lib/vehicle-tiers-client'
+import { makeAdjustRequestIds } from '@/lib/adjust-request-id'
 
 /**
  * Does the vehicle meet its type's rules (server: lib/vehicle-check), and the
@@ -307,6 +308,7 @@ export default function DriverDetailPage() {
   const [wType, setWType] = useState<'credit' | 'debit'>('credit')
   const [wNote, setWNote] = useState('')
   const [wBusy, setWBusy] = useState(false)
+  const adjustIds = useRef(makeAdjustRequestIds())
   const [wConfirm, setWConfirm] = useState(false)
   // Block / unblock waiting for the admin's confirmation.
   const [blockConfirm, setBlockConfirm] = useState<'block' | 'unblock' | null>(null)
@@ -493,16 +495,17 @@ export default function DriverDetailPage() {
       const res = await fetch(`/api/drivers/${id}/wallet`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount, type: wType, note: wNote }),
+        body: JSON.stringify({ amount, type: wType, note: wNote, requestId: adjustIds.current.idFor(`${wType}|${amount}|${wNote}`) }),
       })
       const d = await res.json()
       if (res.ok && d.success) {
+        adjustIds.current.done()
         setWAmount('')
         setWNote('')
         setWConfirm(false)
         fetchDriver()
         setLedgerKey(k => k + 1)
-        setToast({ msg: `Wallet ${wType === 'credit' ? 'credited' : 'debited'}`, type: 'success' })
+        setToast({ msg: d.duplicate ? 'This adjustment was already applied — nothing added again' : `Wallet ${wType === 'credit' ? 'credited' : 'debited'}`, type: 'success' })
       } else {
         setToast({ msg: d.error || 'Failed to adjust wallet', type: 'error' })
       }

@@ -10,5 +10,17 @@ const AdminSchema = new Schema({
   // session token that sent it (sha256 of the token). lib/admin-password.
   sudoUntil: Date,
   sudoTokenHash: String,
+  // Two-step login (lib/totp, lib/admin-2fa). Never selected unless asked for
+  // with '+totp', so no admin listing can send it out. secret / pending are
+  // AES-GCM sealed; recovery holds sha256 hashes of one-time codes; lastStep is
+  // the newest code step used (a code works once).
+  totp: {
+    type: new Schema({
+      enabled: Boolean, secret: String, pending: String, pendingAt: Date,
+      lastStep: Number, recovery: [String], enabledAt: Date,
+    }, { _id: false }),
+    select: false,
+    default: undefined,
+  },
 }, { timestamps: true })
 export default mongoose.models.Admin || mongoose.model('Admin', AdminSchema)

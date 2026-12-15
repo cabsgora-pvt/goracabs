@@ -27,7 +27,7 @@ const RideSchema = new Schema({
   // reachedNoFix: marked reached without the driver's location (an older driver
   // app) — its waiting is not billed. reachedDistanceM: how far from the stop
   // the driver was when they marked it (POST /rides/:id/stop).
-  stops: { type: [{ address: String, lat: Number, lng: Number, reachedAt: Date, waitStartedAt: Date, waitMinutes: { type: Number, default: 0 }, done: { type: Boolean, default: false }, reachedNoFix: Boolean, reachedDistanceM: Number }], default: undefined },
+  stops: { type: [{ address: String, lat: Number, lng: Number, reachedAt: Date, waitStartedAt: Date, waitMinutes: { type: Number, default: 0 }, done: { type: Boolean, default: false }, reachedNoFix: Boolean, reachedDistanceM: Number, billedWaitMinutes: Number, waitCapped: Boolean }], default: undefined },
   currentStopIndex: { type: Number, default: 0 },     // which stop the driver is heading to / waiting at
   isWaitingAtStop: { type: Boolean, default: false },
   waitingChargeTotal: { type: Number, default: 0 },   // accumulated wait charge across stops
@@ -591,6 +591,17 @@ RideSchema.index({ needsReview: 1, needsReviewAt: -1 }, { partialFilterExpressio
 RideSchema.index({ status: 1, refundPending: 1, refundLeaseAt: 1 }, { partialFilterExpression: { refundPending: true } })
 // Unfinished settlements to resume (lib/settlement sweepUnfinishedSettlements).
 RideSchema.index({ settlePending: 1, settleQueuedAt: 1 }, { partialFilterExpression: { settlePending: true } })
+// Cron sweeps every 15 s (lib/dispatch sweepDriverCancels, lib/redispatch
+// sweepRedispatchCancels) — without these each run scanned every cancelled
+// ride / every ride. Checked with explain() on a scratch DB: a partial index
+// is NOT used by the $elemMatch query, so that one is a plain index.
+RideSchema.index({ cancelledBy: 1, updatedAt: -1 }, { partialFilterExpression: { cancelledBy: 'driver' } })
+RideSchema.index({ 'driverCancels.by': 1, updatedAt: -1 })
+// /api/files/[name]: a private delivery photo is matched to its ride by URL ($or
+// of the three fields; each branch needs its own index or the whole $or scans).
+RideSchema.index({ deliveryProofPhoto: 1 }, { sparse: true })
+RideSchema.index({ deliveryFailPhoto: 1 }, { sparse: true })
+RideSchema.index({ deliverySignature: 1 }, { sparse: true })
 
 // Dev only: mongoose.models survives hot reloads (mongoose is an external
 // package), so a field added here would be silently stripped by the stale

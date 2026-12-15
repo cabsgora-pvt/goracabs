@@ -97,7 +97,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       const r: any = await Ride.findOneAndUpdate(
         { _id: params.id },
         { $set: { needsReview: false, reviewResolvedAt: new Date(), reviewResolvedBy: String(admin.email || admin.id), reviewNote: note }, $unset: { stuckSince: 1 } },
-        { new: true },
+        { returnDocument: 'after' },
       ).select('_id status needsReview reviewReason').lean()
       if (!r) return withCors({ error: 'Ride not found' }, 404)
       await auditAdmin(req, admin, 'ride.review.resolve', { target: `ride:${params.id}`, summary: `Resolved review (${r.reviewReason || 'n/a'})`, details: { note } })

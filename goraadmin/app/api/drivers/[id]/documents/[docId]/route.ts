@@ -47,7 +47,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     const denied = await guardAdmin(req); if (denied) return denied
     if (!mongoose.isValidObjectId(params.id) || !mongoose.isValidObjectId(params.docId)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     await connectDB()
-    const driver: any = await Driver.findByIdAndUpdate(params.id, { $pull: { documents: { _id: params.docId } } }, { new: true }).select('-faceSignature').lean()
+    const driver: any = await Driver.findByIdAndUpdate(params.id, { $pull: { documents: { _id: params.docId } } }, { returnDocument: 'after' }).select('-faceSignature').lean()
     if (!driver) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     return NextResponse.json({ success: true, driver })
   } catch (error: any) {

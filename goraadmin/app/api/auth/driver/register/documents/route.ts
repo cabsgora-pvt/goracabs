@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
       finish === true
         ? { documents: docsIn, registrationStep: 'submitted', status: 'pending' }
         : { documents: docsIn, registrationStep: 'bank' },
-      { new: true }
+      { returnDocument: 'after' }
     ).select('_id').lean()
 
     if (!driver) return withCors({ error: 'Driver not found' }, 404)

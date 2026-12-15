@@ -26,7 +26,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       if ('error' in c) return NextResponse.json({ error: c.error }, { status: c.status })
       body.name = c.name
     }
-    const type: any = await VehicleType.findByIdAndUpdate(params.id, body, { new: true }).lean()
+    const type: any = await VehicleType.findByIdAndUpdate(params.id, body, { returnDocument: 'after' }).lean()
     if (!type) return NextResponse.json({ error: 'Vehicle type not found' }, { status: 404 })
     // A rename is copied to every stored copy of the name (lib/vehicle-type-rename).
     const renamed = before.name !== type.name ? await cascadeVehicleTypeRename(params.id, before.name, type.name) : null

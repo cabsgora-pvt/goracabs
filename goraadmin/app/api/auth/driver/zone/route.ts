@@ -62,7 +62,7 @@ export async function PUT(req: NextRequest) {
     return withCors({ error: 'Automatic zone can only be turned on by support. Ask for a zone change instead.', code: 'ZONE_AUTO_ADMIN_ONLY' }, 403)
   }
   await connectDB()
-  const d: any = await Driver.findByIdAndUpdate(p.id, { $set: { zoneAuto: false }, $unset: { zoneAutoCandidate: 1 } }, { new: true }).select('zoneAuto').lean()
+  const d: any = await Driver.findByIdAndUpdate(p.id, { $set: { zoneAuto: false }, $unset: { zoneAutoCandidate: 1 } }, { returnDocument: 'after' }).select('zoneAuto').lean()
   if (!d) return withCors({ error: 'Driver not found' }, 404)
   return withCors({ success: true, zoneAuto: !!d.zoneAuto })
 }

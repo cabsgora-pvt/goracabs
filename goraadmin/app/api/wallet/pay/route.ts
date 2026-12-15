@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
     if (amt < 1 || amt > MAX_PAY) return withCors({ error: 'Invalid amount' }, 400)
     const updated: any = await User.findOneAndUpdate(
       { _id: userId, walletBalance: { $gte: amt } },
-      { $inc: { walletBalance: -amt } }, { new: true },
+      { $inc: { walletBalance: -amt } }, { returnDocument: 'after' },
     ).select('walletBalance').lean()
     if (!updated) {
       const exists = await User.exists({ _id: userId })

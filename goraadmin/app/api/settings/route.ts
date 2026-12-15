@@ -6,7 +6,7 @@ import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { maskSettings, unmaskSettings, maskSecret, isMasked, SECRET_PATHS } from '@/lib/settings-secrets'
 import { cleanRideGstPercent } from '@/lib/ride-invoice'
-import { cleanFreeCancelSeconds } from '@/lib/fares-policy'
+import { cleanFreeCancelSeconds, cleanStopWaitMaxMinutes } from '@/lib/fares-policy'
 import { cleanGrievanceOfficer, cleanLegalVersion } from '@/lib/legal'
 import { SMS_CAP_MAX } from '@/lib/otp'
 import { cleanSafetySections } from '@/lib/safety-settings'
@@ -192,6 +192,11 @@ export async function POST(req: NextRequest) {
       if ('error' in fc) return NextResponse.json({ error: fc.error }, { status: 400 })
       rest.fares.freeCancelSeconds = fc.value
     }
+    if (rest.fares && 'stopWaitMaxMinutes' in rest.fares) {
+      const sw = cleanStopWaitMaxMinutes(rest.fares.stopWaitMaxMinutes)
+      if ('error' in sw) return NextResponse.json({ error: sw.error }, { status: 400 })
+      rest.fares.stopWaitMaxMinutes = sw.value
+    }
 
     const set: any = { ...rest }
     const unset: any = {}
@@ -200,7 +205,7 @@ export async function POST(req: NextRequest) {
     const settings = await Settings.findOneAndUpdate(
       { key: 'global' },
       { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}), $setOnInsert: { key: 'global' } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     ).lean() as any
     invalidateSettingsCache()
     const out = maskSettings(settings)

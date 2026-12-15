@@ -51,7 +51,7 @@ async function payReferralOnApproval(driver: any) {
   const claimed: any = await Driver.findOneAndUpdate(
     { _id: driver._id, status: 'approved', referralRewardPaid: { $ne: true } },
     { $set: { referralRewardPaid: true } },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('_id').lean()
   if (!claimed) return null
 
@@ -62,7 +62,7 @@ async function payReferralOnApproval(driver: any) {
 
   if (refereeReward > 0) {
     const d: any = await Driver.findByIdAndUpdate(driver._id,
-      { $inc: { walletBalance: refereeReward, referralEarnings: refereeReward } }, { new: true }).select('walletBalance').lean()
+      { $inc: { walletBalance: refereeReward, referralEarnings: refereeReward } }, { returnDocument: 'after' }).select('walletBalance').lean()
     await Transaction.create({
       driverId: driver._id, type: 'recharge', amount: refereeReward,
       description: `Referral bonus (joined with ${code})`, balanceAfter: d?.walletBalance,
@@ -70,7 +70,7 @@ async function payReferralOnApproval(driver: any) {
   }
   const r: any = await Driver.findByIdAndUpdate(referrer._id,
     { $inc: { referredCount: 1, ...(referrerReward > 0 ? { walletBalance: referrerReward, referralEarnings: referrerReward } : {}) } },
-    { new: true }).select('walletBalance').lean()
+    { returnDocument: 'after' }).select('walletBalance').lean()
   if (referrerReward > 0) {
     await Transaction.create({
       driverId: referrer._id, type: 'recharge', amount: referrerReward,

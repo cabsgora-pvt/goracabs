@@ -94,7 +94,7 @@ export async function redispatchRide(
       $inc: { reassignCount: 1 },
       $push: { driverCancels: entry },
     },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!updated) return { reassigned: false, why: 'changed' }
 

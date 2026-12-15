@@ -54,7 +54,7 @@ export async function PUT(req: NextRequest) {
     }
     await connectDB()
     const u: any = Object.keys(set).length
-      ? await User.findByIdAndUpdate(payload.id, { $set: set }, { new: true }).select('savedPlaces').lean()
+      ? await User.findByIdAndUpdate(payload.id, { $set: set }, { returnDocument: 'after' }).select('savedPlaces').lean()
       : await User.findById(payload.id).select('savedPlaces').lean()
     if (!u) return withCors({ error: 'User not found' }, 404)
     return withCors(shape(u))

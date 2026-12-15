@@ -29,7 +29,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       if ('error' in c) return NextResponse.json({ error: c.error }, { status: 400 })
       set = c.value
     }
-    const spot: any = await ParkingSpot.findByIdAndUpdate(params.id, { $set: set }, { new: true }).lean()
+    const spot: any = await ParkingSpot.findByIdAndUpdate(params.id, { $set: set }, { returnDocument: 'after' }).lean()
     _clearParkingCache()
     const d = await parkingDefaults()
     const brief = (s: any) => ({ name: s.name, kind: s.kind, ...feesOf(s, d), useDefaultFees: !!s.useDefaultFees, vehicleTypes: s.vehicleTypes, isActive: s.isActive !== false, points: (s.polygonPath || []).length })

@@ -116,7 +116,7 @@ export async function settleCancellationFee(ride: any, plan: FeePlan): Promise<{
       const u: any = await User.findOneAndUpdate(
         { _id: ride.riderId, walletBalance: { $gte: plan.walletPart } },
         { $inc: { walletBalance: -plan.walletPart } },
-        { new: true },
+        { returnDocument: 'after' },
       ).lean()
       if (u) {
         walletFee = plan.walletPart
@@ -137,7 +137,7 @@ export async function settleCancellationFee(ride: any, plan: FeePlan): Promise<{
       driverCredit = Math.max(0, Math.round(collected * (1 - pct / 100)))
       if (driverCredit > 0) {
         const d: any = await Driver.findByIdAndUpdate(ride.driverId,
-          { $inc: { walletBalance: driverCredit, totalEarnings: driverCredit } }, { new: true }).lean()
+          { $inc: { walletBalance: driverCredit, totalEarnings: driverCredit } }, { returnDocument: 'after' }).lean()
         await Transaction.create({
           driverId: ride.driverId, rideId: ride._id, type: 'cancellation_fee', amount: driverCredit,
           description: `Cancellation fee ₹${collected} (rider cancelled after you accepted; Gora took ${pct}%)`,

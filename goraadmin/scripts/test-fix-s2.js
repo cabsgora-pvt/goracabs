@@ -6,11 +6,14 @@
 // Never sends an SMS: OTP sign-ins use an OTP row written straight into Mongo.
 //
 //   node scripts/test-fix-s2.js                 all sections
-//   ONLY=c1,c5 node scripts/test-fix-s2.js      some of: c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 rf ui
+//   ONLY=c1,c5 node scripts/test-fix-s2.js      some of: c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 rf p2 ui
+//   (p2 = phase 2: health/cron, indexes, admin wallet idempotency, OTP cap
+//   headroom via a local SMS sink, own uploads, blocked drivers, stop wait cap, admin 2FA)
 //   MUTATE=1 node scripts/test-fix-s2.js        break each key guard, check a test fails, restore
 //   MUTCHECK=1 node scripts/test-fix-s2.js      every mutation pattern occurs exactly once
 const fs = require('fs'), path = require('path'), crypto = require('crypto')
 const { execSync } = require('child_process')
+const http = require('http')
 const ROOT = path.join(__dirname, '..').replace(/\\/g, '/') + '/'
 const jwt = require(ROOT + 'node_modules/jsonwebtoken')
 const bcrypt = require(ROOT + 'node_modules/bcryptjs')
@@ -77,6 +80,30 @@ const MUTATIONS = [
   ['C12 refresh past 180 days', 'app/api/auth/refresh/route.ts', '    if (!authAt || sessionEnd - nowSec <= 60) {', '    if (!authAt) {', 'c12'],
   ['C13 rider sees commission', 'app/api/rides/[id]/route.ts', '    if (isRider && !isAdmin) ride = riderSafeRide(ride)\n', '', 'c13'],
   ['RF refund credit not claimed atomically', 'lib/refunds.ts', '      { _id: it.userId, walletRechargeRefs: { $ne: it.ref } },', '      { _id: it.userId },', 'rf'],
+  ["P2 health has no cron state", "app/api/health/route.ts", "db: 'up', cron: cronState(), ms:", "db: 'up', ms:", 'p2'],
+  ["P2 dispatch never beats", "app/api/cron/dispatch/route.ts", "  if (!only.size) recordCronBeat('dispatch', failedSteps)\n", "", 'p2'],
+  ["P2 rider admin credit key ignored", "app/api/wallet/admin/route.ts", "    if (token) { filter.walletRechargeRefs = { $ne: token }; update.$push = { walletRechargeRefs: token } }", "    if (false) { filter.walletRechargeRefs = { $ne: token }; update.$push = { walletRechargeRefs: token } }", 'p2'],
+  ["P2 driver admin credit key ignored", "app/api/drivers/[id]/wallet/route.ts", "    if (token) { filter.walletRechargeRefs = { $ne: token }; update.$push = { walletRechargeRefs: token } }", "    if (false) { filter.walletRechargeRefs = { $ne: token }; update.$push = { walletRechargeRefs: token } }", 'p2'],
+  ["P2 malformed requestId accepted", "lib/admin-adjust-key.ts", "  if (typeof raw !== 'string' || !KEY_RE.test(raw)) return false", "  if (typeof raw !== 'string') return false", 'p2'],
+  ["P2 known phones get no headroom", "lib/otp.ts", "    const knownInHeadroom = !over(KNOWN_PHONE_CAP_FACTOR) && await isKnownAccountPhone(phone, role)", "    const knownInHeadroom = false", 'p2'],
+  ["P2 headroom without a ceiling", "lib/otp.ts", "    const knownInHeadroom = !over(KNOWN_PHONE_CAP_FACTOR) && await isKnownAccountPhone(phone, role)", "    const knownInHeadroom = await isKnownAccountPhone(phone, role)", 'p2'],
+  ["P2 blocked phone gets headroom", "lib/otp.ts", "  const q = { phone, status: { $nin: ['blocked', 'deleted'] } }", "  const q = { phone }", 'p2'],
+  ["P2 own-upload ignores the owner", "lib/own-upload.ts", "  const up: any = await Upload.findOne({ name: m[1], ownerType, ownerId: String(ownerId) }).select('mime').lean()", "  const up: any = await Upload.findOne({ name: m[1] }).select('mime').lean()", 'p2'],
+  ["P2 own-upload takes any file type", "lib/own-upload.ts", "  return up && /^image\\//.test(String(up.mime || '')) ? ref : null", "  return up ? ref : null", 'p2'],
+  ["P2 QR takes any link", "app/api/auth/driver/qr/route.ts", "      const ok = sameUploadRef(qrUrl, cur.paymentQrUrl) ? cur.paymentQrUrl : await ownImageRef(qrUrl, req, 'driver', payload.id)", "      const ok = qrUrl", 'p2'],
+  ["P2 rider photo unchecked", "app/api/auth/user/register/route.ts", "        const own = await ownImageRef(profilePicUrl, req, 'rider', payload.id)", "        const own = profilePicUrl", 'p2'],
+  ["P2 stored photo not recognised", "lib/own-upload.ts", "  return !!a && a === b\n", "  return false\n", 'p2'],
+  ["P2 blocked driver can stop", "app/api/rides/[id]/stop/route.ts", "    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)\n    const d = act.payload as any", "    const d = (act.ok ? act.payload : { id: '' }) as any", 'p2'],
+  ["P2 blocked driver can add toll", "app/api/rides/[id]/toll/route.ts", "      if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)\n      who = act.payload", "      who = act.ok ? act.payload : null", 'p2'],
+  ["P2 stop wait uncapped", "app/api/rides/[id]/stop/route.ts", "        if (stopWaitMaxMinutes > 0 && billable > stopWaitMaxMinutes) {", "        if (false) {", 'p2'],
+  ["P2 stop cap setting unchecked", "app/api/settings/route.ts", "      if ('error' in sw) return NextResponse.json({ error: sw.error }, { status: 400 })\n", "", 'p2'],
+  ["P2 2FA not asked at login", "app/api/auth/login/route.ts", "    if ((admin as any).totp?.enabled) {", "    if (false) {", 'p2'],
+  ["P2 TOTP code replay allowed", "lib/admin-2fa.ts", "{ 'totp.lastStep': { $lt: step } }", "{ 'totp.lastStep': { $lte: step } }", 'p2'],
+  ["P2 recovery code reusable", "lib/admin-2fa.ts", "{ $pull: { 'totp.recovery': h } }", "{ $set: { 'totp.enabled': true } }", 'p2'],
+  ["P2 2FA off without a code", "app/api/admin/2fa/route.ts", "    if (!second.ok) return NextResponse.json({ error: 'Enter a current code", "    if (false) return NextResponse.json({ error: 'Enter a current code", 'p2'],
+  ["P2 2FA confirm takes any code", "app/api/admin/2fa/route.ts", "    if (step === null) return NextResponse.json({ error: 'That code is not right.", "    if (false) return NextResponse.json({ error: 'That code is not right.", 'p2'],
+  ["P2 2FA changes without the password", "app/api/admin/2fa/route.ts", "  const pwdDenied = await requireAdminPassword(req); if (pwdDenied) return pwdDenied\n", "", 'p2'],
+  ["P2 secret stored in clear", "app/api/admin/2fa/route.ts", "{ $set: { totp: { enabled: false, pending: sealSecret(secret), pendingAt: new Date() } } }", "{ $set: { totp: { enabled: false, pending: secret, pendingAt: new Date() } } }", 'p2'],
 ]
 if (process.env.MUTCHECK === '1') {
   let bad = 0
@@ -138,6 +165,15 @@ if (process.env.MUTATE === '1') {
   const D = Array.from({ length: 18 }, () => new ObjectId())
   const tU = U.map((id, i) => jwt.sign({ id: String(id), phone: PH(i), type: 'user', tv: 0 }, secret, { expiresIn: '1h' }))
   const tD = D.map((id, i) => jwt.sign({ id: String(id), phone: PH(100 + i), type: 'driver', tv: 0 }, secret, { expiresIn: '1h' }))
+  // Phase 2 accounts (only the p2 section creates them; cleanup always removes them).
+  const UP = Array.from({ length: 8 }, () => new ObjectId())
+  const DP = Array.from({ length: 8 }, () => new ObjectId())
+  const tUP = UP.map((id, i) => jwt.sign({ id: String(id), phone: PH(60 + i), type: 'user', tv: 0 }, secret, { expiresIn: '1h' }))
+  const tDP = DP.map((id, i) => jwt.sign({ id: String(id), phone: PH(160 + i), type: 'driver', tv: 0 }, secret, { expiresIn: '1h' }))
+  const ADM2 = new ObjectId(), ADM2_EMAIL = `qa.s2.twofa.${RUN}@test.local`, PW2 = 'QaS2twofa#2026'
+  const tA2 = jwt.sign({ id: String(ADM2), email: ADM2_EMAIL, role: 'admin', type: 'admin', tv: 0 }, secret, { expiresIn: '1h' })
+  const smsSeen = []
+  let sink = null
   const SPOT = { lat: 24.6113, lng: 69.8217 }   // far from every real zone / driver
   const north = m => ({ lat: SPOT.lat + m / 111320, lng: SPOT.lng })
   const DROP = north(1113)                     // the test rides' drop, ~1.1 km north
@@ -720,6 +756,312 @@ if (process.env.MUTATE === '1') {
       check('RF crash after the credit: retry writes the missing row, never credits again', u.walletBalance === 99.99 && rows.length === 1 && rows[0].amount === 99.99 && rows[0].balanceAfter === 99.99 && (await ride(R2)).refundPending === false, S({ b: u.walletBalance, rows, rp: (await ride(R2)).refundPending }))
     }
 
+    // ════ P2: phase 2 — ops, money idempotency, OTP headroom, uploads, blocked drivers, stop cap, 2FA ════
+    if (on('p2')) {
+      // Fixtures: riders UP (PH 60+), drivers DP (PH 160+). UP[2] blocked; DP[4] has a face
+      // photo; DP[5] blocked; DP[6] session revoked (tokenVersion 1, token tv 0).
+      await C('users').insertMany(UP.map((id, i) => ({ _id: id, name: `QA P2 Rider ${i}`, phone: PH(60 + i), status: i === 2 ? 'blocked' : 'active', walletBalance: 0, tokenVersion: 0, walletRechargeRefs: [], createdAt: now })))
+      await C('drivers').insertMany(DP.map((_, i) => ({
+        _id: DP[i], name: `QA P2 Driver ${i}`, phone: PH(160 + i), status: i === 5 ? 'blocked' : 'approved', registrationStep: 'submitted', isOnline: false,
+        selectedVehicleTypeName: 'Cab', selectedVehicleTypeId: String(CAB._id), vehicleType: 'Cab', walletBalance: 1000, documents: fullDocs,
+        rating: 5, gender: 'male', tokenVersion: i === 6 ? 1 : 0, faceSignature: SIG, createdAt: now,
+        ...(i === 4 ? { faceReferencePhotoUrl: '/api/files/qa-p2-face.jpg' } : {}),
+      })))
+
+      // ── P2-1: Mongoose `new` option gone ──
+      let grepNew = ''
+      try { grepNew = execSync('git grep -nE "\\bnew: ?true\\b" -- app lib models', { cwd: ROOT, encoding: 'utf8' }) } catch { grepNew = '' }
+      check('P2-1 no `new: true` left (Mongoose 9 deprecation)', grepNew.trim() === '', grepNew.slice(0, 200))
+
+      // ── P2-2: health + cron heartbeat, constant-time payments secret ──
+      let h = await call('GET', '/health')
+      check('P2-2 health: 200 with a cron state', h.s === 200 && h.j.ok === true && ['ok', 'starting', 'stale', 'step_errors'].includes(h.j.cron), S(h.j))
+      const none = String(new ObjectId())
+      let r = await call('POST', `/cron/dispatch?requestIds=${none}&driverIds=${none}`, { token: tA })
+      const stepErr = Object.entries(r.j).filter(([, v]) => typeof v === 'string' && v.startsWith('error'))
+      check('P2-2 full dispatch run → 200, no failed step', r.s === 200 && r.j.success === true && stepErr.length === 0, S(r.j))
+      r = await call('POST', '/cron/notifications', { token: tA })
+      check('P2-2 notifications run → 200', r.s === 200 && r.j.success === true, S(r))
+      h = await call('GET', '/health')
+      check('P2-2 after both crons ran → health cron "ok"', h.j.cron === 'ok', S(h.j))
+      // The beat lives in the dev server's memory, so when an earlier run beat
+      // < 2 min ago "ok" above cannot tell a missing beat apart; the source
+      // must still record one on every full dispatch run and every notifications run.
+      const dispSrc = fs.readFileSync(ROOT + 'app/api/cron/dispatch/route.ts', 'utf8')
+      const notiSrc = fs.readFileSync(ROOT + 'app/api/cron/notifications/route.ts', 'utf8')
+      check('P2-2 a full dispatch run and a notifications run record the heartbeat',
+        /^\s*if \(!only\.size\) recordCronBeat\('dispatch', failedSteps\)/m.test(dispSrc) && /recordCronBeat\('notifications', 0\)/.test(notiSrc))
+      r = await call('POST', '/cron/dispatch?only=stuck', { token: tA })
+      check('P2-2 an admin ?only= run still works', r.s === 200 && 'stuck' in r.j, S(r.j))
+      const CRON = envVal('CRON_SECRET')
+      if (CRON) {
+        r = await call('POST', '/cron/payments?limit=1', { headers: { 'x-cron-secret': CRON + 'x' } })
+        check('P2-2 payments: wrong secret → 401', r.s === 401, S(r))
+        r = await call('POST', '/cron/payments?limit=1', { headers: { 'x-cron-secret': CRON } })
+        check('P2-2 payments: right secret → 200', r.s === 200 && r.j.success === true, S(r))
+      }
+      check('P2-2 payments compares the secret in constant time', /secretEquals\(req\.headers\.get\('x-cron-secret'\), secret\)/.test(fs.readFileSync(ROOT + 'app/api/cron/payments/route.ts', 'utf8')))
+
+      // ── P2-3: sweep / files indexes exist and are used ──
+      const ix = (await C('rides').indexes()).map(i => i.name)
+      const want = ['cancelledBy_1_updatedAt_-1', 'driverCancels.by_1_updatedAt_-1', 'deliveryProofPhoto_1', 'deliveryFailPhoto_1', 'deliverySignature_1']
+      check('P2-3 the five new ride indexes exist', want.every(n => ix.includes(n)), S(want.filter(n => !ix.includes(n))))
+      const plan = async q => JSON.stringify((await C('rides').find(q).explain('queryPlanner')).queryPlanner.winningPlan)
+      const since = new Date(Date.now() - 864e5)
+      check('P2-3 driver-cancel sweep uses its index', /cancelledBy_1_updatedAt_-1/.test(await plan({ status: 'cancelled', cancelledBy: 'driver', driverCancelNoted: { $ne: true }, updatedAt: { $gte: since } })))
+      check('P2-3 re-dispatch sweep uses its index', /driverCancels\.by_1_updatedAt_-1/.test(await plan({ driverCancels: { $elemMatch: { by: 'driver', noted: { $ne: true } } }, updatedAt: { $gte: since } })))
+      const orPlan = await plan({ $or: [{ deliveryProofPhoto: '/api/files/x.jpg' }, { deliveryFailPhoto: '/api/files/x.jpg' }, { deliverySignature: '/api/files/x.jpg' }] })
+      check('P2-3 files $or uses the three photo indexes (no COLLSCAN)', ['deliveryProofPhoto_1', 'deliveryFailPhoto_1', 'deliverySignature_1'].every(n => orPlan.includes(n)) && !orPlan.includes('COLLSCAN'), orPlan.slice(0, 300))
+
+      // ── P2-5: admin wallet credit / debit idempotency ──
+      const K = () => 'qa-p2-' + crypto.randomBytes(6).toString('hex')
+      const k1 = K(), k2 = K(), k3 = K(), k4 = K()
+      const adj = (body, extra = {}) => call('POST', '/wallet/admin', { token: tA, headers: PWD, body: { userId: String(UP[0]), type: 'credit', note: 'qa p2', ...body }, ...extra })
+      r = await adj({ amount: 50, requestId: k1 })
+      check('P2-5 rider credit with requestId → +50', r.s === 200 && r.j.balance === 50 && !r.j.duplicate, S(r))
+      r = await adj({ amount: 50, requestId: k1 })
+      const u0 = await C('users').findOne({ _id: UP[0] })
+      check('P2-5 same requestId again → duplicate, no money', r.s === 200 && r.j.duplicate === true && r.j.balance === 50 && u0.walletBalance === 50, S({ r: r.j, b: u0.walletBalance }))
+      check('P2-5 … one ledger row', (await C('wallettransactions').countDocuments({ userId: UP[0], source: 'admin' })) === 1)
+      r = await adj({ amount: 50, requestId: k2 })
+      check('P2-5 a new requestId → +50 again', r.s === 200 && r.j.balance === 100, S(r))
+      r = await adj({ amount: 50, requestId: 'bad id!' })
+      check('P2-5 malformed requestId → 400', r.s === 400, S(r))
+      r = await adj({ amount: 50 })
+      check('P2-5 no requestId (older page) → works as before', r.s === 200 && r.j.balance === 150, S(r))
+      r = await adj({ amount: 500, type: 'debit', requestId: k3 })
+      check('P2-5 debit over the balance → 400, key not used up', r.s === 400 && /exceeds/i.test(r.j.error || ''), S(r))
+      r = await adj({ amount: 100, type: 'debit', requestId: k3 })
+      check('P2-5 … same key for a debit that fits → applied', r.s === 200 && r.j.balance === 50 && !r.j.duplicate, S(r))
+      const dadj = body => call('POST', `/drivers/${DP[0]}/wallet`, { token: tA, headers: PWD, body: { type: 'credit', note: 'qa p2', ...body } })
+      r = await dadj({ amount: 40, requestId: k4 })
+      check('P2-5 driver credit with requestId → +40', r.s === 200 && r.j.walletBalance === 1040 && !r.j.duplicate, S(r))
+      r = await dadj({ amount: 40, requestId: k4 })
+      const d0 = await C('drivers').findOne({ _id: DP[0] })
+      check('P2-5 driver: same requestId → duplicate, one ledger row', r.s === 200 && r.j.duplicate === true && d0.walletBalance === 1040 && (await C('transactions').countDocuments({ driverId: DP[0], type: 'admin_credit' })) === 1, S({ r: r.j, b: d0.walletBalance }))
+      r = await dadj({ amount: 40, requestId: 'x' })
+      check('P2-5 driver: malformed requestId → 400', r.s === 400, S(r))
+      const up = f => fs.readFileSync(ROOT + f, 'utf8')
+      check('P2-5 both admin pages send a requestId', /requestId: adjustIds\.current\.idFor/.test(up('app/(dashboard)/users/[id]/page.tsx')) && /requestId: adjustIds\.current\.idFor/.test(up('app/(dashboard)/drivers/[id]/page.tsx')))
+
+      // ── P2-6: OTP cap headroom for known accounts (local SMS sink, never a real SMS) ──
+      sink = http.createServer((req, res) => {
+        const u = new URL(req.url, 'http://x')
+        smsSeen.push({ number: u.searchParams.get('number') || '', at: Date.now() })
+        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"status":"success","message":"queued"}')
+      })
+      await new Promise((res, rej) => { sink.once('error', rej); sink.listen(4557, '127.0.0.1', res) })
+      r = await setSettings({ sms: { provider: 'smsindori', otpHourlyCap: '', otpDailyCap: '', smsindori: { authKey: 'qa-p2-key', senderId: 'QATEST', route: '16', templateId: '1107000000000000001', templateText: 'Your Gora Cabs OTP is {#numeric#}. QA P2', apiUrl: 'http://127.0.0.1:4557/sms', sosTemplateId: '1107000000000000099', sosTemplateText: '' } } })
+      check('P2-6 setup: SMS goes to the local sink', r.s === 200, S(r))
+      const smsTo = ph => smsSeen.filter(m => m.number.endsWith(ph)).length
+      for (let i = 0; i < 3; i++) await call('POST', '/auth/user/send-otp', { body: { phone: PH(9000 + i) } })
+      check('P2-6 setup: 3 unknown numbers sent under the normal cap', [0, 1, 2].every(i => smsTo(PH(9000 + i)) === 1), S(smsSeen.slice(-3)))
+      const used = (await call('GET', '/settings/sms-usage', { token: tA })).j.usage.lastHour
+      r = await setSettings({ sms: { otpHourlyCap: used } })
+      check('P2-6 hourly cap set to the current use', r.s === 200 && used >= 3, S({ s: r.s, used }))
+      let o = await call('POST', '/auth/user/send-otp', { body: { phone: PH(9003) } })
+      check('P2-6 unknown number at the cap → 503 SMS_CAP_HOURLY, no SMS', o.s === 503 && o.j.code === 'SMS_CAP_HOURLY' && smsTo(PH(9003)) === 0, S(o))
+      o = await call('POST', '/auth/user/send-otp', { body: { phone: PH(61) } })
+      check('P2-6 known rider at the cap → sent (headroom)', o.s === 200 && smsTo(PH(61)) === 1, S(o))
+      o = await call('POST', '/auth/driver/send-otp', { body: { phone: PH(161) } })
+      check('P2-6 known driver at the cap → sent', o.s === 200 && smsTo(PH(161)) === 1, S(o))
+      o = await call('POST', '/auth/user/send-otp', { body: { phone: PH(62) } })
+      check('P2-6 blocked rider gets no headroom → 503', o.s === 503 && smsTo(PH(62)) === 0, S(o))
+      o = await call('POST', '/auth/driver/send-otp', { body: { phone: PH(61) } })
+      check('P2-6 a rider phone is not a known DRIVER → 503', o.s === 503, S(o))
+      const now2 = (await call('GET', '/settings/sms-usage', { token: tA })).j.usage.lastHour
+      await setSettings({ sms: { otpHourlyCap: Math.max(1, Math.floor(now2 / 2)) } })
+      o = await call('POST', '/auth/user/send-otp', { body: { phone: PH(63) } })
+      check('P2-6 past 2× the cap even a known rider → 503 (hard ceiling)', o.s === 503 && smsTo(PH(63)) === 0, S({ o, now2 }))
+      await setSettings({ sms: { otpHourlyCap: '', otpDailyCap: '' } })
+
+      // ── P2-7: pictures must be the account's own uploads ──
+      const nm = ext => `${Date.now()}${Math.floor(Math.random() * 1e3)}-${crypto.randomBytes(6).toString('hex')}.${ext}`
+      const n1 = nm('jpg'), n2 = nm('jpg'), n3 = nm('png'), npdf = nm('pdf'), rn1 = nm('jpg'), rn2 = nm('jpg')
+      await C('uploads').insertMany([
+        { name: n1, ownerType: 'driver', ownerId: String(DP[2]), mime: 'image/jpeg', private: false, size: 1, createdAt: new Date() },
+        { name: n2, ownerType: 'driver', ownerId: String(DP[3]), mime: 'image/jpeg', private: false, size: 1, createdAt: new Date() },
+        { name: n3, ownerType: 'driver', ownerId: String(DP[2]), mime: 'image/png', private: false, size: 1, createdAt: new Date() },
+        { name: npdf, ownerType: 'driver', ownerId: String(DP[2]), mime: 'application/pdf', private: false, size: 1, createdAt: new Date() },
+        { name: rn1, ownerType: 'rider', ownerId: String(UP[4]), mime: 'image/jpeg', private: false, size: 1, createdAt: new Date() },
+        { name: rn2, ownerType: 'rider', ownerId: String(UP[4]), mime: 'image/jpeg', private: false, size: 1, createdAt: new Date() },
+      ])
+      const qr = (t, qrUrl) => call('POST', '/auth/driver/qr', { token: t, body: { qrUrl } })
+      const qrNow = async () => (await C('drivers').findOne({ _id: DP[2] })).paymentQrUrl
+      r = await qr(tDP[2], `/uploads/${n1}`)
+      check('P2-7 QR: own upload → saved', r.s === 200 && (await qrNow()) === `/uploads/${n1}`, S(r))
+      r = await qr(tDP[2], `${BASE}/uploads/${n3}`)
+      check('P2-7 QR: own upload as this server\'s full URL → saved', r.s === 200 && (await qrNow()) === `${BASE}/uploads/${n3}`, S(r))
+      r = await qr(tDP[2], `/uploads/${n2}`)
+      check('P2-7 QR: another driver\'s upload → 400 NOT_YOUR_UPLOAD, unchanged', r.s === 400 && r.j.code === 'NOT_YOUR_UPLOAD' && (await qrNow()) === `${BASE}/uploads/${n3}`, S(r))
+      r = await qr(tDP[2], 'https://evil.example.com/pay.png')
+      check('P2-7 QR: an outside link → 400', r.s === 400, S(r))
+      r = await qr(tDP[2], `/uploads/${npdf}`)
+      check('P2-7 QR: own PDF (not an image) → 400', r.s === 400, S(r))
+      const legacy = 'https://goracabs.com/uploads/1794998465449-bdbmahdtnqw.png'
+      await C('drivers').updateOne({ _id: DP[2] }, { $set: { paymentQrUrl: legacy } })
+      r = await qr(tDP[2], legacy)
+      check('P2-7 QR: re-sending the stored (pre-Upload-row) value → kept', r.s === 200 && (await qrNow()) === legacy, S(r))
+      r = await qr(tDP[2], '/uploads/1794998465449-bdbmahdtnqw.png')
+      check('P2-7 QR: that stored file sent as a path instead of the full URL → kept', r.s === 200 && (await qrNow()) === legacy, S(r))
+      r = await qr(tDP[2], '')
+      check('P2-7 QR: "" removes it', r.s === 200 && (await qrNow()) === '', S(r))
+      const pic = (t, url) => call('POST', '/auth/driver/profile-pic', { token: t, body: { url } })
+      r = await pic(tDP[2], `/uploads/${n2}`)
+      check('P2-7 driver photo: another driver\'s upload → 400', r.s === 400 && r.j.code === 'NOT_YOUR_UPLOAD', S(r))
+      r = await pic(tDP[2], `/uploads/${n1}`)
+      check('P2-7 driver photo: own upload → saved', r.s === 200 && (await C('drivers').findOne({ _id: DP[2] })).profilePicUrl === `/uploads/${n1}`, S(r))
+      r = await pic(tDP[4], `/uploads/${n1}`)
+      check('P2-7 driver photo locked to the face photo → 403 (unchanged)', r.s === 403, S(r))
+      await C('users').updateOne({ _id: UP[4] }, { $set: { profilePicUrl: `/uploads/${rn1}` } })
+      const reg = pu => call('POST', '/auth/user/register', { token: tUP[4], body: { name: 'QA P2 Rider 4', city: 'Rajkot', profilePicUrl: pu } })
+      const picNow = async () => (await C('users').findOne({ _id: UP[4] })).profilePicUrl
+      r = await reg(`https://goracabs.com/uploads/${rn1}`)
+      check('P2-7 rider profile save re-sending the stored photo as a full URL → 200, kept', r.s === 200 && (await picNow()) === `/uploads/${rn1}`, S(r))
+      const rOld = nm('jpg')   // no Upload row: a photo from before Upload rows existed
+      await C('users').updateOne({ _id: UP[4] }, { $set: { profilePicUrl: `/uploads/${rOld}` } })
+      r = await reg(`https://goracabs.com/uploads/${rOld}`)
+      check('P2-7 rider: a pre-Upload-row photo re-sent as a full URL → 200, kept', r.s === 200 && (await picNow()) === `/uploads/${rOld}`, S(r))
+      r = await reg(`/uploads/${rn2}`)
+      check('P2-7 rider: own new photo → saved', r.s === 200 && (await picNow()) === `/uploads/${rn2}`, S(r))
+      r = await reg(`/uploads/${n1}`)
+      check('P2-7 rider: a driver\'s upload → 400, unchanged', r.s === 400 && (await picNow()) === `/uploads/${rn2}`, S(r))
+      r = await reg('https://evil.example.com/me.jpg')
+      check('P2-7 rider: an outside link → 400', r.s === 400, S(r))
+
+      // ── P2-8: blocked / signed-out drivers refused on every driver ride action ──
+      const RB = await mkRide({ driverId: DP[5], status: 'ongoing', stops: [{ address: 'QA', lat: SPOT.lat, lng: SPOT.lng }] })
+      const RBr = await mkRide({ driverId: DP[5], status: 'ongoing', service: 'rental' })
+      const RBh = await mkRide({ driverId: DP[5], status: 'ongoing', service: 'hire_driver' })
+      const blockedCalls = [
+        ['stop', `/rides/${RB}/stop`, { action: 'reached', index: 0 }],
+        ['request-payment', `/rides/${RB}/request-payment`, {}],
+        ['reject', `/rides/${RB}/reject`, {}],
+        ['delivery', `/rides/${RB}/delivery`, { action: 'ping' }],
+        ['rental', `/rides/${RBr}/rental`, { action: 'ping' }],
+        ['hire', `/rides/${RBh}/hire`, { action: 'ping' }],
+        ['toll add', `/rides/${RB}/toll`, { action: 'add', amount: 50 }],
+        ['qr', '/auth/driver/qr', { qrUrl: '' }],
+        ['profile-pic', '/auth/driver/profile-pic', { url: '/uploads/x.jpg' }],
+      ]
+      for (const [label, path, body] of blockedCalls) {
+        r = await call('POST', path, { token: tDP[5], body })
+        check(`P2-8 blocked driver: ${label} → 403 ACCOUNT_BLOCKED`, r.s === 403 && r.j.code === 'ACCOUNT_BLOCKED', S(r))
+      }
+      r = await call('POST', `/rides/${RB}/stop`, { token: tDP[6], body: { action: 'reached', index: 0 } })
+      check('P2-8 revoked session: stop → 401 SESSION_REVOKED', r.s === 401 && r.j.code === 'SESSION_REVOKED', S(r))
+      r = await call('POST', `/rides/${RB}/stop`, { token: tDP[7], body: { action: 'reached', index: 0 } })
+      check('P2-8 active driver, not their ride → 403 "Not your ride" (unchanged)', r.s === 403 && !r.j.code, S(r))
+      r = await call('POST', `/rides/${RB}/toll`, { token: tUP[0], body: { action: 'add', amount: 50 } })
+      check('P2-8 a rider token on a driver toll action → 401', r.s === 401, S(r))
+
+      // ── P2-10: per-stop waiting cap (money setting, default no limit) ──
+      const rate = CAB?.waitingCharge != null ? Number(CAB.waitingCharge) : 1
+      const stopRide = async waitedMs => mkRide({ driverId: DP[7], status: 'ongoing', stops: [{ address: 'QA P2 stop', lat: SPOT.lat, lng: SPOT.lng, reachedAt: new Date(Date.now() - waitedMs), waitStartedAt: new Date(Date.now() - waitedMs), waitMinutes: 0, done: false }], currentStopIndex: 0, isWaitingAtStop: true, waitingChargeTotal: 0 })
+      const resume = id => call('POST', `/rides/${id}/stop`, { token: tDP[7], body: { action: 'resume', index: 0 } })
+      r = await setSettings({ fares: { stopWaitMaxMinutes: 0 } })
+      await wait(5500)
+      const SA = await stopRide((60 * 60 - 30) * 1000)
+      r = await resume(SA)
+      let st = (await ride(SA)).stops[0]
+      check('P2-10 no limit (0): 59.5 min wait → 55 billed minutes', r.s === 200 && r.j.waitingChargeTotal === +(55 * rate).toFixed(2) && st.billedWaitMinutes === 55 && !st.waitCapped, S({ r: r.j, st }))
+      r = await setSettings({ fares: { stopWaitMaxMinutes: 241 } })
+      check('P2-10 setting 241 → 400', r.s === 400, S(r))
+      r = await setSettings({ fares: { stopWaitMaxMinutes: 1.5 } })
+      check('P2-10 setting 1.5 → 400', r.s === 400, S(r))
+      r = await setSettings({ fares: { stopWaitMaxMinutes: 30 } })
+      const gf = await call('GET', '/settings', { token: tA })
+      check('P2-10 setting 30 → saved', r.s === 200 && gf.j.fares?.stopWaitMaxMinutes === 30, S({ s: r.s, f: gf.j.fares }))
+      await wait(5500)
+      const SB = await stopRide((60 * 60 - 30) * 1000)
+      r = await resume(SB)
+      st = (await ride(SB)).stops[0]
+      check('P2-10 limit 30: 59.5 min wait → 30 billed, marked capped', r.s === 200 && r.j.waitingChargeTotal === +(30 * rate).toFixed(2) && st.billedWaitMinutes === 30 && st.waitCapped === true, S({ r: r.j, st }))
+      const SC = await stopRide((20 * 60 - 30) * 1000)
+      r = await resume(SC)
+      st = (await ride(SC)).stops[0]
+      check('P2-10 limit 30: 19.5 min wait → 15 billed, not capped', r.s === 200 && r.j.waitingChargeTotal === +(15 * rate).toFixed(2) && st.billedWaitMinutes === 15 && !st.waitCapped, S({ r: r.j, st }))
+      r = await setSettings({ fares: { stopWaitMaxMinutes: '' } })
+      check('P2-10 blank → 0 (no limit)', r.s === 200 && (await call('GET', '/settings', { token: tA })).j.fares?.stopWaitMaxMinutes === 0, S(r))
+
+      // ── P2-11: admin two-step login ──
+      await C('admins').insertOne({ _id: ADM2, name: 'QA S2 2FA', email: ADM2_EMAIL, password: await bcrypt.hash(PW2, 10), role: 'admin', tokenVersion: 0, createdAt: now })
+      const PWD2 = { 'x-admin-password': PW2 }
+      const b32 = s => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, val = 0; const out = []; for (const ch of s.replace(/[\s=]/g, '').toUpperCase()) { val = (val << 5) | A.indexOf(ch); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8 } } return Buffer.from(out) }
+      const totp = (sec, step) => { const m = Buffer.alloc(8); m.writeUInt32BE(Math.floor(step / 2 ** 32), 0); m.writeUInt32BE(step >>> 0, 4); const hh = crypto.createHmac('sha1', b32(sec)).update(m).digest(); const o2 = hh[hh.length - 1] & 15; return String((((hh[o2] & 127) << 24) | (hh[o2 + 1] << 16) | (hh[o2 + 2] << 8) | hh[o2 + 3]) % 1e6).padStart(6, '0') }
+      const stepNow = () => Math.floor(Date.now() / 30000)
+      const login = body => call('POST', '/auth/login', { body: { email: ADM2_EMAIL, password: PW2, ...body } })
+      r = await login({})
+      check('P2-11 2FA off: password alone signs in', r.s === 200 && r.j.success === true, S(r))
+      r = await call('GET', '/admin/2fa', { token: tA2 })
+      check('P2-11 GET status: off', r.s === 200 && r.j.enabled === false, S(r))
+      r = await call('POST', '/admin/2fa', { token: tA2, body: { action: 'begin' } })
+      check('P2-11 begin without the password → 428', r.s === 428 && r.j.needsPassword === true, S(r))
+      r = await call('POST', '/admin/2fa', { token: tA2, headers: PWD2, body: { action: 'begin' } })
+      const secret2 = r.j.secret
+      check('P2-11 begin → base32 secret + otpauth link', r.s === 200 && /^[A-Z2-7]{32}$/.test(secret2 || '') && String(r.j.uri).startsWith('otpauth://totp/') && String(r.j.uri).includes(`secret=${secret2}`), S(r))
+      let arow = await C('admins').findOne({ _id: ADM2 })
+      check('P2-11 pending secret stored sealed (not the plain key)', String(arow.totp?.pending || '').startsWith('v1.') && !JSON.stringify(arow).includes(secret2) && arow.totp.enabled === false, S(arow.totp))
+      r = await call('POST', '/admin/2fa', { token: tA2, headers: PWD2, body: { action: 'confirm', code: totp(secret2, stepNow() + 5) } })
+      check('P2-11 confirm with a wrong code → 400, still off', r.s === 400 && r.j.code === 'BAD_CODE' && (await C('admins').findOne({ _id: ADM2 })).totp.enabled === false, S(r))
+      const s0 = stepNow()
+      r = await call('POST', '/admin/2fa', { token: tA2, headers: PWD2, body: { action: 'confirm', code: totp(secret2, s0) } })
+      const rec = r.j.recoveryCodes || []
+      check('P2-11 confirm with the app code → on, 10 distinct recovery codes', r.s === 200 && r.j.enabled === true && rec.length === 10 && new Set(rec).size === 10, S(r))
+      arow = await C('admins').findOne({ _id: ADM2 })
+      check('P2-11 stored: sealed secret, 10 hashed recovery codes, nothing in clear', arow.totp.enabled === true && String(arow.totp.secret).startsWith('v1.') && arow.totp.recovery.length === 10 && arow.totp.recovery.every(x => /^[0-9a-f]{64}$/.test(x)) && !JSON.stringify(arow).includes(secret2) && !rec.some(c => JSON.stringify(arow).includes(c)), S(arow.totp))
+      r = await call('POST', '/admin/2fa', { token: tA2, headers: PWD2, body: { action: 'confirm', code: totp(secret2, s0) } })
+      check('P2-11 confirm again → 409 (already on)', r.s === 409, S(r))
+      r = await login({})
+      check('P2-11 2FA on: password alone → 401 needsTotp, no session', r.s === 401 && r.j.needsTotp === true && !String(r.headers.get('set-cookie') || '').includes('admin_token='), S(r))
+      r = await login({ code: '000000' === totp(secret2, stepNow()) ? '111111' : '000000' })
+      check('P2-11 wrong code → 401 needsTotp', r.s === 401 && r.j.needsTotp === true, S(r))
+      r = await login({ password: PW2 + 'x', code: totp(secret2, s0 + 1) })
+      check('P2-11 wrong password + right code → 401 (no needsTotp)', r.s === 401 && !r.j.needsTotp, S(r))
+      r = await login({ code: totp(secret2, s0 + 1) })
+      check('P2-11 password + fresh code → signed in', r.s === 200 && r.j.success === true && String(r.headers.get('set-cookie') || '').includes('admin_token='), S(r))
+      r = await login({ code: totp(secret2, s0 + 1) })
+      check('P2-11 the same code again → refused (no replay)', r.s === 401 && r.j.needsTotp === true, S(r))
+      r = await login({ code: rec[0].toUpperCase() })
+      check('P2-11 a recovery code (any case) → signed in', r.s === 200 && r.j.success === true, S(r))
+      r = await login({ code: rec[0] })
+      check('P2-11 the same recovery code again → refused', r.s === 401, S(r))
+      r = await call('GET', '/admin/2fa', { token: tA2 })
+      check('P2-11 status: on, 9 recovery codes left', r.j.enabled === true && r.j.recoveryLeft === 9, S(r.j))
+      r = await call('POST', '/admin/2fa', { token: tA2, headers: PWD2, body: { action: 'disable', code: '123' } })
+      check('P2-11 turning off without a valid code → 400, still on', r.s === 400 && (await C('admins').findOne({ _id: ADM2 })).totp?.enabled === true, S(r))
+      // a second session of the same admin: no sudo window of its own yet
+      const tA2b = jwt.sign({ id: String(ADM2), email: ADM2_EMAIL, role: 'admin', type: 'admin', tv: 0, s: 2 }, secret, { expiresIn: '1h' })
+      r = await call('POST', '/admin/2fa', { token: tA2b, body: { action: 'disable', code: rec[1] } })
+      check('P2-11 turning off without the password → 428', r.s === 428 && (await C('admins').findOne({ _id: ADM2 })).totp?.enabled === true, S(r))
+      r = await call('POST', '/admin/2fa', { token: tA2, headers: PWD2, body: { action: 'disable', code: rec[1] } })
+      arow = await C('admins').findOne({ _id: ADM2 })
+      check('P2-11 off with password + recovery code → totp removed', r.s === 200 && r.j.enabled === false && !arow.totp, S({ r: r.j, t: arow.totp }))
+      r = await login({})
+      check('P2-11 after turning off: password alone signs in again', r.s === 200, S(r))
+      const audits = await C('adminaudits').find({ $or: [{ email: ADM2_EMAIL }, { adminId: { $in: [ADM2, String(ADM2)] } }] }).toArray()
+      const acts = audits.map(a => a.action)
+      check('P2-11 audit: enable and disable recorded; logins say how the second step was passed', ['admin.2fa.enable', 'admin.2fa.disable'].every(a => acts.includes(a))
+        && audits.some(a => a.action === 'admin.login' && a.summary === 'two-step: recovery code used') && audits.some(a => a.action === 'admin.login' && a.summary === 'two-step: app code'), S(audits.map(a => [a.action, a.summary])))
+      check('P2-11 audit rows hold no secret and no code', !JSON.stringify(audits).includes(secret2) && !rec.some(c => JSON.stringify(audits).includes(c)))
+      const src2 = f => fs.readFileSync(ROOT + f, 'utf8')
+      check('P2-11 Admin.totp is never selected by default', /select: false/.test(src2('models/Admin.ts').split('totp:')[1] || ''))
+      // the reset script (server last resort), run against the LOCAL db for this throwaway admin
+      await C('admins').updateOne({ _id: ADM2 }, { $set: { totp: { enabled: true, secret: 'v1.x.y.z', recovery: [] } } })
+      let out = ''
+      try { out = execSync(`node scripts/admin-2fa-reset.js ${ADM2_EMAIL}`, { cwd: ROOT, encoding: 'utf8' }) } catch (e) { out = String(e.stdout || e.message) }
+      check('P2-11 reset script turns 2FA off for that admin', /now OFF/.test(out) && !(await C('admins').findOne({ _id: ADM2 })).totp, out)
+
+      // ── UI ──
+      const cookie2 = `admin_token=${tA}`
+      for (const pth of ['/settings/general', '/services', '/login', `/users/${UP[0]}`, `/drivers/${DP[0]}`]) {
+        const rr = await fetch(BASE + pth, { headers: pth === '/login' ? {} : { Cookie: cookie2 }, redirect: 'manual' })
+        check(`P2 UI ${pth} renders`, rr.status === 200, String(rr.status))
+      }
+      check('P2 UI: 2FA card on General, stop cap on Services, code step on login',
+        /TwoFactorCard/.test(src2('app/(dashboard)/settings/general/page.tsx')) && /StopWaitCap/.test(src2('app/(dashboard)/services/page.tsx')) && /needsTotp/.test(src2('app/login/page.tsx')))
+    }
+
     // ════ UI: admin pages render and carry the new controls ════
     if (on('ui')) {
       const cookie = `admin_token=${tA}`
@@ -739,7 +1081,8 @@ if (process.env.MUTATE === '1') {
     check('no crash', false, e.stack || String(e))
   } finally {
     // ── cleanup ──
-    const allU = U, allD = D
+    const allU = [...U, ...UP], allD = [...D, ...DP]
+    if (sink) await new Promise(r => sink.close(() => r())).catch(() => {})
     const extraDrivers = (await C('drivers').find({ phone: { $regex: '^90032' } }).project({ _id: 1 }).toArray()).map(d => d._id)
     const dIds = [...allD, ...extraDrivers]
     const rideIds = (await C('rides').find({ $or: [{ _id: { $in: madeRides } }, { riderId: { $in: allU } }, { driverId: { $in: dIds } }] }).project({ _id: 1 }).toArray()).map(r => r._id)
@@ -754,8 +1097,9 @@ if (process.env.MUTATE === '1') {
     await C('otpsendlogs').deleteMany({ phone: { $regex: '^90032' } })
     await C('users').deleteMany({ $or: [{ _id: { $in: allU } }, { phone: { $regex: '^90032' } }] })
     await C('drivers').deleteMany({ $or: [{ _id: { $in: dIds } }, { phone: { $regex: '^90032' } }] })
-    await C('admins').deleteMany({ _id: ADM })
-    await C('adminaudits').deleteMany({ $or: [{ email: ADM_EMAIL }, { adminId: String(ADM) }, { adminId: ADM }] })
+    await C('uploads').deleteMany({ ownerId: { $in: [...allU, ...dIds].map(String) } })
+    await C('admins').deleteMany({ _id: { $in: [ADM, ADM2] } })
+    await C('adminaudits').deleteMany({ $or: [{ email: { $in: [ADM_EMAIL, ADM2_EMAIL] } }, { adminId: { $in: [String(ADM), ADM, String(ADM2), ADM2] } }] })
     await C('ratelimits').deleteMany({ _id: { $regex: `10\\.97\\.|${[...allU, ...dIds].map(String).join('|')}|${ADM}|90032` } }).catch(() => {})
     await C('settings').replaceOne({ _id: settingsBefore._id }, settingsBefore)
     if (md5(fs.readFileSync(ROOT + 'data/settings.json')) !== md5(fileBefore)) fs.writeFileSync(ROOT + 'data/settings.json', fileBefore)
@@ -763,8 +1107,8 @@ if (process.env.MUTATE === '1') {
     // settings cache: one harmless save drops it, then the stored doc is put back again
     await call('POST', '/settings', { token: tA, headers: PWD, body: { fraud: { deviceChecks: true } } }).catch(() => {})
     await C('settings').replaceOne({ _id: settingsBefore._id }, settingsBefore)
-    await C('admins').deleteMany({ _id: ADM })
-    await C('adminaudits').deleteMany({ $or: [{ email: ADM_EMAIL }, { adminId: String(ADM) }, { adminId: ADM }] })
+    await C('admins').deleteMany({ _id: { $in: [ADM, ADM2] } })
+    await C('adminaudits').deleteMany({ $or: [{ email: { $in: [ADM_EMAIL, ADM2_EMAIL] } }, { adminId: { $in: [String(ADM), ADM, String(ADM2), ADM2] } }] })
     await mc.close()
     console.log(`\n${pass} passed, ${fail} failed`)
     if (fails.length) console.log('FAILED: ' + fails.join(' | '))

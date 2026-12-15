@@ -8,7 +8,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const denied = await guardAdmin(req); if (denied) return denied
     await connectDB()
     const body = await req.json()
-    const faq = await FAQ.findByIdAndUpdate(params.id, body, { new: true }).lean()
+    const faq = await FAQ.findByIdAndUpdate(params.id, body, { returnDocument: 'after' }).lean()
     if (!faq) return NextResponse.json({ error: 'FAQ not found' }, { status: 404 })
     return NextResponse.json(faq)
   } catch (error: any) {

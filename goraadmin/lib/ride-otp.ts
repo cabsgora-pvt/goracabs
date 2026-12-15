@@ -91,7 +91,7 @@ export async function checkRideOtp(rideId: any, field: 'otp' | 'dropOtp', given:
   const ride: any = await Ride.findOneAndUpdate(
     { _id: rideId, [lockedF]: { $ne: true }, [attemptsF]: { $not: { $gte: RIDE_OTP.MAX_ATTEMPTS } } },
     { $inc: { [attemptsF]: 1 } },
-    { new: true },
+    { returnDocument: 'after' },
   ).select(`${field} ${attemptsF}`).lean()
   if (!ride) {
     await Ride.updateOne({ _id: rideId }, { $set: { [lockedF]: true } }).catch(() => {})

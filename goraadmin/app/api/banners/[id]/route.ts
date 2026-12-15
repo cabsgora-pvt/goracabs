@@ -10,7 +10,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     await connectDB()
     const c = cleanBanner(await req.json().catch(() => ({})), true)
     if ('error' in c) return NextResponse.json({ error: c.error }, { status: 400 })
-    const banner = await Banner.findByIdAndUpdate(params.id, { $set: c.set }, { new: true }).lean()
+    const banner = await Banner.findByIdAndUpdate(params.id, { $set: c.set }, { returnDocument: 'after' }).lean()
     if (!banner) return NextResponse.json({ error: 'Banner not found' }, { status: 404 })
     return NextResponse.json(banner)
   } catch (error: any) {

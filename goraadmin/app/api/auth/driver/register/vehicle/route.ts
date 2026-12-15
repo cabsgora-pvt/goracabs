@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
           selectedVehicleTypeId: 1, selectedVehicleTypeName: 1, vehicleRegistrationNumber: 1, vehicleNumber: 1,
           vehicleType: 1, vehicleModel: 1, vehicleYear: 1, activeVehicleId: 1,
         },
-      }, { new: true }).select('-faceSignature -walletRechargeRefs').lean()
+      }, { returnDocument: 'after' }).select('-faceSignature -walletRechargeRefs').lean()
       return withCors({ success: true, driver })
     }
 
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
         vehicleType: vt.name,
         registrationStep: 'documents',
       },
-      { new: true }
+      { returnDocument: 'after' }
     ).select('-faceSignature -walletRechargeRefs').lean()
 
     if (!driver) return withCors({ error: 'Driver not found' }, 404)

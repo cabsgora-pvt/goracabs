@@ -8,7 +8,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const denied = await guardAdmin(req); if (denied) return denied
     await connectDB()
     const body = await req.json()
-    const contact = await SOSContact.findByIdAndUpdate(params.id, body, { new: true }).lean()
+    const contact = await SOSContact.findByIdAndUpdate(params.id, body, { returnDocument: 'after' }).lean()
     if (!contact) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
     return NextResponse.json(contact)
   } catch (error: any) {

@@ -29,7 +29,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       'commissionPercentWhileActive', 'services', 'vehicleTypes', 'isActive', 'sortOrder']) {
       if (body[k] !== undefined) update[k] = body[k]
     }
-    const plan = await SubscriptionPlan.findByIdAndUpdate(params.id, update, { new: true, runValidators: true }).lean()
+    const plan = await SubscriptionPlan.findByIdAndUpdate(params.id, update, { returnDocument: 'after', runValidators: true }).lean()
     if (!plan) return withCors({ error: 'Plan not found' }, 404)
     return withCors({ plan })
   } catch (e: any) {

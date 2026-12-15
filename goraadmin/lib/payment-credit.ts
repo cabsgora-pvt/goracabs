@@ -38,7 +38,7 @@ export async function creditRiderTopUp(userId: string, paymentId: string, amount
   const updated: any = await User.findOneAndUpdate(
     { _id: userId, walletRechargeRefs: { $ne: paymentId } },
     { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: paymentId } },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!updated) {
     const u: any = await User.findById(userId).select('walletBalance').lean()
@@ -82,7 +82,7 @@ export async function payRideWithPayment(userId: string, rideId: string, orderId
       'onlinePayment.paymentId': { $exists: false },
     },
     { $set: { onlinePayment: { paymentId, orderId, amount, at: new Date(), settled: false } } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!attached) {
     const refunded = await refundRidePayment(userId, paymentId, amount, 'Refund: this ride was not awaiting an online payment')
@@ -129,7 +129,7 @@ export async function creditDriverRecharge(driverId: string, paymentId: string, 
   const updated: any = await Driver.findOneAndUpdate(
     { _id: driverId, walletRechargeRefs: { $ne: paymentId } },
     { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: paymentId } },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!updated) {
     const d: any = await Driver.findById(driverId).select('walletBalance').lean()
@@ -218,7 +218,7 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
       set.subscriptionWalletBoughtAt = now
       set.subscriptionWalletPlanId = String(plan._id)
     }
-    updated = await Driver.findOneAndUpdate(filter, update, { new: true })
+    updated = await Driver.findOneAndUpdate(filter, update, { returnDocument: 'after' })
       .select('walletBalance zoneId subscriptionCommissionPercent').lean()
   }
 

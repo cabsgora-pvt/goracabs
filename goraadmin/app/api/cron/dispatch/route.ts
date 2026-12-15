@@ -9,6 +9,7 @@ import { sweepOrphanPrepayments } from '@/lib/prepay'
 import { sweepUnfinishedSettlements } from '@/lib/settlement'
 import { sweepDueDeletions } from '@/lib/account-deletion'
 import { sweepDocExpiry } from '@/lib/doc-expiry'
+import { recordCronBeat } from '@/lib/cron-beat'
 
 // C8: the expired-documents sweep runs at most once an hour per process
 // (forced by ?only=docsExpired).
@@ -47,9 +48,15 @@ export async function POST(req: NextRequest) {
   // &requestIds=a,b limits deletionsApproved to those requests.
   const sp = req.nextUrl.searchParams
   const only = new Set((sp.get('only') || '').split(',').map(x => x.trim()).filter(Boolean))
+  let failedSteps = 0
   const run = async (k: string, f: () => Promise<number>) => {
     if (only.size && !only.has(k)) return
-    try { out[k] = await f() } catch (e: any) { out[k] = 'error: ' + (e?.message || e) }
+    try { out[k] = await f() } catch (e: any) {
+      out[k] = 'error: ' + (e?.message || e)
+      failedSteps++
+      // One failing sweep must not stop the rest, but it must reach the log.
+      console.error(`[cron/dispatch] step ${k} failed:`, e?.stack || e?.message || e)
+    }
   }
   await run('expired', () => expireUnmatchedRides(50))
   await run('reoffered', () => sweepExpiredOffers(50))
@@ -69,5 +76,7 @@ export async function POST(req: NextRequest) {
     const dIds = sp.get('driverIds')
     await run('docsExpired', async () => { const r = await sweepDocExpiry(Date.now(), dIds !== null ? { ids: dIds.split(',').map(x => x.trim()) } : {}); out.docReminders = r.reminders; return r.expired })
   }
+  // Only a full run is a heartbeat (an admin's ?only= run by hand is not).
+  if (!only.size) recordCronBeat('dispatch', failedSteps)
   return NextResponse.json({ success: true, ...out })
 }

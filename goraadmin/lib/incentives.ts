@@ -117,7 +117,7 @@ export async function payIncentivesAfterRide(driverId: any, now = new Date()): P
       if (e?.code === 11000) continue   // already paid this period (a racing completion)
       throw e
     }
-    const d: any = await Driver.findByIdAndUpdate(driverId, { $inc: { walletBalance: amount, totalEarnings: amount } }, { new: true }).lean()
+    const d: any = await Driver.findByIdAndUpdate(driverId, { $inc: { walletBalance: amount, totalEarnings: amount } }, { returnDocument: 'after' }).lean()
     await Transaction.create({
       driverId, type: 'incentive', amount,
       description: `Incentive: ${it.title || 'bonus'} (${it.target} ${it.metric === 'earnings' ? '₹ earned' : 'rides'})`,

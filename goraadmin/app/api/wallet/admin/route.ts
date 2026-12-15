@@ -7,6 +7,7 @@ import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
 import WalletTransaction from '@/models/WalletTransaction'
 import { auditAdminBody } from '@/lib/admin-audit'
+import { adminAdjustToken } from '@/lib/admin-adjust-key'
 
 // GET /api/wallet/admin?userId=  → { balance, transactions } (admin user-detail page)
 export async function GET(req: NextRequest) {
@@ -25,10 +26,12 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/wallet/admin  body: { userId, amount, type: 'credit'|'debit', note }
+// POST /api/wallet/admin  body: { userId, amount, type: 'credit'|'debit', note, requestId? }
 // Admin manually increases/decreases a user's balance. A reason (note) is
 // required; the row records which admin did it (ref `admin:<email>`). The
 // change is one atomic $inc — a debit only applies while the balance covers it.
+// requestId (lib/admin-adjust-key): a retry of an adjust that already went
+// through moves no money and answers { balance, duplicate: true }.
 export async function POST(req: NextRequest) {
   try {
     // A manual credit/debit is real money: the admin confirms it with their
@@ -39,7 +42,9 @@ export async function POST(req: NextRequest) {
     const admin: any = (await requireAdmin(req))
     const adminEmail = String(admin?.email || admin?.id || 'unknown')
     await connectDB()
-    const { userId, amount, type, note } = await req.json()
+    const { userId, amount, type, note, requestId } = await req.json()
+    const token = adminAdjustToken(requestId)
+    if (token === false) return Response.json({ error: 'Invalid requestId' }, { status: 400 })
     const amt = Math.round(Number(amount) || 0)
     const reason = typeof note === 'string' ? note.trim().slice(0, 300) : ''
     if (!userId || !mongoose.isValidObjectId(userId) || amt <= 0 || amt > 100000 || !['credit', 'debit'].includes(type)) {
@@ -49,9 +54,15 @@ export async function POST(req: NextRequest) {
 
     const filter: any = { _id: userId }
     if (type === 'debit') filter.walletBalance = { $gte: amt }
-    const user: any = await User.findOneAndUpdate(filter, { $inc: { walletBalance: type === 'credit' ? amt : -amt } }, { new: true })
+    const update: any = { $inc: { walletBalance: type === 'credit' ? amt : -amt } }
+    if (token) { filter.walletRechargeRefs = { $ne: token }; update.$push = { walletRechargeRefs: token } }
+    const user: any = await User.findOneAndUpdate(filter, update, { returnDocument: 'after' })
       .select('walletBalance').lean()
     if (!user) {
+      if (token) {
+        const done: any = await User.findOne({ _id: userId, walletRechargeRefs: token }).select('walletBalance').lean()
+        if (done) return Response.json({ balance: done.walletBalance || 0, duplicate: true })
+      }
       const exists = await User.exists({ _id: userId })
       if (!exists) return Response.json({ error: 'User not found' }, { status: 404 })
       return Response.json({ error: 'Amount exceeds balance' }, { status: 400 })

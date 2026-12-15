@@ -108,7 +108,7 @@ export async function POST(req: NextRequest) {
 
     // The driver's own choice replaces an automatic offline (lib/dispatch
     // STALE_ONLINE): a later ping does not bring back one who went offline.
-    const driver: any = await Driver.findByIdAndUpdate(payload.id, { $set: update, $unset: { autoOfflineAt: 1 } }, { new: true }).lean()
+    const driver: any = await Driver.findByIdAndUpdate(payload.id, { $set: update, $unset: { autoOfflineAt: 1 } }, { returnDocument: 'after' }).lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
     const zoneChangedTo = realFix && !jump ? await maybeAutoSwitchZone(String(driver._id), la, ln).catch(() => null) : null
 

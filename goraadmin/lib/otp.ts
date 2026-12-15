@@ -3,6 +3,8 @@ import { connectDB } from '@/lib/mongodb'
 import Otp from '@/models/Otp'
 import OtpSendLog from '@/models/OtpSendLog'
 import Settings from '@/models/Settings'
+import User from '@/models/User'
+import Driver from '@/models/Driver'
 import { sendOtpSms, generateOtp } from '@/lib/sms'
 import { isReviewPhone } from '@/lib/review-access'
 
@@ -21,6 +23,17 @@ export const MAX_SENDS_PER_IP_PER_DAY = 30
 // default. SOS SMS never count and are never capped.
 export const SMS_CAP_DEFAULTS = { hourly: 300, daily: 2000 }
 export const SMS_CAP_MAX = 100000
+// A flood of unknown numbers fills the caps and would lock real users out of
+// login. A phone that already has a (not blocked / not deleted) account of this
+// role — accounts are only created after a verified OTP — is refused only at
+// this multiple of the cap, which stays a hard cost ceiling. Per-phone and
+// per-IP daily limits still apply to everyone.
+export const KNOWN_PHONE_CAP_FACTOR = 2
+
+async function isKnownAccountPhone(phone: string, role: 'user' | 'driver'): Promise<boolean> {
+  const q = { phone, status: { $nin: ['blocked', 'deleted'] } }
+  return !!(role === 'driver' ? await Driver.exists(q) : await User.exists(q))
+}
 
 export function smsCaps(sms: any): { hourly: number; daily: number } {
   const n = (v: any, d: number) => { const x = Number(v); return Number.isInteger(x) && x > 0 && x <= SMS_CAP_MAX ? x : d }
@@ -88,7 +101,7 @@ export async function issueOtp(phone: string, role: 'user' | 'driver', ip = ''):
     await Otp.findOneAndUpdate(
       { phone, role },
       { phone, role, otpHash: review.otpHash, attempts: 0, lastSentAt: new Date(), expiresAt: new Date(Date.now() + OTP_TTL_MS) },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     )
     return { ok: true, status: 200 }
   }
@@ -97,12 +110,16 @@ export async function issueOtp(phone: string, role: 'user' | 'driver', ip = ''):
   const smsCfg: any = (await Settings.findOne({ key: 'global' }).select('sms').lean() as any)?.sms || {}
   const caps = smsCaps(smsCfg)
   const used = await smsUsage()
-  if (used.lastHour >= caps.hourly || used.last24h >= caps.daily) {
+  const over = (f: number) => used.lastHour >= caps.hourly * f || used.last24h >= caps.daily * f
+  if (over(1)) {
     const scope = used.lastHour >= caps.hourly ? 'hourly' : 'daily'
     await noteCapHit(scope, scope === 'hourly' ? used.lastHour : used.last24h, scope === 'hourly' ? caps.hourly : caps.daily)
-    return {
-      ok: false, status: 503, code: scope === 'hourly' ? 'SMS_CAP_HOURLY' : 'SMS_CAP_DAILY',
-      error: 'We cannot send OTPs right now because of very high demand. Please try again in a while.',
+    const knownInHeadroom = !over(KNOWN_PHONE_CAP_FACTOR) && await isKnownAccountPhone(phone, role)
+    if (!knownInHeadroom) {
+      return {
+        ok: false, status: 503, code: scope === 'hourly' ? 'SMS_CAP_HOURLY' : 'SMS_CAP_DAILY',
+        error: 'We cannot send OTPs right now because of very high demand. Please try again in a while.',
+      }
     }
   }
 
@@ -115,7 +132,7 @@ export async function issueOtp(phone: string, role: 'user' | 'driver', ip = ''):
   await Otp.findOneAndUpdate(
     { phone, role },
     { phone, role, otpHash, attempts: 0, lastSentAt: new Date(), expiresAt },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   )
 
   const sms = await sendOtpSms(phone, otp)
@@ -135,7 +152,7 @@ export async function checkOtp(phone: string, otp: string, role: 'user' | 'drive
   const rec: any = await Otp.findOneAndUpdate(
     { phone, role, expiresAt: { $gt: now }, attempts: { $lt: MAX_ATTEMPTS } },
     { $inc: { attempts: 1 } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
 
   if (!rec) {

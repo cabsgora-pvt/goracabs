@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Header } from '@/components/header'
 import { Badge } from '@/components/ui/badge'
@@ -9,6 +9,7 @@ import { ArrowLeft, Phone, Mail, Calendar, TrendingUp, Wallet, Car, Ban, Trash2,
 import Link from 'next/link'
 import { EditAccountButton, HoldCard } from '@/components/account-admin'
 import { RiderPhotoCard } from '@/components/account-admin-extra'
+import { makeAdjustRequestIds } from '@/lib/adjust-request-id'
 
 export default function UserDetailPage() {
   const { id } = useParams()
@@ -24,6 +25,7 @@ export default function UserDetailPage() {
   const [wType, setWType] = useState<'credit' | 'debit'>('credit')
   const [wNote, setWNote] = useState('')
   const [wBusy, setWBusy] = useState(false)
+  const adjustIds = useRef(makeAdjustRequestIds())
   // Server total of completed, paid rides (GET /api/users/[id]).
   const [totalSpent, setTotalSpent] = useState<number | null>(null)
   // Waiting for the admin's confirmation: a wallet adjust, or block/unblock.
@@ -56,10 +58,16 @@ export default function UserDetailPage() {
     try {
       const res = await fetch('/api/wallet/admin', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: id, amount: amt, type, note }),
+        body: JSON.stringify({ userId: id, amount: amt, type, note, requestId: adjustIds.current.idFor(`${type}|${amt}|${note}`) }),
       })
       const d = await res.json().catch(() => ({}))
-      if (res.ok) { setWAmount(''); setWNote(''); await loadWallet(); setToast({ msg: `Wallet ${type === 'credit' ? 'credited' : 'debited'} ₹${amt}`, type: 'success' }) }
+      if (res.ok) {
+        adjustIds.current.done()
+        setWAmount(''); setWNote(''); await loadWallet()
+        setToast(d.duplicate
+          ? { msg: 'This adjustment was already applied — nothing added again', type: 'success' }
+          : { msg: `Wallet ${type === 'credit' ? 'credited' : 'debited'} ₹${amt}`, type: 'success' })
+      }
       else setToast({ msg: d.error || 'Failed', type: 'error' })
     } catch (e: any) { setToast({ msg: e?.message || 'Failed', type: 'error' }) }
     setWBusy(false)

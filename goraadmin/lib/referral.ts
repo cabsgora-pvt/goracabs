@@ -48,7 +48,7 @@ export async function linkReferral(userId: any, code: unknown): Promise<boolean>
 
 async function credit(userId: any, amount: number, note: string, ref: string): Promise<void> {
   if (await WalletTransaction.findOne({ ref }).lean()) return
-  const u: any = await User.findByIdAndUpdate(userId, { $inc: { walletBalance: amount } }, { new: true }).lean()
+  const u: any = await User.findByIdAndUpdate(userId, { $inc: { walletBalance: amount } }, { returnDocument: 'after' }).lean()
   if (!u) return
   await WalletTransaction.create({ userId, type: 'credit', amount, balanceAfter: u.walletBalance, note, source: 'referral', ref })
 }
@@ -65,7 +65,7 @@ export async function rewardReferralAfterRide(riderId: any): Promise<boolean> {
   const u: any = await User.findOneAndUpdate(
     { _id: riderId, referredBy: { $ne: null }, referralRewardedAt: null, isDemo: { $ne: true } },
     { $set: { referralRewardedAt: new Date() } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!u) return false
   const amount = cfg.rewardAmount

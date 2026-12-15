@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
       registrationLocked(current)
         ? { bankDetails, bankUpdatedAt: new Date() }
         : { bankDetails, bankUpdatedAt: new Date(), registrationStep: 'submitted', status: 'pending' },
-      { new: true }
+      { returnDocument: 'after' }
     ).select('_id').lean()
 
     if (!driver) return withCors({ error: 'Driver not found' }, 404)

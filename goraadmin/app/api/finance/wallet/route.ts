@@ -34,7 +34,7 @@ export async function PUT(req: NextRequest) {
     const settings = await Settings.findOneAndUpdate(
       { key: 'global' },
       { $set: { payment: body } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     ).lean()
     invalidateSettingsCache()
     return NextResponse.json(maskSettings((settings as any).payment, 'payment'))

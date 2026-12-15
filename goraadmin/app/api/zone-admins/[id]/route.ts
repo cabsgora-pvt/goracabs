@@ -84,7 +84,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       set.priceChangeLimitPct = v
     }
     // A password reset also ends the zone admin's open sessions (tokenVersion).
-    const a: any = await ZoneAdmin.findByIdAndUpdate(params.id, { $set: set, ...(b.password ? { $inc: { tokenVersion: 1 } } : {}) }, { new: true }).select('-password').lean()
+    const a: any = await ZoneAdmin.findByIdAndUpdate(params.id, { $set: set, ...(b.password ? { $inc: { tokenVersion: 1 } } : {}) }, { returnDocument: 'after' }).select('-password').lean()
     if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const { password: _p, ...logged } = set
     await logZoneActivity(a._id, { type: 'super_admin', id: '', name: (await requireAdmin(req))?.email || 'super admin' }, 'admin.update',

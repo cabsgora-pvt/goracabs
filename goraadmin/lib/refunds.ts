@@ -78,7 +78,7 @@ export async function settleCancelRefunds(rideId: any): Promise<number> {
       $or: [{ refundLeaseAt: null }, { refundLeaseAt: { $lt: new Date(now.getTime() - REFUND_LEASE_MS) } }],
     },
     { $set: { refundLeaseAt: now } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!ride) return 0
 
@@ -146,7 +146,7 @@ export async function settleCancelRefunds(rideId: any): Promise<number> {
     const user: any = await User.findOneAndUpdate(
       { _id: it.userId, walletRechargeRefs: { $ne: it.ref } },
       { $inc: { walletBalance: it.amount }, $push: { walletRechargeRefs: it.ref } },
-      { new: true },
+      { returnDocument: 'after' },
     ).select('walletBalance').lean()
     let balanceAfter: number
     if (user) {
@@ -205,7 +205,7 @@ async function reverseSplitCredit(ride: any, sp: any): Promise<void> {
   )
   if (!claimed.modifiedCount || !(credit > 0) || !driverId) return
   const d: any = await Driver.findByIdAndUpdate(driverId,
-    { $inc: { walletBalance: -credit, totalEarnings: -credit } }, { new: true }).select('walletBalance').lean()
+    { $inc: { walletBalance: -credit, totalEarnings: -credit } }, { returnDocument: 'after' }).select('walletBalance').lean()
   await Transaction.create({
     driverId, rideId: ride._id, type: 'split_reversal', amount: -credit, paymentMode: 'wallet',
     description: `Split-fare share from ${sp.name || 'a co-rider'} returned to them: ride cancelled`,
@@ -291,7 +291,7 @@ export async function cancelRide(rideId: any, by: string, reason?: string): Prom
           ...(review ? { refundReview: review } : {}),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
   }
   if (!ride) {

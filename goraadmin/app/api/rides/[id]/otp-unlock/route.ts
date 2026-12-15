@@ -67,7 +67,7 @@ async function verbalConfirm(req: NextRequest, id: string, b: any) {
   const done: any = await Ride.findOneAndUpdate(
     { _id: id, service: 'delivery', status: 'ongoing', deliveryPhase: { $in: ['collected', 'in_transit'] } },
     { $set: set },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('deliveryPhase status codCollected totalFare').lean()
   if (!done) {
     return NextResponse.json({ error: `Only a parcel on its way can be confirmed (status ${ride.status}, phase ${ride.deliveryPhase || 'pending'})`, code: 'DELIVERY_NOT_IN_TRANSIT' }, { status: 409 })

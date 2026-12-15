@@ -4,9 +4,10 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import VehicleType from '@/models/VehicleType'
 import { withCors, corsOptions } from '@/lib/cors'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import Driver from '@/models/Driver'
 import { distanceKm } from '@/lib/geo'
+import { faresPolicy } from '@/lib/fares-policy'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -37,8 +38,10 @@ function fixOf(lat: unknown, lng: unknown): { lat: number; lng: number } | null 
 // marked reachedNoFix and its waiting is NOT billed (waitingBilled: false).
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const d = requireDriverAuth(req) as any
-    if (!d?.id) return withCors({ error: 'Unauthorized' }, 401)
+    // Blocked / deleted / signed-out drivers are refused, like accept/start/complete.
+    const act = await requireActiveDriver(req)
+    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+    const d = act.payload as any
     await connectDB()
     const b = await req.json().catch(() => ({}))
     if (!['reached', 'resume'].includes(b?.action)) return withCors({ error: 'Unknown action' }, 400)
@@ -92,7 +95,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (stop.waitStartedAt) {
         const mins = (now.getTime() - new Date(stop.waitStartedAt).getTime()) / 60000
         stop.waitMinutes = +mins.toFixed(1)
-        const billable = stop.reachedNoFix ? 0 : Math.max(0, Math.ceil(mins - FREE_WAIT_MIN))
+        let billable = stop.reachedNoFix ? 0 : Math.max(0, Math.ceil(mins - FREE_WAIT_MIN))
+        // settings.fares.stopWaitMaxMinutes (lib/fares-policy, 0 = no limit):
+        // the most minutes billed for one stop, so a stop left "waiting" for
+        // hours cannot run up the rider's fare.
+        const { stopWaitMaxMinutes } = await faresPolicy()
+        if (stopWaitMaxMinutes > 0 && billable > stopWaitMaxMinutes) { billable = stopWaitMaxMinutes; stop.waitCapped = true }
+        stop.billedWaitMinutes = billable
         // waiting rate from the vehicle type
         let rate = 1
         const vt: any = await VehicleType.findOne({ name: ride.vehicleType }).select('waitingCharge').lean()

@@ -16,7 +16,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const driver = await Driver.findByIdAndUpdate(
       params.id,
       { status: 'rejected', rejectionReason: body.reason || '' },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
     return withCors({ success: true, driver })

@@ -60,7 +60,7 @@ async function resolveOverdue(attempts: any[], now: Date): Promise<number> {
     const claimed = await FaceVerification.findOneAndUpdate(
       { _id: attempt._id, status: 'pending' },
       { $set: { status: 'no_response', respondedAt: now } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
     if (!claimed) continue
     n++

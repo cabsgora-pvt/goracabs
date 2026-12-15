@@ -106,7 +106,7 @@ export async function sendDueNotifications(limit = 10): Promise<number> {
     const n: any = await PushNotification.findOneAndUpdate(
       { status: 'scheduled', scheduledAt: { $lte: now } },
       { $set: { status: 'sent', sentAt: now } },
-      { sort: { scheduledAt: 1 }, new: true },
+      { sort: { scheduledAt: 1 }, returnDocument: 'after' },
     ).lean()
     if (!n) break
     try {

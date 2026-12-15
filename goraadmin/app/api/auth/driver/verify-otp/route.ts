@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     // driver (their tokens carry the old tokenVersion, so the next request
     // from that phone answers SESSION_REVOKED). tv: the new tokenVersion —
     // also bumped on block / delete / "log out from all devices".
-    const bumped: any = await Driver.findByIdAndUpdate(driver._id, { $inc: { tokenVersion: 1 } }, { new: true }).select('tokenVersion').lean()
+    const bumped: any = await Driver.findByIdAndUpdate(driver._id, { $inc: { tokenVersion: 1 } }, { returnDocument: 'after' }).select('tokenVersion').lean()
     invalidateAccountCache('driver', String(driver._id))
     const tv = Number(bumped?.tokenVersion ?? (Number(driver.tokenVersion || 0) + 1))
     // C12: 30 days, renewable up to 180 days from this sign-in (authAt).

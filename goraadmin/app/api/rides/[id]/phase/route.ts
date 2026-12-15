@@ -45,7 +45,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       update.nightHaltConfirmedAt = new Date()
     }
     if (!Object.keys(update).length) return withCors({ success: true })
-    const ride: any = await Ride.findByIdAndUpdate(params.id, { $set: update }, { new: true })
+    const ride: any = await Ride.findByIdAndUpdate(params.id, { $set: update }, { returnDocument: 'after' })
       .select(Object.keys(update).join(' ')).lean()
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
     // Only the fields this call changed — never the whole ride (it used to

@@ -533,7 +533,7 @@ export async function recordDriverEvent(driverId: any, kind: DriverEvent): Promi
     const d: any = await Driver.findOneAndUpdate(
       { _id: driverId },
       { $push: { recentRejectsAt: { $each: [now], $slice: -REJECT_COOLDOWN.COUNT } } },
-      { new: true },
+      { returnDocument: 'after' },
     ).select('recentRejectsAt offerCooldownUntil').lean()
     const list: Date[] = (d?.recentRejectsAt || []).map((t: any) => new Date(t))
     const cooling = d?.offerCooldownUntil && new Date(d.offerCooldownUntil).getTime() > now.getTime()
@@ -712,7 +712,7 @@ export async function sweepExpiredOffers(limit = 25): Promise<number> {
       const claimed = await Ride.findOneAndUpdate(
         { _id: r._id, status: 'pending', offeredTo: r.offeredTo, offerExpiresAt: { $lt: now } },
         { $set: { offerExpiresAt: new Date(now.getTime() + 5000) } },
-        { new: true },
+        { returnDocument: 'after' },
       ).select('_id').lean()
       if (!claimed) continue   // another poller got it
 
@@ -746,7 +746,7 @@ export async function activateScheduledRides(limit = 25): Promise<number> {
       const claimed = await Ride.findOneAndUpdate(
         { _id: r._id, status: 'pending', dispatchActivatedAt: null },
         { $set: { dispatchActivatedAt: now } },
-        { new: true },
+        { returnDocument: 'after' },
       ).select('_id').lean()
       if (!claimed) continue
       await offerNext(String(r._id), { offeredTo: null })
@@ -863,7 +863,7 @@ export async function expireIfNoDriver(rideId: any, now: Date = new Date()): Pro
     const flagged: any = await Ride.findOneAndUpdate(
       { _id: rideId, status: 'pending', noDriverFlaggedAt: null },
       { $set: { noDriverFlaggedAt: now, needsReview: true, needsReviewAt: now, reviewReason: 'no_driver_scheduled' } },
-      { new: true },
+      { returnDocument: 'after' },
     ).select('_id riderId riderName service prepaidAmount').lean()
     if (flagged) {
       await openReviewTicket(flagged, `Prepaid ${flagged.service} booking has no driver`,
@@ -896,7 +896,7 @@ export async function expireIfNoDriver(rideId: any, now: Date = new Date()): Pro
       },
       $unset: { offerExpiresAt: 1 },
     },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('_id riderId').lean()
   if (!ride) return false
 
@@ -940,7 +940,7 @@ export async function expirePrepaidUnlinked(limit = 25, now: Date = new Date()):
           },
           $unset: { offerExpiresAt: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       ).select('_id riderId riderName service').lean()
       if (!ride) continue
       closed++
@@ -1184,7 +1184,7 @@ export async function noteDriverCancel(rideId: any, now: Date = new Date()): Pro
   const r: any = await Ride.findOneAndUpdate(
     { _id: rideId, status: 'cancelled', cancelledBy: 'driver', driverCancelNoted: { $ne: true } },
     { $set: { driverCancelNoted: true } },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('_id driverId riderId riderName cancelledFromStatus cancellationReason needsReview').lean()
   if (!r) return false
   if (r.driverId) await recordDriverEvent(r.driverId, 'cancels')

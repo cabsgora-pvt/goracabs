@@ -31,13 +31,13 @@ export async function payFleetShare(ride: any, f: { baseFare: number; commission
     if (e?.code === 11000) return 0   // already taken for this ride
     throw e
   }
-  const d: any = await Driver.findByIdAndUpdate(ride.driverId, { $inc: { walletBalance: -amount, totalEarnings: -amount } }, { new: true }).lean()
+  const d: any = await Driver.findByIdAndUpdate(ride.driverId, { $inc: { walletBalance: -amount, totalEarnings: -amount } }, { returnDocument: 'after' }).lean()
   await Transaction.create({
     driverId: ride.driverId, rideId: ride._id, type: 'fleet_share', amount: -amount,
     description: `Fleet owner share (${percent}% of your ₹${base} earning) — ${owner.name || 'fleet owner'}`,
     balanceAfter: d?.walletBalance,
   })
-  const o: any = await FleetOwner.findByIdAndUpdate(owner._id, { $inc: { balance: amount, totalEarned: amount } }, { new: true }).lean()
+  const o: any = await FleetOwner.findByIdAndUpdate(owner._id, { $inc: { balance: amount, totalEarned: amount } }, { returnDocument: 'after' }).lean()
   await FleetLedger.updateOne({ rideId: ride._id, type: 'ride_share' }, { $set: { balanceAfter: o?.balance } })
   await Ride.updateOne({ _id: ride._id }, { $set: { fleetShare: { fleetOwnerId: owner._id, percent, base, amount } } })
   return amount
@@ -50,7 +50,7 @@ export async function recordFleetPayout(ownerId: any, amount: number, note: stri
   const o: any = await FleetOwner.findOneAndUpdate(
     { _id: ownerId, balance: { $gte: a } },
     { $inc: { balance: -a, totalPaid: a } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!o) return { ok: false, error: 'More than the balance owed' }
   await FleetLedger.create({ fleetOwnerId: ownerId, type: 'payout', amount: a, note: String(note || '').slice(0, 200), balanceAfter: o.balance, by })

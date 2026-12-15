@@ -7,6 +7,6 @@ export default mongoose.models.Counter || mongoose.model('Counter', CounterSchem
 
 export async function nextSeq(name: string): Promise<number> {
   const Counter = mongoose.models.Counter
-  const c: any = await Counter.findOneAndUpdate({ _id: name }, { $inc: { seq: 1 } }, { new: true, upsert: true }).lean()
+  const c: any = await Counter.findOneAndUpdate({ _id: name }, { $inc: { seq: 1 } }, { returnDocument: 'after', upsert: true }).lean()
   return c.seq
 }

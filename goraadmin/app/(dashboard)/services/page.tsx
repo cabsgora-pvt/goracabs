@@ -6,6 +6,7 @@ import { Toast } from '@/components/ui/toast'
 import { Car, Clock, Map, Package, UserCheck, ArrowRight } from 'lucide-react'
 import { FaresSwitch } from '@/components/fares-switch'
 import { FreeCancelWindow } from '@/components/free-cancel-window'
+import { StopWaitCap } from '@/components/stop-wait-cap'
 import { CancelFeesTable } from '@/components/service-fee-page'
 import Link from 'next/link'
 
@@ -66,6 +67,7 @@ export default function ServicesPage() {
         />
 
         <FreeCancelWindow />
+        <StopWaitCap />
 
         <CancelFeesTable />
 

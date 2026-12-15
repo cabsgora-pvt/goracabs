@@ -6,6 +6,10 @@ export default function LoginPage() {
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  // Two-step login (lib/admin-2fa): after the right password the server asks
+  // for the authenticator code (or a recovery code).
+  const [needCode, setNeedCode] = useState(false)
+  const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -16,15 +20,26 @@ export default function LoginPage() {
       setError('Please enter email and password')
       return
     }
+    if (needCode && !code.trim()) {
+      setError('Enter the 6-digit code from your authenticator app')
+      return
+    }
     setLoading(true)
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(needCode ? { email, password, code: code.trim() } : { email, password }),
       })
       const data = await res.json()
       if (!res.ok) {
+        if (data.needsTotp) {
+          // First time: just ask for the code; after a wrong one: say so.
+          if (needCode) setError(data.error || 'Wrong code')
+          setNeedCode(true)
+          setCode('')
+          return
+        }
         setError(data.error || 'Login failed')
         return
       }
@@ -82,11 +97,27 @@ export default function LoginPage() {
               <input
                 type="password"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={e => { setPassword(e.target.value); if (needCode) { setNeedCode(false); setCode('') } }}
                 placeholder="Enter password"
                 className="w-full border border-[#ced4da] rounded px-3 py-2.5 text-[13px] text-[#212529] focus:outline-none focus:border-[#a0a8c4]"
               />
             </div>
+            {needCode && (
+              <div>
+                <label className="block text-[13px] font-medium text-[#495057] mb-2">Authenticator code</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  value={code}
+                  onChange={e => setCode(e.target.value)}
+                  placeholder="6-digit code (or a recovery code)"
+                  className="w-full border border-[#ced4da] rounded px-3 py-2.5 text-[13px] text-[#212529] tracking-widest focus:outline-none focus:border-[#a0a8c4]"
+                />
+                <p className="text-[12px] text-[#878a99] mt-1">Open your authenticator app and enter the code for Gora Admin.</p>
+              </div>
+            )}
 
             {error && (
               <div className="bg-red-50 border border-red-200 text-red-600 text-sm px-4 py-3 rounded">
@@ -100,7 +131,7 @@ export default function LoginPage() {
               className="w-full py-2.5 rounded text-white font-medium text-[14px] disabled:opacity-70"
               style={{ background: loading ? '#94a3b8' : '#0ab39c' }}
             >
-              {loading ? 'Signing In...' : 'Sign In'}
+              {loading ? 'Signing In...' : needCode ? 'Verify & Sign In' : 'Sign In'}
             </button>
           </form>
         </div>

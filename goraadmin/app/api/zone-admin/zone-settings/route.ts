@@ -13,7 +13,7 @@ export async function PUT(req: NextRequest) {
     if (!g.zoneIds.includes(zoneId)) return NextResponse.json({ error: 'Not your zone' }, { status: 403 })
     const phone = String(b.supportPhone || '').trim()
     if (phone && !/^\+?[0-9 \-]{8,16}$/.test(phone)) return NextResponse.json({ error: 'Enter a valid phone number' }, { status: 400 })
-    const z: any = await Zone.findByIdAndUpdate(zoneId, { $set: { supportPhone: phone } }, { new: true }).select('name supportPhone').lean()
+    const z: any = await Zone.findByIdAndUpdate(zoneId, { $set: { supportPhone: phone } }, { returnDocument: 'after' }).select('name supportPhone').lean()
     await logZoneActivity(g.admin._id, g.actor, 'zone.support_phone', { zone: z?.name, supportPhone: phone })
     return NextResponse.json({ zone: z })
   } catch (e: any) {

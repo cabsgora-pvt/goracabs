@@ -154,7 +154,7 @@ export async function DELETE(req: NextRequest) {
     const n = await PushNotification.findOneAndUpdate(
       { _id: id, status: 'scheduled' },
       { $set: { status: 'cancelled' } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
     if (!n) return NextResponse.json({ error: 'Only a notification that is still scheduled can be cancelled' }, { status: 409 })
     return NextResponse.json({ success: true, notification: n })

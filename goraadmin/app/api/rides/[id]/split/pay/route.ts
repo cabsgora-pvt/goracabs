@@ -80,7 +80,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // 1. Debit the partner.
     const debited: any = await User.findOneAndUpdate(
       { _id: user._id, walletBalance: { $gte: share } },
-      { $inc: { walletBalance: -share } }, { new: true },
+      { $inc: { walletBalance: -share } }, { returnDocument: 'after' },
     ).select('walletBalance').lean()
     if (!debited) {
       const u: any = await User.findById(user._id).select('walletBalance').lean()
@@ -101,11 +101,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         },
         $inc: { splitCollected: share, splitCommission: commission },
       },
-      { new: true },
+      { returnDocument: 'after' },
     ).select('splitCollected driverId').lean()
     if (!claimed) {
       // Lost the share to a parallel request, or the ride ended / changed driver.
-      const back: any = await User.findByIdAndUpdate(user._id, { $inc: { walletBalance: share } }, { new: true }).select('walletBalance').lean()
+      const back: any = await User.findByIdAndUpdate(user._id, { $inc: { walletBalance: share } }, { returnDocument: 'after' }).select('walletBalance').lean()
       const now2: any = await Ride.findById(ride._id).select('status splitRequests').lean()
       const mineNow = (now2?.splitRequests || []).find((s: any) => String(s._id) === String(mine._id))
       if (mineNow?.status === 'paid') return withCors({ error: 'This share was already paid', code: 'alreadyPaid', balance: back?.walletBalance || 0 }, 409)
@@ -123,7 +123,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // 3. The driver's cut.
     if (driverShare > 0) {
       const d: any = await Driver.findByIdAndUpdate(ride.driverId,
-        { $inc: { walletBalance: driverShare, totalEarnings: driverShare } }, { new: true }).lean()
+        { $inc: { walletBalance: driverShare, totalEarnings: driverShare } }, { returnDocument: 'after' }).lean()
       await Transaction.create({
         driverId: ride.driverId, rideId: ride._id, type: 'ride_earning',
         amount: driverShare, paymentMode: 'wallet',

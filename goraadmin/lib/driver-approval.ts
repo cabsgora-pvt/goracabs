@@ -37,6 +37,6 @@ export async function approveDriverAtomic(id: any, extraSet: Record<string, any>
   return Driver.findOneAndUpdate(
     { _id: id, status: { $in: APPROVABLE_STATUSES }, registrationStep: 'submitted' },
     { $set: { status: 'approved', ...extraSet } },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('-faceSignature -walletRechargeRefs').lean()
 }

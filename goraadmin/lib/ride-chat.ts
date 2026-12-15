@@ -97,7 +97,7 @@ export async function appendChatMessage(rideId: string, msg: Record<string, any>
   return await Ride.findByIdAndUpdate(
     rideId,
     { $push: { messages: { $each: [msg], $slice: -500 } } },
-    { new: true }
+    { returnDocument: 'after' }
   ).select('messages riderId driverId riderName driverName status').lean() as any
 }
 

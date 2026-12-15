@@ -49,7 +49,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const zone: any = await Zone.findByIdAndUpdate(
       params.id,
       { rentalPackages: rows },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean()
     if (!zone) return NextResponse.json({ error: 'Zone not found' }, { status: 404 })
     return NextResponse.json({ packages: zone.rentalPackages })

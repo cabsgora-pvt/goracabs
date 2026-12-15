@@ -119,7 +119,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       // ride is being cancelled (rides/{id}/report-issue) — it must not start.
       { _id: ride._id, driverId: ride.driverId, status: { $in: ['accepted', 'arrived'] }, unreachableCancelAt: null },
       { $set: { status: 'ongoing', startedAt: new Date(), ...(stampArrived ? { arrivedAt: new Date() } : {}), ...(ride.service === 'outstation' ? { outstationPhase: 'enroute' } : {}) } },
-      { new: true },
+      { returnDocument: 'after' },
     ).select('_id').lean()
     if (!started) {
       const now: any = await Ride.findById(ride._id).select('status unreachableCancelAt').lean()

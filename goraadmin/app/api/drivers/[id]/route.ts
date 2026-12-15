@@ -151,7 +151,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         update.$push = { zoneHistory: { from: cur.zoneId || '', fromName: cur.zoneName || '', to: String(z._id), toName: z.name, by: `admin:${admin?.email || 'admin'}`, at: new Date() } }
       }
     }
-    const driver = await Driver.findOneAndUpdate({ _id: params.id, status: { $ne: 'deleted' } }, update, { new: true, runValidators: true }).select('-faceSignature').lean()
+    const driver = await Driver.findOneAndUpdate({ _id: params.id, status: { $ne: 'deleted' } }, update, { returnDocument: 'after', runValidators: true }).select('-faceSignature').lean()
     if (!driver) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     // Vehicle fields edited here: the active vehicle in the driver's list follows.
     if (['selectedVehicleTypeName', 'vehicleModel', 'vehicleYear', 'vehicleNumber', 'selectedVehicleTypeId'].some(k => k in body)) {

@@ -125,7 +125,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const rows = pricing.map(({ adminRef: _r, ...p }: any) => ({ ...p, adminRef: keptAdminRef(byId.get(String(p._id)), p, PRICING_FIELDS) }))
     const filter: any = { _id: params.id }
     if (version !== null) filter.pricingVersion = version === 0 ? { $in: [0, null] } : version
-    const zone = await Zone.findOneAndUpdate(filter, { $set: { pricing: rows }, $inc: { pricingVersion: 1 } }, { new: true }).lean()
+    const zone = await Zone.findOneAndUpdate(filter, { $set: { pricing: rows }, $inc: { pricingVersion: 1 } }, { returnDocument: 'after' }).lean()
     if (!zone) {
       if (version !== null && mongoose.isValidObjectId(params.id) && await Zone.exists({ _id: params.id })) {
         return NextResponse.json({ error: 'These prices were changed by someone else (or a zone admin) after you opened the page. Reload to see them, then make your changes again.', code: 'PRICING_CHANGED' }, { status: 409 })

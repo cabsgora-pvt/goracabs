@@ -9,11 +9,14 @@
 //   freeCancelSeconds          — a rider cancelling within this many seconds
 //                                after a driver accepted pays no fee (0 = off;
 //                                whole seconds 0–1800)
+//   stopWaitMaxMinutes         — the most waiting minutes billed per stop on a
+//                                multi-stop ride (after the free minutes);
+//                                0 = no limit (as before), whole minutes 0–240
 // ─────────────────────────────────────────────────────────────────────────────
 import SurgePrice from '@/models/SurgePrice'
 import Settings from '@/models/Settings'
 
-export type FaresPolicy = { surgeEnabled: boolean; cancellationFeeFromWallet: boolean; freeCancelSeconds: number }
+export type FaresPolicy = { surgeEnabled: boolean; cancellationFeeFromWallet: boolean; freeCancelSeconds: number; stopWaitMaxMinutes: number }
 
 export const MAX_FREE_CANCEL_SECONDS = 1800
 
@@ -23,6 +26,16 @@ export function cleanFreeCancelSeconds(v: any): { value: number } | { error: str
   const n = Number(v)
   if (!Number.isFinite(n) || n < 0 || n > MAX_FREE_CANCEL_SECONDS) return { error: `Free cancel time must be 0–${MAX_FREE_CANCEL_SECONDS} seconds` }
   return { value: Math.round(n) }
+}
+
+export const MAX_STOP_WAIT_MINUTES = 240
+
+/** settings.fares.stopWaitMaxMinutes as saved: whole minutes 0–240 (blank = 0 = no limit). */
+export function cleanStopWaitMaxMinutes(v: any): { value: number } | { error: string } {
+  if (v === null || v === undefined || v === '') return { value: 0 }
+  const n = Number(v)
+  if (!Number.isInteger(n) || n < 0 || n > MAX_STOP_WAIT_MINUTES) return { error: `Stop waiting limit must be a whole number of minutes from 0 to ${MAX_STOP_WAIT_MINUTES}` }
+  return { value: n }
 }
 
 // Read straight from Mongo with a short cache of its own, so flipping a money
@@ -36,9 +49,11 @@ export async function faresPolicy(): Promise<FaresPolicy> {
   let f: any = {}
   try { f = ((await Settings.findOne({ key: 'global' }).select('fares').lean()) as any)?.fares || {} } catch { /* off */ }
   const free = cleanFreeCancelSeconds(f.freeCancelSeconds)
+  const stopCap = cleanStopWaitMaxMinutes(f.stopWaitMaxMinutes)
   const value = {
     surgeEnabled: f.surgeEnabled === true, cancellationFeeFromWallet: f.cancellationFeeFromWallet === true,
     freeCancelSeconds: 'value' in free ? free.value : 0,
+    stopWaitMaxMinutes: 'value' in stopCap ? stopCap.value : 0,
   }
   policyCache = { at: Date.now(), value }
   return value

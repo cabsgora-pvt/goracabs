@@ -15,7 +15,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const b = await req.json().catch(() => ({}))
     const allow = b?.allow !== false
     await connectDB()
-    const d: any = await Driver.findByIdAndUpdate(params.id, { $set: { faceResetAllowed: allow } }, { new: true })
+    const d: any = await Driver.findByIdAndUpdate(params.id, { $set: { faceResetAllowed: allow } }, { returnDocument: 'after' })
       .select('faceResetAllowed').lean()
     if (!d) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     return NextResponse.json({ success: true, faceResetAllowed: !!d.faceResetAllowed })

@@ -216,7 +216,7 @@ async function driverMove(rideId: any, driverId: any, step: string, inc: Record<
   const u: any = await Driver.findOneAndUpdate(
     { _id: driverId, settleRefs: { $ne: key } },
     { $inc: inc, $push: { settleRefs: { $each: [key], $slice: -SETTLE_REFS_KEEP } } },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('walletBalance').lean()
   return u ? { applied: true, balance: u.walletBalance } : { applied: false }
 }
@@ -386,7 +386,7 @@ async function runCompletionSteps(ride: any, opts: { repair?: boolean; walletAft
         const key = `ride:${id}`
         const u: any = await User.findOneAndUpdate(
           { _id: ride.riderId, walletBalance: { $gte: F.amountDue }, walletRechargeRefs: { $ne: key } },
-          { $inc: { walletBalance: -F.amountDue }, $push: { walletRechargeRefs: key } }, { new: true },
+          { $inc: { walletBalance: -F.amountDue }, $push: { walletRechargeRefs: key } }, { returnDocument: 'after' },
         ).select('walletBalance').lean()
         if (!u && await User.exists({ _id: ride.riderId, walletRechargeRefs: key })) {
           // /wallet/pay already took it (and wrote its own WalletTransaction),
@@ -581,7 +581,7 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0, op
   // between would otherwise be settled on stale figures. Then just recompute.
   const splitNow = ride.splitCollected ? ride.splitCollected : { $in: [0, null] }
   const modeNow = ride.paymentMode != null ? ride.paymentMode : null
-  const claimed: any = await Ride.findOneAndUpdate({ _id: ride._id, status: 'ongoing', splitCollected: splitNow, paymentMode: modeNow }, { $set: set }, { new: true }).lean()
+  const claimed: any = await Ride.findOneAndUpdate({ _id: ride._id, status: 'ongoing', splitCollected: splitNow, paymentMode: modeNow }, { $set: set }, { returnDocument: 'after' }).lean()
   if (!claimed) {
     if (attempt < 3) {
       const st: any = await Ride.findById(ride._id).select('status').lean()
@@ -647,7 +647,7 @@ async function maxNegativeWallet(): Promise<number> {
 async function settleCod(rideId: string): Promise<{ amount: number; balance?: number; pending?: number }> {
   const ride: any = await Ride.findOneAndUpdate(
     { _id: rideId, service: 'delivery', codCollected: { $gt: 0 }, codSettledAt: null },
-    { $set: { codSettledAt: new Date() } }, { new: true },
+    { $set: { codSettledAt: new Date() } }, { returnDocument: 'after' },
   ).lean()
   if (!ride) return { amount: 0 }
   const cod = Math.max(0, Math.round(money(ride.codCollected)))
@@ -666,7 +666,7 @@ async function settleCod(rideId: string): Promise<{ amount: number; balance?: nu
         if (take <= 0) { balance = before; break }
         const updated: any = await Driver.findOneAndUpdate(
           { _id: ride.driverId, walletBalance: d.walletBalance ?? null },
-          { $inc: { walletBalance: -take } }, { new: true },
+          { $inc: { walletBalance: -take } }, { returnDocument: 'after' },
         ).select('walletBalance').lean()
         if (!updated) continue
         credited = take
@@ -681,7 +681,7 @@ async function settleCod(rideId: string): Promise<{ amount: number; balance?: nu
       }
     }
     if (credited > 0 && ride.riderId) {
-      const u: any = await User.findByIdAndUpdate(ride.riderId, { $inc: { walletBalance: credited } }, { new: true }).select('walletBalance').lean()
+      const u: any = await User.findByIdAndUpdate(ride.riderId, { $inc: { walletBalance: credited } }, { returnDocument: 'after' }).select('walletBalance').lean()
       if (u) {
         await WalletTransaction.create({
           userId: ride.riderId, type: 'credit', amount: credited, balanceAfter: u.walletBalance || 0,
@@ -716,7 +716,7 @@ export async function refundRidePayment(riderId: any, paymentId: string, amount:
   const token = `ridepay-refund:${paymentId}`
   const u: any = await User.findOneAndUpdate(
     { _id: riderId, walletRechargeRefs: { $ne: token } },
-    { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: token } }, { new: true },
+    { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: token } }, { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!u) return 0
   await WalletTransaction.create({
@@ -738,7 +738,7 @@ async function refundOnlineExcess(ride: any, op: any): Promise<number> {
   const token = `ridepay-excess:${op.paymentId}`
   const u: any = await User.findOneAndUpdate(
     { _id: ride.riderId, walletRechargeRefs: { $ne: token } },
-    { $inc: { walletBalance: excess }, $push: { walletRechargeRefs: token } }, { new: true },
+    { $inc: { walletBalance: excess }, $push: { walletRechargeRefs: token } }, { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!u) return 0
   await WalletTransaction.create({
@@ -810,7 +810,7 @@ export async function settleOnlinePayment(rideId: string, opts: { repair?: boole
         settlePayStep: 'p', settlePending: true, settleQueuedAt: new Date(), settleToken: token,
       },
     },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!flipped) {
     const again = await settleOnlinePaymentStateAfterRace(rideId, op)
@@ -857,7 +857,7 @@ export async function collectCash(rideId: string, driverId: string): Promise<Set
         settlePayStep: 'cash', settlePending: true, settleQueuedAt: new Date(), settleToken: token,
       },
     },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!flipped) {
     const now: any = await Ride.findById(rideId).select('paymentStatus paymentMode onlinePayment').lean()
@@ -889,7 +889,7 @@ async function collectShortfallCash(ride: any): Promise<SettleResult> {
   const flipped: any = await Ride.findOneAndUpdate(
     { _id: ride._id, status: 'completed', prepaidShortfall: true, paymentStatus: 'pending', 'onlinePayment.paymentId': { $exists: false } },
     { $set: { paymentStatus: 'paid', awaitingPayment: false, paidAt: new Date(), cashCollectedAt: new Date(), settlePending: true, settleQueuedAt: new Date(), settleToken: token } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!flipped) {
     const now: any = await Ride.findById(ride._id).select('paymentStatus onlinePayment').lean()
@@ -941,7 +941,7 @@ export async function payRideFromWallet(rideId: string, userId: string, note = '
 
   const updated: any = await User.findOneAndUpdate(
     { _id: userId, walletBalance: { $gte: amt }, walletRechargeRefs: { $ne: claimKey } },
-    { $inc: { walletBalance: -amt }, $push: { walletRechargeRefs: claimKey } }, { new: true },
+    { $inc: { walletBalance: -amt }, $push: { walletRechargeRefs: claimKey } }, { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!updated) {
     const u: any = await User.findById(userId).select('walletBalance walletRechargeRefs').lean()
@@ -964,7 +964,7 @@ export async function payRideFromWallet(rideId: string, userId: string, note = '
         settlePending: true, settleQueuedAt: new Date(), settleToken: token,
       },
     },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean()
   if (!flipped) {
     const cur: any = await Ride.findById(rideId).select('paymentStatus paymentMode riderWalletDebit').lean()
@@ -974,7 +974,7 @@ export async function payRideFromWallet(rideId: string, userId: string, note = '
       return { status: 200, body: { success: true, amount: amt, balance: updated.walletBalance } }
     }
     // Settled some other way in between: give this debit straight back.
-    const back: any = await User.findByIdAndUpdate(userId, { $inc: { walletBalance: amt } }, { new: true }).select('walletBalance').lean()
+    const back: any = await User.findByIdAndUpdate(userId, { $inc: { walletBalance: amt } }, { returnDocument: 'after' }).select('walletBalance').lean()
     await WalletTransaction.updateOne({ _id: row._id }, { $set: { ref: `void:${rideId}` } })
     await WalletTransaction.create({
       userId, type: 'credit', amount: amt, balanceAfter: back?.walletBalance || 0,
@@ -1044,7 +1044,7 @@ export async function sweepUnfinishedSettlements(limit = 25, now: Date = new Dat
     const leased: any = await Ride.findOneAndUpdate(
       { _id: r._id, settlePending: true, $and: [free, tries] },
       { $set: { settleLeaseAt: now }, $inc: { settleAttempts: 1 } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
     if (!leased) continue
     try {

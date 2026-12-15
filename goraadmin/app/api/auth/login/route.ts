@@ -7,6 +7,7 @@ import { signAdminToken, ADMIN_TOKEN_TTL_SECONDS } from '@/lib/auth'
 import { rateLimitAsync, limitHit, limitPeek, limitReset } from '@/lib/rate-limit'
 import { auditAdmin } from '@/lib/admin-audit'
 import { DUMMY_PASSWORD_HASH, loginFailKey } from '@/lib/login-guard'
+import { checkAdminSecondFactor } from '@/lib/admin-2fa'
 
 // Lockout per email + caller IP: after MAX_FAILS wrong passwords inside the
 // 15-minute window that address is locked for the rest of it from that IP
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
     }
     let body: any
     try { body = await req.json() } catch { return NextResponse.json({ error: 'Invalid request' }, { status: 400 }) }
-    const { email, password } = body || {}
+    const { email, password, code } = body || {}
     if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
       return NextResponse.json({ error: 'Email and password required' }, { status: 400 })
     }
@@ -34,13 +35,31 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Too many failed attempts for this account. Try again in 15 minutes.' }, { status: 429 })
     }
     await connectDB()
-    const admin = await Admin.findOne({ email: e })
+    const admin = await Admin.findOne({ email: e }).select('+totp')
     // An unknown email is checked against a dummy hash: same time as a wrong
     // password, so the response time does not tell which emails exist.
     const valid = await bcrypt.compare(password, admin?.password || DUMMY_PASSWORD_HASH)
     if (!admin || !valid) {
       await limitHit(failKey, MAX_FAILS, FAIL_WINDOW)
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 })
+    }
+    // Two-step login (lib/admin-2fa), when this admin turned it on: the right
+    // password alone answers 401 needsTotp; a wrong code counts as a failed
+    // attempt like a wrong password (same lockout).
+    // One audit row per request (lib/admin-audit): how the second step was
+    // passed goes into the admin.login row's summary.
+    let twoStep = ''
+    if ((admin as any).totp?.enabled) {
+      if (!code) {
+        return NextResponse.json({ error: 'Enter the 6-digit code from your authenticator app', needsTotp: true }, { status: 401 })
+      }
+      const second = await checkAdminSecondFactor(String(admin._id), code)
+      if (!second.ok) {
+        await limitHit(failKey, MAX_FAILS, FAIL_WINDOW)
+        if (second.reason === 'unreadable') console.error('[auth/login] 2FA secret unreadable for an admin — server key changed? Reset with scripts/admin-2fa-reset.js')
+        return NextResponse.json({ error: 'Wrong or already used code', needsTotp: true }, { status: 401 })
+      }
+      twoStep = second.via === 'recovery' ? 'two-step: recovery code used' : 'two-step: app code'
     }
     await limitReset(failKey, FAIL_WINDOW)
 
@@ -59,7 +78,7 @@ export async function POST(req: NextRequest) {
       path: '/',
       maxAge: ADMIN_TOKEN_TTL_SECONDS,
     })
-    await auditAdmin(req, { id: String(admin._id), email: admin.email }, 'admin.login')
+    await auditAdmin(req, { id: String(admin._id), email: admin.email }, 'admin.login', twoStep ? { summary: twoStep } : {})
     return res
   } catch (error: any) {
     console.error('[auth/login]', error)

@@ -152,7 +152,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const ride: any = await Ride.findOneAndUpdate(
       { _id: params.id, driverId: existing.driverId, status: 'accepted' },
       { $set: update },
-      { new: true },
+      { returnDocument: 'after' },
     )
     if (!ride) {
       // Lost the race to a concurrent call that already moved it to arrived.

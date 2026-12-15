@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import { distanceKm } from '@/lib/geo'
-import { requireDriverAuth, requireRiderSession } from '@/lib/auth'
+import { requireRiderSession, requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { mockLocationRefusal } from '@/lib/mock-location'
 import { rentalExtras } from '@/lib/ride-extras'
@@ -110,8 +110,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // ── Authorise from the token: the assigned driver for driver actions, the
     // ride's rider for theirs.
     if (DRIVER_ACTIONS.has(action)) {
-      const d = requireDriverAuth(req) as any
-      if (!d?.id) return withCors({ error: 'Unauthorized' }, 401)
+      // Blocked / deleted / signed-out drivers are refused, like accept/start/complete.
+      const act = await requireActiveDriver(req)
+      if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+      const d = act.payload as any
       if (!ride.driverId || String(ride.driverId) !== String(d.id)) {
         return withCors({ error: 'Not your ride' }, 403)
       }
@@ -284,7 +286,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const done: any = await Ride.findOneAndUpdate(
       { _id: ride._id, ...OPEN },
       { $set: set, $unset: { pendingExtension: 1 } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
     if (!done) {
       const cur = await reload()

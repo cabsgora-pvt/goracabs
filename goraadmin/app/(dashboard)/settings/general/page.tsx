@@ -6,6 +6,7 @@ import { Toast } from '@/components/ui/toast'
 import { FranchiseModeCard } from '@/components/franchise-mode'
 import { saveSettingsSections } from '@/lib/save-settings'
 import { ReviewAccessCard } from '@/components/review-access-card'
+import { TwoFactorCard } from '@/components/two-factor-card'
 
 export default function GeneralSettingsPage() {
   const [settings, setSettings] = useState<any>(null)
@@ -50,6 +51,7 @@ export default function GeneralSettingsPage() {
       <div className="p-6 space-y-6">
         <PageHeader title="General Settings" subtitle="Configure basic app information" />
 
+        <TwoFactorCard />
         <FranchiseModeCard />
 
         <form onSubmit={handleSave}>

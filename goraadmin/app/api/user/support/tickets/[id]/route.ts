@@ -41,7 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const t: any = await SupportTicket.findOneAndUpdate(
       { _id: params.id, userId: a.id, role: 'user' },
       { $push: { messages: { sender: 'user', message, sentAt: new Date() } } },
-      { new: true },
+      { returnDocument: 'after' },
     )
     if (!t) return withCors({ error: 'Ticket not found' }, 404)
     if (t.status === 'resolved' || t.status === 'closed') {

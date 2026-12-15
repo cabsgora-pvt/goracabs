@@ -147,7 +147,7 @@ export async function confirmExtension(
       $unset: { pendingExtension: 1 },
       $push: { extensions: { kind, hours: p.hours, amount: p.amount, addKm: p.addKm || 0, requestedAt: p.requestedAt, confirmedAt: new Date() } },
     },
-    { new: true },
+    { returnDocument: 'after' },
   )
   if (!done) {
     const cur: any = await Ride.findById(rideId).select('pendingExtension status').lean()

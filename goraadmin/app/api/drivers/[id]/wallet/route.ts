@@ -8,13 +8,16 @@ import { guardAdmin } from '@/lib/admin-guard'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { requireAdmin } from '@/lib/auth'
 import { auditAdminBody } from '@/lib/admin-audit'
+import { adminAdjustToken } from '@/lib/admin-adjust-key'
 
-// POST /api/drivers/[id]/wallet  body: { amount, type: 'credit'|'debit', note }
+// POST /api/drivers/[id]/wallet  body: { amount, type: 'credit'|'debit', note, requestId? }
 // Admin manually adds or deducts money from a driver's wallet. One atomic $inc;
 // recorded as admin_credit / admin_debit (never 'recharge' / 'withdrawal', so
 // reports don't mix manual adjustments with real top-ups and payouts), with
 // the admin's email in the description. A debit may take the wallet below zero
-// (admins use it to book dues), as before.
+// (admins use it to book dues), as before. requestId (lib/admin-adjust-key): a
+// retry of an adjust that already went through moves no money and answers
+// { success, walletBalance, duplicate: true }.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     // A manual credit/debit is real money: the admin confirms it with their
@@ -25,7 +28,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const admin: any = (await requireAdmin(req))
     const adminEmail = String(admin?.email || admin?.id || 'unknown')
     await connectDB()
-    const { amount, type = 'credit', note = '' } = await req.json()
+    const { amount, type = 'credit', note = '', requestId } = await req.json()
+    const token = adminAdjustToken(requestId)
+    if (token === false) return NextResponse.json({ error: 'Invalid requestId' }, { status: 400 })
     const amt = Math.round(Number(amount) || 0)
     if (amt <= 0 || amt > 100000) return NextResponse.json({ error: 'Invalid amount' }, { status: 400 })
     if (!['credit', 'debit'].includes(type)) return NextResponse.json({ error: 'Invalid type' }, { status: 400 })
@@ -33,9 +38,18 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const reason = typeof note === 'string' ? note.trim().slice(0, 300) : ''
 
     const delta = type === 'debit' ? -amt : amt
-    const driver: any = await Driver.findOneAndUpdate({ _id: params.id }, { $inc: { walletBalance: delta } }, { new: true })
+    const filter: any = { _id: params.id }
+    const update: any = { $inc: { walletBalance: delta } }
+    if (token) { filter.walletRechargeRefs = { $ne: token }; update.$push = { walletRechargeRefs: token } }
+    const driver: any = await Driver.findOneAndUpdate(filter, update, { returnDocument: 'after' })
       .select('walletBalance').lean()
-    if (!driver) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
+    if (!driver) {
+      if (token) {
+        const done: any = await Driver.findOne({ _id: params.id, walletRechargeRefs: token }).select('walletBalance').lean()
+        if (done) return NextResponse.json({ success: true, walletBalance: done.walletBalance || 0, duplicate: true })
+      }
+      return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
+    }
 
     await Transaction.create({
       driverId: driver._id, type: type === 'debit' ? 'admin_debit' : 'admin_credit', amount: delta,

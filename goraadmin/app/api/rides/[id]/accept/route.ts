@@ -88,7 +88,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             acceptedAt: now,
           },
         },
-        { new: true }
+        { returnDocument: 'after' }
       )
 
       if (!ride) {

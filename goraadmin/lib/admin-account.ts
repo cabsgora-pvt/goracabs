@@ -29,7 +29,7 @@ export async function setHold(req: NextRequest, Model: any, id: string, isDriver
     set['accountHold.by'] = admin.email || 'admin'
     if (isDriver) { set.faceVerificationRequired = false; set.faceVerificationReason = '' }
   }
-  const doc = await Model.findByIdAndUpdate(id, { $set: set }, { new: true }).lean()
+  const doc = await Model.findByIdAndUpdate(id, { $set: set }, { returnDocument: 'after' }).lean()
   if (!doc) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({ success: true, accountHold: (doc as any).accountHold || null })
 }

@@ -46,7 +46,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if (note) set.note = note
     if (action === 'approve' && payoutRef) set.payoutRef = payoutRef
 
-    const w: any = await Withdrawal.findOneAndUpdate({ _id: params.id, status: 'pending' }, { $set: set }, { new: true }).lean()
+    const w: any = await Withdrawal.findOneAndUpdate({ _id: params.id, status: 'pending' }, { $set: set }, { returnDocument: 'after' }).lean()
     if (!w) {
       const exists = await Withdrawal.exists({ _id: params.id })
       if (!exists) return NextResponse.json({ error: 'Withdrawal not found' }, { status: 404 })
@@ -62,7 +62,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
           const d: any = await Driver.findOneAndUpdate(
             { _id: w.driverId },
             { $inc: { walletBalance: w.amount }, $pull: { walletRechargeRefs: WITHDRAW_PENDING_TOKEN } },
-            { new: true },
+            { returnDocument: 'after' },
           ).select('walletBalance').lean()
           await Transaction.create({
             driverId: w.driverId, type: 'withdrawal_released', amount: w.amount,
@@ -84,7 +84,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const d: any = await Driver.findOneAndUpdate(
       { _id: w.driverId, walletBalance: { $gte: w.amount } },
       { $inc: { walletBalance: -w.amount } },
-      { new: true },
+      { returnDocument: 'after' },
     ).select('walletBalance').lean()
     if (!d) {
       // Put it back to pending so it can be rejected or retried later.

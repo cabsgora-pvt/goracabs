@@ -30,7 +30,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (typeof b.isActive === 'boolean') set.isActive = b.isActive
   if (b.order !== undefined && Number.isFinite(Number(b.order))) set.order = Number(b.order)
   await connectDB()
-  const p = await RidePreference.findByIdAndUpdate(params.id, { $set: set }, { new: true }).lean()
+  const p = await RidePreference.findByIdAndUpdate(params.id, { $set: set }, { returnDocument: 'after' }).lean()
   if (!p) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({ success: true, preference: p })
 }

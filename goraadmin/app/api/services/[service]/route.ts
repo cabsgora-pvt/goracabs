@@ -53,7 +53,7 @@ export async function PUT(req: NextRequest, { params }: { params: { service: str
     const config = await ServiceConfig.findOneAndUpdate(
       { service: params.service },
       { $set: set },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     ).lean()
     _clearWalletMinCache()
     return NextResponse.json(config)

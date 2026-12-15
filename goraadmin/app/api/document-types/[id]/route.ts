@@ -19,7 +19,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const b = await req.json().catch(() => ({}))
   const set = docTypeFields(b)
   await connectDB()
-  const d = await DocumentType.findByIdAndUpdate(params.id, { $set: set }, { new: true, runValidators: true }).lean()
+  const d = await DocumentType.findByIdAndUpdate(params.id, { $set: set }, { returnDocument: 'after', runValidators: true }).lean()
   if (!d) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({ success: true, document: publicDocType(d) })
 }

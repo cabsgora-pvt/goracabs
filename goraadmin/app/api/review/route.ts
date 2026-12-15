@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
         : [{ _id: rideId, refundReview: { $nin: [null, ''] }, refundReviewResolvedAt: null },
           { refundReviewResolvedAt: now, refundReviewResolvedBy: by, refundReviewNote: note }, 'ride.refund_review.handled']
       // Claimed in one update: a double click or two admins record it once.
-      const r: any = await Ride.findOneAndUpdate(filter as any, { $set: set }, { new: true })
+      const r: any = await Ride.findOneAndUpdate(filter as any, { $set: set }, { returnDocument: 'after' })
         .select('_id codPendingRemittance codRemittedAt codRemittedBy refundReview refundReviewResolvedAt refundReviewResolvedBy riderName driverName').lean()
       if (!r) {
         const cur: any = await Ride.findById(rideId).select('_id codPendingRemittance codRemittedAt codRemittedBy refundReview refundReviewResolvedAt refundReviewResolvedBy').lean()

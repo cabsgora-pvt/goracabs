@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
     const cfg = await AppConfig.findOneAndUpdate(
       { app },
       { $set: set },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
     ).lean()
     await auditAdmin(req, (await requireAdmin(req)), 'app_config.save', {
       target: app,

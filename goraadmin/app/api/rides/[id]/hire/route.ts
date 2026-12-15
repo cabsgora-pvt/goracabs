@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import { requireDriverAuth, requireRiderSession } from '@/lib/auth'
+import { requireRiderSession, requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { hireExtras } from '@/lib/ride-extras'
 import { secondsSince } from '@/lib/ride-phase'
@@ -57,8 +57,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (ride.service !== 'hire_driver') return withCors({ error: 'Not a hire ride' }, 400)
 
     if (DRIVER_ACTIONS.has(action)) {
-      const d = requireDriverAuth(req) as any
-      if (!d?.id) return withCors({ error: 'Unauthorized' }, 401)
+      // Blocked / deleted / signed-out drivers are refused, like accept/start/complete.
+      const act = await requireActiveDriver(req)
+      if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+      const d = act.payload as any
       if (!ride.driverId || String(ride.driverId) !== String(d.id)) return withCors({ error: 'Not your ride' }, 403)
     } else {
       const u = (await requireRiderSession(req)) as any
@@ -139,7 +141,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       set.awaitingPayment = true
       set.paymentStatus = 'pending'
     }
-    const done: any = await Ride.findOneAndUpdate({ _id: ride._id, ...OPEN }, { $set: set, $unset: { pendingExtension: 1 } }, { new: true }).lean()
+    const done: any = await Ride.findOneAndUpdate({ _id: ride._id, ...OPEN }, { $set: set, $unset: { pendingExtension: 1 } }, { returnDocument: 'after' }).lean()
     if (!done) {
       const cur = await reload()
       if (cur && (cur.hirePhase === 'completed' || cur.status === 'completed')) return ended(cur)

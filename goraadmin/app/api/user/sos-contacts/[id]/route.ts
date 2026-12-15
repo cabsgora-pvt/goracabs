@@ -18,7 +18,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     const res = await SOSContact.findOneAndUpdate(
       { _id: params.id, addedBy: 'user', ownerId: a.id, isActive: true },
       { $set: { isActive: false } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean()
     if (!res) return withCors({ error: 'Contact not found' }, 404)
     return withCors({ success: true })

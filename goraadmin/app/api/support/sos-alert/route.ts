@@ -172,9 +172,9 @@ export async function PATCH(req: NextRequest) {
     const now = new Date()
     const updated: any = action === 'acknowledge'
       ? await SOSAlert.findOneAndUpdate({ _id: b.id, status: 'active' },
-          { $set: { status: 'acknowledged', acknowledgedAt: now, acknowledgedBy: by } }, { new: true }).lean()
+          { $set: { status: 'acknowledged', acknowledgedAt: now, acknowledgedBy: by } }, { returnDocument: 'after' }).lean()
       : await SOSAlert.findOneAndUpdate({ _id: b.id, status: { $in: SOS_OPEN_STATUSES } },
-          { $set: { status: 'resolved', resolvedAt: now, resolvedBy: by, resolutionNote: note } }, { new: true }).lean()
+          { $set: { status: 'resolved', resolvedAt: now, resolvedBy: by, resolutionNote: note } }, { returnDocument: 'after' }).lean()
     if (!updated) {
       const cur: any = await SOSAlert.findById(b.id).lean()
       if (!cur) return NextResponse.json({ error: 'Not found' }, { status: 404 })

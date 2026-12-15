@@ -12,7 +12,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   await auditAdminBody(req, (await requireAdmin(req)), 'surge.update', String(params.id))
   await connectDB()
   const body = await req.json()
-  const surge = await SurgePrice.findByIdAndUpdate(params.id, body, { new: true })
+  const surge = await SurgePrice.findByIdAndUpdate(params.id, body, { returnDocument: 'after' })
   if (!surge) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json(surge)
 }

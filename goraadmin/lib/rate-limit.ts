@@ -96,7 +96,7 @@ export async function limitHit(key: string, limit: number, windowMs: number): Pr
     const doc: any = await RateLimit.findOneAndUpdate(
       { _id: id },
       { $inc: { count: 1 }, $setOnInsert: { expiresAt: new Date(endsAt) } },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     ).lean()
     const ok = Number(doc?.count || 0) <= limit
     if (!ok) {

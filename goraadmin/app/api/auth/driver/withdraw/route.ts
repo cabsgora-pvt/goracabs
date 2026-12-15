@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
         walletBalance: { $gte: value }, walletRechargeRefs: { $ne: WITHDRAW_PENDING_TOKEN },
       },
       { $inc: { walletBalance: -value }, $push: { walletRechargeRefs: WITHDRAW_PENDING_TOKEN } },
-      { new: true },
+      { returnDocument: 'after' },
     ).select('walletBalance').lean()
     if (!held) {
       const d: any = await Driver.findById(driver._id).select('walletBalance walletRechargeRefs status accountHold').lean()

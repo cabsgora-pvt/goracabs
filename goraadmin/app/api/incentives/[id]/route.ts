@@ -33,7 +33,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if ('isActive' in b) set.isActive = b.isActive === true
     if ('validFrom' in b) set.validFrom = b.validFrom ? new Date(b.validFrom) : null
     if ('validTo' in b) set.validTo = b.validTo ? new Date(b.validTo) : null
-    const rule = await IncentiveRule.findByIdAndUpdate(params.id, { $set: set }, { new: true }).lean()
+    const rule = await IncentiveRule.findByIdAndUpdate(params.id, { $set: set }, { returnDocument: 'after' }).lean()
     if (!rule) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     return NextResponse.json(rule)
   } catch (e: any) {

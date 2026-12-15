@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import { offerNext, recordDriverEvent } from '@/lib/dispatch'
 import { withCors, corsOptions } from '@/lib/cors'
 
@@ -15,8 +15,10 @@ export async function OPTIONS() { return corsOptions() }
 // The open-pool feed stays visible.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // Blocked / deleted / signed-out drivers are refused, like accept/start/complete.
+    const act = await requireActiveDriver(req)
+    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+    const payload = act.payload as any
     if (!mongoose.isValidObjectId(params.id)) return withCors({ error: 'Ride not found' }, 404)
 
     await connectDB()

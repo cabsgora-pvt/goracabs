@@ -71,7 +71,7 @@ async function linkWallet(ride: any, riderId: string): Promise<Linked | null> {
   const row: any = await WalletTransaction.findOneAndUpdate(
     { userId: riderId, type: 'debit', source: 'ride', ref: '', createdAt: { $gte: since } },
     { $set: { ref: String(ride._id) } },
-    { sort: { createdAt: -1 }, new: true },
+    { sort: { createdAt: -1 }, returnDocument: 'after' },
   ).lean()
   if (!row) return null
   const amount = Number(row.amount) || 0
@@ -149,7 +149,7 @@ export async function refundRefusedPrepayment(riderId: string, body: any): Promi
           ...(bound ? { amount: { $lte: bound } } : {}),
         },
         { $set: { ref: 'refused-booking' } },
-        { sort: { createdAt: -1 }, new: true },
+        { sort: { createdAt: -1 }, returnDocument: 'after' },
       ).lean()
       if (!debit) return null
       const amount = Math.round((Number(debit.amount) || 0) * 100) / 100
@@ -182,7 +182,7 @@ async function credit(riderId: string, amount: number, token: string, txRef: str
   const user: any = await User.findOneAndUpdate(
     { _id: riderId, walletRechargeRefs: { $ne: token } },
     { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: token } },
-    { new: true },
+    { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!user) return null
   await WalletTransaction.create({
@@ -345,7 +345,7 @@ export async function refundOrphanWalletDebit(txId: string, nowMs = Date.now()):
   }
   const row: any = await WalletTransaction.findOneAndUpdate(
     { _id: tx._id, type: 'debit', source: 'ride', ref: { $in: ADMIN_ORPHAN_REFS } },
-    { $set: { ref: 'orphan-refund' } }, { new: true },
+    { $set: { ref: 'orphan-refund' } }, { returnDocument: 'after' },
   ).lean()
   if (!row || !row.userId) return { ok: false, code: 'NOT_ORPHAN', error: 'This debit is tied to a ride or was already handled' }
   const amount = Math.round((Number(row.amount) || 0) * 100) / 100
@@ -384,7 +384,7 @@ export async function sweepOrphanPrepayments(limit = 50, nowMs = Date.now()): Pr
           continue
         }
         const row: any = await WalletTransaction.findOneAndUpdate(
-          { _id: r._id, ref: '' }, { $set: { ref: 'orphan-refund' } }, { new: true },
+          { _id: r._id, ref: '' }, { $set: { ref: 'orphan-refund' } }, { returnDocument: 'after' },
         ).lean()
         if (!row || !row.userId) continue
         const amount = Math.round((Number(row.amount) || 0) * 100) / 100
@@ -403,7 +403,7 @@ export async function sweepOrphanPrepayments(limit = 50, nowMs = Date.now()): Pr
       try {
         const doc: any = await RazorpayPrepay.findOneAndUpdate(
           { _id: o._id, state: 'open', $or: [{ leaseAt: null }, { leaseAt: { $lt: lease } }] },
-          { $set: { leaseAt: new Date(nowMs) } }, { new: true },
+          { $set: { leaseAt: new Date(nowMs) } }, { returnDocument: 'after' },
         ).lean()
         if (!doc) continue
         const ride: any = await Ride.findOne({ prepaidRef: doc.paymentId }).select('_id').lean()

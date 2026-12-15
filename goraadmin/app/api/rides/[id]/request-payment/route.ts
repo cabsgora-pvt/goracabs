@@ -5,7 +5,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import { riderAmountDue } from '@/lib/settlement'
 
 export async function OPTIONS() {
@@ -20,8 +20,10 @@ export async function OPTIONS() {
 // → { success, awaitingPayment, amountDue }
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const drv = requireDriverAuth(req) as any
-    if (!drv?.id) return withCors({ error: 'Unauthorized' }, 401)
+    // Blocked / deleted / signed-out drivers are refused, like accept/start/complete.
+    const act = await requireActiveDriver(req)
+    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+    const drv = act.payload as any
     if (!mongoose.isValidObjectId(params.id)) return withCors({ error: 'Ride not found' }, 404)
     await connectDB()
 
@@ -39,7 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const ride: any = await Ride.findOneAndUpdate(
       { _id: cur._id, status: { $in: ['ongoing', 'completed'] }, paymentStatus: { $ne: 'paid' } },
       { $set: { awaitingPayment: true, paymentStatus: 'pending', amountDue: due } },
-      { new: true },
+      { returnDocument: 'after' },
     ).lean() as any
     if (!ride) return withCors({ error: 'The ride changed, please retry' }, 409)
 

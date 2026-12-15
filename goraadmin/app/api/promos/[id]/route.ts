@@ -13,7 +13,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     await auditAdminBody(req, (await requireAdmin(req)), 'promo.update', String(params.id))
     await connectDB()
     const body = await req.json()
-    const promo = await PromoCode.findByIdAndUpdate(params.id, body, { new: true }).lean()
+    const promo = await PromoCode.findByIdAndUpdate(params.id, body, { returnDocument: 'after' }).lean()
     if (!promo) return NextResponse.json({ error: 'Promo not found' }, { status: 404 })
     return NextResponse.json(promo)
   } catch (error: any) {

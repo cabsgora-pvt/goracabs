@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import { distanceKm } from '@/lib/geo'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { mockLocationRefusal } from '@/lib/mock-location'
 import { checkRideOtp } from '@/lib/ride-otp'
@@ -35,8 +35,10 @@ const MAX_PING_KM = 5
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const d = requireDriverAuth(req) as any
-    if (!d?.id) return withCors({ error: 'Unauthorized' }, 401)
+    // Blocked / deleted / signed-out drivers are refused, like accept/start/complete.
+    const act = await requireActiveDriver(req)
+    if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
+    const d = act.payload as any
     await connectDB()
     const b = await req.json().catch(() => ({}))
     const action = String(b?.action || '')
@@ -100,7 +102,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         if (ride.paymentMode === 'online' || ride.paymentMode === 'wallet') { set.awaitingPayment = true; set.paymentStatus = 'pending' }
         const done = await Ride.findOneAndUpdate(
           { _id: ride._id, driverId: ride.driverId, status: 'ongoing', deliveryPhase: { $in: ['collected', 'in_transit'] } },
-          { $set: set }, { new: true })
+          { $set: set }, { returnDocument: 'after' })
         if (!done) return withCors({ error: 'This delivery changed — refresh and try again', code: 'DELIVERY_CHANGED' }, 409)
         return answer(done)
       } else if (action === 'deliver') {
@@ -128,7 +130,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         if (ride.paymentMode === 'online' || ride.paymentMode === 'wallet') { set.awaitingPayment = true; set.paymentStatus = 'pending' }
         const done = await Ride.findOneAndUpdate(
           { _id: ride._id, driverId: ride.driverId, status: 'ongoing', deliveryPhase: { $in: ['collected', 'in_transit'] } },
-          { $set: set }, { new: true })
+          { $set: set }, { returnDocument: 'after' })
         if (!done) return withCors({ error: 'This delivery changed — refresh and try again', code: 'DELIVERY_CHANGED' }, 409)
         return answer(done)
       }
