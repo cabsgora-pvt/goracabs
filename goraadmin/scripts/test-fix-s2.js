@@ -70,6 +70,10 @@ const MUTATIONS = [
   ['C8 expired docs go online', 'app/api/auth/driver/online/route.ts', '      if (ex) return withCors(ex, 409)\n', '', 'c8'],
   ['C8 dispatch ignores expired docs', 'lib/dispatch.ts', 'if (Array.isArray(driver.docsExpired) && driver.docsExpired.length && driver.isDemo !== true', 'if (false && Array.isArray(driver.docsExpired) && driver.docsExpired.length && driver.isDemo !== true', 'c8'],
   ['C8 reminder sent twice', 'lib/doc-expiry.ts', '    { _id: driverId, docReminders: { $ne: key } },', '    { _id: driverId },', 'c8'],
+  ['C8 app dd-MM-yyyy not read', 'lib/doc-expiry.ts', '    else if ((k = /^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4})$/.exec(s))) { d = +k[1]; mo = +k[2]; y = +k[3] }\n', '', 'c8'],
+  ['C8 dd-MM read month first', 'lib/doc-expiry.ts', '{ d = +k[1]; mo = +k[2]; y = +k[3] }', '{ mo = +k[1]; d = +k[2]; y = +k[3] }', 'c8'],
+  ['C8 unknown expiry strings guessed', 'lib/doc-expiry.ts', '    else return null\n', '    else { const g = new Date(s).getTime(); if (!Number.isFinite(g)) return null; return new Date(g + IST_MS).toISOString().slice(0, 10) }\n', 'c8'],
+  ['C8 ID card ignores app dates', 'app/api/auth/driver/idcard/route.ts', 'const e = expiryDay(d?.expiryDate)', "const e = /^\\d{4}-/.test(String(d?.expiryDate || '')) ? String(d.expiryDate).slice(0, 10) : null", 'c8'],
   ['C9 report after 48 h', 'app/api/rides/[id]/cash-not-paid/route.ts', '    if (!ended || Date.now() - ended > REPORT_WINDOW_MS) {', '    if (!ended) {', 'c9'],
   ['C10 platform not saved', 'app/api/auth/user/fcm-token/route.ts', 'platform ? { $set: { fcmToken: token, fcmPlatform: platform } }', 'platform ? { $set: { fcmToken: token } }', 'c10'],
   ['C10 no started push', 'app/api/rides/[id]/start/route.ts', "data: { type: 'ride_started', rideId: String(ride._id) },", "data: { rideId: String(ride._id) },", 'c10'],
@@ -554,6 +558,21 @@ if (process.env.MUTATE === '1') {
       let d = await drvRow(9)
       check('C8 going online with expired insurance → 409 DOCS_EXPIRED {docs}', r.s === 409 && r.j.code === 'DOCS_EXPIRED' && (r.j.docs || [])[0]?.type === 'insurance' && r.j.docs[0].expiry === yesterday && !!r.j.error && d.isOnline !== true, S(r))
       check('C8 … docsExpired stored on the driver', (d.docsExpired || [])[0]?.type === 'insurance', S(d.docsExpired))
+      // The driver app stores dd-MM-yyyy (gora_driver core/widgets/date_field.dart): day first.
+      const onWith = async exp => {
+        await setDrv(9, { isOnline: false, documents: fullDocs.map(x => x.type === 'insurance' ? { ...x, expiryDate: exp } : x) })
+        return call('POST', '/auth/driver/online', { token: tD[9], body: { isOnline: true, lat: SPOT.lat, lng: SPOT.lng } })
+      }
+      r = await onWith('25-03-2020')
+      check('C8 app format dd-MM-yyyy (day > 12) → DOCS_EXPIRED, expiry 2020-03-25', r.s === 409 && r.j.code === 'DOCS_EXPIRED' && r.j.docs?.[0]?.expiry === '2020-03-25', S(r))
+      r = await onWith('03-04-2020')
+      check('C8 dd-MM-yyyy is day first (03-04-2020 → 3 April, not 4 March)', r.s === 409 && r.j.docs?.[0]?.expiry === '2020-04-03', S(r))
+      r = await onWith('January 5, 2020')
+      check('C8 an expiry in an unknown format is not guessed at → not expired', r.s === 200 && (await drvRow(9)).isOnline === true, S(r))
+      await setDrv(9, { documents: fullDocs.map(x => x.type === 'insurance' ? { ...x, expiryDate: '25-03-2030' } : x) })
+      const ic = await call('GET', '/auth/driver/idcard', { token: tD[9] })
+      check('C8 ID card validTill reads the app format too (earliest = 2030-03-25)', ic.s === 200 && ic.j.validTill === '2030-03-25', S({ s: ic.s, v: ic.j.validTill }))
+      await setDrv(9, { isOnline: false, documents: fullDocs.map(x => x.type === 'insurance' ? { ...x, expiryDate: yesterday } : x) })
       r = await cron(`docsExpired&driverIds=${D[9]},${D[16]},${D[0]}`)
       check('C8 hourly sweep (forced) runs', r.s === 200 && r.j.docsExpired === 1 && r.j.docReminders === 1, S(r.j))
       const d16 = await drvRow(16)

@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { expiryDay } from '@/lib/doc-expiry'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -35,12 +36,13 @@ export async function GET(req: NextRequest) {
 
     // The card holds while the driver's papers do: valid till the earliest
     // expiry date among their documents (licence, insurance, permit …).
-    // null = no document carries an expiry date.
+    // null = no document carries an expiry date. The app stores dd-MM-yyyy,
+    // admin inputs yyyy-MM-dd (lib/doc-expiry expiryDay reads both).
     let validTill: string | null = null, validTillDoc = ''
     for (const d of (driver.documents || []) as any[]) {
-      const e = String(d?.expiryDate || '').trim()
-      if (!/^\d{4}-\d{2}-\d{2}/.test(e) || !Number.isFinite(Date.parse(e))) continue
-      if (!validTill || e < validTill) { validTill = e.slice(0, 10); validTillDoc = String(d.name || d.type || '') }
+      const e = expiryDay(d?.expiryDate)
+      if (!e) continue
+      if (!validTill || e < validTill) { validTill = e; validTillDoc = String(d.name || d.type || '') }
     }
 
     return withCors({

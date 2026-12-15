@@ -31,12 +31,23 @@ const DAY_MS = 86_400_000
 
 export type ExpiredDoc = { type: string; name: string; expiry: string }
 
-/** 'yyyy-MM-dd' (IST) of an expiry value (a 'yyyy-MM-dd…' string or a Date), or null. */
+/** 'yyyy-MM-dd' (IST) of an expiry value, or null. Strings: 'yyyy-MM-dd…'
+ *  (admin date inputs, ISO) or 'dd-MM-yyyy' — the driver app's own format
+ *  (gora_driver core/widgets/date_field.dart; also with / or .). Any other
+ *  string is not guessed at: new Date('01-12-2026') would read 12 January.
+ *  Dates and timestamps: their IST day. */
 export function expiryDay(v: any): string | null {
   if (v == null || v === '') return null
   if (typeof v === 'string') {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v.trim())
-    if (m) return `${m[1]}-${m[2]}-${m[3]}`
+    const s = v.trim()
+    let y: number, mo: number, d: number
+    let k = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(s)
+    if (k) { y = +k[1]; mo = +k[2]; d = +k[3] }
+    else if ((k = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s))) { d = +k[1]; mo = +k[2]; y = +k[3] }
+    else return null
+    const dt = new Date(Date.UTC(y, mo - 1, d))
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
   }
   const t = new Date(v).getTime()
   if (!Number.isFinite(t)) return null
