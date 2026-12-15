@@ -460,7 +460,12 @@ async function runCompletionSteps(ride: any, opts: { repair?: boolean; walletAft
  * Complete an ongoing ride and settle it. `actor` must already be
  * authenticated; this checks they are allowed to end THIS ride.
  */
-export async function completeRide(rideId: string, actor: Actor, attempt = 0): Promise<SettleResult> {
+/** C3 (fix s2): a taxi trip that ends farther than this from its drop is flagged (fare unchanged). */
+export const ENDED_AWAY_FROM_DROP_M = 1000
+/** The stored driver fix counts as the end position when no fix came with the request and it is this fresh. */
+const END_FIX_FRESH_MS = 10 * 60_000
+
+export async function completeRide(rideId: string, actor: Actor, attempt = 0, opts: { endFix?: { lat: number; lng: number } | null } = {}): Promise<SettleResult> {
   const ride: any = await Ride.findById(rideId).lean()
   if (!ride) return { status: 404, body: { error: 'Ride not found' } }
 
@@ -507,6 +512,19 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0): P
     if (driver?.currentLat != null && driver?.currentLng != null && endLat != null && endLng != null) {
       const km = distanceKm({ lat: driver.currentLat, lng: driver.currentLng }, { lat: endLat, lng: endLng })
       if (km > 10) set.endedAwayKm = Math.round(km)
+    }
+  }
+  // C3 (fix s2): a taxi trip ended more than ENDED_AWAY_FROM_DROP_M from its
+  // drop is flagged for the admin. A flag only: nothing about the fare changes.
+  if ((ride.service || 'taxi') === 'taxi' && ride.dropLat != null && ride.dropLng != null) {
+    let end = opts.endFix || null
+    if (!end && driver?.currentLat != null && driver?.currentLng != null && driver?.locationUpdatedAt
+        && Date.now() - new Date(driver.locationUpdatedAt).getTime() <= END_FIX_FRESH_MS) {
+      end = { lat: driver.currentLat, lng: driver.currentLng }
+    }
+    if (end) {
+      const m = Math.round(distanceKm(end, { lat: ride.dropLat, lng: ride.dropLng }) * 1000)
+      if (m > ENDED_AWAY_FROM_DROP_M) set.endedAwayFromDrop = { distanceM: m, lat: end.lat, lng: end.lng }
     }
   }
   try { set.franchiseShare = await franchiseShareFor(ride.zoneId, set.commissionAmount) } catch (e) { console.error('[complete] franchise share failed', e) }
@@ -567,7 +585,7 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0): P
   if (!claimed) {
     if (attempt < 3) {
       const st: any = await Ride.findById(ride._id).select('status').lean()
-      if (st?.status === 'ongoing') return completeRide(rideId, actor, attempt + 1)
+      if (st?.status === 'ongoing') return completeRide(rideId, actor, attempt + 1, opts)
     }
     const now: any = await Ride.findById(ride._id).select('status paymentStatus amountDue').lean()
     if (now?.status === 'completed') return { status: 400, body: { error: 'Already completed', paymentStatus: now.paymentStatus, amountDue: now.amountDue } }

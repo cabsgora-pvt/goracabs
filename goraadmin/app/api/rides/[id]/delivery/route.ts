@@ -5,6 +5,7 @@ import Ride from '@/models/Ride'
 import { distanceKm } from '@/lib/geo'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { mockLocationRefusal } from '@/lib/mock-location'
 import { checkRideOtp } from '@/lib/ride-otp'
 import { uploadRef } from '@/lib/ride-view'
 import { cashDueFor } from '@/lib/settlement'
@@ -45,6 +46,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
     if (!ride.driverId || String(ride.driverId) !== String(d.id)) return withCors({ error: 'Not your ride' }, 403)
     if (ride.service !== 'delivery') return withCors({ error: 'Not a delivery' }, 400)
+    // C7 (fix s2): a fix the phone marked as fake GPS.
+    const mock = await mockLocationRefusal(d.id, b)
+    if (mock) return withCors(mock, 403)
     if (ride.status !== 'ongoing') {
       return withCors({ error: `Delivery actions need the trip started (status: ${ride.status})`, code: 'NOT_ONGOING' }, 409)
     }

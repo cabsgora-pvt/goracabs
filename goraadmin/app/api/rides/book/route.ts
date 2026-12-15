@@ -17,13 +17,14 @@ import mongoose from 'mongoose'
 import { chargedAtBooking, claimPrepayment, refundClaimedPrepayment, refundRefusedPrepayment, refundPrepayExcess, type Linked } from '@/lib/prepay'
 import { quoteRental, type RentalQuote } from '@/lib/rental-pricing'
 import { evaluatePromo, redeemPromo, releasePromo, type PromoResult } from '@/lib/promo'
+import { deviceIdFrom, rememberDevice, deviceCouponUsed, deviceUsedReply } from '@/lib/device-ids'
 import { verifyQuote, quoteCell, ENFORCE_QUOTES, stopsKey, weightKey, hireHours, parcelWeight } from '@/lib/quote'
 import { limitHit, limitPeek } from '@/lib/rate-limit'
 import { requireRider, requireActiveRider } from '@/lib/auth'
 import { newRideOtp, ensureRidePin } from '@/lib/ride-otp'
 import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
-import { notStaleReviewFilter } from '@/lib/ride-view'
+import { notStaleReviewFilter, SCHEDULED_AHEAD_MS, riderSafeRide } from '@/lib/ride-view'
 import { normalizePhone } from '@/lib/phone'
 import { surgeFor, SURGE_SERVICES } from '@/lib/fares-policy'
 import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
@@ -39,8 +40,8 @@ const MAX_COD = 10000
 /** Upper bound on a prepayment that may back a booking; any excess over what
  *  the booking needs is refunded to the wallet at once. */
 const MAX_PREPAY = 100000
-/** A booking this far ahead is a scheduled one (does not block a live ride). */
-const SCHEDULED_AHEAD_MS = 10 * 60 * 1000
+// A booking more than SCHEDULED_AHEAD_MS ahead (lib/ride-view, shared with
+// /rides/active) is a scheduled one: it does not block a live ride.
 /** Rides one account may create per window (429 BOOKING_LIMIT beyond it). */
 const BOOKING_LIMIT = { count: 10, windowMs: 10 * 60 * 1000 }
 /** Scheduled rides (due more than SCHEDULED_AHEAD_MS ahead) a rider may hold
@@ -51,13 +52,14 @@ const MAX_OPEN_SCHEDULED = 3
 function duplicateReply(r: any) {
   return {
     success: true, duplicate: true,
-    ride: {
+    // C13: no commission figures for the rider.
+    ride: riderSafeRide({
       id: r._id, otp: r.otp, status: r.status, fare: r.fare, tip: r.tip,
-      totalFare: r.totalFare, commissionPercent: r.commissionPercent, distance: r.distance,
+      totalFare: r.totalFare, distance: r.distance,
       duration: r.duration, routePolyline: r.routePolyline, fareBreakdown: r.fareBreakdown,
       couponCode: r.couponCode || '', couponDiscount: r.couponDiscount || 0,
       clientRequestId: r.clientRequestId,
-    },
+    }),
   }
 }
 
@@ -259,6 +261,26 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       if (same) return withCors(duplicateReply(recent))
     }
 
+    // C11: remember this phone's install id (best effort, never blocks).
+    const deviceId = deviceIdFrom(req)
+    await rememberDevice(riderId, deviceId)
+
+    // ── C4: an unpaid online ride must be paid first ──
+    // A completed ride paid online whose payment never came through (amountDue
+    // still owed). Demo rides never block. Nothing is charged or changed here.
+    const unpaid: any = await Ride.findOne({
+      riderId, status: 'completed', paymentMode: 'online', paymentStatus: { $ne: 'paid' },
+      amountDue: { $gt: 0 }, isDemo: { $ne: true },
+    }).sort({ completedAt: -1 }).select('_id amountDue').lean()
+    if (unpaid) {
+      const due = Number(unpaid.amountDue) || 0
+      const shown = Number.isInteger(due) ? String(due) : due.toFixed(2)
+      return withCors({
+        error: `Please pay ₹${shown} for your last ride before booking a new one.`,
+        code: 'UNPAID_RIDE', rideId: String(unpaid._id), amountDue: due,
+      }, 409)
+    }
+
     // ── One live ride at a time (a future scheduled booking does not count) ──
     const soon = Date.now() + SCHEDULED_AHEAD_MS
     const isFuture = (v: unknown) => (clientTime(v)?.getTime() ?? 0) > soon
@@ -415,6 +437,10 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       // A rental's fare has its (server-validated) coupon taken off here, as
       // before; every other service keeps the full fare (see below).
       promo = await evaluatePromo(b.couponCode, computedFare, pickupZone?._id, { service, riderId })  // where the pickup is, never a zone the client names
+      // C11: a once-per-rider coupon is also once per phone.
+      if (promo.applied && (promo.perRiderLimit || 1) <= 1 && (await deviceCouponUsed(req, riderId, promo.code))) {
+        return withCors(deviceUsedReply('coupon'), 409)
+      }
       if (promo.applied && !(await redeemPromo(promo, riderId))) promo = { ...promo, discount: 0, applied: false, reason: 'You have already used this code' }
       if (promo.applied) { couponRedeemed = true; computedFare = Math.max(0, computedFare - promo.discount) }
     }
@@ -511,6 +537,10 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
     // what the rider pays at completion (lib/settlement.ts). Gora funds it.
     if (service !== 'rental') {
       promo = await evaluatePromo(b.couponCode, fare, pickupZone?._id, { service, riderId })
+      // C11: a once-per-rider coupon is also once per phone.
+      if (promo.applied && (promo.perRiderLimit || 1) <= 1 && (await deviceCouponUsed(req, riderId, promo.code))) {
+        return withCors(deviceUsedReply('coupon'), 409)
+      }
       if (promo.applied && !(await redeemPromo(promo, riderId))) promo = { ...promo, discount: 0, applied: false, reason: 'You have already used this code' }
       if (promo.applied) couponRedeemed = true
     }
@@ -734,8 +764,9 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
 
     return withCors({
       success: true,
-      ride: {
-        id: ride._id, otp, status: 'pending', fare, tip, totalFare, commissionPercent,
+      // C13: riderSafeRide drops the commission from the breakdown.
+      ride: riderSafeRide({
+        id: ride._id, otp, status: 'pending', fare, tip, totalFare,
         distance: roadDistanceKm, duration: roadDurationMin, routePolyline, fareBreakdown: breakdown,
         couponCode: ride.couponCode || '', couponDiscount,
         // What the rider will pay at the end for this fare (before any extras).
@@ -745,7 +776,7 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
         hireTotalHours: service === 'hire_driver' ? hireTotalHours : undefined,
         hirePerHour: service === 'hire_driver' ? hirePerHour : undefined,
         clientRequestId,
-      },
+      }),
       // Lets the app show "coupon expired" rather than silently charging full price.
       promo: promo && promo.code ? (({ zoneAdminId: _za, ...pub }) => pub)(promo) : null,
       rentalPackage: rentalQuote,

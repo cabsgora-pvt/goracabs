@@ -8,7 +8,7 @@ import User from '@/models/User'
 import { rentalExtras, hireExtras } from '@/lib/ride-extras'
 import { requireAuth, requireDriverAuth, isAdminPayload, riderSessionLive } from '@/lib/auth'
 import { expireIfNoDriver, driverEligibleFor, cachedGlobalSettings } from '@/lib/dispatch'
-import { driverSafeRide, withoutPhones, ACTIVE_STATUSES } from '@/lib/ride-view'
+import { driverSafeRide, riderSafeRide, withoutPhones, ACTIVE_STATUSES } from '@/lib/ride-view'
 import mongoose from 'mongoose'
 import { getSettingsAsync } from '@/lib/settings'
 import { rideInvoiceCompany } from '@/lib/ride-invoice'
@@ -147,6 +147,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     // C2: whether this ride's bill is a TAX INVOICE (company GSTIN set) or a
     // plain receipt. Same rule as app-config config.company.taxInvoice.
     try { ride.taxInvoice = rideInvoiceCompany((await getSettingsAsync())?.general).taxInvoice } catch { ride.taxInvoice = false }
+
+    // C5: a ride whose captain cancelled, back to finding another one.
+    if (ride.status === 'pending' && Number(ride.reassignCount) > 0) ride.reassigned = true
+    // C13: the rider never sees commission, driver pay or dispatch internals.
+    if (isRider && !isAdmin) ride = riderSafeRide(ride)
 
     return NextResponse.json(ride)
   } catch (error: any) {

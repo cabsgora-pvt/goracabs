@@ -1,76 +1,77 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
+import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import FaceVerification from '@/models/FaceVerification'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
-import { VERIFICATION_WINDOW_SEC } from '@/lib/face-match'
 import { sweepOverdueFaceVerification } from '@/lib/face-sweep'
+import { pickupFacePass, openPickupAttempt, expirePickupAttempts, PICKUP_DEADLINE_SEC } from '@/lib/face-pickup'
 
 export async function OPTIONS() { return corsOptions() }
 
-// Random point in the ride, 2-8 minutes in, that this ride's one check fires at.
-function randomDueAt(from: Date): Date {
-  const minMs = 2 * 60_000, maxMs = 8 * 60_000
-  return new Date(from.getTime() + minMs + Math.random() * (maxMs - minMs))
-}
-
-// GET /api/rides/driver/face-check?rideId=X — polled every ~45s during an
-// ongoing ride. Decides, server-side, whether this ride's one random check
-// is due yet. The client cannot opt out of this by not asking: if it stops
-// polling, the ride itself is still progressing on the server's clock, and
-// the next poll (or the no-response sweep) catches the silence.
+// GET /api/rides/driver/face-check?rideId=X&stage=pickup   (fix round s2, C1)
+//
+// stage=pickup — the ride is accepted / arrived and this driver is its driver:
+//   { required:false, verified:true }                     passed for this ride
+//                                                          (or a demo ride)
+//   { required:false, verified:true, skipped:'recent' }   passed another check
+//                                                          within faceCheck.minGapMinutes
+//   { required:true, attemptId, deadlineSec }             an open attempt, or a
+//                                                          new one (120 s to answer)
+// An attempt that ran out is marked no_response (no lock, no cancel) and a new
+// one is made.
+//
+// Without stage (driver apps up to 1.6.8 poll this during the trip): always
+// { required:false }. The random mid-trip check is gone — nothing during a
+// trip can cancel it any more. A mid-trip attempt left over from before is
+// resolved by lib/face-sweep (flag only).
 export async function GET(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
 
-    const rideId = req.nextUrl.searchParams.get('rideId')
-    if (!rideId) return withCors({ error: 'rideId required' }, 400)
+    const sp = req.nextUrl.searchParams
+    const rideId = sp.get('rideId')
+    if (!rideId) return withCors({ error: 'rideId required', code: 'RIDE_ID_REQUIRED' }, 400)
+    if (!mongoose.isValidObjectId(rideId)) return withCors({ error: 'Ride not found' }, 404)
+    const stage = sp.get('stage')
 
     await connectDB()
-    const ride: any = await Ride.findOne({ _id: rideId, driverId: payload.id }).lean()
+    const ride: any = await Ride.findOne({ _id: rideId, driverId: payload.id }).select('_id status isDemo').lean()
     if (!ride) return withCors({ error: 'Ride not found' }, 404)
-    if (ride.status !== 'ongoing') return withCors({ required: false })
-    // C8: reviewer demo rides get no face checks.
-    if (ride.isDemo === true) return withCors({ required: false })
 
-    const now = new Date()
-
-    // A check for this ride already fired — find it instead of scheduling a new one.
-    if (ride.faceVerifyTriggered) {
-      const attempt: any = await FaceVerification.findOne({ rideId, status: 'pending' }).lean()
-      if (!attempt) return withCors({ required: false }) // already resolved
-      if (now >= attempt.deadlineAt) {
-        await sweepOverdueFaceVerification(String(payload.id))
-        return withCors({ required: false, rideCancelled: true })
-      }
-      const deadlineSec = Math.max(1, Math.round((new Date(attempt.deadlineAt).getTime() - now.getTime()) / 1000))
-      return withCors({ required: true, attemptId: attempt._id, deadlineSec })
-    }
-
-    // No due time set yet for this ride — pick one, silently.
-    if (!ride.faceVerifyDueAt) {
-      await Ride.findByIdAndUpdate(rideId, { faceVerifyDueAt: randomDueAt(now) })
+    if (stage !== 'pickup') {
+      // Old apps: resolve anything overdue (flag only), never ask.
+      await sweepOverdueFaceVerification(String(payload.id)).catch(() => {})
       return withCors({ required: false })
     }
 
-    // Not due yet.
-    if (now < new Date(ride.faceVerifyDueAt)) return withCors({ required: false })
+    // Started, ended or back in dispatch: nothing to check at a pickup.
+    if (!['accepted', 'arrived'].includes(ride.status)) return withCors({ required: false })
+    // C8 reviewer demo rides get no face checks.
+    if (ride.isDemo === true) return withCors({ required: false, verified: true })
 
-    // Due now — fire it.
-    const deadlineAt = new Date(now.getTime() + VERIFICATION_WINDOW_SEC * 1000)
+    const pass = await pickupFacePass(payload.id, ride._id)
+    if (pass) return withCors({ required: false, ...pass })
+
+    const now = new Date()
+    const open = await openPickupAttempt(payload.id, ride._id, now)
+    if (open) {
+      const deadlineSec = Math.max(1, Math.round((new Date(open.deadlineAt).getTime() - now.getTime()) / 1000))
+      return withCors({ required: true, attemptId: String(open._id), deadlineSec })
+    }
+    await expirePickupAttempts(payload.id, ride._id, now)
     const attempt = await FaceVerification.create({
       driverId: payload.id,
-      rideId,
+      rideId: ride._id,
+      stage: 'pickup',
       status: 'pending',
       triggeredAt: now,
-      deadlineAt,
+      deadlineAt: new Date(now.getTime() + PICKUP_DEADLINE_SEC * 1000),
     })
-    await Ride.findByIdAndUpdate(rideId, { faceVerifyTriggered: true })
-
-    return withCors({ required: true, attemptId: attempt._id, deadlineSec: VERIFICATION_WINDOW_SEC })
+    return withCors({ required: true, attemptId: String(attempt._id), deadlineSec: PICKUP_DEADLINE_SEC })
   } catch (error: any) {
     console.error('[api/rides/driver/face-check]', error)
     return withCors({ error: error.message || 'Server error' }, 500)

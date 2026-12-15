@@ -6,6 +6,7 @@ import Zone from '@/models/Zone'
 import { requireActiveRider } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { evaluatePromo } from '@/lib/promo'
+import { deviceCouponUsed, deviceUsedReply, DEVICE_ALREADY_USED } from '@/lib/device-ids'
 import { distanceKm, pointInPolygon } from '@/lib/geo'
 
 export async function OPTIONS() { return corsOptions() }
@@ -60,10 +61,19 @@ export async function POST(req: NextRequest) {
       zoneId = String(b.zoneId)
     }
 
-    const p = await evaluatePromo(code, fare, zoneId, { service, riderId: auth.id })
+    let p = await evaluatePromo(code, fare, zoneId, { service, riderId: auth.id })
+    // C11: book refuses a once-per-rider coupon already used on this phone
+    // (409 DEVICE_ALREADY_USED); the preview says so up front. `code` here is
+    // the coupon, so the error code goes in reasonCode.
+    let reasonCode: string | undefined
+    if (p.applied && (p.perRiderLimit || 1) <= 1 && (await deviceCouponUsed(req, auth.id, p.code))) {
+      p = { ...p, discount: 0, applied: false, reason: deviceUsedReply('coupon').error }
+      reasonCode = DEVICE_ALREADY_USED
+    }
     const discount = p.applied ? p.discount : 0
     return withCors({
       valid: !!p.applied, discount, ...(p.reason ? { reason: p.reason } : {}),
+      ...(reasonCode ? { reasonCode } : {}),
       code: p.code, fare, tip,
       payable: Math.max(0, Math.round(fare + tip - discount)),
     })

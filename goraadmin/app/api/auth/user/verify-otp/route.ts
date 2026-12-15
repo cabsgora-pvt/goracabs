@@ -2,7 +2,8 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
-import { signToken } from '@/lib/auth'
+import { signAppToken } from '@/lib/auth'
+import { deviceIdFrom, rememberDevice } from '@/lib/device-ids'
 import { withCors, corsOptions } from '@/lib/cors'
 import { checkOtp } from '@/lib/otp'
 import { normalizePhone } from '@/lib/phone'
@@ -39,8 +40,12 @@ export async function POST(req: NextRequest) {
     // Optional body.consent: { terms, privacy } = the versions the app showed.
     await afterOtpSignIn('rider', user._id, phone, body, req)
 
+    // C11: remember this phone's install id (x-device-id), best effort.
+    await rememberDevice(user._id, deviceIdFrom(req))
+
     // tv: the account's tokenVersion — bumped on block / delete to revoke.
-    const token = signToken({ id: user._id, phone: user.phone, type: 'user', tv: Number(user.tokenVersion || 0) })
+    // C12: 30 days, renewable up to 180 days from this sign-in (authAt).
+    const token = signAppToken({ id: user._id, phone: user.phone, type: 'user', tv: Number(user.tokenVersion || 0) })
 
     return withCors({
       token,

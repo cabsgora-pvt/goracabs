@@ -175,6 +175,10 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                 {(r.otpLocked || r.dropOtpLocked) && <Flag tone="amber">{r.dropOtpLocked ? 'Drop OTP locked' : 'OTP locked'}</Flag>}
                 {r.awaitingPayment && <Flag tone="blue">Awaiting payment</Flag>}
                 {r.refundReview && !r.refundReviewResolvedAt && <Flag>Refund review: {label(r.refundReview)}</Flag>}
+                {r.faceCheckFlag && <Flag>Face check: {label(r.faceCheckFlag.reason)}</Flag>}
+                {r.endedAwayFromDrop && <Flag tone="amber">Ended {r.endedAwayFromDrop.distanceM} m from drop</Flag>}
+                {r.cashDispute && <Flag>Cash not paid ({r.cashDispute.status || 'open'})</Flag>}
+                {Number(r.reassignCount) > 0 && <Flag tone="blue">Driver changed ×{r.reassignCount}</Flag>}
               </div>
               <p className="text-xs text-gray-500 font-mono">Ride {r._id}</p>
               <p className="text-xs text-gray-500">
@@ -226,6 +230,7 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                   ['Road distance / time', (r.distance || r.duration) && `${r.distance ?? '—'} km · ${r.duration ?? '—'} min`],
                   ['Tracked distance', has(r.actualDistance) && `${r.actualDistance} km`],
                   ['Ended away from drop', has(r.endedAwayKm) && `${r.endedAwayKm} km`, 'text-red-600 font-semibold'],
+                  ['Ended away from drop', r.endedAwayFromDrop && `${r.endedAwayFromDrop.distanceM} m (at ${Number(r.endedAwayFromDrop.lat).toFixed(5)}, ${Number(r.endedAwayFromDrop.lng).toFixed(5)}) — fare unchanged`, 'text-red-600 font-semibold'],
                   ['Rental package', (r.packageHours || r.packageKm) && `${r.packageHours} h / ${r.packageKm} km · extra ${rupees(r.extraHourRate)}/h, ${rupees(r.extraKmRate)}/km`],
                   ['Rental used', r.service === 'rental' && `${(r.actualHours || 0).toFixed(2)} h / ${(r.actualKm || 0).toFixed(1)} km`],
                   ['Rental km expected', has(r.kmExpected) && `${r.kmExpected} km (actual ${(r.actualKm || 0).toFixed(1)} km)${r.kmAnomaly ? ' — over 1.5× expected' : ''}`, r.kmAnomaly ? 'text-red-600 font-semibold' : ''],
@@ -370,7 +375,25 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                 ['No driver flagged', r.noDriverFlaggedAt && fmtIST(r.noDriverFlaggedAt)],
                 ['OTP attempts', (r.otpAttempts || r.dropOtpAttempts) && `${r.otpAttempts || 0} pickup · ${r.dropOtpAttempts || 0} drop`],
                 ['Offer round', has(r.offerRound) && r.offerRound],
+                ['Face check', r.faceCheckFlag && `${label(r.faceCheckFlag.reason)} · ${fmtIST(r.faceCheckFlag.at)} (trip not cancelled)`, 'text-red-600 font-semibold'],
+                ['Cash not paid', r.cashDispute && `${r.cashDispute.status || 'open'} · reported ${fmtIST(r.cashDispute.at)}`, 'text-red-600 font-semibold'],
+                ['Driver changed', Number(r.reassignCount) > 0 && `${r.reassignCount} time${r.reassignCount > 1 ? 's' : ''}${r.redispatchedAt ? ` · last ${fmtIST(r.redispatchedAt)}` : ''}`],
               ]} />
+              {r.cashDispute?.ticketId && (
+                <Link href="/support/tickets" className="mt-2 inline-block text-xs text-blue-600 hover:underline">Support tickets (cash not paid · {String(r.cashDispute.ticketId).slice(-6)})</Link>
+              )}
+              {(r.driverCancels || []).length > 0 && (
+                <ul className="mt-3 space-y-2" data-driver-cancels>
+                  {r.driverCancels.map((x: any, i: number) => (
+                    <li key={i} className="text-sm border border-amber-100 bg-amber-50/50 rounded-lg px-3 py-2">
+                      <span className="font-medium">{x.by === 'system' ? 'Face check failed' : 'Driver cancelled'}</span>{' '}
+                      <span className="text-xs text-gray-500">from {x.fromStatus} · {fmtIST(x.at)} · </span>
+                      <Link href={`/drivers/${x.driverId}`} className="text-xs text-blue-600 hover:underline">driver</Link>
+                      {x.reason && <p className="text-xs text-gray-700 italic">“{x.reason}”</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {(r.issueReports || []).length > 0 && (
                 <ul className="mt-3 space-y-2">
                   {r.issueReports.map((x: any, i: number) => (

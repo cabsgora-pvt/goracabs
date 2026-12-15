@@ -55,7 +55,8 @@ export default function CancelledRidesPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <StatsCard icon={XCircle} label="Total Cancelled" value={stats ? total : "…"} iconColor="text-red-600" iconBg="bg-red-50" />
           <StatsCard icon={XCircle} label="By Rider" value={byRider} iconColor="text-orange-600" iconBg="bg-orange-50" />
-          <StatsCard icon={XCircle} label="By Driver" value={byDriver} iconColor="text-yellow-600" iconBg="bg-yellow-50" />
+          <StatsCard icon={XCircle} label="By Driver" value={byDriver} iconColor="text-yellow-600" iconBg="bg-yellow-50"
+            sub={stats?.driverReassigned ? `+ ${stats.driverReassigned} dropped & sent to another driver` : undefined} />
           <StatsCard icon={XCircle} label="Auto / Admin" value={`${bySystem} / ${byAdmin}`} iconColor="text-gray-600" iconBg="bg-gray-50" />
         </div>
 

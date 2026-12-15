@@ -9,6 +9,10 @@ import { isTeleport } from '@/lib/geo-guard'
 import { vehicleOnlineProblem } from '@/lib/driver-vehicles'
 import { onlinePlanProblem, onlineWalletProblem } from '@/lib/driver-gates'
 import { withCors, corsOptions } from '@/lib/cors'
+import { mockLocationRefusal } from '@/lib/mock-location'
+import { expiredDocsRefusal } from '@/lib/doc-expiry'
+import { busyRideFilter } from '@/lib/dispatch'
+import Ride from '@/models/Ride'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -17,17 +21,36 @@ export async function POST(req: NextRequest) {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
 
-    const { isOnline, lat, lng } = await req.json().catch(() => ({} as any))
+    const body: any = await req.json().catch(() => ({} as any))
+    const { isOnline, lat, lng } = body || {}
     // Going online needs a live account (not blocked / deleted, session not
-    // revoked). Going offline always works.
+    // revoked). Going offline works except during a trip (C6, below).
     if (isOnline) {
       const act = await requireActiveDriver(req)
       if (!act.ok) return withCors({ error: act.error, code: act.code }, act.status)
     }
     await connectDB()
 
+    // C6: no going offline in the middle of a trip — a ride the driver is on
+    // or about to start (lib/dispatch busyRideFilter: arrived / ongoing, or
+    // accepted and due within the hour; a booking accepted for tomorrow does
+    // not keep anyone online). The stale-location sweep and the admin are not
+    // affected; neither is logout.
+    if (!isOnline) {
+      const live: any = await Ride.findOne({ driverId: payload.id, ...busyRideFilter() }).select('_id status').lean()
+      if (live) {
+        return withCors({
+          error: 'You have a ride in progress. Finish or cancel it before going offline.',
+          code: 'ACTIVE_RIDE', rideId: String(live._id),
+        }, 409)
+      }
+    }
+
     // A client could skip the app's own lock screen — this is the real gate.
     if (isOnline) {
+      // C7: a fake-GPS fix while going online.
+      const mock = await mockLocationRefusal(payload.id, body)
+      if (mock) return withCors(mock, 403)
       const existing: any = await Driver.findById(payload.id).select('faceVerificationRequired faceVerificationReason accountHold status isDemo').lean()
       if (existing?.accountHold?.active) {
         const hold = holdOf(existing)
@@ -55,6 +78,9 @@ export async function POST(req: NextRequest) {
       if (pp) return withCors(pp, 409)
       const wp = gd ? await onlineWalletProblem(gd) : null
       if (wp) return withCors(wp, 409)
+      // C8: an expired document keeps the driver offline (drivers.blockOnExpiredDocs).
+      const ex = await expiredDocsRefusal(payload.id)
+      if (ex) return withCors(ex, 409)
     }
 
     const update: any = { isOnline: !!isOnline }

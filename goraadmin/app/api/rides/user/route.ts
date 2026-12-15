@@ -6,6 +6,7 @@ import Driver from '@/models/Driver'
 import VehicleType from '@/models/VehicleType'
 import { requireAuth, riderSessionLive } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { riderSafeRide } from '@/lib/ride-view'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -49,7 +50,9 @@ export async function GET(req: NextRequest) {
       const live = ["accepted", "arrived", "ongoing"].includes(r.status)
       if (!live) delete r.driverPhone
       return {
-        ...r,
+        // C13: no commission, driver pay or dispatch internals for the rider.
+        ...riderSafeRide(r),
+        ...(r.status === 'pending' && Number(r.reassignCount) > 0 ? { reassigned: true } : {}),
         vehicleImageUrl: vtMap.get(r.vehicleType) || '',
         driver: d ? {
           name: d.name,

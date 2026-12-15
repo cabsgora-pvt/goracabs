@@ -31,6 +31,10 @@ const UserSchema = new Schema({
   idNumber: String,
   idPhotoUrl: String,
   fcmToken: String,
+  fcmPlatform: String,   // 'android' | 'ios', with fcmToken (C10)
+  // Up to 5 distinct app install ids (x-device-id), the newest last (C11):
+  // one referral / one once-per-rider coupon per device.
+  deviceIds: { type: [String], default: undefined },
   referralCode: { type: String, unique: true, sparse: true },
   referredCount: { type: Number, default: 0 },
   referralEarnings: { type: Number, default: 0 },
@@ -56,4 +60,5 @@ const UserSchema = new Schema({
   // (lib/legal recordConsent).
   consent: { termsVersion: String, privacyVersion: String, at: Date, ip: String },
 }, { timestamps: true })
+UserSchema.index({ deviceIds: 1 }, { sparse: true })
 export default mongoose.models.User || mongoose.model('User', UserSchema)

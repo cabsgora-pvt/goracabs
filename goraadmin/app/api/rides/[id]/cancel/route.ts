@@ -6,6 +6,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
 import { guardRideActor, guardAdmin } from '@/lib/admin-guard'
 import { cancelRide } from '@/lib/refunds'
+import { redispatchRide } from '@/lib/redispatch'
 import { requireRider, requireDriverAuth, requireAdmin, requireRiderSession } from '@/lib/auth'
 
 export async function OPTIONS() { return corsOptions() }
@@ -22,10 +23,16 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await connectDB()
 
     // Only this ride's rider, its assigned driver, or an admin may act on it.
-    const _r: any = await Ride.findById(params.id).select('riderId driverId').lean()
+    const _r: any = await Ride.findById(params.id).select('riderId driverId driverCancels status').lean()
     if (!_r) return withCors({ error: 'Ride not found' }, 404)
     const _denied = guardRideActor(req, _r)
     if (_denied) {
+      // C5: a repeat of this driver's cancel that already sent the ride back
+      // to dispatch (they are no longer its driver) — answer as before.
+      const d0 = requireDriverAuth(req) as any
+      if (d0?.id && (_r.driverCancels || []).some((e: any) => e?.by === 'driver' && String(e.driverId) === String(d0.id))) {
+        return withCors({ success: true, alreadyCancelled: true, reassigned: true, cancellationFee: 0, refundedAmount: 0 })
+      }
       const j: any = await _denied.json()
       return withCors(_denied.status === 403 ? { ...j, code: 'NOT_PARTICIPANT' } : j, _denied.status)
     }
@@ -49,6 +56,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
     else if (!asUser && requireRider(req)) return withCors({ error: 'Your session has ended. Please sign in again.', code: 'SESSION_REVOKED' }, 401)
     else return withCors({ error: 'Not a participant in this ride', code: 'NOT_PARTICIPANT' }, 403)
+
+    // C5: a driver dropping a ride before the trip (accepted / arrived) sends it
+    // back to dispatch instead of cancelling the rider's booking (lib/redispatch;
+    // counted on the driver like a cancel; no fee, no refund — the ride is
+    // still on). Not possible (switch off, 3rd reassignment, paid split share…)
+    // → the normal cancel below.
+    if (by === 'driver' && ['accepted', 'arrived'].includes(_r.status)) {
+      const rd = await redispatchRide(params.id, asDriver.id, { by: 'driver', reason: String(reason || '').trim() || 'driver_cancelled' })
+      if (rd.reassigned) return withCors({ success: true, reassigned: true, cancellationFee: 0, refundedAmount: 0 })
+    }
+
     const out = await cancelRide(params.id, by, reason)
     if (out.error) return withCors({ error: out.error, ...(out.code ? { code: out.code } : {}) }, out.status || 400)
     if (out.alreadyCancelled) return withCors({ success: true, alreadyCancelled: true })

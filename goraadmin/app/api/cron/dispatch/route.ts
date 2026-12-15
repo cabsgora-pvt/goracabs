@@ -8,13 +8,21 @@ import { sweepAllOverdueFaceVerification } from '@/lib/face-sweep'
 import { sweepOrphanPrepayments } from '@/lib/prepay'
 import { sweepUnfinishedSettlements } from '@/lib/settlement'
 import { sweepDueDeletions } from '@/lib/account-deletion'
+import { sweepDocExpiry } from '@/lib/doc-expiry'
+
+// C8: the expired-documents sweep runs at most once an hour per process
+// (forced by ?only=docsExpired).
+const DOC_SWEEP_EVERY_MS = 60 * 60_000
+let lastDocSweep = 0
 
 // POST /api/cron/dispatch — the dispatch sweeps, for an external scheduler
 // (e.g. every 15–30 s). Auth: CRON_SECRET in `x-cron-secret`, or an admin.
 //   • lapsed offers move to the next captain (sweepExpiredOffers, which first
 //     closes overdue "No driver found" rides and retries unfinished refunds)
 //   • scheduled rides due within 30 min start their offer ladder
-//   • every driver's overdue mid-ride face checks are resolved
+//   • every driver's overdue face checks are resolved as no_response (fix s2:
+//     never a cancel or a lock; a leftover mid-trip one flags the ride) — `faceLocked`
+//     now counts the attempts resolved
 //   • stuck active rides (no driver location for 20 min, or 3 h past their
 //     expected end) are flagged needsReview for an admin (`stuck`)
 //   • driver cancels are counted, mid-trip ones flagged (`driverCancels`)
@@ -25,6 +33,8 @@ import { sweepDueDeletions } from '@/lib/account-deletion'
 //   • account deletion requests pending ≥ settings.accountDeletion.autoDays
 //     (default 7) are approved when the rules allow (`deletionsApproved`,
 //     lib/account-deletion — the balance is forfeited only with the ack)
+//   • hourly: drivers' expired documents stored, expiry reminders sent
+//     15 / 7 / 1 days ahead (`docsExpired`, lib/doc-expiry)
 // scripts/cron-ping.js calls this 4x a minute (every 15 s).
 // The same sweeps also run opportunistically (throttled) from the driver feed.
 export async function POST(req: NextRequest) {
@@ -53,5 +63,11 @@ export async function POST(req: NextRequest) {
   await run('settlementsResumed', () => sweepUnfinishedSettlements(25))
   const reqIds = sp.get('requestIds')
   await run('deletionsApproved', () => sweepDueDeletions(20, new Date(), reqIds !== null ? { ids: reqIds.split(',').map(x => x.trim()) } : {}))
+  if (only.size ? only.has('docsExpired') : Date.now() - lastDocSweep >= DOC_SWEEP_EVERY_MS) {
+    lastDocSweep = Date.now()
+    // &driverIds=a,b limits it to those drivers (an admin checking one by hand).
+    const dIds = sp.get('driverIds')
+    await run('docsExpired', async () => { const r = await sweepDocExpiry(Date.now(), dIds !== null ? { ids: dIds.split(',').map(x => x.trim()) } : {}); out.docReminders = r.reminders; return r.expired })
+  }
   return NextResponse.json({ success: true, ...out })
 }

@@ -28,7 +28,7 @@ const FEED_FIELDS = [
   'numPassengers', 'packageHours', 'packageKm', 'hireTotalHours', 'transmission', 'hireStartAt', 'hireEndAt',
   'senderName', 'receiverName', 'itemType', 'weightKg', 'packageSize', 'isFragile', 'codAmount', 'parcelPhotos',
   'offeredTo', 'offerExpiresAt', 'rejectedBy', 'zoneId', 'preferFemaleDriver', 'preferences', 'status',
-  'offerRound', 'dispatchActivatedAt', 'offeredHistory', 'commissionPercent',
+  'offerRound', 'dispatchActivatedAt', 'offeredHistory', 'commissionPercent', 'redispatchedAt',
 ].join(' ')
 
 // GET → pending ride requests this driver may accept (same zone + vehicle type, recent, not rejected)
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
     const driver: any = await Driver.findById(payload.id)
-      .select('isDemo status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt')
+      .select('isDemo status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt docsExpired')
       .lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
 
@@ -118,7 +118,8 @@ export async function GET(req: NextRequest) {
       isDemo: demoSide(driver.isDemo),
       $and: [
         { $or: branches },
-        { $or: [{ createdAt: { $gte: since } }, { scheduledAt: { $gte: since } }, { departureAt: { $gte: since } }, { hireStartAt: { $gte: since } }] },
+        // redispatchedAt: back in dispatch after its driver cancelled (lib/redispatch).
+        { $or: [{ createdAt: { $gte: since } }, { scheduledAt: { $gte: since } }, { departureAt: { $gte: since } }, { hireStartAt: { $gte: since } }, { redispatchedAt: { $gte: since } }] },
       ],
     }
 
@@ -129,7 +130,9 @@ export async function GET(req: NextRequest) {
     // off after 2), other services for 15; scheduled ones only from
     // SCHEDULE_LEAD_MIN before they are due.
     rides = rides.filter((r: any) => {
-      const due = rideDueAt(r).getTime()
+      // A ride sent back to dispatch is fresh again from then (lib/redispatch).
+      const back = r.redispatchedAt ? new Date(r.redispatchedAt).getTime() : 0
+      const due = Math.max(rideDueAt(r).getTime(), Number.isFinite(back) ? back : 0)
       // Advance services stay listed for their whole no-driver grace.
       const fresh = isAdvanceService(r.service) ? Math.max(15, NO_DRIVER.ADVANCE_GRACE_MIN) : r.service === 'delivery' ? 15 : Math.max(2, NO_DRIVER.TIMEOUT_SEC / 60)
       return due >= now.getTime() - fresh * 60_000 && rideIsOpenForDispatch(r, now)

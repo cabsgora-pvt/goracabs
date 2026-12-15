@@ -29,6 +29,13 @@ const SettingsSchema = new Schema({
   parking: { type: Schema.Types.Mixed, default: {} },
   // Account deletion: { autoDays (1–30, default 7) } — lib/account-deletion.
   accountDeletion: { type: Schema.Types.Mixed, default: {} },
+  // Trip-safety switches (lib/safety-settings, defaults there):
+  // faceCheck { minGapMinutes, enforceAtStart }, dispatch { redispatchOnDriverCancel },
+  // drivers { blockMockLocation, blockOnExpiredDocs }, fraud { deviceChecks }.
+  faceCheck: { type: Schema.Types.Mixed, default: undefined },
+  dispatch: { type: Schema.Types.Mixed, default: undefined },
+  drivers: { type: Schema.Types.Mixed, default: undefined },
+  fraud: { type: Schema.Types.Mixed, default: undefined },
   // Store reviewer demo login: { enabled, expiresAt, riderPhones[], driverPhones[],
   // otpHash, updatedAt, updatedBy } (lib/review-access; saved only through
   // /api/settings/review-access, never returned by /api/settings).

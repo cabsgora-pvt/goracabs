@@ -12,6 +12,8 @@ const DRIVER_HIDDEN = [
   'couponCode', 'couponSource', 'onlinePayment', 'prepaidRef', 'prepaidVia', 'prepaidUnlinked',
   'prepaidCaptured', 'prepaidExcessRefunded', 'shareToken', 'clientRequestId', 'issueReports',
   'refundAttempts', 'refundNextAt', 'unreachableCancelAt',
+  // Fix s2: other drivers' cancels and the admin's face-check flag.
+  'driverCancels', 'faceCheckFlag',
 ] as const
 
 /** Phone fields on a ride, shown only while the trip is live (accepted/arrived/ongoing). */
@@ -27,6 +29,35 @@ export function driverSafeRide<T extends Record<string, any>>(ride: T): T {
       const { phone: _p, phoneNorm: _n, payerPhone: _pp, ...rest } = s || {}
       return rest
     })
+  }
+  return out
+}
+
+// What a RIDER may read of their own ride (C13): no commission, driver pay,
+// settlement bookkeeping, dispatch internals or admin-only flags.
+const RIDER_HIDDEN = [
+  'commissionAmount', 'commissionPercent', 'driverEarning', 'pendingCommission', 'pendingDriverEarning',
+  'franchiseShare', 'fleetShare', 'splitCommission', 'couponZoneAdminId', 'couponReimbursed',
+  'cancellationDriverCredit', 'settleFig', 'settlePending', 'settleQueuedAt', 'settleToken',
+  'settleLeaseAt', 'settleAttempts', 'settleSteps', 'settlePayStep', 'refundLeaseAt',
+  'adminRefundLeaseAt', 'adminRefundTotal', 'refundAttempts', 'refundNextAt',
+  'rejectedBy', 'offeredHistory', 'offeredTo', 'offeredAt', 'offerExpiresAt', 'offerRound', 'offerEtaMin',
+  'driverCancels', 'driverCancelNoted', 'redispatchedAt', 'dispatchActivatedAt',
+  'predictedEtaMin', 'pickupCrowKm', 'etaMinPerKm', 'etaFactorSource', 'etaPredictedAt',
+  'actualPickupMin', 'etaErrorMin', 'observedMinPerKm',
+  'faceVerifyDueAt', 'faceVerifyTriggered', 'faceCheckFlag', 'endedAwayFromDrop', 'endedAwayKm', 'cashDispute',
+  'arrivedFarKm', 'arrivedUnverified', 'unreachableCancelAt', 'noDriverFlaggedAt',
+  'reviewResolvedBy', 'reviewNote', 'adminNote',
+] as const
+
+/** A ride as its rider may see it (C13). Keeps everything the rider app reads. */
+export function riderSafeRide<T extends Record<string, any>>(ride: T): T {
+  if (!ride) return ride
+  const out: any = { ...ride }
+  for (const k of RIDER_HIDDEN) delete out[k]
+  if (out.fareBreakdown && typeof out.fareBreakdown === 'object' && 'commission' in out.fareBreakdown) {
+    const { commission: _c, ...fb } = out.fareBreakdown
+    out.fareBreakdown = fb
   }
   return out
 }
@@ -55,15 +86,47 @@ export function isShareToken(t: any): boolean {
 export const REVIEW_BLOCK_GRACE_MS = 30 * 60_000
 const BLOCKING_STATUSES = ['pending', 'accepted', 'arrived', 'ongoing']
 
+/** A booking due more than this far ahead is "booked for later" (C2): it does
+ *  not block a ride now, and a ride now does not block it (rides/book). */
+export const SCHEDULED_AHEAD_MS = 10 * 60 * 1000
+
+/** When a ride is due: the earliest of scheduledAt / departureAt / hireStartAt, or null. */
+export function rideStartsAt(ride: any): Date | null {
+  let best: number | null = null
+  for (const k of ['scheduledAt', 'departureAt', 'hireStartAt']) {
+    const v = ride?.[k]
+    if (!v) continue
+    const t = new Date(v).getTime()
+    if (Number.isFinite(t) && (best === null || t < best)) best = t
+  }
+  return best === null ? null : new Date(best)
+}
+
+/**
+ * A pending / accepted ride booked for later: any of its due times is more
+ * than SCHEDULED_AHEAD_MS ahead (the same rule as the rides/book query).
+ */
+export function isUpcoming(ride: any, now: Date = new Date()): boolean {
+  if (!ride || !['pending', 'accepted'].includes(ride.status)) return false
+  const later = now.getTime() + SCHEDULED_AHEAD_MS
+  return ['scheduledAt', 'departureAt', 'hireStartAt'].some(k => {
+    const v = ride[k]
+    if (!v) return false
+    const t = new Date(v).getTime()
+    return Number.isFinite(t) && t > later
+  })
+}
+
 /**
  * Does this ride stop its rider booking another one? Yes while it is
  * pending/accepted/arrived/ongoing — unless it was flagged needsReview more
  * than REVIEW_BLOCK_GRACE_MS ago (a stuck ride an admin has not resolved yet
- * must not lock the rider out). rides/book applies this to its active-ride
- * lookup (together with its own "scheduled for later" exception).
+ * must not lock the rider out), or it is booked for later (isUpcoming, C2).
+ * rides/book applies the same rules in its active-ride query.
  */
 export function blocksNewBooking(ride: any, now: Date = new Date()): boolean {
   if (!ride || !BLOCKING_STATUSES.includes(ride.status)) return false
+  if (isUpcoming(ride, now)) return false
   if (ride.needsReview === true) {
     const at = ride.needsReviewAt ? new Date(ride.needsReviewAt).getTime() : 0
     if (now.getTime() - at >= REVIEW_BLOCK_GRACE_MS) return false

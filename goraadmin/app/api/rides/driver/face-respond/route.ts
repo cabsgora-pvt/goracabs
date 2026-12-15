@@ -6,15 +6,30 @@ import FaceVerification from '@/models/FaceVerification'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { cosineSimilarity, FACE_MATCH_THRESHOLD } from '@/lib/face-match'
-import { cancelForFailedFaceCheck } from '@/lib/face-sweep'
+import { cancelForFailedFaceCheck, flagFaceCheck, isMidTrip } from '@/lib/face-sweep'
+import { redispatchRide } from '@/lib/redispatch'
+import Ride from '@/models/Ride'
 
 export async function OPTIONS() { return corsOptions() }
 
-// POST { attemptId, embedding, photoUrl } → the driver's answer to a
-// mid-ride face-check. Match decision is made here, server-side, against the
-// signature saved at registration — never from the device's own claim.
-// A failed check cancels the ride through cancelRide (lib/face-sweep), like
-// the deadline sweep: refunds, cancel bookkeeping and the rider's push.
+// POST { attemptId, embedding, photoUrl } → the driver's answer to a face
+// check. Match decision is made here, server-side, against the signature
+// saved at registration — never from the device's own claim.
+//
+// Fix round s2 (C1) — a live trip is never cancelled from here:
+//   matched                     → { matched:true, score }
+//   late (past the deadline)    → no_response; no cancel, no lock →
+//                                 { matched:false, late:true }
+//   pickup mismatch             → driver locked (faceVerificationRequired,
+//                                 reason 'mismatch') and the ride goes back to
+//                                 dispatch (lib/redispatch, reason
+//                                 'face_mismatch') → { matched:false, reassigned:true }.
+//                                 When it cannot (3rd reassignment, a paid
+//                                 split share) the old system cancel with its
+//                                 refunds → { matched:false, reassigned:false, rideCancelled:true }.
+//                                 A ride already started is only flagged.
+//   mid-trip mismatch (an attempt from before this change) → driver locked,
+//                                 Ride.faceCheckFlag { reason:'mismatch' }, trip goes on.
 export async function POST(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
@@ -43,8 +58,9 @@ export async function POST(req: NextRequest) {
         const cur: any = await FaceVerification.findById(attempt._id).select('status').lean()
         return withCors({ matched: cur?.status === 'matched', alreadyResolved: true })
       }
-      if (attempt.rideId) await cancelForFailedFaceCheck(attempt.rideId)
-      await Driver.findByIdAndUpdate(payload.id, { faceVerificationRequired: true, faceVerificationReason: 'no_response' })
+      // A missed mid-trip check is flagged for the admin; a late pickup check
+      // just ends that attempt (the driver is asked again).
+      if (attempt.rideId && isMidTrip(attempt)) await flagFaceCheck(attempt.rideId, 'no_response', attempt._id, now)
       return withCors({ matched: false, late: true })
     }
 
@@ -76,8 +92,23 @@ export async function POST(req: NextRequest) {
     }
 
     if (!matched) {
-      if (attempt.rideId) await cancelForFailedFaceCheck(attempt.rideId)
       await Driver.findByIdAndUpdate(payload.id, { faceVerificationRequired: true, faceVerificationReason: 'mismatch' })
+      if (attempt.rideId && attempt.stage === 'pickup') {
+        const rd = await redispatchRide(attempt.rideId, payload.id, { by: 'system', reason: 'face_mismatch' })
+        if (rd.reassigned) return withCors({ matched: false, score, reassigned: true })
+        const cur: any = await Ride.findById(attempt.rideId).select('status driverId').lean()
+        // Started meanwhile (or no longer theirs): never cancel a live trip.
+        if (cur && cur.status === 'ongoing') {
+          await flagFaceCheck(attempt.rideId, 'mismatch', attempt._id, now)
+          return withCors({ matched: false, score, reassigned: false })
+        }
+        if (cur && String(cur.driverId || '') === String(payload.id) && ['accepted', 'arrived'].includes(cur.status)) {
+          const cancelled = await cancelForFailedFaceCheck(attempt.rideId)
+          return withCors({ matched: false, score, reassigned: false, ...(cancelled ? { rideCancelled: true } : {}) })
+        }
+        return withCors({ matched: false, score, reassigned: false })
+      }
+      if (attempt.rideId && isMidTrip(attempt)) await flagFaceCheck(attempt.rideId, 'mismatch', attempt._id, now)
     }
 
     return withCors({ matched, score })

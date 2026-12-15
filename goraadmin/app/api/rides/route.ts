@@ -10,7 +10,8 @@ import { parsePaging, escapeRegex } from '@/lib/list-params'
 
 // Admin ride list — carries rider phones and ride OTPs, so admin only.
 //
-// GET /api/rides?page&limit&status&service&dateFrom&dateTo&search&tripType&anomaly=1
+// GET /api/rides?page&limit&status&service&dateFrom&dateTo&search&tripType&anomaly=1&flag=
+//   flag (fix s2): awayFromDrop | faceCheck | cashDispute | reassigned
 //   dateFrom / dateTo are IST calendar days (YYYY-MM-DD), both inclusive, on
 //   createdAt. search matches names, phones, cities, vehicle / item type, or
 //   a pasted ride id.
@@ -52,6 +53,12 @@ function buildQuery(sp: URLSearchParams): { query: any; error?: string } {
   if (service && service !== 'all') query.service = service
   if (tripType && tripType !== 'all') query.tripType = tripType
   if (sp.get('anomaly') === '1') query.kmAnomaly = true
+  // Fix s2 safety flags.
+  const flag = sp.get('flag') || ''
+  if (flag === 'awayFromDrop') query.endedAwayFromDrop = { $ne: null }
+  else if (flag === 'faceCheck') query.faceCheckFlag = { $ne: null }
+  else if (flag === 'cashDispute') query.cashDispute = { $ne: null }
+  else if (flag === 'reassigned') query.reassignCount = { $gt: 0 }
   if (dateFrom || dateTo) {
     query.createdAt = {}
     if (dateFrom) {

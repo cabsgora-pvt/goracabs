@@ -481,6 +481,38 @@ const RideSchema = new Schema({
   noDriverFlaggedAt: Date,
   // Driver cancels counted on the driver once (sweep backstop).
   driverCancelNoted: Boolean,
+  // ── Fix round s2 (CONTRACTS.md) ──
+  // C1: a face check the driver did not answer (or a mid-trip mismatch). A
+  // flag for the admin only: the trip is never cancelled for it.
+  faceCheckFlag: {
+    type: new Schema({ reason: String, at: Date, attemptId: String }, { _id: false }),
+    default: undefined,
+  },
+  // C3: the taxi trip ended more than 1 km from the drop (fare unchanged).
+  endedAwayFromDrop: {
+    type: new Schema({ distanceM: Number, lat: Number, lng: Number }, { _id: false }),
+    default: undefined,
+  },
+  // C9: the driver reported the cash was not paid (a support ticket; no money moves).
+  cashDispute: {
+    type: new Schema({ at: Date, status: String, ticketId: String }, { _id: false }),
+    default: undefined,
+  },
+  // C5: a driver cancel in accepted/arrived (or a pickup face mismatch) sends
+  // the ride back to dispatch. One entry per such cancel; `by` 'driver' entries
+  // count as a driver cancel exactly like a cancelled ride did ('system' =
+  // face mismatch, never counted). `noted`: counted on the driver already.
+  driverCancels: {
+    type: [{
+      driverId: String, at: Date, reason: String, by: String, fromStatus: String, noted: Boolean,
+      _id: false,
+    }],
+    default: undefined,
+  },
+  reassignCount: { type: Number, default: undefined },
+  // When the ride went back to dispatch (the feed and the no-driver timer
+  // count from here instead of createdAt).
+  redispatchedAt: Date,
   // Refund retry fairness (lib/dispatch expireUnmatchedRides).
   refundAttempts: { type: Number, default: 0 },
   refundNextAt: Date,

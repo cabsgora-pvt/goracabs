@@ -8,6 +8,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
 import Driver from '@/models/Driver'
 import { distanceKm } from '@/lib/geo'
+import { mockLocationRefusal } from '@/lib/mock-location'
 
 /** The driver may mark "arrived" only this close to the pickup (metres). */
 const ARRIVE_MAX_M = 100
@@ -61,6 +62,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!existing.driverId || String(existing.driverId) !== String(payload.id)) {
       return withCors({ error: 'This ride is not assigned to you' }, 403)
     }
+    // C7 (fix s2): a fix the phone marked as fake GPS.
+    const mock = await mockLocationRefusal(payload.id, body)
+    if (mock) return withCors(mock, 403)
 
     // Idempotent. A driver app resumed mid-wait used to show the Arrived action
     // again, and a second call overwrote arrivedAt and recomputed pickup time

@@ -2,7 +2,8 @@ import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
 import { requireRiderSession } from '@/lib/auth'
-import { linkReferral } from '@/lib/referral'
+import { linkReferral, referralWouldLink } from '@/lib/referral'
+import { deviceReferralUsed, deviceUsedReply, deviceIdFrom, rememberDevice } from '@/lib/device-ids'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -43,6 +44,13 @@ export async function POST(req: NextRequest) {
     const existing: any = await User.findById(payload.id).select('status').lean()
     if (!existing) return withCors({ error: 'User not found' }, 404)
     if (existing.status !== 'active') return withCors({ error: 'This account is not active. Contact support.' }, 403)
+
+    // C11: one referral per phone. Checked before anything is saved, and only
+    // when the code would actually be linked (no header = never blocked).
+    if (b.referralCode && (await referralWouldLink(payload.id, b.referralCode)) && (await deviceReferralUsed(req, payload.id))) {
+      return withCors(deviceUsedReply('referral'), 409)
+    }
+    await rememberDevice(payload.id, deviceIdFrom(req))
 
     const set: Record<string, string> = { name }
     if (city !== undefined) set.city = city

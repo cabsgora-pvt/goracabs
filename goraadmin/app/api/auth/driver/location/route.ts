@@ -10,6 +10,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { sweepDueNotifications } from '@/lib/notifications'
 import { sweepOverdueFaceVerification } from '@/lib/face-sweep'
 import { isTeleport, tooSoonToStore, GEO_GUARD } from '@/lib/geo-guard'
+import { mockLocationRefusal } from '@/lib/mock-location'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -21,7 +22,8 @@ export async function POST(req: NextRequest) {
     if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
     const payload = auth.payload as any
 
-    const { lat, lng, heading } = await req.json().catch(() => ({}))
+    const body: any = await req.json().catch(() => ({}))
+    const { lat, lng, heading } = body || {}
     // A real fix only: numbers in range, not the 0,0 an app sends with no GPS.
     const la = Number(lat), ln = Number(lng)
     if (lat == null || lng == null || !Number.isFinite(la) || !Number.isFinite(ln)
@@ -30,6 +32,10 @@ export async function POST(req: NextRequest) {
     }
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
+    // C7: a fix the phone marked as fake GPS is counted and, while
+    // drivers.blockMockLocation is on, refused and not stored.
+    const mock = await mockLocationRefusal(payload.id, body)
+    if (mock) return withCors(mock, 403)
 
     const prev: any = await Driver.findById(payload.id).select('currentLat currentLng locationUpdatedAt zoneAuto zoneId zoneName zoneAutoCandidate zoneDwell zoneSwitchAsk zoneSwitchDeclined').lean()
     if (!prev) return withCors({ error: 'Driver not found' }, 404)

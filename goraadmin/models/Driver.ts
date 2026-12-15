@@ -215,7 +215,17 @@ const DriverSchema = new Schema({
   // location went silent (lib/dispatch sweepStaleOnline). Their next location
   // ping or heartbeat puts them back online and clears it.
   autoOfflineAt: Date,
-  fleetOwnerId: { type: Schema.Types.ObjectId, ref: 'FleetOwner' },
+  // C7: the phone reported a fake (mock) GPS fix — the last time and how often.
+  mockLocationAt: Date,
+  mockLocationCount: { type: Number, default: undefined },
+  // C8: required documents past their expiry (lib/doc-expiry, hourly), and the
+  // expiry reminders already sent (keys 'type:yyyy-MM-dd:days').
+  docsExpired: {
+    type: [{ type: { type: String }, name: String, expiry: String, _id: false }],
+    default: undefined,
+  },
+  docReminders: { type: [String], default: undefined },
+  fleetOwnerId:{ type: Schema.Types.ObjectId, ref: 'FleetOwner' },
   // Registration fields
   state: String,
   zoneId: String,

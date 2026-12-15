@@ -8,11 +8,20 @@ import Admin from '@/models/Admin'
 
 const JWT_SECRET = process.env.JWT_SECRET!
 
-/** Rider/driver tokens live 7 days and are renewed by POST /api/auth/refresh.
+/** Rider/driver tokens live 30 days (C12) and are renewed by POST
+ *  /api/auth/refresh, but never past APP_SESSION_MAX_SECONDS after the OTP
+ *  sign-in (the `authAt` claim; a token without it counts from its `iat`).
  *  Admin tokens are shorter-lived — pass ADMIN_TOKEN_TTL from the admin login. */
 export const ADMIN_TOKEN_TTL = '12h'
 export const ADMIN_TOKEN_TTL_SECONDS = 12 * 60 * 60
-export const APP_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
+export const APP_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
+export const APP_SESSION_MAX_SECONDS = 180 * 24 * 60 * 60
+
+/** An app (rider / driver) token right after an OTP sign-in: 30 days, authAt = now. */
+export function signAppToken(payload: Record<string, any>): string {
+  const authAt = Math.floor(Date.now() / 1000)
+  return signToken({ ...payload, authAt }, APP_TOKEN_TTL_SECONDS)
+}
 
 export function signToken(payload: object, expiresIn: string | number = '7d') {
   return jwt.sign(payload, JWT_SECRET, { expiresIn } as jwt.SignOptions)

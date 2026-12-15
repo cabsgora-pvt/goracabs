@@ -137,14 +137,34 @@ export async function settleCancelRefunds(rideId: any): Promise<number> {
 
   let refunded = 0
   for (const it of items) {
+    // A ledger row with this ref = paid (also every refund from before the claim below).
     if (await WalletTransaction.exists({ ref: it.ref })) { refunded += it.amount; continue }
-    const user: any = await User.findByIdAndUpdate(it.userId, { $inc: { walletBalance: it.amount } }, { new: true })
-      .select('walletBalance').lean()
-    if (!user) continue   // account gone: nothing to credit; the rest still are
-    await WalletTransaction.create({
-      userId: it.userId, type: 'credit', amount: it.amount, balanceAfter: user.walletBalance || 0,
-      note: it.note, source: 'refund', ref: it.ref,
-    })
+    // The credit is claimed in the SAME atomic update that adds the money: the
+    // ref goes onto the account (walletRechargeRefs, $ne-guarded) with the
+    // $inc, so a crash between the credit and its ledger row, or a retry, can
+    // never credit twice (it used to be exists → $inc → create, three steps).
+    const user: any = await User.findOneAndUpdate(
+      { _id: it.userId, walletRechargeRefs: { $ne: it.ref } },
+      { $inc: { walletBalance: it.amount }, $push: { walletRechargeRefs: it.ref } },
+      { new: true },
+    ).select('walletBalance').lean()
+    let balanceAfter: number
+    if (user) {
+      balanceAfter = user.walletBalance || 0
+    } else {
+      // Claimed by an earlier run that stopped before writing its row: the
+      // money is in — only the row is missing. No such claim: account gone,
+      // nothing to credit; the rest still are.
+      const held: any = await User.findOne({ _id: it.userId, walletRechargeRefs: it.ref }).select('walletBalance').lean()
+      if (!held) continue
+      balanceAfter = held.walletBalance || 0
+    }
+    // One row per ref even if two runners get here (upsert on the ref).
+    await WalletTransaction.updateOne(
+      { ref: it.ref },
+      { $setOnInsert: { userId: it.userId, type: 'credit', amount: it.amount, balanceAfter, note: it.note, source: 'refund' } },
+      { upsert: true },
+    )
     refunded += it.amount
   }
 

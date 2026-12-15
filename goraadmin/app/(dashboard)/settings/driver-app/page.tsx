@@ -8,7 +8,7 @@ import { CaptainPassTerms } from '@/components/captain-pass-terms'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { saveSettingsSections } from '@/lib/save-settings'
 
-const TABS = ['Captain Pass Plans', 'Registration Documents', 'Ringtones', 'Referral', 'Wallet Rules', 'Dispatch', 'Support', 'App Version'] as const
+const TABS = ['Captain Pass Plans', 'Registration Documents', 'Ringtones', 'Referral', 'Wallet Rules', 'Dispatch', 'Trip Safety', 'Support', 'App Version'] as const
 const SERVICES = ['taxi', 'rental', 'outstation', 'delivery', 'hire_driver']
 const SERVICE_LABEL: Record<string, string> = {
   taxi: 'Taxi', rental: 'Rental', outstation: 'Outstation', delivery: 'Parcel', hire_driver: 'Hire Driver',
@@ -101,6 +101,23 @@ export default function DriverAppSettings() {
     } catch (e: any) { flash(e?.message || 'Failed', true) }
     setBusy(false)
   }
+
+  // Trip-safety switches (lib/safety-settings): four small sections of their own.
+  async function saveSafety() {
+    setBusy(true)
+    try {
+      await saveSettingsSections({
+        faceCheck: { ...(settings?.faceCheck || {}) },
+        dispatch: { ...(settings?.dispatch || {}) },
+        drivers: { ...(settings?.drivers || {}) },
+        fraud: { ...(settings?.fraud || {}) },
+      })
+      flash('Trip safety saved ✓')
+    } catch (e: any) { flash(e?.message || 'Failed', true) }
+    setBusy(false)
+  }
+  const setSafety = (section: string, field: string, val: any) =>
+    setSettings({ ...settings, [section]: { ...(settings?.[section] || {}), [field]: val } })
 
   const setDriverApp = (field: string, val: any) =>
     setSettings({ ...settings, driverApp: { ...(settings?.driverApp || {}), [field]: val } })
@@ -320,6 +337,42 @@ export default function DriverAppSettings() {
               </div>
               <div className="flex justify-end pt-2 border-t">
                 <button type="button" onClick={() => saveDriverApp('Dispatch rules saved ✓')} disabled={busy}
+                  className="bg-[#405189] text-white px-6 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Save</button>
+              </div>
+            </div>
+          )}
+          {tab === 'Trip Safety' && (
+            <div className="bg-white border rounded-xl p-5 space-y-4 max-w-md" data-trip-safety>
+              {([
+                ['faceCheck', 'enforceAtStart', false, 'Face check before every trip start', 'On: no trip starts without a passed pickup face check, also from old driver apps. Off: only apps that run the pickup check need it.'],
+                ['dispatch', 'redispatchOnDriverCancel', true, 'Find another driver when a driver cancels', 'A driver cancelling before the trip sends the ride back to dispatch instead of cancelling the rider’s booking (at most 3 times).'],
+                ['drivers', 'blockMockLocation', true, 'Block fake GPS', 'Location from a mock-location app is refused (it is always counted on the driver’s page).'],
+                ['drivers', 'blockOnExpiredDocs', true, 'Block drivers with expired documents', 'A driver whose insurance or other dated document has expired cannot go online or get rides.'],
+                ['fraud', 'deviceChecks', true, 'One referral / one-time coupon per phone', 'Refuses a referral or a once-per-rider coupon already used by another account on the same phone.'],
+              ] as [string, string, boolean, string, string][]).map(([sec, key, def, label, help]) => {
+                const on = def ? settings?.[sec]?.[key] !== false : settings?.[sec]?.[key] === true
+                return (
+                  <div key={sec + key} className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="font-medium text-gray-800">{label}</p>
+                      <p className="text-xs text-gray-500">{help}</p>
+                    </div>
+                    <button type="button" title={label} aria-label={label} data-switch={`${sec}.${key}`}
+                      onClick={() => setSafety(sec, key, !on)}
+                      className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${on ? 'bg-[#405189]' : 'bg-gray-200'}`}>
+                      <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${on ? 'translate-x-6' : 'translate-x-1'}`} />
+                    </button>
+                  </div>
+                )
+              })}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Skip the pickup face check for (minutes)</label>
+                <input className={inp} type="number" min={0} max={1440} title="Face check gap" placeholder="0"
+                  value={settings?.faceCheck?.minGapMinutes ?? 0} onChange={e => setSafety('faceCheck', 'minGapMinutes', e.target.value === '' ? 0 : +e.target.value)} />
+                <p className="text-xs text-gray-500 mt-1">A driver who passed a face check this recently is not asked again. 0 = ask at every pickup.</p>
+              </div>
+              <div className="flex justify-end pt-2 border-t">
+                <button type="button" onClick={saveSafety} disabled={busy}
                   className="bg-[#405189] text-white px-6 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Save</button>
               </div>
             </div>

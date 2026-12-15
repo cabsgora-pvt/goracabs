@@ -5,6 +5,7 @@ import Ride from '@/models/Ride'
 import { distanceKm } from '@/lib/geo'
 import { requireDriverAuth, requireRiderSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
+import { mockLocationRefusal } from '@/lib/mock-location'
 import { rentalExtras } from '@/lib/ride-extras'
 import { secondsSince } from '@/lib/ride-phase'
 import { cashDueFor } from '@/lib/settlement'
@@ -114,6 +115,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (!ride.driverId || String(ride.driverId) !== String(d.id)) {
         return withCors({ error: 'Not your ride' }, 403)
       }
+      // C7 (fix s2): a fix the phone marked as fake GPS.
+      const mock = await mockLocationRefusal(d.id, b)
+      if (mock) return withCors(mock, 403)
     } else {
       const u = (await requireRiderSession(req)) as any
       if (!u?.id) return withCors({ error: 'Unauthorized' }, 401)

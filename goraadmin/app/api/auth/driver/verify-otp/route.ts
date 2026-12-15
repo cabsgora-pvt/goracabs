@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
-import { signToken, invalidateAccountCache } from '@/lib/auth'
+import { signAppToken, invalidateAccountCache, APP_TOKEN_TTL_SECONDS } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { checkOtp } from '@/lib/otp'
 import { normalizePhone } from '@/lib/phone'
@@ -48,7 +48,8 @@ export async function POST(req: NextRequest) {
     const bumped: any = await Driver.findByIdAndUpdate(driver._id, { $inc: { tokenVersion: 1 } }, { new: true }).select('tokenVersion').lean()
     invalidateAccountCache('driver', String(driver._id))
     const tv = Number(bumped?.tokenVersion ?? (Number(driver.tokenVersion || 0) + 1))
-    const token = signToken({ id: driver._id, phone, type: 'driver', tv })
+    // C12: 30 days, renewable up to 180 days from this sign-in (authAt).
+    const token = signAppToken({ id: driver._id, phone, type: 'driver', tv })
     // Never the face template or internal keys (same as GET /auth/driver/profile).
     driver = publicDriver(driver)
 
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
     )
 
     response.cookies.set('driver_token', token, {
-      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 7 * 24 * 3600,
+      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: APP_TOKEN_TTL_SECONDS,
     })
     return response
   } catch (error: any) {

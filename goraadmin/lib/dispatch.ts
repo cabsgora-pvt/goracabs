@@ -25,6 +25,8 @@ import {
   type DriverCandidate, type EtaBounds,
 } from './eta'
 import { sendPushAsync, pushToUserAsync } from './push'
+import { cachedSafety, safetySettings } from './safety-settings'
+import { sweepRedispatchCancels } from './redispatch'
 import { settleCancelRefunds, REFUND_LEASE_MS } from './refunds'
 import { releasePromoForRide } from './promo'
 import { chargedAtBooking } from './prepay'
@@ -265,6 +267,9 @@ export function driverFilterFor(ride: any): Record<string, any> {
   const filter: Record<string, any> = { $and: [vehicleRule], ...serviceOptInFilter(ride.service) }
   // C8: a demo ride goes only to demo drivers, a real ride never to one.
   filter.isDemo = demoSide(ride.isDemo)
+  // Fix s2 C8: a driver with an expired document is skipped while
+  // drivers.blockOnExpiredDocs is on (callers await safetySettings() first).
+  if (cachedSafety().drivers.blockOnExpiredDocs) filter['docsExpired.0'] = { $exists: false }
   if (ride.zoneId) filter.zoneId = String(ride.zoneId)
   // Cash rides need a non-negative wallet; a service may also need a minimum
   // (lib/driver-gates — warmServiceWalletMins() first).
@@ -321,6 +326,7 @@ export async function femalePoolExists(ride: any): Promise<boolean> {
   const value = await (async () => {
     await warmVehicleTiers()
     await warmServiceWalletMins()
+    await safetySettings()
     const drivers: any[] = await Driver.find(availableDriverFilter({ ...driverFilterFor(ride), gender: 'female' }))
       .select('currentLat currentLng').limit(50).lean()
     const rejected = new Set((ride.rejectedBy || []).map(String))
@@ -376,6 +382,11 @@ export async function driverEligibleFor(
   }
   const hold = holdOf(driver)
   if (hold.held) return { status: 403, code: 'ACCOUNT_HOLD', error: holdMessage(hold), accountHold: true }
+  // Fix s2 C8: expired documents (Driver.docsExpired, lib/doc-expiry).
+  if (Array.isArray(driver.docsExpired) && driver.docsExpired.length && driver.isDemo !== true
+      && (await safetySettings()).drivers.blockOnExpiredDocs) {
+    return { status: 403, code: 'DOCS_EXPIRED', error: 'A document has expired. Upload the renewed document to take rides.', docs: driver.docsExpired }
+  }
   if (!driver.isOnline) return { status: 403, code: 'OFFLINE', error: 'Go online to accept rides' }
 
   const da = ctx.settings?.driverApp || {}
@@ -546,6 +557,7 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
   // cool-down, which only stops OFFERS.
   await warmVehicleTiers()
   await warmServiceWalletMins()
+  await safetySettings()
   const filter = { ...driverFilterFor(ride), offerCooldownUntil: { $not: { $gt: now } } }
 
   // Instant rides: the same pickup-ETA cap accept applies (driverEligibleFor).
@@ -818,6 +830,9 @@ export function noDriverOverdueFilter(now: Date = new Date()): Record<string, an
     prepaidUnlinked: { $ne: true },
     // Already flagged for an admin instead of closed.
     noDriverFlaggedAt: null,
+    // Sent back to dispatch after its driver cancelled (lib/redispatch): the
+    // wait counts from then, not from when it was booked.
+    $or: [{ redispatchedAt: null }, { redispatchedAt: { $lte: cutoff } }],
     $expr: { $lte: [{ $add: [DUE_EXPR, GRACE_EXPR] }, now] },
   }
 }
@@ -1187,5 +1202,7 @@ export async function sweepDriverCancels(limit = 50, now: Date = new Date()): Pr
   }).select('_id').limit(limit).lean()
   let n = 0
   for (const r of rows) { try { if (await noteDriverCancel(r._id, now)) n++ } catch { /* next */ } }
+  // Driver cancels that sent the ride back to dispatch (lib/redispatch).
+  try { n += await sweepRedispatchCancels(limit, now) } catch { /* next run */ }
   return n
 }

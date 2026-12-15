@@ -9,7 +9,9 @@ import { parsePaging, escapeRegex } from '@/lib/list-params'
 // Admin pages only. It answered anyone with every matching ride and rider.
 //
 // GET ?page&limit&search&dateFrom&dateTo (IST days) →
-//   { rides, cancellationReasons, total, page, limit, stats: { total, byCancelledBy } }
+//   { rides, cancellationReasons, total, page, limit, stats: { total, byCancelledBy, driverReassigned } }
+// driverReassigned (fix s2, C5): driver cancels before the trip that sent the
+// ride back to dispatch instead (not cancelled rides; same date filter, on the cancel time).
 // Paged (max 200); the reason / who-cancelled stats cover every cancelled ride
 // matching the filter, computed in Mongo instead of loading them all.
 export async function GET(req: NextRequest) {
@@ -45,8 +47,19 @@ export async function GET(req: NextRequest) {
     ])
     const cancellationReasons = stats.map((s: any) => ({ reason: s._id || 'Unknown reason', count: s.count, cancelledBy: s.cancelledBy }))
     const byCancelledBy = Object.fromEntries(by.map((x: any) => [x._id || 'system', x.n]))
+    const dc: any = { 'driverCancels.by': 'driver' }
+    const at: any = {}
+    if (dateFrom) at.$gte = new Date(`${dateFrom}T00:00:00.000+05:30`)
+    if (dateTo) at.$lte = new Date(`${dateTo}T23:59:59.999+05:30`)
+    const reassigned: any[] = await Ride.aggregate([
+      { $match: dc },
+      { $unwind: '$driverCancels' },
+      { $match: { 'driverCancels.by': 'driver', ...(Object.keys(at).length ? { 'driverCancels.at': at } : {}) } },
+      { $count: 'n' },
+    ]).catch(() => [])
+    const driverReassigned = reassigned[0]?.n || 0
 
-    return NextResponse.json({ rides, cancellationReasons, total, page, limit, stats: { total, byCancelledBy } })
+    return NextResponse.json({ rides, cancellationReasons, total, page, limit, stats: { total, byCancelledBy, driverReassigned } })
   } catch (error: any) {
     console.error('[api/rides/cancelled]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })

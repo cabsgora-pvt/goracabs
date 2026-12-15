@@ -51,6 +51,20 @@ function DispatchCard({ driver }: { driver: any }) {
           ? `Offer cool-down until ${fmtIst(cool!.toISOString())} — too many rejects; the driver still sees the open pool but gets no direct offers.`
           : 'No offer cool-down.'}
       </p>
+      {/* Fix s2: fake GPS (C7), expired documents (C8), dropped rides sent back to dispatch (C5). */}
+      <div className="mt-3 pt-3 border-t border-gray-100 space-y-1 text-sm" data-trip-safety>
+        <p className={Number(driver.mockLocationCount) > 0 ? 'text-red-700 font-medium' : 'text-gray-500'}>
+          Fake GPS: {Number(driver.mockLocationCount) > 0 ? `${driver.mockLocationCount} time${driver.mockLocationCount > 1 ? 's' : ''}, last ${fmtIst(driver.mockLocationAt)}` : 'never seen'}
+        </p>
+        <p className={(driver.docsExpired || []).length ? 'text-red-700 font-medium' : 'text-gray-500'}>
+          Expired documents: {(driver.docsExpired || []).length
+            ? (driver.docsExpired as any[]).map(x => `${x.name || x.type} (${x.expiry})`).join(', ')
+            : 'none'}
+        </p>
+        <p className={Number(driver.reassignedCancels) > 0 ? 'text-amber-700' : 'text-gray-500'}>
+          Rides dropped before the trip (sent to another driver): {Number(driver.reassignedCancels || 0)}
+        </p>
+      </div>
     </div>
   )
 }

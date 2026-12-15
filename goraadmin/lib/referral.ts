@@ -22,6 +22,17 @@ export async function referralConfig(): Promise<{ enabled: boolean; rewardAmount
 }
 
 /** Links `userId` to the owner of `code`. True when linked now. */
+/** Would linkReferral link this code (same checks, nothing written)? */
+export async function referralWouldLink(userId: any, code: unknown): Promise<boolean> {
+  const c = String(code ?? '').trim().toUpperCase()
+  if (!/^[A-Z0-9]{4,16}$/.test(c)) return false
+  const owner: any = await User.findOne({ referralCode: c }).select('_id').lean()
+  if (!owner || String(owner._id) === String(userId)) return false
+  const me: any = await User.findById(userId).select('referredBy').lean()
+  if (!me || me.referredBy) return false
+  return (await Ride.countDocuments({ riderId: userId, status: 'completed' })) === 0
+}
+
 export async function linkReferral(userId: any, code: unknown): Promise<boolean> {
   const c = String(code ?? '').trim().toUpperCase()
   if (!/^[A-Z0-9]{4,16}$/.test(c)) return false

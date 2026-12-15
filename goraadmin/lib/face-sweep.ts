@@ -1,24 +1,31 @@
-import Driver from '@/models/Driver'
+import Ride from '@/models/Ride'
 import FaceVerification from '@/models/FaceVerification'
 import { cancelRide } from '@/lib/refunds'
 import { pushToUserAsync } from '@/lib/push'
 
-// Resolves pending mid-ride face checks whose deadline has passed, as a
-// no-response failure. Hooked into the ride poll (face-check), the location
-// ping (the foreground service keeps pinging even with the UI closed), and
-// POST /api/cron/dispatch for every driver.
+// Resolves pending face checks whose deadline has passed, as no_response.
+// Hooked into the face-check poll, the location ping (the foreground service
+// keeps pinging even with the UI closed), and POST /api/cron/dispatch.
 //
-// The ride is cancelled through lib/refunds cancelRide — the same atomic
-// cancel as the rider/admin path — so any money captured upfront is refunded
-// (or flagged for review) and the rider is told, instead of the ride just being
-// flipped to 'cancelled' with nothing given back.
+// Fix round s2 (C1): a missed check NEVER cancels a ride and never locks the
+// driver any more.
+//   • a pickup check (stage 'pickup') → no_response; the driver is asked
+//     again, and /start still needs a pass when the app runs the pickup flow;
+//   • a mid-trip check left over from the old random check (stage 'midtrip',
+//     or no stage with a ride) → no_response + Ride.faceCheckFlag
+//     { reason:'no_response', at } for the admin;
+//   • a standalone re-verify (no ride) → no_response.
+
 /**
- * Cancels the ride of a failed mid-ride face check (no response / mismatch)
- * through cancelRide — the rider/admin cancel path, with its refunds — and
- * tells the rider. Also used by POST /api/rides/driver/face-respond.
+ * The old system cancel of a failed face check, with its refunds and the
+ * rider's push. Kept for one case only (lib/face-pickup flow): a pickup
+ * mismatch whose ride cannot be sent back to dispatch (lib/redispatch).
+ * Never used for a trip in progress.
  */
-export async function cancelForFailedFaceCheck(rideId: any): Promise<void> {
+export async function cancelForFailedFaceCheck(rideId: any): Promise<boolean> {
   try {
+    const cur: any = await Ride.findById(rideId).select('status').lean()
+    if (!cur || !['pending', 'accepted', 'arrived'].includes(cur.status)) return false
     const out: any = await cancelRide(String(rideId), 'system', 'face_verification_failed')
     if (out?.ride && !out.alreadyCancelled) {
       pushToUserAsync(out.ride.riderId, {
@@ -27,12 +34,27 @@ export async function cancelForFailedFaceCheck(rideId: any): Promise<void> {
         channelId: 'ride_updates',
         data: { type: 'ride_cancelled', rideId: String(out.ride._id), cancelledBy: 'system', reason: 'face_verification_failed' },
       })
+      return true
     }
   } catch (e) { console.error('[face-sweep] cancel failed', e) }
+  return false
 }
 
-async function resolveOverdue(attempts: any[], now: Date) {
-  const drivers = new Set<string>()
+/** A mid-trip attempt: legacy rows have no stage but carry a ride. */
+export function isMidTrip(attempt: any): boolean {
+  return attempt?.stage === 'midtrip' || (!attempt?.stage && !!attempt?.rideId)
+}
+
+/** Flags a ride for the admin (first flag wins; never cancels). */
+export async function flagFaceCheck(rideId: any, reason: 'no_response' | 'mismatch', attemptId?: any, at = new Date()): Promise<void> {
+  await Ride.updateOne(
+    { _id: rideId, faceCheckFlag: null },
+    { $set: { faceCheckFlag: { reason, at, ...(attemptId ? { attemptId: String(attemptId) } : {}) } } },
+  ).catch(() => {})
+}
+
+async function resolveOverdue(attempts: any[], now: Date): Promise<number> {
+  let n = 0
   for (const attempt of attempts) {
     // Claim it so two sweeps never resolve the same attempt twice.
     const claimed = await FaceVerification.findOneAndUpdate(
@@ -41,14 +63,10 @@ async function resolveOverdue(attempts: any[], now: Date) {
       { new: true },
     ).lean()
     if (!claimed) continue
-    drivers.add(String(attempt.driverId))
-    if (attempt.rideId) await cancelForFailedFaceCheck(attempt.rideId)
+    n++
+    if (attempt.rideId && isMidTrip(attempt)) await flagFaceCheck(attempt.rideId, 'no_response', attempt._id, now)
   }
-  for (const id of Array.from(drivers)) {
-    // Reviewer demo drivers (C8) are never face-locked.
-    await Driver.updateOne({ _id: id, isDemo: { $ne: true } }, { faceVerificationRequired: true, faceVerificationReason: 'no_response' })
-  }
-  return drivers.size
+  return n
 }
 
 export async function sweepOverdueFaceVerification(driverId: string) {
@@ -58,7 +76,7 @@ export async function sweepOverdueFaceVerification(driverId: string) {
   await resolveOverdue(overdue, now)
 }
 
-/** Every driver's overdue checks (bounded). Returns how many drivers were locked. */
+/** Every driver's overdue checks (bounded). Returns how many were resolved. */
 export async function sweepAllOverdueFaceVerification(limit = 100): Promise<number> {
   const now = new Date()
   const overdue = await FaceVerification.find({ status: 'pending', deadlineAt: { $lt: now } }).limit(limit).lean()

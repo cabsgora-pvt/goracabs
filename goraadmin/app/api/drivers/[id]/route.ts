@@ -33,7 +33,10 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const vehicleCheck = vehicleCheckOf(await loadVehicleTypeLookup(), driver)
     // The driver's vehicles (My vehicles); an older single vehicle is moved into the list here.
     const { vehicles } = await vehiclesView(await ensureVehicles(driver))
-    return NextResponse.json({ driver, recentRides, subscriptions, withdrawals, vehicleCheck, vehicles })
+    // Fix s2 (C5): rides this driver dropped before the trip that went back to
+    // dispatch (they no longer show in this driver's ride list).
+    const reassignedCancels = await Ride.countDocuments({ driverCancels: { $elemMatch: { driverId: String(params.id), by: 'driver' } } }).catch(() => 0)
+    return NextResponse.json({ driver: { ...(driver as any), reassignedCancels }, recentRides, subscriptions, withdrawals, vehicleCheck, vehicles })
   } catch (error: any) {
     console.error('[api/drivers/[id]]', error)
     return NextResponse.json({ error: error.message }, { status: 500 })

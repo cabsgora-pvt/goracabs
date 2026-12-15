@@ -9,6 +9,7 @@ import { cleanRideGstPercent } from '@/lib/ride-invoice'
 import { cleanFreeCancelSeconds } from '@/lib/fares-policy'
 import { cleanGrievanceOfficer, cleanLegalVersion } from '@/lib/legal'
 import { SMS_CAP_MAX } from '@/lib/otp'
+import { cleanSafetySections } from '@/lib/safety-settings'
 
 // Secrets are masked (bullets + last 4) on the way out; a masked value posted
 // back is replaced with the stored one (lib/settings-secrets).
@@ -16,7 +17,9 @@ import { SMS_CAP_MAX } from '@/lib/otp'
 // The sections POST may change. Each page sends only its own section(s); every
 // other key is ignored. franchise / driverPlans / captainPass / parking have
 // their own routes (confirmations, audit, driver notices).
-const SECTIONS = ['general', 'payment', 'maps', 'sms', 'mail', 'firebase', 'services', 'driverApp', 'support', 'fares', 'accountDeletion'] as const
+const SECTIONS = ['general', 'payment', 'maps', 'sms', 'mail', 'firebase', 'services', 'driverApp', 'support', 'fares', 'accountDeletion',
+  // Trip-safety switches (lib/safety-settings).
+  'faceCheck', 'dispatch', 'drivers', 'fraud'] as const
 
 // Never sent to the panel from here (the reviewer card has its own route and
 // never sees the OTP hash).
@@ -171,7 +174,7 @@ export async function POST(req: NextRequest) {
     unmaskSettings(rest, current || {})
 
     for (const s of Object.keys(rest)) rest[s] = { ...(isPlain(current?.[s]) ? current[s] : {}), ...rest[s] }
-    const relErr = cleanReleaseFields(rest)
+    const relErr = cleanReleaseFields(rest) || cleanSafetySections(rest)
     if (relErr) return NextResponse.json({ error: relErr }, { status: 400 })
 
     // GST % printed on ride invoices (breakdown only, never a fare): 0–28, or

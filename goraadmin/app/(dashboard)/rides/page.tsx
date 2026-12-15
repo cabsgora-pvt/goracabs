@@ -24,6 +24,7 @@ export default function RidesPage() {
   const [applied, setApplied] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [serviceFilter, setServiceFilter] = useState('all')
+  const [flagFilter, setFlagFilter] = useState('all')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
 
@@ -31,11 +32,12 @@ export default function RidesPage() {
     const p = new URLSearchParams()
     if (statusFilter !== 'all') p.set('status', statusFilter)
     if (serviceFilter !== 'all') p.set('service', serviceFilter)
+    if (flagFilter !== 'all') p.set('flag', flagFilter)
     if (applied) p.set('search', applied)
     if (dateFrom) p.set('dateFrom', dateFrom)
     if (dateTo) p.set('dateTo', dateTo)
     return p
-  }, [statusFilter, serviceFilter, applied, dateFrom, dateTo])
+  }, [statusFilter, serviceFilter, flagFilter, applied, dateFrom, dateTo])
 
   // /rides?search=<ride id or name> (links from other pages). Read from
   // window.location so the page needs no Suspense boundary.
@@ -114,6 +116,14 @@ export default function RidesPage() {
               <option value="delivery">Delivery</option>
               <option value="hire_driver">Hire a driver</option>
             </select>
+            <select aria-label="Filter by safety flag" value={flagFilter} onChange={e => setF(setFlagFilter)(e.target.value)}
+              className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="all">All Flags</option>
+              <option value="awayFromDrop">Ended away from drop</option>
+              <option value="faceCheck">Face check flagged</option>
+              <option value="cashDispute">Cash not paid</option>
+              <option value="reassigned">Driver changed</option>
+            </select>
             <label className="flex items-center gap-1 text-xs text-gray-500">From
               <input type="date" aria-label="From date (IST)" value={dateFrom} onChange={e => setF(setDateFrom)(e.target.value)}
                 className="border border-gray-200 rounded-lg px-2 py-1.5 text-sm bg-white" />
@@ -122,9 +132,9 @@ export default function RidesPage() {
               <input type="date" aria-label="To date (IST)" value={dateTo} onChange={e => setF(setDateTo)(e.target.value)}
                 className={`border rounded-lg px-2 py-1.5 text-sm bg-white ${dateBad ? 'border-red-400' : 'border-gray-200'}`} />
             </label>
-            {(dateFrom || dateTo || applied || statusFilter !== 'all' || serviceFilter !== 'all') && (
+            {(dateFrom || dateTo || applied || statusFilter !== 'all' || serviceFilter !== 'all' || flagFilter !== 'all') && (
               <button type="button" className="text-xs text-blue-600 hover:underline" onClick={() => {
-                setDateFrom(''); setDateTo(''); setSearch(''); setApplied(''); setStatusFilter('all'); setServiceFilter('all'); setPage(1)
+                setDateFrom(''); setDateTo(''); setSearch(''); setApplied(''); setStatusFilter('all'); setServiceFilter('all'); setFlagFilter('all'); setPage(1)
               }}>Clear filters</button>
             )}
           </div>
