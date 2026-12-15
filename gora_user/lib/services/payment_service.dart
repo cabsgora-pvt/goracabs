@@ -473,7 +473,13 @@ class PaymentService {
       final out = r.checkout!;
       if (!out.success) {
         err = out.error ?? 'Payment cancelled'.tr;
-      } else if (r.verify!['success'] == true) {
+      } else if (r.verify!['success'] == true || !verifyIsFinal(r.verify!)) {
+        // Verified — or Razorpay has the money and only the verify call got no
+        // answer. For a prepayment verify is a signature check and nothing
+        // more: the booking checks the proof itself, with Razorpay, before it
+        // ties the payment to the trip. So the booking goes on with the proof,
+        // rather than telling the rider "not confirmed yet" and leaving them
+        // to Confirm (and pay) again. The proof stays saved for a later verify.
         ok = PaymentResult(true, paymentId: out.paymentId, orderId: out.orderId, signature: out.signature);
       } else {
         err = verifyIsFinal(r.verify!) ? (r.verify!['error']?.toString() ?? 'Verification failed'.tr) : confirmingLater.tr;

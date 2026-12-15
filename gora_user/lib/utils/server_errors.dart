@@ -39,6 +39,8 @@ const Map<String, String> kServerErrorText = {
   'SESSION_REVOKED': 'Your session has ended. Please sign in again.',
   'ACCOUNT_DELETED': 'This account has been deleted. You have been signed out.',
   'ACCOUNT_BLOCKED': 'Your account is blocked, contact support',
+  'UNPAID_RIDE': 'Please pay for your last ride before booking a new one.',
+  'DEVICE_ALREADY_USED': 'This offer has already been used on this phone.',
 };
 
 /// Fuller words for some codes, with the figures the answer carries

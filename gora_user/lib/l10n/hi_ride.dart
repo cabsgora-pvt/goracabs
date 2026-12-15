@@ -692,7 +692,7 @@ const Map<String, String> hiRide = {
   'Your coupon now takes ₹{d} off — you pay ₹{p}. Tap confirm again.': 'अब आपके कूपन से ₹{d} की छूट है — आपको ₹{p} देने होंगे। फिर से कन्फ़र्म दबाएँ।',
   'Coupon not applied: {why}. You pay ₹{p}. Tap confirm again.': 'कूपन नहीं लगा: {why}। आपको ₹{p} देने होंगे। फिर से कन्फ़र्म दबाएँ।',
   'Coupon not applied. You pay ₹{p}. Tap confirm again.': 'कूपन नहीं लगा। आपको ₹{p} देने होंगे। फिर से कन्फ़र्म दबाएँ।',
-  'Your payment went through, but the trip could not be booked ({error}). Please contact support with this message. Do not pay again.': 'आपका भुगतान हो गया, लेकिन यात्रा बुक नहीं हो सकी ({error})। कृपया यह मैसेज लेकर सहायता से संपर्क करें। दोबारा भुगतान न करें।',
+  'Your payment went through, but the trip could not be booked ({error}). Do not pay again: tap Confirm to book with the same payment, or contact support.': 'आपका भुगतान हो गया, लेकिन यात्रा बुक नहीं हो सकी ({error})। दोबारा भुगतान न करें: उसी भुगतान से बुक करने के लिए Confirm दबाएँ, या सहायता से संपर्क करें।',
   'Payment needed': 'भुगतान ज़रूरी है',
   'This trip needs ₹{n} paid upfront (fare + tip − coupon).': 'इस यात्रा के लिए ₹{n} पहले देने होंगे (किराया + टिप − कूपन)।',
   'Your earlier payment of ₹{n} is back in your Gora wallet.': 'आपका पिछला ₹{n} का भुगतान आपके गोरा वॉलेट में वापस आ गया है।',
@@ -1260,4 +1260,20 @@ const Map<String, String> hiRide = {
       'आपका SOS पहले ही भेजा जा चुका है। तुरंत मदद के लिए अभी 112 पर कॉल करें।',
   'Could not send your SOS. Call 112 now.':
       'आपका SOS नहीं भेजा जा सका। अभी 112 पर कॉल करें।',
+
+  // ── Fix round s2 (v1.8.0) ──
+  'Confirming your payment…':
+      'आपके भुगतान की पुष्टि हो रही है…',
+  'Your captain cancelled. Finding you another captain.':
+      'आपके कैप्टन ने राइड कैंसिल कर दी। आपके लिए दूसरा कैप्टन ढूँढ रहे हैं।',
+  'Last ride not paid':
+      'पिछली राइड का भुगतान बाकी है',
+  'Please pay {amount} for your last ride before booking a new one.':
+      'नई राइड बुक करने से पहले अपनी पिछली राइड के {amount} का भुगतान करें।',
+  'Please pay for your last ride before booking a new one.':
+      'नई राइड बुक करने से पहले अपनी पिछली राइड का भुगतान करें।',
+  'Pay now':
+      'अभी भुगतान करें',
+  'This offer has already been used on this phone.':
+      'यह ऑफ़र इस फ़ोन पर पहले ही इस्तेमाल हो चुका है।',
 };

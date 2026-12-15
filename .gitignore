@@ -6,7 +6,7 @@
 # Exclude Specific Folders
 # ============================================
 driver_envato/
-gora_cabs/
+/gora_cabs/
 .claude/
 
 # ============================================

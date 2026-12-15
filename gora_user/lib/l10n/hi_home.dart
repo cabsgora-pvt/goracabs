@@ -348,4 +348,9 @@ const Map<String, String> hiHome = {
       'Gora Cabs — {service} रसीद',
   'Receipt no: {no}':
       'रसीद नंबर: {no}',
+  // A trip booked for later, on home (v1.8.0)
+  'Upcoming trip':
+      'आने वाली यात्रा',
+  'Upcoming trip · {when}':
+      'आने वाली यात्रा · {when}',
 };

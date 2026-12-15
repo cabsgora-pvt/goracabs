@@ -126,6 +126,10 @@ class LiveLocationShare {
 
   static DateTime? _at(Object? v) => v == null ? null : DateTime.tryParse('$v');
 
+  /// Stops sharing on this phone only, without telling the server (signing
+  /// out: see SignOutCleanup).
+  static void stopLocally() => _end();
+
   /// Stops here only (the server has ended it, or is told separately).
   static void _end() {
     _timer?.cancel();

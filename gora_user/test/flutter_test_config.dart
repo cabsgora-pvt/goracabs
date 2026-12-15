@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:customer_app/services/api_service.dart';
 import 'package:customer_app/services/app_foreground.dart';
+import 'package:customer_app/services/device_id.dart';
 import 'package:customer_app/services/location_service.dart';
 import 'package:customer_app/services/session_guard.dart';
 import 'package:customer_app/services/session_refresh.dart';
@@ -34,6 +35,10 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     SessionRefresher.reset();
     UpdateGate.reset();
     FlutterSecureStorage.setMockInitialValues({});
+    // The phone's id (x-device-id) comes from a native channel that does not
+    // exist under flutter_tester; like the keystore, a call to it would never
+    // answer on a widget test's fake clock. fix_s2_app_test covers the channel.
+    DeviceId.debugSet('test-device');
     // A 401 in one test must not leave the next one "already signed out".
     SessionGuard.reset();
     // Every test is a fresh app start for the app-open popup.

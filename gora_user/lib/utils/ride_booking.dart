@@ -74,6 +74,13 @@ Future<Map<String, dynamic>?> freshQuoteFor(Map<String, dynamic> estimate, Strin
 /// no driver is found; pass [canRebook] false for a trip that was paid before
 /// booking, which must not be re-booked without a new payment.
 ///
+/// [clientRequestId]: the id to book with, for a booking that must find the
+/// ride an earlier attempt may have made (an outstation trip paid before an
+/// attempt that got no answer). A new one by default.
+///
+/// When the rider still owes for an earlier online ride (409 UNPAID_RIDE), a
+/// dialog says how much, with "Pay now" opening that ride's payment panel.
+///
 /// Returns the new ride's id, or null when booking failed; the rider has been
 /// told why, and is still on the booking screen to retry.
 Future<String?> bookAndTrack(
@@ -81,6 +88,7 @@ Future<String?> bookAndTrack(
   required RideBooker book,
   bool freshQuote = false,
   bool canRebook = true,
+  String? clientRequestId,
   String Function(String error)? failureMessage,
   void Function(Map<String, dynamic> response)? onBooked,
   void Function(Map<String, dynamic> response)? onFailed,
@@ -88,7 +96,7 @@ Future<String?> bookAndTrack(
   final navigator = Navigator.of(context);
   final dialogs = Navigator.of(context, rootNavigator: true);
   final messenger = ScaffoldMessenger.of(context);
-  final clientRequestId = newClientRequestId();
+  final requestId = (clientRequestId ?? '').isNotEmpty ? clientRequestId! : newClientRequestId();
   var fresh = freshQuote;
 
   Map<String, dynamic> res;
@@ -105,7 +113,7 @@ Future<String?> bookAndTrack(
     );
     var unreachable = false;
     try {
-      res = await book(clientRequestId, fresh);
+      res = await book(requestId, fresh);
     } catch (_) {
       // post() throws, rather than returning an error map, when the request
       // timed out or there is no connection at all. The server may or may not
@@ -118,10 +126,15 @@ Future<String?> bookAndTrack(
     if (!context.mounted) return null;
     final retry = await _askRetry(context);
     if (retry != true || !context.mounted) {
+      // A trip paid before booking (outstation): "payment taken, do not pay
+      // again" — the no-answer path used to drop it and say only "Could not
+      // reach Gora", and the rider paid a second time.
+      final error = res['error'].toString();
       messenger.showSnackBar(SnackBar(
-        content: Text(res['error'].toString()),
+        key: const ValueKey('booking-no-answer'),
+        content: Text(failureMessage?.call(error) ?? error),
         backgroundColor: Colors.red,
-        duration: const Duration(seconds: 6),
+        duration: Duration(seconds: failureMessage == null ? 6 : 10),
       ));
       return null;
     }
@@ -148,10 +161,21 @@ Future<String?> bookAndTrack(
 
     onFailed?.call(res);
     final error = (res['error'] ?? 'Please try again.'.tr).toString();
+    final refundedNow = res['refunded'];
+
+    // An earlier online ride is still unpaid (C4): say how much, and offer to
+    // pay it on that ride's own payment panel.
+    if (res['code'] == 'UNPAID_RIDE') {
+      if (context.mounted) {
+        await showUnpaidRideDialog(context, res,
+            refundNote: refundedNow is num && refundedNow > 0 ? refundedMessage(error, refundedNow) : null);
+      }
+      return null;
+    }
     // A payment taken before booking (outstation) that the server gave back
     // because the booking was refused: tell the rider where the money is,
     // instead of "contact support, do not pay again".
-    final refunded = res['refunded'];
+    final refunded = refundedNow;
     // Booking for someone else: the server checks the passenger (missing or
     // invalid details, or the rider's own number) — say exactly what to fix.
     final passenger = passengerErrorMessage(res);
@@ -259,3 +283,47 @@ String refundedMessage(String error, num amount) {
 /// RATE_LIMITED) or too many rides booked for later (SCHEDULED_LIMIT).
 bool isBookingLimit(Map<String, dynamic> res) =>
     res['httpStatus'] == 429 || const {'BOOKING_LIMIT', 'RATE_LIMITED', 'SCHEDULED_LIMIT'}.contains(res['code']);
+
+/// The rupees of [v] ("₹850", "₹99.50"), or null when [v] is not a positive amount.
+String? _rupees(dynamic v) {
+  final n = v is num ? v : num.tryParse('${v ?? ''}');
+  if (n == null || !n.isFinite || n <= 0) return null;
+  final r = n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(2);
+  return '${String.fromCharCode(0x20B9)}$r';
+}
+
+/// 409 UNPAID_RIDE from /rides/book: the rider's last online ride is not paid
+/// ({rideId, amountDue}). The amount and "Pay now", which opens that ride's
+/// screen and its Pay panel; "Not now" stays on the booking screen.
+/// [refundNote]: a payment made for THIS booking (outstation) that the server
+/// put back in the wallet when it refused it.
+Future<void> showUnpaidRideDialog(BuildContext context, Map<String, dynamic> res, {String? refundNote}) async {
+  final rideId = '${res['rideId'] ?? ''}';
+  final amount = _rupees(res['amountDue']);
+  final text = amount != null
+      ? 'Please pay {amount} for your last ride before booking a new one.'.trf({'amount': amount})
+      : 'Please pay for your last ride before booking a new one.'.tr;
+  final pay = await showDialog<bool>(
+    context: context,
+    builder: (dctx) => AlertDialog(
+      key: const ValueKey('unpaid-ride-dialog'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text('Last ride not paid'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
+      content: Text(refundNote == null ? text : '$text\n\n$refundNote'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dctx, false), child: Text('Not now'.tr)),
+        if (rideId.isNotEmpty)
+          ElevatedButton(
+            key: const ValueKey('unpaid-pay-now'),
+            onPressed: () => Navigator.pop(dctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0A3CC8), foregroundColor: Colors.white),
+            child: Text('Pay now'.tr),
+          ),
+      ],
+    ),
+  );
+  if (pay != true || rideId.isEmpty || !context.mounted) return;
+  // Pushed, not replacing the booking screen: once it is paid the rider comes
+  // back here to book.
+  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ActiveRideScreen(rideId: rideId)));
+}

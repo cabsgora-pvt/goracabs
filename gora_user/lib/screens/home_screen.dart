@@ -12,13 +12,12 @@ import '../providers/user_provider.dart';
 import '../services/api_service.dart';
 import '../services/live_location_share.dart';
 import '../services/payment_service.dart';
-import '../services/session_refresh.dart';
+import '../services/sign_out.dart';
 import '../services/route_observer.dart';
 import '../services/update_gate.dart';
 import '../utils/active_ride.dart';
 import '../utils/geo.dart';
 import '../utils/home_services.dart';
-import '../utils/pending_coupon.dart';
 import '../utils/rating_prompt.dart';
 import '../utils/ride_payable.dart';
 import '../utils/recent_places.dart';
@@ -29,6 +28,7 @@ import '../widgets/popular_places.dart';
 import '../widgets/premium.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'active_ride_screen.dart';
+import 'live_trip_details_screen.dart' show rideWhen;
 import 'welcome_screen.dart';
 import 'signup_screen.dart';
 import 'rating_screen.dart';
@@ -56,6 +56,11 @@ export '../utils/saved_places.dart' show FavouritePlace;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  /// Tests: the next home opens the current ride by itself again, as on a
+  /// fresh app start.
+  @visibleForTesting
+  static void debugResetAutoResume() => _HomeScreenState._autoResumed = false;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -448,7 +453,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// update covering it.
   bool _popupMayShow() {
     if (!mounted || _signingOut || _covered || _backgrounded) return false;
-    if (_currentIndex != 0 || !_activeKnown || _activeRide != null) return false;
+    if (_currentIndex != 0 || !_activeKnown || _liveRide != null) return false;
     if (UpdateGate.state.value.level == UpdateLevel.required) return false;
     return ModalRoute.of(context)?.isCurrent ?? false;
   }
@@ -457,6 +462,8 @@ class _HomeScreenState extends State<HomeScreen>
   /// than an hour off) does not hold a required update back.
   static bool _rideIsLive(Map<String, dynamic>? ride) {
     if (ride == null) return false;
+    // Booked for later (the server's `upcoming`, C2): not under way.
+    if (isUpcomingRide(ride)) return false;
     if ((ride['status'] ?? '').toString() != 'pending') return true;
     final at = DateTime.tryParse('${ride['scheduledAt'] ?? ''}');
     return at == null || at.difference(DateTime.now()) < const Duration(hours: 1);
@@ -488,7 +495,10 @@ class _HomeScreenState extends State<HomeScreen>
       // duplicate screen over a ride the rider had just booked.
       final firstCheck = !_autoResumed;
       _autoResumed = true;
-      if (_activeRide != null && firstCheck && mounted) {
+      // A ride booked for later (upcoming) is not opened by itself: it is not
+      // being searched for, and "Finding a driver" greeted the rider on every
+      // start. Home shows it as a small "Upcoming trip" card instead.
+      if (_liveRide != null && firstCheck && mounted) {
         final rideId = (_activeRide!['_id'] ?? _activeRide!['id'] ?? '').toString();
         if (rideId.isNotEmpty && !ActiveRideScreen.open.contains(rideId)) {
           Navigator.push(context, MaterialPageRoute(builder: (_) => ActiveRideScreen(rideId: rideId)))
@@ -521,7 +531,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _maybeAskToRate() async {
     final r = _toRate;
     if (r == null || _askingToRate || !mounted || _signingOut || _sentToSignup) return;
-    if (!_activeKnown || _activeRide != null || ActiveRideScreen.open.isNotEmpty) return;
+    if (!_activeKnown || _liveRide != null || ActiveRideScreen.open.isNotEmpty) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
     _askingToRate = true;
     try {
@@ -550,9 +560,14 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  // Returns true if a new booking is allowed; otherwise shows a blocker dialog
+  /// The current ride unless it is one booked for later (upcoming): what
+  /// home treats as "a ride in progress".
+  Map<String, dynamic>? get _liveRide => isUpcomingRide(_activeRide) ? null : _activeRide;
+
+  // Returns true if a new booking is allowed; otherwise shows a blocker dialog.
+  // A trip booked for later never blocks booking one now (C2).
   bool _canBook() {
-    if (_activeRide == null || !_blocksBooking) return true;
+    if (_activeRide == null || !_blocksBooking || isUpcomingRide(_activeRide)) return true;
     showDialog(context: context, builder: (dctx) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text('Ride in progress'.tr, style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -610,7 +625,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _maybeAskForSignup() {
     final u = _userProv;
     if (u == null || !u.needsSignup || _sentToSignup || _signingOut || !mounted) return;
-    if (!_activeKnown || _activeRide != null || ActiveRideScreen.open.isNotEmpty) return;
+    if (!_activeKnown || _liveRide != null || ActiveRideScreen.open.isNotEmpty) return;
     _sentToSignup = true;
     final nav = Navigator.of(context);
     final phone = u.phone;
@@ -840,7 +855,8 @@ class _HomeScreenState extends State<HomeScreen>
                     const SizedBox(height: 14),
                   ],
                   // A live ride leads the sheet when there is one.
-                  if (_activeRide != null) ...[_buildActiveRideBanner(), const SizedBox(height: 14)],
+                  if (_liveRide != null) ...[_buildActiveRideBanner(), const SizedBox(height: 14)]
+                  else if (_activeRide != null) ...[_buildUpcomingTripCard(_activeRide!), const SizedBox(height: 14)],
                   if (_locIssue != HomeLocationIssue.none) ...[_buildLocationBanner(), const SizedBox(height: 14)],
                   _homeSearchBar(),
                   // Saved places: Home and Work always ("Add Home" / "Add Work"
@@ -1245,6 +1261,53 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// A ride booked for later (C2): "Upcoming trip · Tomorrow, 9:30 AM", the
+  /// route underneath; a tap opens its details on the ride screen.
+  Widget _buildUpcomingTripCard(Map<String, dynamic> r) {
+    final at = rideStartsAt(r);
+    final rideId = (r['_id'] ?? r['id'] ?? '').toString();
+    final title = at == null
+        ? 'Upcoming trip'.tr
+        : 'Upcoming trip · {when}'.trf({'when': rideWhen(at)});
+    final route = [r['pickupAddress'], r['dropAddress']]
+        .map((v) => (v ?? '').toString().trim())
+        .where((v) => v.isNotEmpty)
+        .join(' → ');
+    return Material(
+      key: const ValueKey('upcoming-trip-card'),
+      color: Premium.card(context),
+      borderRadius: BorderRadius.circular(RideUi.radius),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(RideUi.radius),
+        onTap: rideId.isEmpty ? null : () async {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => ActiveRideScreen(rideId: rideId)));
+          _checkActiveRide();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(RideUi.radius),
+            border: Border.all(color: Premium.hairline(context)),
+          ),
+          child: Row(children: [
+            Icon(Icons.event_available_rounded, color: RideUi.accent(context), size: 24),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: RideUi.body(context, size: 14.5, weight: FontWeight.w800)),
+              if (route.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(route, maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.caption(context, size: 12)),
+              ],
+            ])),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right_rounded, color: RideUi.caption(context).color),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _buildActiveRideBanner() {
     final r = _activeRide!;
     final status = (r['status'] ?? '').toString();
@@ -1266,13 +1329,13 @@ class _HomeScreenState extends State<HomeScreen>
     // Service image asset + fallback icon
     final vt = (r['vehicleType'] ?? '').toString().toLowerCase();
     String svcAsset; IconData svcIcon;
-    if (svc == 'delivery') { svcAsset = 'assets/images/parcel-bluebg.png'; svcIcon = Icons.local_shipping; }
-    else if (svc == 'outstation') { svcAsset = 'assets/images/out-station-bluebg.png'; svcIcon = Icons.map; }
-    else if (svc == 'rental') { svcAsset = 'assets/images/rental-bluebg.png'; svcIcon = Icons.access_time_filled; }
-    else if (svc == 'hire_driver') { svcAsset = 'assets/images/hiredriver-bluebg.png'; svcIcon = Icons.person_pin_circle; }
-    else if (vt.contains('bike')) { svcAsset = 'assets/images/bike-bluebg.png'; svcIcon = Icons.two_wheeler; }
-    else if (vt.contains('auto')) { svcAsset = 'assets/images/auto-bluebg.png'; svcIcon = Icons.electric_rickshaw; }
-    else { svcAsset = 'assets/images/texi2-bluebg.png'; svcIcon = Icons.directions_car; }
+    if (svc == 'delivery') { svcAsset = 'assets/images/parcel-bluebg.webp'; svcIcon = Icons.local_shipping; }
+    else if (svc == 'outstation') { svcAsset = 'assets/images/out-station-bluebg.webp'; svcIcon = Icons.map; }
+    else if (svc == 'rental') { svcAsset = 'assets/images/rental-bluebg.webp'; svcIcon = Icons.access_time_filled; }
+    else if (svc == 'hire_driver') { svcAsset = 'assets/images/hiredriver-bluebg.webp'; svcIcon = Icons.person_pin_circle; }
+    else if (vt.contains('bike')) { svcAsset = 'assets/images/bike-bluebg.webp'; svcIcon = Icons.two_wheeler; }
+    else if (vt.contains('auto')) { svcAsset = 'assets/images/auto-bluebg.webp'; svcIcon = Icons.electric_rickshaw; }
+    else { svcAsset = 'assets/images/texi2-bluebg.webp'; svcIcon = Icons.directions_car; }
     final rideId = (r['_id'] ?? r['id'] ?? '').toString();
     return Material(
       color: RideUi.navy,
@@ -1813,14 +1876,8 @@ class _HomeScreenState extends State<HomeScreen>
       await LiveLocationShare.stop().timeout(const Duration(seconds: 5));
     } catch (_) {}
     await ApiService.logout();
-    await ApiService.clearToken();
-    await PendingPaymentProofs.clear();
-    await PendingCoupon.clear();
-    await HiddenRecents.save(const []);
-    ApiService.resetConfigCaches();
-    SessionRefresher.reset();
-    UpdateGate.setRideLive('home', false);
-    users.clear();
+    // The same cleanup as a sign-out the server forces (SessionGuard).
+    await SignOutCleanup.run(users: users);
     if (!nav.mounted) return;
     nav.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const WelcomeScreen()), (route) => false);
   }

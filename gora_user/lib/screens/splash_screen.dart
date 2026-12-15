@@ -10,6 +10,10 @@ import 'welcome_screen.dart';
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
+  /// The shortest time the splash stays up, so it does not flash. It used to
+  /// wait a fixed 1.8 s on every start, whatever the real work took.
+  static const minShown = Duration(milliseconds: 600);
+
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
@@ -32,11 +36,15 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   }
 
   Future<void> _boot() async {
-    // Secure storage, moving an older build's token out of SharedPreferences.
-    final token = await ApiService.getToken();
+    // The real work — reading the token from secure storage (moving an older
+    // build's out of SharedPreferences) — runs alongside the minimum wait:
+    // the splash leaves as soon as both are done.
+    final results = await Future.wait<Object?>([
+      ApiService.getToken().catchError((Object _) => null),
+      Future<void>.delayed(SplashScreen.minShown),
+    ]);
+    final token = results.first as String?;
     final loggedIn = token != null && token.isNotEmpty;
-    // Keep the splash visible for a beat so it doesn't flash
-    await Future.delayed(const Duration(milliseconds: 1800));
     if (!mounted) return;
     Navigator.of(context).pushReplacement(MaterialPageRoute(
       builder: (_) => loggedIn ? const HomeScreen() : const WelcomeScreen(),

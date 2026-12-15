@@ -12,6 +12,7 @@ import 'services/update_gate.dart';
 import 'theme/app_theme.dart';
 import 'l10n/l10n.dart';
 import 'utils/map_start.dart';
+import 'widgets/app_text_scale.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -98,27 +99,16 @@ class _GoraCabsAppState extends State<GoraCabsApp> with WidgetsBindingObserver {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
-      // Global back handler: any back press from an inner screen
-      // pops the stack all the way to home. From home → exits app.
-      builder: (context, child) {
-        return Builder(builder: (ctx) {
-          return PopScope(
-            canPop: false,
-            onPopInvokedWithResult: (didPop, _) {
-              if (didPop) return;
-              final nav = Navigator.of(ctx);
-              if (nav.canPop()) {
-                nav.popUntil((route) => route.isFirst);
-              } else {
-                SystemNavigator.pop();
-              }
-            },
-            // A required update covers every screen; an optional one shows a
-            // banner (UpdateGate).
-            child: UpdateOverlay(child: child!),
-          );
-        });
-      },
+      // Large system fonts are clamped to 1.0–1.3× (AppTextScale), so
+      // fixed-height boxes (the 56 px OTP boxes, buttons, the home sheet) do
+      // not overflow. A required update covers every screen; an optional one
+      // shows a banner (UpdateGate).
+      //
+      // There was a PopScope here as a "global back handler". Above the
+      // Navigator it belongs to no route, so it never ran: back has always
+      // been each screen's own (the system pops a route, or leaves the app
+      // from the first one).
+      builder: (context, child) => AppTextScale(child: UpdateOverlay(child: child!)),
       home: const SplashScreen(),
     );
   }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../l10n/l10n.dart';
+import '../providers/user_provider.dart';
 import '../screens/welcome_screen.dart';
-import 'api_service.dart';
+import 'sign_out.dart';
 
 /// Why the rider is being signed out, which decides what they are told.
 enum SignOutReason {
@@ -25,7 +27,7 @@ enum SignOutReason {
 /// rider on whatever screen they were on, with every poll failing quietly and
 /// every action answering "Unauthorized". Now the shared HTTP layer reports a
 /// refusal of the rider's token from any call that carried it, and the rider
-/// is signed out ONCE — token cleared, every screen (and so every poll timer)
+/// is signed out ONCE — token and session state cleared ([SignOutCleanup]), every screen (and so every poll timer)
 /// taken off the stack, the welcome screen shown with the reason. Later
 /// refusals from requests still in flight are ignored until the rider signs in
 /// again ([ApiService.saveToken] re-arms).
@@ -92,7 +94,14 @@ class SessionGuard {
     lastReason = reason;
     // Taken before the await: the navigator outlives every screen it removes.
     final nav = navigatorKey.currentState;
-    await ApiService.clearToken();
+    UserProvider? users;
+    try {
+      if (nav != null && nav.mounted) users = Provider.of<UserProvider>(nav.context, listen: false);
+    } catch (_) {/* no provider above the app (some tests) */}
+    // The same cleanup as the rider's own Log out (coupon, configs, session
+    // refresh, profile), except the payment proofs: they are confirmed when
+    // the rider signs in again.
+    await SignOutCleanup.run(users: users, clearPaymentProofs: false);
     signOuts.value++;
     if (nav == null || !nav.mounted) return;
     nav.pushAndRemoveUntil(

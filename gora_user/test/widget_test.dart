@@ -27,5 +27,10 @@ void main() {
 
     expect(find.byType(GoraCabsApp), findsOneWidget);
     expect(find.byType(MaterialApp), findsOneWidget);
+
+    // The splash's minimum wait (SplashScreen.minShown) starts with the token
+    // read, not after it: unmount, and let it run out.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

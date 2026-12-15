@@ -622,6 +622,19 @@ class _OutstationScreenState extends State<OutstationScreen>
   /// Razorpay order/payment/signature of the payment made for this booking.
   Map<String, String>? _prepaidProof;
 
+  /// A payment taken for this trip that no booking has used yet: the booking
+  /// got no answer (the rider tapped Cancel on "Could not confirm your
+  /// booking"), or was refused without the money being given back. The next
+  /// Confirm books with it — same proof, same clientRequestId, so a booking
+  /// that did reach the server comes back as that ride — instead of taking a
+  /// second payment. Dropped once a booking succeeds, or the server says the
+  /// money went back to the wallet (refunded) or asks for a new payment (402).
+  KeptPrepayment? _keptPrepay;
+
+  /// The kept payment, for tests.
+  @visibleForTesting
+  KeptPrepayment? get keptPrepayment => _keptPrepay;
+
   /// What /fare/estimate is asked for one trip type. The quote is signed over
   /// the trip type and the stops, so they are exactly what is booked:
   /// `tripType`, and `stops` = the booking's `multiStops` (same points).
@@ -682,7 +695,9 @@ class _OutstationScreenState extends State<OutstationScreen>
         'multiStops': _stops,
         'nightHaltCharge': (selVehicle['breakdown'] as Map?)?['nightHalt'] ?? 0,
         'emptyReturnCharge': (selVehicle['breakdown'] as Map?)?['emptyReturn'] ?? 0,
-        'paymentMode': _paymentMode,
+        // A kept payment was made by its own method (wallet / online), whatever
+        // the picker shows now: that is the money the booking uses.
+        'paymentMode': _keptPrepay?.method ?? _paymentMode,
         if (_couponCode.isNotEmpty) 'couponCode': _couponCode,
         ..._bookingFor.toBody(),
         if (_selectedPrefs.isNotEmpty)
@@ -1715,7 +1730,10 @@ class _OutstationScreenState extends State<OutstationScreen>
 
   Future<void> _confirmOutstationOnce() async {
     var paidUpfront = false;
-    _prepaidProof = null;
+    // A payment already taken for this trip (see [_keptPrepay]) is used again:
+    // never a second charge for one trip.
+    var kept = _keptPrepay;
+    _prepaidProof = kept?.proof;
     // Set when the booking answers 402 prepaymentRequired: the exact
     // amountDue (fare + tip − coupon) the server needs paid.
     Map<String, dynamic>? needPrepay;
@@ -1730,7 +1748,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       return;
     }
     num? payable;
-    if (_selectedVehicle != null) {
+    if (kept == null && _selectedVehicle != null) {
       final selV = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle, orElse: () => <String, dynamic>{});
       final rawFare = ((_tripType == 'Round Trip' ? selV['roundTripFare'] : selV['oneWayFare']) as num?) ?? 0;
       payable = rawFare;
@@ -1770,7 +1788,9 @@ class _OutstationScreenState extends State<OutstationScreen>
     }
     // At most one more try, at the server's exact amountDue.
     for (var attempt = 0; attempt < 2; attempt++) {
-      if (payable != null) {
+      if (kept != null) {
+        paidUpfront = true;
+      } else if (payable != null) {
         // Wallet: debited now, no ride id (the booking links it). Online: a
         // Razorpay order with purpose 'outstation_prepay', whose proof goes
         // with the booking. The server checks it covers fare + tip − ITS
@@ -1785,22 +1805,51 @@ class _OutstationScreenState extends State<OutstationScreen>
         // (and refund it if no driver is ever found). Wallet needs nothing: the
         // server finds the rider's own debit itself.
         _prepaidProof = paid.bookingProof;
+        if (paidUpfront) {
+          kept = _keptPrepay = KeptPrepayment(
+            method: _paymentMode,
+            amount: payable,
+            proof: paid.bookingProof,
+            clientRequestId: newClientRequestId(),
+          );
+        }
       }
       needPrepay = null;
+      var refunded = false;
       final id = await bookAndTrack(
         context,
         book: _bookOutstationRide,
+        // The kept payment's own id: a booking that reached the server last
+        // time comes back as that ride (duplicate), never as a second one.
+        clientRequestId: kept?.clientRequestId,
         // A trip paid before booking is not re-booked by "Try again" (that would
         // need a new payment); the money comes back when no driver is found.
         canRebook: !paidUpfront,
         failureMessage: paidUpfront
-            ? (error) => 'Your payment went through, but the trip could not be booked ({error}). Please contact support with this message. Do not pay again.'.trf({'error': error})
+            ? (error) => 'Your payment went through, but the trip could not be booked ({error}). Do not pay again: tap Confirm to book with the same payment, or contact support.'.trf({'error': error})
             : null,
         onFailed: (res) {
           if (res['code'] == 'prepaymentRequired') needPrepay = res;
+          final r = res['refunded'];
+          if (r is num && r > 0) refunded = true;
+          // Dropped at once (before any dialog the refusal opens): that
+          // payment is back in the wallet, or a new one is needed.
+          if (refunded || needPrepay != null) _keptPrepay = null;
         },
       );
-      if (id != null || !mounted) return;
+      if (id != null) {
+        // Booked (or an existing ride opened): the payment is the ride's now.
+        _keptPrepay = null;
+        _prepaidProof = null;
+        return;
+      }
+      // The server gave the money back to the wallet, or wants a new payment:
+      // nothing is left to book with.
+      if (refunded || needPrepay != null) {
+        _keptPrepay = null;
+        kept = null;
+      }
+      if (!mounted) return;
       final due = needPrepay?['amountDue'];
       if (attempt > 0 || due is! num || due <= 0 || _paymentMode == 'cash') return;
       final again = await _askPayAmountDue(due, needPrepay?['refunded']);
@@ -1808,6 +1857,8 @@ class _OutstationScreenState extends State<OutstationScreen>
       payable = due.round();
       _prepaidProof = null;
       paidUpfront = false;
+      _keptPrepay = null;
+      kept = null;
     }
   }
 
@@ -1886,4 +1937,23 @@ TripTerms tripTermsOf(dynamic vehicle) {
     nightHaltCharge: v(vehicle['nightHaltCharge']),
     extraKmRate: v(vehicle['extraKmRate']),
   );
+}
+
+/// A payment taken before booking an outstation trip, kept until a booking
+/// uses it (see the outstation screen's Confirm).
+class KeptPrepayment {
+  /// 'wallet' or 'online': how it was paid, and so the booking's paymentMode.
+  final String method;
+
+  /// What was paid (the server checks it covers the booking).
+  final num amount;
+
+  /// The Razorpay proof sent as `prepaid` (online); null for the wallet, whose
+  /// debit the server finds itself.
+  final Map<String, String>? proof;
+
+  /// The booking id sent with every booking that uses this payment.
+  final String clientRequestId;
+
+  const KeptPrepayment({required this.method, required this.amount, required this.proof, required this.clientRequestId});
 }

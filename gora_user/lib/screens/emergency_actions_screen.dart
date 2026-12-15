@@ -129,7 +129,8 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
     try {
       final res = await ApiService.getActiveRide();
       final ride = res['ride'];
-      if (ride is Map && mounted) {
+      // A trip booked for later (upcoming) is not the ride the rider is in.
+      if (ride is Map && ride['upcoming'] != true && mounted) {
         final id = (ride['_id'] ?? ride['id'] ?? '').toString();
         if (id.isNotEmpty) setState(() => _shareRideId = id);
       }

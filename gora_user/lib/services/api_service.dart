@@ -11,6 +11,7 @@ import '../config/app_config.dart';
 import '../utils/parcel_sizes.dart' show kMaxParcelKg;
 import '../utils/server_errors.dart';
 import '../utils/store_links.dart';
+import 'device_id.dart';
 import 'session_guard.dart';
 
 class ApiService {
@@ -174,13 +175,21 @@ class ApiService {
   /// the call (fare estimates, nearby drivers, places, directions), so riders
   /// behind one mobile network's shared IP no longer use up each other's.
   static Future<Map<String, String>> _tokenHeader() async {
+    String? t;
     try {
-      final t = await getToken();
-      return t == null || t.isEmpty ? const {} : {'Authorization': 'Bearer $t'};
-    } catch (_) {
-      return const {};
-    }
+      t = await getToken();
+    } catch (_) {}
+    return _headers(token: t == null || t.isEmpty ? null : t, json: false);
   }
+
+  /// The headers of every call: JSON (unless [json] is false), the phone's id
+  /// (`x-device-id`, contract C11: empty when the phone has none) and, when
+  /// given, the rider's [token].
+  static Future<Map<String, String>> _headers({String? token, bool json = true}) async => {
+        if (json) 'Content-Type': 'application/json',
+        'x-device-id': await DeviceId.get(),
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
 
   /// What a rider reads when a call got no answer at all (offline, timeout).
   static const offlineMessage = 'Could not reach Gora. Check your connection.';
@@ -231,12 +240,8 @@ class ApiService {
   static const uploadTimeout = Duration(seconds: 60);
 
   static Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body, {bool auth = false}) async {
-    final headers = {'Content-Type': 'application/json'};
-    String? token;
-    if (auth) {
-      token = await getToken();
-      if (token != null) headers['Authorization'] = 'Bearer $token';
-    }
+    final token = auth ? await getToken() : null;
+    final headers = await _headers(token: token);
     final res = await http.post(
       Uri.parse('$baseUrl$path'),
       headers: headers,
@@ -300,20 +305,14 @@ class ApiService {
 
   static Future<Map<String, dynamic>> get(String path) async {
     final token = await getToken();
-    final headers = {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
+    final headers = await _headers(token: token);
     final res = await http.get(Uri.parse('$baseUrl$path'), headers: headers).timeout(requestTimeout);
     return _decode(res, sentToken: token != null);
   }
 
   static Future<Map<String, dynamic>> delete(String path) async {
     final token = await getToken();
-    final headers = {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
+    final headers = await _headers(token: token);
     final res = await http.delete(Uri.parse('$baseUrl$path'), headers: headers).timeout(requestTimeout);
     return _decode(res, sentToken: token != null);
   }
@@ -321,10 +320,7 @@ class ApiService {
   /// A PATCH with the rider's token, decoded like [post].
   static Future<Map<String, dynamic>> patch(String path, Map<String, dynamic> body) async {
     final token = await getToken();
-    final headers = {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
+    final headers = await _headers(token: token);
     final res = await http.patch(Uri.parse('$baseUrl$path'), headers: headers, body: jsonEncode(body))
         .timeout(requestTimeout);
     return _decode(res, sentToken: token != null);
@@ -333,10 +329,7 @@ class ApiService {
   /// A PUT with the rider's token, decoded like [post].
   static Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) async {
     final token = await getToken();
-    final headers = {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
+    final headers = await _headers(token: token);
     final res = await http.put(Uri.parse('$baseUrl$path'), headers: headers, body: jsonEncode(body))
         .timeout(requestTimeout);
     return _decode(res, sentToken: token != null);
@@ -631,7 +624,7 @@ class ApiService {
       if (token == null || token.isEmpty) return false;
       final res = await http.post(
         Uri.parse('$baseUrl/auth/logout'),
-        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+        headers: await _headers(token: token),
         body: '{}',
       ).timeout(timeout);
       return res.statusCode < 400;
@@ -809,7 +802,7 @@ class ApiService {
     try {
       final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/upload'));
       final token = await getToken();
-      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.headers.addAll(await _headers(token: token, json: false));
       request.fields['private'] = '1';
       request.fields['purpose'] = 'support';
       request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
@@ -846,7 +839,7 @@ class ApiService {
     try {
       final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/rides/$rideId/messages/voice'));
       final token = await getToken();
-      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.headers.addAll(await _headers(token: token, json: false));
       request.fields['durationMs'] = '$durationMs';
       request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'voice.m4a'));
       final streamed = await client.send(request).timeout(uploadTimeout);
@@ -892,7 +885,7 @@ class ApiService {
     try {
       final token = await getToken();
       final res = await client.get(Uri.parse('${AppConfig.serverBaseUrl}$audio'),
-          headers: {if (token != null) 'Authorization': 'Bearer $token'}).timeout(requestTimeout);
+          headers: await _headers(token: token, json: false)).timeout(requestTimeout);
       return res.statusCode == 200 && res.bodyBytes.isNotEmpty ? res.bodyBytes : null;
     } catch (_) {
       return null;
@@ -935,7 +928,7 @@ class ApiService {
       final request = http.MultipartRequest('POST', uri);
       // /api/upload now requires a signed-in caller.
       final token = await getToken();
-      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.headers.addAll(await _headers(token: token, json: false));
       request.files.add(http.MultipartFile.fromBytes(
         'file', bytes,
         filename: xfile.name.isNotEmpty ? xfile.name : 'profile.jpg',
@@ -953,7 +946,7 @@ class ApiService {
       final Uint8List bytes = await xfile.readAsBytes();
       final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/upload'));
       final token = await getToken();
-      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.headers.addAll(await _headers(token: token, json: false));
       request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: xfile.name.isNotEmpty ? xfile.name : 'parcel.jpg'));
       return await _sendUpload(request);
     } catch (_) { return null; }

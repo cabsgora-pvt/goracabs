@@ -55,6 +55,10 @@ class ActiveRideScreen extends StatefulWidget {
   /// drivers" under the rating screen after the trip ended.
   static final Set<String> open = {};
 
+  /// Rides whose "your captain cancelled, finding another" was already said,
+  /// so reopening one that is still being re-dispatched does not say it again.
+  static final Set<String> reassignNoted = {};
+
   @override
   State<ActiveRideScreen> createState() => _ActiveRideScreenState();
 }
@@ -187,6 +191,16 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   // What the last payment attempt told the rider (a refund, say), repeated
   // after the ride closes so it is not lost with the screen's snack bars.
   String? _payNotice;
+  // Razorpay took the money for this ride but Gora has not confirmed it yet
+  // (PaymentService.confirmingLater, or a proof for this ride still waiting
+  // when the screen opens). No Pay button meanwhile — it sat, enabled, under a
+  // red "please do not pay again", and a second tap charged twice — and the
+  // waiting proof is sent again every [kProofRetryEvery] while this screen is
+  // open, until it settles.
+  bool _confirmingPayment = false;
+  Timer? _proofRetry;
+  bool _proofRetrying = false;
+  static const Duration kProofRetryEvery = Duration(seconds: 10);
 
   // Polls skip while the previous one is still out, so a slow network cannot
   // pile requests up behind each other.
@@ -260,6 +274,55 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     _loadTypeImages();
     _startTimers();
     Future.delayed(const Duration(seconds: 2), _eta);
+    _resumeWaitingProof();
+  }
+
+  /// A payment for this ride that Razorpay took and Gora has not confirmed
+  /// (saved by PaymentService): confirm it from here, with no Pay button.
+  Future<void> _resumeWaitingProof() async {
+    if (!await _proofWaiting() || !mounted) return;
+    setState(() => _confirmingPayment = true);
+    _startProofRetry();
+  }
+
+  Future<bool> _proofWaiting() async {
+    try {
+      final list = await PendingPaymentProofs.load();
+      return list.any((p) => '${p['rideId'] ?? ''}' == widget.rideId);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _startProofRetry() {
+    if (!_confirmingPayment || _inBackground) return;
+    _proofRetry ??= Timer.periodic(kProofRetryEvery, (_) => _retryProof());
+  }
+
+  void _stopProofRetry() {
+    _proofRetry?.cancel();
+    _proofRetry = null;
+  }
+
+  /// Sends the waiting proof again. Once none is left for this ride (Gora
+  /// accepted it, or refused it for good), the panel comes back and the ride
+  /// is read again (a paid ride then closes).
+  Future<void> _retryProof() async {
+    if (_proofRetrying || !mounted) return;
+    _proofRetrying = true;
+    try {
+      await PaymentService.retryPendingProofs();
+      if (!mounted) return;
+      if (await _proofWaiting()) return;
+      if (!mounted) return;
+      _stopProofRetry();
+      setState(() => _confirmingPayment = false);
+      _poll();
+    } catch (_) {
+      // Tried again on the next tick.
+    } finally {
+      _proofRetrying = false;
+    }
   }
 
   void _startTimers() {
@@ -288,12 +351,14 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       _inBackground = true;
       _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel();
       _stopNearby();
+      _stopProofRetry();
       return;
     }
     if (state != AppLifecycleState.resumed) return;
     _inBackground = false;
     if (!mounted || _finishing || _closing || _ended) return;
     _startTimers();
+    _startProofRetry();
     _poll();
     _loc();
     _eta();
@@ -307,6 +372,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     WidgetsBinding.instance.removeObserver(this);
     _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel(); _vehicle.dispose(); _sheet.dispose();
     _nearbyPoll?.cancel();
+    _stopProofRetry();
     _nearby.dispose();
     // _rideListenable is left to the garbage collector: a Trip details page
     // still on its way out may read it once more.
@@ -433,6 +499,16 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         return;
       }
 
+      // The captain cancelled before the trip started and the server is
+      // finding another (contract C5): the ride is 'pending' again. Back to
+      // the search — the old driver's car, route and ETA go — with a one-time
+      // word about why.
+      final before = (_ride?['status'] ?? '').toString();
+      final reassigned = status == 'pending' &&
+          (before == 'accepted' || before == 'arrived' ||
+              (_ride == null && r['reassigned'] == true && !ActiveRideScreen.reassignNoted.contains(widget.rideId)));
+      if (reassigned) _dropDriver();
+
       // Prefer the server's computed phase. The local fallback keeps this screen
       // working against a backend that predates uiPhase.
       final phase = _awaitingOnlinePayment(r) ? 'payment' : (r['uiPhase'] ?? _localPhase(r)).toString();
@@ -485,7 +561,35 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       _applySheetForPhase(phase);
       _syncNearby();
       _maybeAskExtension(Map<String, dynamic>.from(r));
+      if (reassigned) _noteReassigned();
     } catch (_) {}
+  }
+
+  /// Forgets the driver who cancelled: their car on the map, the route to
+  /// the pickup, the ETA and the chat badge. The sheet goes back to "Looking
+  /// for nearby drivers" with the phase.
+  void _dropDriver() {
+    _vehicle.clear();
+    _vehicleIcon = null;
+    _driverFixAt = null;
+    _etaMin = null;
+    _leg = const [];
+    _unreadChat = 0;
+    _chatSeen = null;
+  }
+
+  /// "Your captain cancelled. Finding you another captain." — once per
+  /// reassignment (and once per ride when the screen opens on one).
+  void _noteReassigned() {
+    ActiveRideScreen.reassignNoted.add(widget.rideId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        key: const ValueKey('reassigned-notice'),
+        content: Text('Your captain cancelled. Finding you another captain.'.tr),
+        duration: const Duration(seconds: 8),
+      ));
   }
 
   static String _extensionKey(Map<String, dynamic> p) =>
@@ -631,7 +735,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// the ride — the driver does. A failed or cancelled payment leaves the
   /// "Pay" button in place to try again.
   Future<void> _payOnline(Map<String, dynamic> r) async {
-    if (_paying) return;
+    if (_paying || _confirmingPayment) return;
     final due = rideAmountDue(r);
     if (due <= 0) { _poll(); return; }
     setState(() { _paying = true; _payError = null; });
@@ -656,6 +760,11 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         'due': '$rupee${(res.amountDue ?? due).round()}',
         'refund': '$rupee${res.refundedToWallet.round()}',
       });
+    } else if (res.code == 'confirmingLater') {
+      // Razorpay has the money; only Gora's confirmation is missing. No
+      // second Pay: the proof is sent again from here until it settles.
+      ok = res.error ?? PaymentService.confirmingLater.tr;
+      _confirmingPayment = true;
     } else if (res.code == 'notAwaitingPayment') {
       final refund = res.refundedToWallet > 0
           ? ' ${'{amount} was added to your Gora wallet.'.trf({'amount': '$rupee${res.refundedToWallet.round()}'})}'
@@ -667,6 +776,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           : (res.error ?? 'Payment failed. Tap "Pay" to try again.'.tr);
     }
     setState(() { _paying = false; _payError = err; });
+    if (_confirmingPayment) _startProofRetry();
     if (res.refundedToWallet > 0) _payNotice = err ?? ok;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(err ?? ok ?? ''),
@@ -679,7 +789,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// Pays what is still due on a prepaid trip from the wallet (/wallet/pay with
   /// the ride id). The server charges its own amountDue.
   Future<void> _payShortfallFromWallet() async {
-    if (_paying) return;
+    if (_paying || _confirmingPayment) return;
     setState(() { _paying = true; _payError = null; });
     final err = await PaymentService.payRideFromWallet(widget.rideId);
     if (!mounted) return;
@@ -1620,7 +1730,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     }
 
     final phone = (r['driverPhone'] ?? dr?['phone'] ?? '').toString();
-    final otp = (r['otp'] ?? '').toString();
+    // Never the pickup OTP: whoever holds it can start the ride with the
+    // driver, and a shared message goes wherever it is forwarded.
     final msg = [
       "I'm on a Gora ride 🚖".tr,
       'Track me live: {link}'.trf({'link': track}),
@@ -1628,7 +1739,6 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       if (phone.isNotEmpty) 'Driver phone: {phone}'.trf({'phone': phone}),
       'From: {address}'.trf({'address': r['pickupAddress'] ?? ''}),
       if ((r['dropAddress'] ?? '').toString().isNotEmpty) 'To: {address}'.trf({'address': r['dropAddress']}),
-      if (otp.isNotEmpty) 'OTP: $otp',
     ].join('\n');
     Share.share(msg, subject: 'Track my Gora ride'.tr, sharePositionOrigin: origin);
   }
@@ -2523,6 +2633,22 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     ]);
   }
 
+  /// In place of "Pay": a payment Razorpay took is being confirmed with Gora.
+  Widget _confirmingPaymentPanel() => Column(
+    key: const ValueKey('pay-confirming'),
+    children: [
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        SizedBox(width: 18, height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2.2, color: RideUi.accent(context))),
+        const SizedBox(width: 10),
+        Flexible(child: Text('Confirming your payment…'.tr,
+            style: RideUi.body(context, size: 14.5, weight: FontWeight.w800))),
+      ]),
+      const SizedBox(height: 8),
+      _hint(PaymentService.confirmingLater.tr),
+    ],
+  );
+
   Widget _cancelButton() => Padding(
     padding: const EdgeInsets.only(top: 10),
     child: RideTextAction(label: 'Cancel Ride'.tr, onPressed: _cancel),
@@ -2774,6 +2900,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
               'paid': '$rupee${paidUpfront.round()}',
             })),
             const SizedBox(height: 10),
+            if (_confirmingPayment)
+              _confirmingPaymentPanel()
+            else ...[
             if (_payError != null) ...[
               Text(_payError!, key: const ValueKey('pay-error'), textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12.5, color: _dark ? Colors.red[300] : Colors.red[700], fontWeight: FontWeight.w600)),
@@ -2790,6 +2919,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                         ? 'Pay {amount} from wallet'.trf({'amount': '$rupee${owed.round()}'})
                         : 'Pay {amount}'.trf({'amount': '$rupee${owed.round()}'}),
               ),
+            ],
             if (toll > 0) ...[
               const SizedBox(height: 6),
               _hint('Please pay {amount} for tolls to your driver.'.trf({'amount': '$rupee${toll.round()}'})),
@@ -2807,6 +2937,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                 : 'Please pay {amount} to your driver in cash.'.trf({'amount': '${String.fromCharCode(0x20B9)}${due.round()}'}))
           else if (mode == 'wallet')
             _hint('Gora takes this from your wallet when the trip ends.'.tr)
+          else if (owed > 0 && _confirmingPayment)
+            _confirmingPaymentPanel()
           else if (owed > 0) ...[
             if (_payError != null) ...[
               Text(_payError!, key: const ValueKey('pay-error'), textAlign: TextAlign.center,
@@ -2880,7 +3012,10 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   /// be a scheduled booking rather than a ride wanted now. The margin absorbs
   /// the few minutes a phone's clock is commonly off from the server's.
   static DateTime? _scheduledFor(Map<String, dynamic> r) {
-    final raw = r['scheduledAt'];
+    // A rental / taxi booked for later carries scheduledAt; an outstation trip
+    // its departureAt; a hired driver hireStartAt (contract C2).
+    final raw = [r['scheduledAt'], r['departureAt'], r['hireStartAt']]
+        .firstWhere((v) => v != null && '$v'.isNotEmpty, orElse: () => null);
     if (raw == null) return null;
     final at = DateTime.tryParse(raw.toString())?.toLocal();
     if (at == null) return null;

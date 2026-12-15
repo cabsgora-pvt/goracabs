@@ -19,14 +19,14 @@ import '../config/app_config.dart';
 /// is the bundled artwork (also the placeholder and fallback for an admin
 /// image); 'tileIcon' stands in where there is no artwork.
 const List<Map<String, dynamic>> kHomeServices = [
-  {'key': 'bike', 'icon': 'assets/images/bike-bluebg.png', 'tile': 'assets/images/services/bike.png', 'short': 'Bike', 'label': 'Bike ride'},
-  {'key': 'auto', 'icon': 'assets/images/auto-bluebg.png', 'tile': 'assets/images/services/auto.png', 'short': 'Auto', 'label': 'Auto ride'},
-  {'key': 'cab', 'icon': 'assets/images/texi2-bluebg.png', 'tile': 'assets/images/services/cab.png', 'short': 'Cab', 'label': 'Cab ride'},
-  {'key': 'rental', 'icon': 'assets/images/rental-bluebg.png', 'tile': 'assets/images/services/rental.png', 'short': 'Rental', 'label': 'Rentals'},
-  {'key': 'outstation', 'icon': 'assets/images/out-station-bluebg.png', 'tile': 'assets/images/services/outstation.png', 'short': 'Outstation', 'label': 'Outstation'},
-  {'key': 'parcel', 'icon': 'assets/images/parcel-bluebg.png', 'tile': 'assets/images/services/parcel.png', 'short': 'Parcel', 'label': 'Parcel'},
-  {'key': 'hire_driver', 'icon': 'assets/images/hiredriver-bluebg.png', 'tile': 'assets/images/services/hire_driver.png', 'short': 'Hire driver', 'label': 'Hire driver'},
-  {'key': 'inquiry', 'icon': 'assets/images/query-bluebg.png', 'tile': 'assets/images/services/inquiry.png', 'short': 'Inquiry', 'label': 'Any inquiry'},
+  {'key': 'bike', 'icon': 'assets/images/bike-bluebg.webp', 'tile': 'assets/images/services/bike.png', 'short': 'Bike', 'label': 'Bike ride'},
+  {'key': 'auto', 'icon': 'assets/images/auto-bluebg.webp', 'tile': 'assets/images/services/auto.png', 'short': 'Auto', 'label': 'Auto ride'},
+  {'key': 'cab', 'icon': 'assets/images/texi2-bluebg.webp', 'tile': 'assets/images/services/cab.png', 'short': 'Cab', 'label': 'Cab ride'},
+  {'key': 'rental', 'icon': 'assets/images/rental-bluebg.webp', 'tile': 'assets/images/services/rental.png', 'short': 'Rental', 'label': 'Rentals'},
+  {'key': 'outstation', 'icon': 'assets/images/out-station-bluebg.webp', 'tile': 'assets/images/services/outstation.png', 'short': 'Outstation', 'label': 'Outstation'},
+  {'key': 'parcel', 'icon': 'assets/images/parcel-bluebg.webp', 'tile': 'assets/images/services/parcel.png', 'short': 'Parcel', 'label': 'Parcel'},
+  {'key': 'hire_driver', 'icon': 'assets/images/hiredriver-bluebg.webp', 'tile': 'assets/images/services/hire_driver.png', 'short': 'Hire driver', 'label': 'Hire driver'},
+  {'key': 'inquiry', 'icon': 'assets/images/query-bluebg.webp', 'tile': 'assets/images/services/inquiry.png', 'short': 'Inquiry', 'label': 'Any inquiry'},
 ];
 
 /// The admin's tile background (`config.services[].bgColor`, "#RRGGBB"; a

@@ -53,3 +53,21 @@ class ActiveRideState {
     return ActiveRideState(ride, serverBlocks || unpaid);
   }
 }
+
+/// A ride booked for later that has not started yet: the server's `upcoming`
+/// (GET /rides/active, contract C2). Such a ride does not block a new booking,
+/// is not opened by itself on home, and does not hold a required update back.
+bool isUpcomingRide(Map<String, dynamic>? r) => r != null && r['upcoming'] == true;
+
+/// When a ride booked for later starts, in local time: the server's `startsAt`,
+/// else the first of scheduledAt, departureAt, hireStartAt. Null when none of
+/// them is a time.
+DateTime? rideStartsAt(Map<String, dynamic> r) {
+  for (final k in const ['startsAt', 'scheduledAt', 'departureAt', 'hireStartAt']) {
+    final v = r[k];
+    if (v == null || '$v'.isEmpty) continue;
+    final at = DateTime.tryParse('$v');
+    if (at != null) return at.toLocal();
+  }
+  return null;
+}
