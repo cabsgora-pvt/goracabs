@@ -11,9 +11,9 @@ import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_ping.dart' show quietFix;
 import '../../../utils/format_minutes.dart';
-import '../../account/pages/face_single_capture_page.dart';
 import '../bloc/ride_bloc.dart';
 import '../logic/job_settlement.dart';
+import '../logic/pickup_face_check.dart';
 import '../logic/ride_actions.dart';
 import '../logic/trip_end_check.dart';
 import '../widgets/nav_engine.dart';
@@ -113,11 +113,15 @@ class _OnRideViewState extends State<_OnRideView> {
   // Too many wrong pickup OTPs (server otpLocked / 423 OTP_LOCKED).
   late bool _otpLocked = widget.ride.otpLocked;
 
-  // ── Mid-ride face re-check ──
-  // Polls while the trip is underway; paused while a check prompt is open on
-  // screen, resumed once it's answered (if the ride survives it).
-  Timer? _faceCheckTimer;
-  bool _faceCheckShowing = false;
+  // ── Face check at the pickup (C1) ──
+  // Taken once the driver is at the pickup, before the OTP: the start stays
+  // off until it has matched (or the server says this ride needs none). It
+  // used to run every 45 s DURING the trip, went unanswered while driving
+  // and cancelled rides on the road.
+  bool _faceVerified = false;
+  bool _faceChecking = false;
+  // The ride went to another captain (face did not match): leaving.
+  bool _leaving = false;
 
   // The ride as this screen knows it: the payment mode follows the server
   // (the rider can switch cash / online while the ride is open).
@@ -154,55 +158,55 @@ class _OnRideViewState extends State<_OnRideView> {
     _tollsLocked = p.awaitingPayment;
     // Reopened already at the pickup (Arrived swiped before): that arrival
     // has been and gone — the map must not announce it again.
-    if (r.status == 'arrived') _pickupArrivalSeen();
-    // A resumed screen (app restart mid-trip) can already be 'ongoing' —
-    // RideStartedState won't fire again to trigger this, so check directly.
-    if (r.status == 'ongoing') _startFaceCheckTimer();
+    if (r.status == 'arrived') {
+      _pickupArrivalSeen();
+      // Reopened at the pickup: the face check (C1) before the OTP.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_ensureFaceVerified());
+      });
+    }
+    // Already started: the check was done at the pickup.
+    if (r.status == 'ongoing') _faceVerified = true;
   }
 
   /// The pickup arrival counts as announced for this ride (see ArrivalNotices).
   void _pickupArrivalSeen() => ArrivalNotices.claim(ArrivalNotices.keyOf(r.id, _currentLeg(false).key));
 
-  void _startFaceCheckTimer() {
-    _faceCheckTimer?.cancel();
-    _faceCheckTimer = Timer.periodic(const Duration(seconds: 45), (_) => _pollFaceCheck());
-  }
-
-  Future<void> _pollFaceCheck() async {
-    if (_faceCheckShowing || !mounted) return;
-    try {
-      final res = await DriverApiService.checkFaceVerificationDue(r.id);
-      if (res['required'] != true || !mounted) return;
-      final attemptId = res['attemptId']?.toString();
-      final deadlineSec = (res['deadlineSec'] as num?)?.toInt() ?? 60;
-      if (attemptId == null) return;
-
-      _faceCheckShowing = true;
-      _faceCheckTimer?.cancel();
-      final result = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(
-        builder: (_) => FaceSingleCapturePage(
-          title: 'Identity check'.tr,
-          subtitle: 'Look straight at the camera to continue this ride'.tr,
-          deadlineSec: deadlineSec,
-          submit: (embedding, photoUrl) => DriverApiService.respondFaceVerification(attemptId, embedding, photoUrl),
-        ),
-      ));
-      _faceCheckShowing = false;
-      if (!mounted) return;
-
-      if (result != null && result['matched'] == true) {
-        _startFaceCheckTimer(); // passed — carry on, ride stays active
-        return;
-      }
-      // Mismatch, timeout, or no response — the server has already cancelled
-      // this ride and locked the driver out of going online again.
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text("This ride was ended — identity couldn't be verified. You'll need to re-verify before your next ride.".tr),
-        backgroundColor: AppColors.red,
-        duration: const Duration(seconds: 6),
-      ));
-      Navigator.popUntil(context, (route) => route.isFirst);
-    } catch (_) {/* network blip — next poll tries again */}
+  /// C1: the face check at the pickup. True once it has matched (or the
+  /// ride needs none); otherwise says why and gives false. A mismatch gives
+  /// the ride to another captain: the screen closes.
+  Future<bool> _ensureFaceVerified() async {
+    if (_faceVerified) return true;
+    if (_faceChecking || _leaving || !mounted) return false;
+    setState(() => _faceChecking = true);
+    final out = await PickupFaceCheck.run(context, r.id);
+    if (!mounted) return false;
+    setState(() {
+      _faceChecking = false;
+      if (out == PickupFace.verified) _faceVerified = true;
+    });
+    switch (out) {
+      case PickupFace.verified:
+        return true;
+      case PickupFace.reassigned:
+        _leaving = true;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('pickup-face-reassigned'),
+          content: Text(pickupFaceReassignedText.tr),
+          backgroundColor: AppColors.red,
+          duration: const Duration(seconds: 8),
+        ));
+        Navigator.popUntil(context, (route) => route.isFirst);
+        return false;
+      case PickupFace.late:
+      case PickupFace.failed:
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('pickup-face-retry'),
+          content: Text((out == PickupFace.late ? pickupFaceLateText : pickupFaceFailedText).tr),
+          duration: const Duration(seconds: 6),
+        ));
+        return false;
+    }
   }
 
   @override
@@ -216,6 +220,27 @@ class _OnRideViewState extends State<_OnRideView> {
             // Swiped before the map's 60 m geofence noticed: it need not
             // announce the pickup afterwards.
             _pickupArrivalSeen();
+            // At the pickup: the face check (C1) before the OTP.
+            unawaited(_ensureFaceVerified());
+          }
+          if (state is FaceCheckRequiredState) {
+            // The server wants the pickup face check before the start: take
+            // it, then send the OTP the driver already entered.
+            final bloc = context.read<RideBloc>();
+            _faceVerified = false;
+            unawaited(_ensureFaceVerified().then((ok) {
+              if (ok && mounted && !bloc.isClosed) bloc.add(StartRideEvent(state.otp));
+            }));
+            return;
+          }
+          if (state is StartRefusedState) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              key: const ValueKey('start-refused'),
+              content: Text(state.message),
+              backgroundColor: AppColors.red,
+              duration: const Duration(seconds: 6),
+            ));
+            return;
           }
           if (state is RideStartedState) { _arrivedHere = true; _startedHere = true; }
           // Rental, hire and parcel continue on their own screens once started.
@@ -234,9 +259,6 @@ class _OnRideViewState extends State<_OnRideView> {
                 builder: (_) => DeliveryProgressPage(ride: r, collectOnOpen: true)));
             return;
           }
-          // Taxi/outstation stay on this page once started — the other three
-          // services already left via the branches above.
-          if (state is RideStartedState) _startFaceCheckTimer();
           // Done what the nudge asked (or skipped it with the OTP): it has
           // nothing more to say.
           if (state is ArrivedAtPickupState || state is RideStartedState) _arrivalHint.dismiss();
@@ -550,8 +572,14 @@ class _OnRideViewState extends State<_OnRideView> {
             who: _isParcel ? 'sender' : 'rider',
           ),
         ),
-        PrimaryButton(label: _isParcel ? 'Enter pickup PIN'.tr : 'Enter OTP to start ride'.tr,
-            onTap: () => _showOtpDialog(context, bloc)),
+        // C1: the face check first; the OTP stays off until it has matched.
+        if (!_faceVerified) ...[
+          _pickupFaceCard(),
+          const SizedBox(height: 10),
+        ],
+        PrimaryButton(key: const Key('start-otp-button'),
+            label: _isParcel ? 'Enter pickup PIN'.tr : 'Enter OTP to start ride'.tr,
+            onTap: _faceVerified ? () => _showOtpDialog(context, bloc) : null),
       ],
       if (started && r.stops.isNotEmpty && _stopIndex < r.stops.length) ...[
         _stopControl(),
@@ -564,6 +592,42 @@ class _OnRideViewState extends State<_OnRideView> {
       if (started) ..._tripEnd(context, bloc),
     ];
   }
+
+  /// C1: "Verify your face to start this ride", with the button that takes
+  /// the check (while one is running, a spinner).
+  Widget _pickupFaceCard() => Container(
+        key: const Key('pickup-face-card'),
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        decoration: BoxDecoration(
+          color: Cap.accent.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(Cap.radius),
+          border: Border.all(color: Cap.accent.withValues(alpha: 0.35)),
+        ),
+        child: Row(children: [
+          Icon(Icons.face_retouching_natural_rounded, color: Cap.accent, size: 26),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(pickupFaceNeededText.tr,
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.textDark)),
+              const SizedBox(height: 2),
+              Text(pickupFaceNeededDetail.tr,
+                  style: TextStyle(fontSize: 11.5, height: 1.3, color: AppColors.textGrey)),
+            ]),
+          ),
+          const SizedBox(width: 6),
+          _faceChecking
+              ? const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
+                )
+              : TextButton(
+                  key: const Key('pickup-face-verify'),
+                  onPressed: () => unawaited(_ensureFaceVerified()),
+                  child: Text('Verify face'.tr, style: TextStyle(fontWeight: FontWeight.w800, color: Cap.accent)),
+                ),
+        ]),
+      );
 
   /// "Rider is with you? Start with OTP" — under the arrive swipe, before
   /// arriving. Opens the same OTP entry as at the pickup.
@@ -957,7 +1021,7 @@ class _OnRideViewState extends State<_OnRideView> {
 
   bool get _isParcel => r.service == 'delivery';
 
-  void _showOtpDialog(BuildContext context, RideBloc bloc) {
+  Future<void> _showOtpDialog(BuildContext context, RideBloc bloc) async {
     // Locked after too many wrong codes: only support can unlock it, so asking
     // for another code would only be refused.
     if (_otpLocked) {
@@ -965,6 +1029,10 @@ class _OnRideViewState extends State<_OnRideView> {
         content: Text(otpLockedMessage.tr), backgroundColor: AppColors.red, duration: const Duration(seconds: 6)));
       return;
     }
+    // C1: the face check comes before the OTP (also on "Start with OTP"
+    // before Arrived).
+    if (!await _ensureFaceVerified()) return;
+    if (!context.mounted) return;
     // Four boxes, no "e.g. 5678": a sample code was being read out as the code.
     final dlg = _isParcel
         ? OtpDialog.show(context, title: 'Enter Pickup PIN'.tr, label: 'PIN from the sender'.tr, action: 'Collect'.tr)
@@ -1085,7 +1153,6 @@ class _OnRideViewState extends State<_OnRideView> {
 
   @override
   void dispose() {
-    _faceCheckTimer?.cancel();
     _fix.dispose();
     super.dispose();
   }

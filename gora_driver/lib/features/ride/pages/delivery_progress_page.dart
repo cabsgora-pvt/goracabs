@@ -9,6 +9,7 @@ import '../../../config/app_config.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/location_guard.dart' show MockLocation;
 import '../../../services/location_service.dart';
 import '../logic/job_settlement.dart';
 import '../logic/parcel_contacts.dart';
@@ -103,6 +104,7 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
       DriverApiService.deliveryAction(widget.ride.id, {
         'action': 'ping', 'lat': pos.latitude, 'lng': pos.longitude,
         'at': pos.timestamp.millisecondsSinceEpoch,
+        'mocked': MockLocation.flagOf(pos), // C7
       }).catchError((_) => <String, dynamic>{});
     }, onError: (_) {});
   }
@@ -148,7 +150,10 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
     final pos = await LocationService.getCurrentLocation();
     Map<String, dynamic> res;
     try {
-      res = await DriverApiService.deliveryAction(widget.ride.id, {'action': 'collected', 'lat': pos?.latitude, 'lng': pos?.longitude});
+      res = await DriverApiService.deliveryAction(widget.ride.id, {
+        'action': 'collected', 'lat': pos?.latitude, 'lng': pos?.longitude,
+        'mocked': MockLocation.flagOf(pos),
+      });
     } catch (_) {
       res = {'error': 'No connection'.tr};
     }
@@ -313,7 +318,10 @@ class _DeliveryProgressPageState extends State<DeliveryProgressPage> {
       // (a dropped connection after the server saved it). Ask the server: if
       // the parcel is delivered, move on to the bill instead of leaving the
       // driver on "enter receiver OTP" until the app is restarted.
-      if (await _deliveredOnServer()) {
+      final delivered = await _deliveredOnServer();
+      // Fix 10: the screen can close while the server is asked.
+      if (!mounted) return;
+      if (delivered) {
         _ping?.cancel();
         setState(() { _busy = false; _pricedEarlier = true; });
         await _finishEarlier();

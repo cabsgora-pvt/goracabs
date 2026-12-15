@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'driver_api_service.dart';
+import 'location_guard.dart' show MockLocation;
 
 /// The oldest GPS fix still sent as the driver's position.
 ///
@@ -20,11 +21,12 @@ bool isFreshFix(Position? pos, {DateTime? now}) {
 const maxFixSkewSeconds = 30;
 
 /// The least time between two location pings from this isolate. The server
-/// stores at most one fix per few seconds and acknowledges the rest with
+/// stores at most one fix per 3 s and acknowledges the rest with
 /// {throttled: true} (a success — nothing to retry); sending faster only
-/// costs battery and data. The timers ping every 15–16 s; this guards against
-/// two callers (a resume, a timer) firing together.
-const minPingGap = Duration(seconds: 4);
+/// costs battery and data. This guards against two callers (a resume, a
+/// timer) firing together; it is under the online service's 4 s tick, which
+/// pings on every tick during a ride (a tick can come a few ms early).
+const minPingGap = Duration(seconds: 3);
 DateTime? _lastPingAt;
 
 @visibleForTesting
@@ -39,8 +41,9 @@ void resetLocationThrottle() => _lastPingAt = null;
 Future<Map<String, dynamic>?> sendLocationNow(Position? pos) async {
   if (!isFreshFix(pos)) return null;
   _lastPingAt = DateTime.now();
+  MockLocation.note(pos);
   try {
-    return await DriverApiService.updateLocation(pos!.latitude, pos.longitude);
+    return await DriverApiService.updateLocation(pos!.latitude, pos.longitude, mocked: pos.isMocked);
   } catch (_) {
     return const {'error': 'No connection'};
   }
@@ -55,8 +58,11 @@ Future<bool> pushFreshLocation(Position? pos, {DateTime? now}) async {
   final wall = DateTime.now();
   if (_lastPingAt != null && wall.difference(_lastPingAt!).abs() < minPingGap) return false;
   _lastPingAt = wall;
+  MockLocation.note(pos);
   try {
-    await DriverApiService.updateLocation(pos!.latitude, pos.longitude);
+    // C7: whether the fix came from a fake-GPS app; the server refuses it
+    // then (403 MOCK_LOCATION) and the app says so.
+    await DriverApiService.updateLocation(pos!.latitude, pos.longitude, mocked: pos.isMocked);
   } catch (_) {/* network blip: the next ping retries */}
   return true;
 }
@@ -70,13 +76,13 @@ Future<Position?> quietFix() async {
     if (p != LocationPermission.always && p != LocationPermission.whileInUse) return null;
     if (!await Geolocator.isLocationServiceEnabled()) return null;
     try {
-      return await Geolocator.getCurrentPosition(
+      return MockLocation.note(await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
         timeLimit: const Duration(seconds: 10),
-      );
+      ));
     } catch (_) {
       // Last known is returned as-is; [pushFreshLocation] drops it if stale.
-      return await Geolocator.getLastKnownPosition();
+      return MockLocation.note(await Geolocator.getLastKnownPosition());
     }
   } catch (_) {
     return null;

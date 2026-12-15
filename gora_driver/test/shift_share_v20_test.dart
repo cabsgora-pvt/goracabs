@@ -38,6 +38,7 @@ import 'package:gora_driver/services/map_start.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
 
 import 'ride_shell_test.dart' as shell;
+import 'package:gora_driver/services/online_seen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // v2.0 driver round (the server side is goraadmin's vehicle sharing / hire
@@ -554,7 +555,7 @@ void main() {
 
     testWidgets('reopened while online, the owner took the car back: offline, and why', (tester) async {
       _gpsOn = true;
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true,
+      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow(),
         'bg_location_disclosure_seen': true, 'battery_opt_asked': true});
       _api = (r) => _is(r, 'POST', '/auth/driver/online') ? _json(Map.of(removed), 409) : null;
       await _withApi(() async {
@@ -828,3 +829,7 @@ void main() {
     });
   });
 }
+
+/// Online a moment ago: 1.7.0 (fix 5) brings "online" back on reopen only if
+/// the driver was online within the last 30 minutes.
+int _onlineJustNow() => DateTime.now().millisecondsSinceEpoch;

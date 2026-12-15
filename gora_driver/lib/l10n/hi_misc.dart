@@ -544,4 +544,54 @@ const Map<String, String> hiMisc = {
   'Call 112': '112 पर कॉल करें',
   'Call 112 now': 'अभी 112 पर कॉल करें',
   'Sending your SOS…': 'आपका SOS भेजा जा रहा है…',
+
+  // ── Fix round s2 (driver 1.7.0) ──
+  // C7 fake GPS / fix 2 location off
+  'Turn off fake-location apps to receive rides': 'राइड पाने के लिए नकली लोकेशन वाले ऐप बंद करें',
+  'Gora cannot use a fake location. Uninstall or switch off the app that changes your location.':
+      'Gora नकली लोकेशन का इस्तेमाल नहीं कर सकता। जो ऐप आपकी लोकेशन बदलता है, उसे बंद करें या हटा दें।',
+  'Fake location detected': 'नकली लोकेशन मिली',
+  "Location is off — you won't get rides": 'लोकेशन बंद है — आपको राइड नहीं मिलेंगी',
+  'Tap to turn on location': 'लोकेशन चालू करने के लिए टैप करें',
+  'Turn on location to get ride requests again.': 'राइड रिक्वेस्ट फिर से पाने के लिए लोकेशन चालू करें।',
+  // Fix 1 precise location
+  'Turn on precise location': 'सटीक लोकेशन चालू करें',
+  'Gora Captain needs your precise location. With "Approximate" location the map can be off by a kilometre or more, so ride requests would go to the wrong place and "Arrived" could not be marked. In Settings, open Location and turn on "Use precise location".':
+      'Gora Captain को आपकी सटीक लोकेशन चाहिए। "अनुमानित" लोकेशन से नक्शा एक किलोमीटर या उससे ज़्यादा गलत हो सकता है, तो राइड रिक्वेस्ट गलत जगह जाएँगी और "पहुँच गए" मार्क नहीं हो पाएगा। सेटिंग में लोकेशन खोलें और "सटीक लोकेशन का इस्तेमाल करें" चालू करें।',
+  // Fix 5 online restore
+  "You're offline — tap GO": 'आप ऑफ़लाइन हैं — GO दबाएँ',
+  // C6 active ride
+  'Finish or cancel your current ride first': 'पहले अपनी मौजूदा राइड पूरी या कैंसिल करें',
+  'You have a ride in progress': 'आपकी एक राइड चल रही है',
+  // C8 expired documents
+  'Documents expired': 'डॉक्यूमेंट की अवधि खत्म',
+  'You can go online again once you upload the renewed documents and they are approved.':
+      'नए डॉक्यूमेंट अपलोड होने और मंज़ूर होने के बाद आप फिर से ऑनलाइन जा सकते हैं।',
+  'Expired on {date}': '{date} को अवधि खत्म हुई',
+  'Update documents': 'डॉक्यूमेंट अपडेट करें',
+  // Fix 9 no internet / load failed
+  'No internet': 'इंटरनेट नहीं है',
+  'Reconnecting… ride requests and updates resume once you are back online.':
+      'फिर से जुड़ रहे हैं… इंटरनेट लौटते ही राइड रिक्वेस्ट और अपडेट फिर से आने लगेंगे।',
+  'Check your internet and try again.': 'अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
+  // C1 face check at the pickup
+  'This ride was given to another captain because the face check did not match':
+      'चेहरा मेल नहीं खाया, इसलिए यह राइड किसी दूसरे कैप्टन को दे दी गई',
+  'The face check took too long. Please try again.': 'फ़ेस चेक में बहुत देर हुई। कृपया फिर से कोशिश करें।',
+  "Couldn't check your face right now. Check your internet and try again.":
+      'अभी आपका चेहरा जाँचा नहीं जा सका। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
+  'Verify your face to start this ride': 'यह राइड शुरू करने के लिए अपना चेहरा वेरिफ़ाई करें',
+  'A quick photo at the pickup confirms you are the captain on this ride. The OTP opens after it.':
+      'पिकअप पर एक फ़ोटो से पक्का होता है कि इस राइड के कैप्टन आप ही हैं। उसके बाद OTP खुलेगा।',
+  'Look straight at the camera to start this ride': 'यह राइड शुरू करने के लिए सीधे कैमरे की ओर देखें',
+  // C3 start only at the pickup
+  'Reach the pickup point first ({d} away)': 'पहले पिकअप पॉइंट पर पहुँचें ({d} दूर)',
+  'Reach the pickup point first': 'पहले पिकअप पॉइंट पर पहुँचें',
+  // C9 cash not paid
+  "Rider didn't pay cash?": 'राइडर ने कैश नहीं दिया?',
+  'Reported. Our team will contact you.': 'रिपोर्ट हो गई। हमारी टीम आपसे संपर्क करेगी।',
+  'Already reported. Our team will contact you.': 'पहले ही रिपोर्ट हो चुकी है। हमारी टीम आपसे संपर्क करेगी।',
+  'Report unpaid cash?': 'कैश न मिलने की रिपोर्ट करें?',
+  'Report this only if the rider left without paying the cash fare. Our team will look into it and contact you. Nothing is charged or paid now.':
+      'यह रिपोर्ट तभी करें जब राइडर कैश किराया दिए बिना चला गया हो। हमारी टीम इसकी जाँच करके आपसे संपर्क करेगी। अभी न कुछ काटा जाएगा, न दिया जाएगा।',
 };

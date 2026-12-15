@@ -20,6 +20,10 @@ class NotifLoaded extends NotifState {
   @override List<Object?> get props => [items];
 }
 
+/// Fix 9: the list could not be loaded — said so, with Retry (it used to
+/// look like "No notifications").
+class NotifError extends NotifState {}
+
 class NotifBloc extends Bloc<NotifEvent, NotifState> {
   NotifBloc() : super(NotifInitial()) {
     on<LoadNotifEvent>(_onLoad);
@@ -28,6 +32,10 @@ class NotifBloc extends Bloc<NotifEvent, NotifState> {
     emit(NotifLoading());
     try {
       final res = await DriverApiService.getNotifications();
+      if (res['error'] != null || res['_status'] != null) {
+        emit(NotifError());
+        return;
+      }
       final raw = (res['notifications'] as List?) ?? const [];
       emit(NotifLoaded(raw.map((e) {
         final m = Map<String, dynamic>.from(e as Map);
@@ -44,8 +52,7 @@ class NotifBloc extends Bloc<NotifEvent, NotifState> {
         );
       }).toList()));
     } catch (_) {
-      // An empty feed is honest; a mock one is not.
-      emit(NotifLoaded(const []));
+      emit(NotifError());
     }
   }
 

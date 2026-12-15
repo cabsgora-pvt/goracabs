@@ -38,6 +38,7 @@ import 'package:gora_driver/providers/theme_provider.dart';
 import 'package:gora_driver/services/driver_api_service.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
 import 'package:gora_driver/widgets/captain_ui/captain_ui.dart';
+import 'package:gora_driver/services/online_seen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // v2.1 requests (client items 6, 13, 31, 33):
@@ -216,7 +217,7 @@ Widget _app(Widget home, {ThemeData? theme}) => MultiProvider(
 /// Home, online (as after a restart while online): the poller is running.
 Future<void> _homeOnline(WidgetTester tester) async {
   SharedPreferences.setMockInitialValues({
-    'driver_token': 't', 'driver_online': true, 'bg_location_disclosure_seen': true, 'battery_opt_asked': true,
+    'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow(), 'bg_location_disclosure_seen': true, 'battery_opt_asked': true,
   });
   await tester.pumpWidget(_app(const HomePage()));
   await _pumpFor(tester, 1500);
@@ -1195,3 +1196,7 @@ void main() {
     }
   });
 }
+
+/// Online a moment ago: 1.7.0 (fix 5) brings "online" back on reopen only if
+/// the driver was online within the last 30 minutes.
+int _onlineJustNow() => DateTime.now().millisecondsSinceEpoch;

@@ -5,6 +5,7 @@ import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../l10n/l10n.dart';
+import '../../../widgets/status_banners.dart' show LoadFailedView;
 
 class LeaderboardPage extends StatefulWidget {
   static const route = '/leaderboard';
@@ -15,6 +16,8 @@ class LeaderboardPage extends StatefulWidget {
 
 class _LeaderboardPageState extends State<LeaderboardPage> {
   bool _loading = true;
+  // Fix 9: the board could not be loaded (not "no data").
+  bool _failed = false;
   String _zone = '';
   List<LeaderboardEntry> _entries = [];
 
@@ -25,8 +28,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
   }
 
   Future<void> _load() async {
+    if (_failed) setState(() { _failed = false; _loading = true; });
     try {
       final res = await DriverApiService.getLeaderboard();
+      if (res['error'] != null || res['_status'] != null) throw StateError('leaderboard');
       final zone = (res['zone'] ?? '').toString();
       final rows = (res['entries'] as List?) ?? [];
       final entries = rows.map((e) {
@@ -51,7 +56,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _loading = false);
+      setState(() { _loading = false; _failed = true; });
     }
   }
 
@@ -62,6 +67,8 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       backgroundColor: AppColors.cardBg,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _failed
+          ? LoadFailedView(onRetry: _load)
           : _entries.isEmpty
               ? Center(
                   child: Text('No data yet'.tr, style: TextStyle(color: AppColors.textGrey)),

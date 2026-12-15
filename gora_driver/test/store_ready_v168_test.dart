@@ -148,6 +148,8 @@ void main() {
       expect(removed, {
         'ACCESS_BACKGROUND_LOCATION', 'SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE_SPECIAL_USE',
         'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'RECEIVE_BOOT_COMPLETED',
+        // 1.7.0 (fix 8): merged in by Razorpay / androidx.biometric, unused.
+        'NFC', 'USE_BIOMETRIC', 'USE_FINGERPRINT', 'READ_BASIC_PHONE_STATE',
       });
       expect(perms['READ_EXTERNAL_STORAGE'], contains('android:maxSdkVersion="32"'));
     });
@@ -1100,9 +1102,9 @@ void main() {
   });
 
   // ── 17: version ──────────────────────────────────────────────────────────
-  test('1.6.8+21', () {
-    expect(appVersion, '1.6.8');
-    expect(RegExp(r'^version:\s*1\.6\.8\+21\s*$', multiLine: true).hasMatch(_read('pubspec.yaml')), isTrue);
+  test('the version: 1.6.8+21, now 1.7.0+22 (fix round s2)', () {
+    expect(appVersion, '1.7.0');
+    expect(RegExp(r'^version:\s*1\.7\.0\+22\s*$', multiLine: true).hasMatch(_read('pubspec.yaml')), isTrue);
   });
 }
 

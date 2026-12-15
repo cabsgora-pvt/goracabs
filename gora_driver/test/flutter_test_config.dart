@@ -8,7 +8,13 @@ import 'package:gora_driver/features/ride/logic/dismissed_requests.dart';
 import 'package:gora_driver/features/ride/pages/incoming_requests_page.dart';
 import 'package:gora_driver/features/ride/widgets/arrival_hint.dart';
 import 'package:gora_driver/features/wallet/wallet_sync.dart';
+import 'package:geolocator/geolocator.dart' show LocationAccuracyStatus, ServiceStatus;
+import 'package:gora_driver/services/location_guard.dart';
+import 'package:gora_driver/services/location_service.dart';
 import 'package:gora_driver/services/map_start.dart';
+import 'package:gora_driver/services/net_status.dart';
+import 'package:gora_driver/services/online_seen.dart';
+import 'package:gora_driver/services/temp_files.dart';
 import 'package:gora_driver/services/token_store.dart';
 
 /// Runs before every test file.
@@ -44,6 +50,20 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     // The OTP screen's SMS auto-read: no SMS, unless a test injects a source
     // (the real one would call a plugin that never answers here).
     SmsOtp.source = const NoSmsSource();
+    // Fix round s2 (1.7.0): online, the location switch is on and never
+    // changes; the location is precise; no fake-GPS refusal; internet is up;
+    // nothing stamped "online"; a sign-out has no files to clear. A test that
+    // needs otherwise sets it.
+    GpsWatch.resetForTest();
+    GpsWatch.statusStream = () => const Stream<ServiceStatus>.empty();
+    GpsWatch.isEnabled = () async => true;
+    LocationService.accuracyImpl = () async => LocationAccuracyStatus.precise;
+    MockLocation.resetForTest();
+    NetStatus.resetForTest();
+    OnlineSeen.resetForTest();
+    TempFiles.resetForTest();
+    TempFiles.cacheDir = () async => throw UnsupportedError('no cache folder in tests');
+    TempFiles.documentsDir = () async => throw UnsupportedError('no documents folder in tests');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_secureChannel, (c) async {
       final args = (c.arguments as Map?) ?? const {};
       final key = args['key'] as String?;

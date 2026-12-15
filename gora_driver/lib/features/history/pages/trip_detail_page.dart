@@ -7,6 +7,7 @@ import '../../../models/models.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../utils/format_minutes.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../ride/widgets/cash_not_paid_button.dart';
 import '../ride_fare_lines.dart';
 import '../ride_invoice.dart';
 import '../ride_record.dart';
@@ -61,6 +62,16 @@ class TripDetailPage extends StatelessWidget {
           if (lines.isNotEmpty) ...[
             const SizedBox(height: 10),
             _section(r.isCompleted ? 'Fare details'.tr : 'Fare'.tr, Column(children: [for (final l in lines) _fareRow(l)])),
+          ],
+          // C9: a cash ride the rider left without paying, within 48 hours.
+          if (r.id.isNotEmpty &&
+              cashReportOpen(
+                completed: r.isCompleted,
+                paymentMode: r.raw['paymentMode']?.toString(),
+                completedAt: r.completedAt,
+              )) ...[
+            const SizedBox(height: 6),
+            CashNotPaidButton(rideId: r.id, alreadyReported: cashAlreadyReported(r.raw)),
           ],
           if (r.isCancelled) ...[
             const SizedBox(height: 10),

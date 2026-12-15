@@ -255,7 +255,8 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
   Future<void> _pickExpiry() async {
     final now = DateTime.now();
     final picked = await pickDate(context, initial: _expiry ?? now, first: DateTime(now.year - 5), last: DateTime(now.year + 15));
-    if (picked != null) setState(() => _expiry = picked);
+    // Fix 10: the page can close while the date picker is open.
+    if (picked != null && mounted) setState(() => _expiry = picked);
   }
 
   void _save() {

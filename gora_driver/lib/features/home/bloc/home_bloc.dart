@@ -4,8 +4,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../models/models.dart';
+import '../../../services/active_ride.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
+import '../../../services/online_seen.dart';
 import '../../../services/ride_alert_service.dart';
 import '../../../l10n/l10n.dart';
 import '../../wallet/online_gate.dart';
@@ -30,6 +32,9 @@ class ServerOfflineEvent extends HomeEvent {
   ServerOfflineEvent({this.auto = false});
   @override List<Object?> get props => [auto];
 }
+/// The app is back in front: "online" is kept only if the driver was online
+/// within [OnlineSeen.maxGap] (or is on a ride) — see [HomeBloc].
+class ResumeCheckEvent extends HomeEvent {}
 
 abstract class HomeState extends Equatable {
   @override List<Object?> get props => [];
@@ -95,6 +100,75 @@ class ServerOfflineState extends HomeState {
   ServerOfflineState(this.message, {this.seq = 0});
   @override List<Object?> get props => [message, seq];
 }
+
+/// One document whose expiry date has passed (C8: 409 DOCS_EXPIRED
+/// {docs: [{type, name, expiry}]}).
+class ExpiredDoc extends Equatable {
+  final String type;
+  final String name;
+  final DateTime? expiry;
+  const ExpiredDoc({required this.type, required this.name, this.expiry});
+  @override List<Object?> get props => [type, name, expiry];
+}
+
+/// The expired documents in a DOCS_EXPIRED refusal (rows it cannot read are
+/// left out; a row with no name shows its type).
+List<ExpiredDoc> expiredDocsOf(Map<String, dynamic> res) {
+  final raw = res['docs'];
+  if (raw is! List) return const [];
+  return [
+    for (final d in raw)
+      if (d is Map)
+        ExpiredDoc(
+          type: (d['type'] ?? '').toString(),
+          name: (d['name'] ?? '').toString().trim().isNotEmpty ? d['name'].toString().trim() : (d['type'] ?? '').toString(),
+          expiry: DateTime.tryParse((d['expiry'] ?? '').toString())?.toLocal(),
+        ),
+  ];
+}
+
+/// C8: going online was refused because documents have expired. The screen
+/// lists them, with the way to the documents page. The driver stays offline.
+class DocsExpiredState extends HomeState {
+  final List<ExpiredDoc> docs;
+  final int seq;
+  DocsExpiredState(this.docs, {this.seq = 0});
+  @override List<Object?> get props => [docs, seq];
+}
+
+/// C6: "Go offline" during a ride (accepted / arrived / ongoing) — refused
+/// here or by the server (409 ACTIVE_RIDE). The driver stays online.
+class ActiveRideBlockedState extends HomeState {
+  final int seq;
+  ActiveRideBlockedState({this.seq = 0});
+  @override List<Object?> get props => [seq];
+}
+
+/// Fix 1: location is allowed only as "Approximate". GO explains why the
+/// precise location is needed and offers the app's settings; still offline.
+class PreciseLocationNeededState extends HomeState {
+  final int seq;
+  PreciseLocationNeededState({this.seq = 0});
+  @override List<Object?> get props => [seq];
+}
+
+/// Fix 5: the app was reopened long after the driver was last online, so
+/// "online" was not restored. The screen says so once.
+class OnlineRestoreExpiredState extends HomeState {
+  final int seq;
+  OnlineRestoreExpiredState({this.seq = 0});
+  @override List<Object?> get props => [seq];
+}
+
+/// C8's refusal code.
+const docsExpiredCode = 'DOCS_EXPIRED';
+
+/// Fix 1, shown in the dialog (English; `.tr`).
+const preciseLocationText =
+    'Gora Captain needs your precise location. With "Approximate" location the map can be off by a kilometre or more, so ride requests would go to the wrong place and "Arrived" could not be marked. In Settings, open Location and turn on "Use precise location".';
+
+/// Fix 5 (English; `.tr`).
+const onlineRestoreExpiredText = "You're offline — tap GO";
 
 const serverOfflineAutoText =
     'Your location stopped reaching Gora for a while, so you were taken offline. Turn on location, then press GO to get rides again.';
@@ -190,6 +264,30 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     on<LoadHomeDataEvent>(_onLoad);
     on<ToggleOnlineEvent>(_onToggle);
     on<ServerOfflineEvent>(_onServerOffline);
+    on<ResumeCheckEvent>(_onResumeCheck);
+  }
+
+  /// Whether "online" may be restored by itself: the driver was online on
+  /// this phone within [OnlineSeen.maxGap], or has a ride in progress (which
+  /// always resumes, as before).
+  Future<bool> _mayRestoreOnline() async {
+    if (await OnlineSeen.isRecent()) return true;
+    return hasActiveRide();
+  }
+
+  /// Online too long ago to restore: offline here and on the server, said once.
+  Future<void> _restoreExpired(Emitter emit) async {
+    await _goOfflineLocally();
+    try { await DriverApiService.setOnline(false); } catch (_) {}
+    emit(OnlineRestoreExpiredState(seq: ++_failSeq));
+  }
+
+  Future<void> _onResumeCheck(ResumeCheckEvent e, Emitter emit) async {
+    // Offline, or a GO / "Go offline" on its way: nothing to check.
+    if (!isOnline || toggling.value) return;
+    if (await _mayRestoreOnline()) return;
+    if (!isOnline || toggling.value) return;
+    await _restoreExpired(emit);
   }
 
   Future<void> _onServerOffline(ServerOfflineEvent e, Emitter emit) async {
@@ -243,13 +341,37 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     // died with it and the server may have timed the driver out. Nothing used
     // to restart either, so the toggle said "online" while no request could
     // arrive once the app was minimised.
-    if (isOnline) await _restoreOnline(emit);
+    // Only when the driver was online within the last 30 minutes (or has a
+    // ride on): a driver who closed the app last night is not put back
+    // online by opening it this morning.
+    if (isOnline) {
+      if (await _mayRestoreOnline()) {
+        await _restoreOnline(emit);
+      } else {
+        await _restoreExpired(emit);
+      }
+    }
   }
 
   Future<void> _restoreOnline(Emitter emit) async {
     try {
       final pos = await LocationService.getCurrentLocation();
-      final res = await DriverApiService.setOnline(true, pos?.latitude, pos?.longitude);
+      // Fix 1: the location became "Approximate" meanwhile — nothing to
+      // dispatch on. Offline (the server too), and the way to fix it.
+      if (await LocationService.isApproximate()) {
+        await _goOfflineLocally();
+        try { await DriverApiService.setOnline(false); } catch (_) {}
+        emit(PreciseLocationNeededState(seq: ++_failSeq));
+        return;
+      }
+      final res = await DriverApiService.setOnline(true, pos?.latitude, pos?.longitude, pos?.isMocked ?? false);
+      // C8: documents expired since the driver went online: offline, and
+      // which ones.
+      if ((res['code'] ?? '') == docsExpiredCode) {
+        await _goOfflineLocally();
+        emit(DocsExpiredState(expiredDocsOf(res), seq: ++_failSeq));
+        return;
+      }
       if (res['accountHold'] == true || res['faceVerificationRequired'] == true) {
         // Refused now: show it, and stop claiming to be online.
         await _goOfflineLocally();
@@ -288,7 +410,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       try { await DriverApiService.setOnline(false); } catch (_) {}
       emit(GoOnlineFailedState(RideAlertService.lastStartFailure ?? goOnlineNoServiceText, seq: ++_failSeq,
           code: _startFailureCode()));
+      return;
     }
+    // Restored: online as of now.
+    await OnlineSeen.touch(force: true);
   }
 
   Future<void> _goOfflineLocally() async {
@@ -297,6 +422,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('driver_online', false);
     } catch (_) {}
+    await OnlineSeen.clear();
     try { await RideAlertService.stop(); } catch (_) {}
   }
 
@@ -326,7 +452,14 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         // No fix yet → send none. A made-up point (this used to be Ahmedabad)
         // put the driver in another city for dispatch until the first ping.
         final pos = await LocationService.getCurrentLocation();
-        final res = await DriverApiService.setOnline(true, pos?.latitude, pos?.longitude);
+        // Fix 1: location allowed only as "Approximate" (Android 12+). The
+        // service started anyway, and dispatch matched riders to a point a
+        // kilometre or more off. Explain and offer Settings; not online.
+        if (await LocationService.isApproximate()) {
+          emit(PreciseLocationNeededState(seq: ++_failSeq));
+          return;
+        }
+        final res = await DriverApiService.setOnline(true, pos?.latitude, pos?.longitude, pos?.isMocked ?? false);
         if (res['accountHold'] == true) {
           final msg = (res['error'] ?? '').toString();
           emit(AccountHoldState(
@@ -338,6 +471,12 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         }
         if (res['faceVerificationRequired'] == true) {
           emit(FaceVerificationLockedState((res['faceVerificationReason'] ?? 'mismatch').toString()));
+          return;
+        }
+        // C8: a licence / RC / insurance … has expired: which ones, and the
+        // way to the documents page.
+        if ((res['code'] ?? '') == docsExpiredCode) {
+          emit(DocsExpiredState(expiredDocsOf(res), seq: ++_failSeq));
           return;
         }
         // Refused by an admin rule (low wallet / pass required): the sheet
@@ -369,7 +508,19 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         return;
       }
     } else {
-      try { await DriverApiService.setOnline(false); } catch (_) {}
+      // C6: not during a ride (accepted / arrived / ongoing) — the rider is
+      // waiting for this driver. Asked first; the server refuses too (409
+      // ACTIVE_RIDE). Unknown (no connection): the server decides.
+      if (await hasActiveRide()) {
+        emit(ActiveRideBlockedState(seq: ++_failSeq));
+        return;
+      }
+      Map<String, dynamic> res = const {};
+      try { res = await DriverApiService.setOnline(false); } catch (_) {}
+      if (isActiveRideRefusal(res)) {
+        emit(ActiveRideBlockedState(seq: ++_failSeq));
+        return;
+      }
     }
 
     isOnline = e.isOnline;
@@ -378,6 +529,12 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('driver_online', e.isOnline);
     } catch (_) {}
+    // When the driver was last online (fix 5): restored on reopen only if recent.
+    if (e.isOnline) {
+      await OnlineSeen.touch(force: true);
+    } else {
+      await OnlineSeen.clear();
+    }
     // Stop the foreground service when going offline (going online started it
     // above, before anything said "online").
     if (!e.isOnline) {

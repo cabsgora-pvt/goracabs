@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart';
 import '../l10n/l10n.dart';
+import 'location_guard.dart' show MockLocation;
 import 'map_start.dart';
 
 /// Why the app wants to open the phone's settings for location.
@@ -109,17 +110,41 @@ class LocationService {
       final known = await Geolocator.getLastKnownPosition();
       if (known != null) {
         final age = (now ?? DateTime.now()).difference(known.timestamp);
-        if (age <= const Duration(seconds: 20) && age >= const Duration(seconds: -30)) return known;
+        if (age <= const Duration(seconds: 20) && age >= const Duration(seconds: -30)) return MockLocation.note(known);
       }
     } catch (_) {}
     // A periodic ping never prompts: no permission dialog, no settings.
     return getCurrentLocation(ask: false);
   }
 
-  /// A fix to remember for the next start's map (see [LastFix]).
+  /// A fix to remember for the next start's map (see [LastFix]), and
+  /// whether it is mocked (C7: sent with arrive / start / complete).
   static Position? _keep(Position? p) {
     if (p != null) unawaited(LastFix.remember(p.latitude, p.longitude));
-    return p;
+    return MockLocation.note(p);
+  }
+
+  /// Android's precise / approximate switch. A test replaces it.
+  @visibleForTesting
+  static Future<LocationAccuracyStatus> Function() accuracyImpl = Geolocator.getLocationAccuracy;
+
+  /// The location permission now (asks nothing). A test replaces it.
+  @visibleForTesting
+  static Future<LocationPermission> Function() permissionImpl = Geolocator.checkPermission;
+
+  /// True when location is allowed but only as "Approximate" (Android 12+):
+  /// a fix off by a kilometre or more, so dispatch would match the driver to
+  /// the wrong riders and "Arrived" could never be marked. False when it is
+  /// precise, not allowed at all (the permission flow handles that), or the
+  /// phone cannot say.
+  static Future<bool> isApproximate() async {
+    try {
+      final p = await permissionImpl();
+      if (p != LocationPermission.whileInUse && p != LocationPermission.always) return false;
+      return await accuracyImpl() == LocationAccuracyStatus.reduced;
+    } catch (_) {
+      return false;
+    }
   }
 
   // Robust location fetch:
@@ -201,6 +226,9 @@ class LocationService {
           foregroundNotificationConfig: ForegroundNotificationConfig(
             notificationTitle: notificationTitle,
             notificationText: notificationText,
+            // The monochrome status-bar icon (res/drawable/ic_stat_gora.xml):
+            // the launcher icon showed as a white square there.
+            notificationIcon: const AndroidResource(name: 'ic_stat_gora', defType: 'drawable'),
             enableWakeLock: true,
             setOngoing: true,
           ),

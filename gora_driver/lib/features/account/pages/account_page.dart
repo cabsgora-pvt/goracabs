@@ -5,6 +5,7 @@ import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/session.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../../../widgets/status_banners.dart' show showActiveRideBlocked;
 import '../../earnings/pages/earnings_page.dart';
 import '../../history/pages/history_page.dart';
 import '../../wallet/pages/wallet_page.dart';
@@ -205,8 +206,10 @@ class AccountPage extends StatelessWidget {
     // This used to only open the login screen: the token stayed saved, the
     // online service kept running and the server still had the driver online.
     // Now: offline on the server, service stopped, session cleared, then login.
-    context.read<DriverProvider>().clear();
-    await Session.logout(context: context);
+    // C6: not during a ride — the driver stays signed in and is told why.
+    final dp = context.read<DriverProvider>();
+    final refused = await Session.logout(context: context, beforeEnd: dp.clear);
+    if (refused != null && context.mounted) await showActiveRideBlocked(context);
   }
 }
 

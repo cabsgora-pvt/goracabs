@@ -10,6 +10,8 @@ import '../config/app_config.dart';
 import 'token_store.dart';
 import 'app_links.dart' show platformName;
 import '../l10n/l10n.dart';
+import 'location_guard.dart' show MockLocation;
+import 'net_status.dart';
 
 const sessionExpiredText = 'Your session has expired. Please log in again.';
 
@@ -120,6 +122,9 @@ class DriverApiService {
       }
     }
     if (!ok) out['_status'] = res.statusCode;
+    // C7: a position refused as fake raises the "turn off fake GPS" banner,
+    // whichever call it came on (a ping, arrive, start, complete).
+    MockLocation.onReply(out);
     noteServerDate(res.headers['date']);
     unawaited(_checkUnauthorized(res.statusCode, sentToken, out));
     return out;
@@ -179,12 +184,26 @@ class DriverApiService {
       // No client supplied: the default one, which would open its own
       // connections. Use the shared pool instead.
       probe.close();
-      return call(_shared ??= sharedClientFactory());
+      return _noted(() => call(_shared ??= sharedClientFactory()));
     }
     try {
-      return await call(probe);
+      return await _noted(() => call(probe));
     } finally {
       probe.close();
+    }
+  }
+
+  /// Runs one request and tells [NetStatus] whether any reply came back: a
+  /// throw here is no connection, a timeout or a reset — never a refusal,
+  /// which comes back as a reply.
+  static Future<T> _noted<T>(Future<T> Function() call) async {
+    try {
+      final r = await call();
+      NetStatus.reached();
+      return r;
+    } catch (_) {
+      NetStatus.failed();
+      rethrow;
     }
   }
 
@@ -468,19 +487,29 @@ class DriverApiService {
 
   // ── Online + location ─────────────────────────────────────
   /// [lat]/[lng] only when there is a real fix: the server keeps the last
-  /// known position otherwise.
-  static Future<Map<String, dynamic>> setOnline(bool isOnline, [double? lat, double? lng]) =>
+  /// known position otherwise. With a fix, [mocked] says whether it came
+  /// from a fake-GPS app (C7).
+  ///
+  /// Refusals carry `code`: going online — DOCS_EXPIRED {docs} (C8),
+  /// LOW_WALLET / PASS_REQUIRED, VEHICLE_IN_USE …; going offline — 409
+  /// ACTIVE_RIDE {rideId} while a ride is in progress (C6).
+  static Future<Map<String, dynamic>> setOnline(bool isOnline, [double? lat, double? lng, bool mocked = false]) =>
       post('/auth/driver/online', {
         'isOnline': isOnline,
-        if (lat != null && lng != null) ...{'lat': lat, 'lng': lng},
+        if (lat != null && lng != null) ...{'lat': lat, 'lng': lng, 'mocked': mocked},
       }, auth: true);
 
   /// A 400 INVALID_LOCATION / 422 LOCATION_JUMP reply only means this one
   /// point was not stored; callers keep pinging.
   /// {throttled: true} (a ping inside the server's store interval) is a
   /// success too: acknowledged, just not stored.
-  static Future<Map<String, dynamic>> updateLocation(double lat, double lng) =>
-      post('/auth/driver/location', {'lat': lat, 'lng': lng}, auth: true);
+  /// [mocked]: the fix came from a fake-GPS app (Position.isMocked, C7) — the
+  /// server then answers 403 {code: 'MOCK_LOCATION'} and stores nothing.
+  static Future<Map<String, dynamic>> updateLocation(double lat, double lng, {bool mocked = false}) async {
+    final res = await post('/auth/driver/location', {'lat': lat, 'lng': lng, 'mocked': mocked}, auth: true);
+    MockLocation.onPingReply(res, sentMocked: mocked);
+    return res;
+  }
 
   // Road route + traffic-aware ETA for the current navigation leg.
   // Returns { polyline, distanceKm, durationMin } (durationMin uses
@@ -520,15 +549,27 @@ class DriverApiService {
   static Future<Map<String, dynamic>> arrivedRide(String id) =>
       post('/rides/$id/arrived', {}, auth: true);
 
+  /// Starts the ride with the rider's [otp]. `faceFlow: 'pickup'` says this
+  /// app checks the driver's face at the pickup first (C1): the server then
+  /// requires that check, else 409 {code: 'FACE_CHECK_REQUIRED'}. Other
+  /// refusals: 409 NOT_AT_PICKUP {distanceM} (started from 'accepted' far
+  /// from the pickup, C3), 403 MOCK_LOCATION (C7), the OTP codes.
   static Future<Map<String, dynamic>> startRide(String id, String otp) =>
-      post('/rides/$id/start', {'otp': otp}, auth: true);
+      post('/rides/$id/start', {'otp': otp, 'faceFlow': 'pickup', 'mocked': MockLocation.lastMocked}, auth: true);
 
   /// Ends the trip and settles it: {success, paymentStatus, paymentMode,
   /// amountDue, awaitingPayment, paymentSwitchedToCash?, cashToCollect?, fare,
   /// commissionPercent, adminProfit, driverEarning, driverWalletBalance}. An
   /// online ride stays paymentStatus 'pending' until the rider pays.
+  /// `mocked`: whether the newest fix came from a fake-GPS app (C7).
   static Future<Map<String, dynamic>> completeRide(String id) =>
-      post('/rides/$id/complete', {}, auth: true);
+      post('/rides/$id/complete', {'mocked': MockLocation.lastMocked}, auth: true);
+
+  /// C9: the rider of this completed cash ride did not pay. Opens a support
+  /// ticket (no money moves): {ok: true, ticketId}, or {ok: true, already:
+  /// true} when it was reported before.
+  static Future<Map<String, dynamic>> reportCashNotPaid(String id) =>
+      post('/rides/$id/cash-not-paid', {}, auth: true);
 
   /// Online ride: prompts the rider to pay → {success, awaitingPayment, amountDue}.
   static Future<Map<String, dynamic>> requestPayment(String id) =>
@@ -863,11 +904,16 @@ class DriverApiService {
       post('/auth/driver/face-reverify',
           {'embedding': embedding, 'photoUrl': photoUrl, if (faceConsent) 'faceConsent': true}, auth: true);
 
-  // Polled during an ongoing ride: { required, attemptId?, deadlineSec?, rideCancelled? }
-  static Future<Map<String, dynamic>> checkFaceVerificationDue(String rideId) =>
-      get('/rides/driver/face-check?rideId=$rideId');
+  /// C1: the face check at the pickup, asked once the ride is 'arrived'
+  /// (or 'accepted', before a start with the OTP) — never during the ride:
+  /// {required: false, verified: true[, skipped: 'recent']} or {required:
+  /// true, attemptId, deadlineSec}.
+  static Future<Map<String, dynamic>> checkFaceVerificationDue(String rideId, {String stage = 'pickup'}) =>
+      get('/rides/driver/face-check?rideId=${Uri.encodeQueryComponent(rideId)}&stage=$stage');
 
-  // Answer a mid-ride check: { matched, score } (or { late:true } / { alreadyResolved:true }).
+  /// The answer to a face check: {matched: true}; at the pickup a mismatch
+  /// is {matched: false, reassigned: true} (the ride went to another
+  /// captain) and a late answer {matched: false, late: true} (ask again).
   static Future<Map<String, dynamic>> respondFaceVerification(String attemptId, List<double> embedding, String photoUrl) =>
       post('/rides/driver/face-respond', {'attemptId': attemptId, 'embedding': embedding, 'photoUrl': photoUrl}, auth: true);
 }

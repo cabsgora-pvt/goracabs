@@ -45,6 +45,7 @@ import 'package:gora_driver/services/ride_alert_service.dart';
 import 'package:gora_driver/services/session.dart';
 
 import 'ride_shell_test.dart' as shell;
+import 'package:gora_driver/services/online_seen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The app against the hardened backend contracts, and the audit's bug fixes.
@@ -342,7 +343,7 @@ void main() {
 
     testWidgets('online with a blocked feed: the home map shows why', (tester) async {
       phone(tester, const Size(400, 900));
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true});
+      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow()});
       api = (r) {
         if (r.url.path.endsWith('/rides/driver/pending')) {
           return _json({'rides': [], 'walletBlocked': true, 'reason': 'Low wallet balance (₹-650). Please recharge to receive ride requests.'});
@@ -779,7 +780,7 @@ void main() {
   // ── 10. Logout ──────────────────────────────────────────────────────────────
   testWidgets('Logout: offline on the server, service stopped, session cleared, then login', (tester) async {
     phone(tester, const Size(400, 2400));
-    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, 'logged_in': true,
+    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow(), 'logged_in': true,
       'driver_upi': 'x@upi', 'driver_dark': true});
     await withApi(() async {
       await tester.pumpWidget(app(const AccountPage(), routes: {'/login': (_) => const Scaffold(body: Text('LOGIN'))}));
@@ -806,7 +807,7 @@ void main() {
 
   // ── 11. Online restore after the app was killed ─────────────────────────────
   test('reopened while online: alerts restart and online is re-posted', () async {
-    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true});
+    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow()});
     await withApi(() async {
       final bloc = HomeBloc()..add(LoadHomeDataEvent());
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -831,7 +832,7 @@ void main() {
   });
 
   test('reopened online but now on hold: back offline, service stopped', () async {
-    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true});
+    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow()});
     api = (r) => r.url.path.endsWith('/auth/driver/online')
         ? _json({'error': 'Your account is on hold', 'accountHold': true, 'holdKind': 'manual'}, 403)
         : null;
@@ -985,3 +986,7 @@ void main() {
     expect(q['limit'], '50');
   });
 }
+
+/// Online a moment ago: 1.7.0 (fix 5) brings "online" back on reopen only if
+/// the driver was online within the last 30 minutes.
+int _onlineJustNow() => DateTime.now().millisecondsSinceEpoch;

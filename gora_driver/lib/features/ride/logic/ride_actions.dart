@@ -4,6 +4,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/location_guard.dart' show MockLocation, mockLocationText;
 import '../../../utils/server_text.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 
@@ -66,6 +67,18 @@ String rideActionError(Map<String, dynamic> res) {
       return 'You can ask for at most {n} extensions on one ride.'.trf({'n': maxExtensionRequests});
     case 'RIDE_CANCELLED':
       return rideCancelledText.tr;
+    case 'NOT_AT_PICKUP':
+      // C3: the ride starts only at the pickup (within 200 m when Arrived
+      // was skipped).
+      final m = res['distanceM'];
+      return m is num
+          ? 'Reach the pickup point first ({d} away)'.trf({'d': distanceText(m)})
+          : 'Reach the pickup point first'.tr;
+    case 'MOCK_LOCATION':
+      // C7: the location came from a fake-GPS app.
+      return mockLocationText.tr;
+    case 'FACE_CHECK_REQUIRED':
+      return 'Verify your face to start this ride'.tr;
   }
   // Plain-English refusals with no code ("Cannot mark arrived from status
   // 'cancelled'" …) in the driver's language.
@@ -158,9 +171,14 @@ String arriveGateHint(double? metres) => metres == null
 
 /// Marks the driver arrived, with where the phone is: the server checks it is
 /// within [arriveMaxMeters] of the pickup (and refuses without a location).
+/// `mocked` (C7): whether the newest fix came from a fake-GPS app.
 Future<Map<String, dynamic>> arriveAtPickup(String rideId, {LatLng? at}) => DriverApiService.post(
       '/rides/$rideId/arrived',
-      {if (at != null) 'lat': at.latitude, if (at != null) 'lng': at.longitude},
+      {
+        if (at != null) 'lat': at.latitude,
+        if (at != null) 'lng': at.longitude,
+        'mocked': MockLocation.lastMocked,
+      },
       auth: true,
     );
 

@@ -6,6 +6,7 @@ import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../account/pages/support_page.dart';
+import '../widgets/cash_not_paid_button.dart';
 
 /// A UPI ID: handle@provider (the server checks the same rule).
 final _upiRe = RegExp(r'^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-]{1,63}$');
@@ -31,8 +32,12 @@ class CollectFarePage extends StatefulWidget {
   // What is being collected (see [heading]). The toll on a prepaid outstation
   // ride is collected on this screen too, and is not a fare.
   /// Already in the app's language; null: "Collect from the rider".
-  const CollectFarePage({super.key, required this.amount, String? title}) : _title = title;
+  const CollectFarePage({super.key, required this.amount, String? title, this.rideId}) : _title = title;
   final String? _title;
+  /// The ride, once the server has completed it: "Rider didn't pay cash?"
+  /// (C9) is offered. Null while the ride is not completed yet (rental /
+  /// hire / parcel bills are collected before completing).
+  final String? rideId;
   String get heading => _title ?? 'Collect from the rider'.tr;
   @override
   State<CollectFarePage> createState() => _CollectFarePageState();
@@ -166,6 +171,10 @@ class _CollectFarePageState extends State<CollectFarePage> {
             child: Text('Collect Fare'.tr, style: const TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w800)),
           ),
         ),
+        if (widget.rideId != null && widget.rideId!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          CashNotPaidButton(rideId: widget.rideId!),
+        ],
         const SizedBox(height: 16),
       ]),
     );

@@ -39,6 +39,7 @@ import 'package:gora_driver/models/models.dart';
 import 'package:gora_driver/providers/driver_provider.dart';
 import 'package:gora_driver/providers/theme_provider.dart';
 import 'package:gora_driver/utils/format_minutes.dart';
+import 'package:gora_driver/services/online_seen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Regressions found running the redesigned driver app on an emulator against
@@ -138,7 +139,7 @@ void main() {
   // ── 1. Home goes blank as soon as the driver is online ──────────────────────
   testWidgets('#1 home ONLINE renders the map, status and go-offline control', (tester) async {
     _setSize(tester, const Size(360, 760));
-    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true});
+    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow()});
     final layoutErrors = <String>[];
     final prev = FlutterError.onError;
     FlutterError.onError = (d) {
@@ -251,7 +252,7 @@ void main() {
     for (final svc in ['rental', 'hire_driver', 'outstation']) {
       testWidgets(svc, (tester) async {
         _setSize(tester);
-        SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true});
+        SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow()});
         var accepted = false;
         await http.runWithClient(() async {
           await tester.pumpWidget(_app(const HomePage()));
@@ -1025,3 +1026,7 @@ void main() {
     }));
   });
 }
+
+/// Online a moment ago: 1.7.0 (fix 5) brings "online" back on reopen only if
+/// the driver was online within the last 30 minutes.
+int _onlineJustNow() => DateTime.now().millisecondsSinceEpoch;

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'app/app.dart';
 import 'core/theme/app_theme.dart';
+import 'features/ride/widgets/ride_shell.dart' show RideShell;
 import 'l10n/l10n.dart';
 import 'services/alert_launch.dart';
 import 'services/location_service.dart';
@@ -31,6 +32,10 @@ void main() async {
   // background service — ends the session.
   Session.install();
   FlutterForegroundTask.addTaskDataCallback(Session.onTaskData);
+  // Requests timed out / declined on screen and ride screens opening or
+  // closing reach the background task too (it must not ring a dismissed
+  // request, and sends the position every tick during a ride).
+  RideAlertService.wireApp(tripOpen: RideShell.openNotifier);
   // The phone's location settings open only after the driver is told why.
   LocationService.explainSettings = explainLocationSettings;
   // …and Android's own location prompt only after what it is used for.

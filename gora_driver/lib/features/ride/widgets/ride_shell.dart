@@ -12,6 +12,7 @@ import '../../../services/location_service.dart';
 import '../../../utils/call_util.dart';
 import '../../../models/models.dart';
 import '../../../widgets/captain_ui/cap_tokens.dart';
+import '../../../widgets/status_banners.dart' show MockLocationBanner, NoInternetBanner;
 import '../logic/chat_block.dart';
 import '../pages/emergency_actions_page.dart';
 import '../pages/ride_chat_page.dart';
@@ -472,7 +473,16 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
             noticeScope: widget.rideId,
           ),
         ),
-        Positioned(top: 0, left: 0, right: 0, child: _topBar(media.padding.top)),
+        Positioned(
+          top: 0, left: 0, right: 0,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _topBar(media.padding.top),
+            // Fix 9 / C7: no internet, or the position refused as fake —
+            // under the top row, over the map.
+            const NoInternetBanner(padding: EdgeInsets.fromLTRB(14, 0, 14, 8)),
+            const MockLocationBanner(padding: EdgeInsets.fromLTRB(14, 0, 14, 8)),
+          ]),
+        ),
       ]),
       bottomNavigationBar: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxSheet),

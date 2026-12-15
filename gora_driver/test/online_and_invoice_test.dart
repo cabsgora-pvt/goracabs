@@ -40,7 +40,8 @@ void main() {
 
     test('going online with a fix sends it', () async {
       final b = await sent(() => DriverApiService.setOnline(true, 22.29, 70.79));
-      expect(b, {'isOnline': true, 'lat': 22.29, 'lng': 70.79});
+      // 1.7.0 (C7): with whether the fix is fake.
+      expect(b, {'isOnline': true, 'lat': 22.29, 'lng': 70.79, 'mocked': false});
     });
   });
 

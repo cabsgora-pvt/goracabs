@@ -623,7 +623,9 @@ void main() {
         await _pumpFor(tester, 500);
         await enterOtp(tester, '4821');
       });
-      expect(shell.posts(log, '/rides/ride-1/start').single.body, {'otp': '4821'});
+      // 1.7.0: the start says the pickup face check was done (C1) and whether
+      // the position is fake (C7).
+      expect(shell.posts(log, '/rides/ride-1/start').single.body, {'otp': '4821', 'faceFlow': 'pickup', 'mocked': false});
       expect(shell.posts(log, '/arrived'), hasLength(1), reason: 'no second try at arriving');
       expect(_phase(tester), 'ON RIDE');
       expect(find.byWidgetPredicate((w) => w is SwipeToConfirm && w.label.startsWith('Swipe to')), findsOneWidget);
@@ -685,8 +687,11 @@ void main() {
     testWidgets('a parcel asks for the sender\'s pickup PIN', (tester) async {
       await shell.openScreen(tester, onRide: shell.ride(service: 'delivery'));
       expect(find.text('Sender is with you? Enter pickup PIN'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('start-with-otp')));
-      await _pumpFor(tester, 500);
+      // 1.7.0: the pickup face check (C1) is asked first — none needed here.
+      await shell.act(() async {
+        await tester.tap(find.byKey(const Key('start-with-otp')));
+        await _pumpFor(tester, 500);
+      });
       expect(find.text('Enter Pickup PIN'), findsOneWidget);
       await shell.teardown(tester);
     });

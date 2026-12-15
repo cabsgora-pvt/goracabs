@@ -1,16 +1,21 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../features/ride/logic/dismissed_requests.dart';
 import '../l10n/l10n.dart';
 import '../models/models.dart' show RideRequestModel, requestMoneyOf;
 import 'alert_launch.dart' show AlertToken;
 import 'driver_api_service.dart';
+import 'location_guard.dart';
 import 'location_ping.dart';
+import 'online_seen.dart';
 
 // ── Layer 1: Foreground service ──────────────────────────────────────────────
 // Keeps the driver receiving ride requests while the app is minimized. While
@@ -87,6 +92,29 @@ String alertMoneyText(Map<String, dynamic> ride) {
 const onlineNotificationTitle = "You're online";
 const onlineNotificationText = 'Tap to open Gora Captain · waiting for ride requests';
 
+/// The online notification while the phone's location is off (fix 2).
+const gpsOffNotificationText = 'Turn on location to get ride requests again.';
+
+/// The online notification while positions are refused as fake (C7).
+const mockNotificationTitle = 'Fake location detected';
+
+/// What the online notification says while no request is showing: online
+/// and waiting — or, first, why no request can come (location off, a fake
+/// location refused). In the app's language.
+({String title, String text}) onlineNotificationFor({bool gpsOff = false, bool mocked = false}) {
+  if (gpsOff) return (title: gpsOffText.tr, text: gpsOffNotificationText.tr);
+  if (mocked) return (title: mockNotificationTitle.tr, text: mockLocationText.tr);
+  return (title: onlineNotificationTitle.tr, text: onlineNotificationText.tr);
+}
+
+/// The monochrome status-bar icon (android/app/src/main/res/drawable/
+/// ic_stat_gora.xml): the launcher icon showed as a plain white blob there.
+const statusBarIcon = '@drawable/ic_stat_gora';
+
+/// The manifest meta-data that names [statusBarIcon] for the online service's
+/// notification (flutter_foreground_task reads its icon from meta-data).
+const statusBarIconMetaData = 'com.gora.gora_driver.STATUS_BAR_ICON';
+
 const _fgBeat = 'app-foreground';
 
 /// Sent from the background task to the app when the server ended the
@@ -114,8 +142,29 @@ const notificationsOffStartText =
 const insistentFlag = 4;
 
 /// How often the background task sends the driver's position, in 4 s ticks
-/// (every 16 s) — the same rate as the on-screen app's own ping.
+/// (every 16 s) — the same rate as the on-screen app's own ping — while no
+/// ride is on.
 const locationEveryTicks = 4;
+
+/// During a ride (accepted / arrived / ongoing) the position goes on every
+/// tick (about 4 s): minimised, it was every 16 s, and the rider's map of the
+/// car jumped while the trip screen itself sends every 5 s.
+const tripLocationEveryTicks = 1;
+
+/// The background poll's wait after [failures] failed polls in a row: the
+/// 4 s tick normally, doubling on each failure up to 30 s, so an outage is
+/// not hammered every 4 s by every online phone (as home's own poll does).
+Duration backgroundPollDelay(int failures) {
+  if (failures <= 0) return const Duration(seconds: 4);
+  final s = 4 * (1 << failures.clamp(0, 4));
+  return Duration(seconds: s > 30 ? 30 : s);
+}
+
+/// Message from the app to the background task: a ride screen is open (1) or
+/// closed (0), so the position goes every tick at once — the next poll's
+/// `busy` confirms it either way.
+const tripOnMessage = 'onride|1';
+const tripOffMessage = 'onride|0';
 
 /// Why the online service was not started from the background.
 const notInForegroundStartText =
@@ -166,14 +215,38 @@ class RideAlertService {
     try {
       await FlutterLocalNotificationsPlugin().cancel(incomingNotificationId);
     } catch (_) {}
+    await showOnlineStatus();
+  }
+
+  /// Puts the online notification to what is true now: waiting for requests,
+  /// or location off / a fake location refused (see [onlineNotificationFor]).
+  /// From the app; minimised, the background task keeps it up to date.
+  static Future<void> showOnlineStatus() async {
     try {
       if (await FlutterForegroundTask.isRunningService) {
-        await FlutterForegroundTask.updateService(
-          notificationTitle: onlineNotificationTitle.tr,
-          notificationText: onlineNotificationText.tr,
-        );
+        final n = onlineNotificationFor(gpsOff: GpsWatch.off.value, mocked: MockLocation.blocked.value);
+        await FlutterForegroundTask.updateService(notificationTitle: n.title, notificationText: n.text);
       }
     } catch (_) {}
+  }
+
+  /// Wires the app to the background task: a request timed out or declined
+  /// on screen is passed on (so the background poll never rings it again),
+  /// and so is a ride screen opening or closing ([tripOpen]). The online
+  /// notification follows the location switch and fake-location refusals.
+  static void wireApp({required ValueListenable<bool> tripOpen}) {
+    DismissedRequests.onDismiss = (id, expires) => _toTask(DismissedRequests.messageFor(id, expires));
+    tripOpen.addListener(() => _toTask(tripOpen.value ? tripOnMessage : tripOffMessage));
+    void status() {
+      // Minimised, the background task owns the notification's text.
+      if (inForegroundFor(lifecycle())) unawaited(showOnlineStatus());
+    }
+    GpsWatch.off.addListener(status);
+    MockLocation.blocked.addListener(status);
+  }
+
+  static void _toTask(Object message) {
+    try { FlutterForegroundTask.sendDataToTask(message); } catch (_) {}
   }
 
   /// Sent by the in-app poller on each of its polls while the app is on
@@ -298,6 +371,8 @@ class RideAlertService {
         serviceId: 256,
         notificationTitle: onlineNotificationTitle.tr,
         notificationText: onlineNotificationText.tr,
+        // The monochrome status-bar icon (see statusBarIconMetaData).
+        notificationIcon: const NotificationIcon(metaDataName: statusBarIconMetaData),
         callback: startCallback,
       );
       if (r is ServiceRequestSuccess) return true;
@@ -345,6 +420,38 @@ class RideAlertTaskHandler extends TaskHandler {
   bool _signedOut = false;
   bool _stopped = false;
 
+  /// A poll is on its way: the next tick does not start another, so two
+  /// replies can never arrive out of order.
+  bool _polling = false;
+  /// Failed polls in a row, and when the next poll may go (backoff).
+  int _pollFailures = 0;
+  DateTime? _nextPollAt;
+  /// Bumped per poll; a reply for an older poll is dropped.
+  int _pollSeq = 0;
+  /// The offers already rung, by ride id → their offerExpiresAt (ms, or 0 for
+  /// an open-pool request). The same offer seen again — after it left the
+  /// feed for a poll, say — never rings a second time.
+  final Map<String, int> _rung = {};
+  /// A ride is on (the feed says busy, or a ride screen is open): the
+  /// position goes every tick.
+  bool _tripActive = false;
+  /// A location send is on its way (a fix can take up to 10 s).
+  bool _locating = false;
+  /// The phone's location is off (checked on each tick while minimised).
+  bool _gpsOff = false;
+
+  /// For tests: the poll in flight / failures in a row / trip on.
+  @visibleForTesting
+  bool get polling => _polling;
+  @visibleForTesting
+  int get pollFailures => _pollFailures;
+  @visibleForTesting
+  bool get tripActive => _tripActive;
+  @visibleForTesting
+  bool get gpsOff => _gpsOff;
+  @visibleForTesting
+  DateTime? get nextPollAt => _nextPollAt;
+
   /// True once [onStart] refused to run (taskShouldStopOnStart).
   @visibleForTesting
   bool get stoppedOnStart => _stopped;
@@ -355,7 +462,25 @@ class RideAlertTaskHandler extends TaskHandler {
 
   @override
   void onReceiveData(Object data) {
-    if (data == _fgBeat) _appSeenAt = DateTime.now();
+    if (data == _fgBeat) {
+      _appSeenAt = DateTime.now();
+      return;
+    }
+    // A request timed out / declined on screen: never rung from here again.
+    if (DismissedRequests.applyMessage(data)) {
+      if (_lastNotifiedId.isNotEmpty && DismissedRequests.isSuppressed(_lastNotifiedId)) {
+        unawaited(_takeDownAlert());
+      }
+      return;
+    }
+    if (data == tripOnMessage) _tripActive = true;
+    if (data == tripOffMessage) _tripActive = false;
+  }
+
+  Future<void> _takeDownAlert() async {
+    try { await _fln.cancel(RideAlertService.incomingNotificationId); } catch (_) {}
+    _lastNotifiedId = '';
+    _lastCount = 0;
   }
 
   /// The ride alert's payload: [rideRequestPayload] with this install's
@@ -383,7 +508,7 @@ class RideAlertTaskHandler extends TaskHandler {
     // Init the local-notifications plugin inside this isolate + create the
     // high-importance channel used for the full-screen ride alert.
     await _fln.initialize(const InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings(statusBarIcon),
     ));
     final android = _fln.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     try { await android?.deleteNotificationChannel(_oldIncomingChannelId); } catch (_) {}
@@ -403,16 +528,49 @@ class RideAlertTaskHandler extends TaskHandler {
   void onRepeatEvent(DateTime timestamp) {
     if (_signedOut || _stopped) return;
     // While the app is on screen it polls and pings itself.
-    if (appOnScreen(_appSeenAt, DateTime.now())) return;
-    _poll();
+    final now = DateTime.now();
+    if (appOnScreen(_appSeenAt, now)) return;
+    // Online and running: "online" may be restored if the app is reopened
+    // soon (see OnlineSeen).
+    unawaited(OnlineSeen.touch(now: now));
+    // One poll at a time, and after failures only once the backoff is over.
+    if (!_polling && (_nextPollAt == null || !now.isBefore(_nextPollAt!))) unawaited(_poll());
     // The driver's position, from here — the app's own timer stops once it is
     // in the background. Only a fresh fix is sent (see pushFreshLocation).
-    if (_ticks++ % locationEveryTicks == 0) _pushLocation();
+    // Every tick during a ride, every 4th otherwise.
+    if (_ticks++ % (_tripActive ? tripLocationEveryTicks : locationEveryTicks) == 0) unawaited(_pushLocation());
   }
 
+  /// One tick's position, with the location switch looked at first: off, the
+  /// online notification says so (and nothing can be sent).
+  @visibleForTesting
+  Future<void> locateOnce() => _pushLocation();
+
   Future<void> _pushLocation() async {
+    if (_locating) return;
+    _locating = true;
     try {
-      await pushFreshLocation(await quietFix());
+      final wasOff = _gpsOff, wasMocked = MockLocation.blocked.value;
+      try {
+        _gpsOff = !await GpsWatch.enabledNow();
+      } catch (_) {}
+      if (!_gpsOff) await pushFreshLocation(await quietFix());
+      // Location switched off or on, or a fake one refused / a real one
+      // taken: the notification says so (unless a request is showing).
+      if ((_gpsOff != wasOff || MockLocation.blocked.value != wasMocked) && _lastNotifiedId.isEmpty) {
+        _showStatus();
+      }
+    } catch (_) {
+    } finally {
+      _locating = false;
+    }
+  }
+
+  /// The online notification for no request showing (see onlineNotificationFor).
+  void _showStatus() {
+    final n = onlineNotificationFor(gpsOff: _gpsOff, mocked: MockLocation.blocked.value);
+    try {
+      FlutterForegroundTask.updateService(notificationTitle: n.title, notificationText: n.text);
     } catch (_) {}
   }
 
@@ -440,38 +598,76 @@ class RideAlertTaskHandler extends TaskHandler {
   @visibleForTesting
   Future<void> pollOnce() => _poll();
 
+  /// After a failed poll: the next one waits (backgroundPollDelay).
+  void _failedPoll() {
+    _pollFailures++;
+    _nextPollAt = DateTime.now().add(backgroundPollDelay(_pollFailures));
+  }
+
+  /// An offer's key for [_rung]: its offerExpiresAt in ms, 0 for none.
+  static int _offerKey(Map<String, dynamic> r) =>
+      DateTime.tryParse((r['offerExpiresAt'] ?? '').toString())?.millisecondsSinceEpoch ?? 0;
+
+  /// An offer made to this driver whose window has already closed.
+  static bool _lapsed(Map<String, dynamic> r) {
+    if (r['offeredToMe'] != true) return false;
+    final t = DateTime.tryParse((r['offerExpiresAt'] ?? '').toString());
+    return t != null && !t.isAfter(DriverApiService.serverNow());
+  }
+
   Future<void> _poll() async {
+    if (_polling) return;
+    _polling = true;
+    final seq = ++_pollSeq;
     try {
       final res = await DriverApiService.getPendingRequests();
-      // A refusal is not an empty feed (401 is handled by _unauthorized).
-      if (res['error'] != null) return;
-      final rides = (res['rides'] as List?) ?? [];
-      // The request this alert was for is no longer pending (taken, accepted,
-      // cancelled): take its heads-up down.
-      if (_lastNotifiedId.isNotEmpty &&
-          !rides.any((r) => r is Map && r['id']?.toString() == _lastNotifiedId)) {
-        await _fln.cancel(RideAlertService.incomingNotificationId);
-      }
-      if (rides.isEmpty) {
-        _lastNotifiedId = '';
-        _lastCount = 0;
-        FlutterForegroundTask.updateService(
-          notificationTitle: onlineNotificationTitle.tr,
-          notificationText: onlineNotificationText.tr,
-        );
+      // Overtaken (cannot happen while one poll runs at a time — kept so a
+      // late reply can never ring a request that is gone).
+      if (seq != _pollSeq || _signedOut) return;
+      // A refusal is not an empty feed (401 is handled by _unauthorized); the
+      // next poll waits a little longer.
+      if (res['error'] != null) {
+        _failedPoll();
         return;
       }
-      final list = [for (final r in rides) if (r is Map) Map<String, dynamic>.from(r)];
-      if (list.isEmpty) return;
+      _pollFailures = 0;
+      _nextPollAt = null;
+      // The server's own word on whether a ride is on (busy: on a ride, or an
+      // accepted one due within the hour).
+      _tripActive = res['busy'] == true;
+      final rides = (res['rides'] as List?) ?? [];
+      // Requests timed out or declined on screen (DismissedRequests, passed
+      // from the app) and offers already lapsed never ring.
+      final list = [
+        for (final r in rides)
+          if (r is Map && !DismissedRequests.isSuppressedJson(r) && !_lapsed(Map<String, dynamic>.from(r)))
+            Map<String, dynamic>.from(r),
+      ];
+      // The request this alert was for is no longer pending (taken, accepted,
+      // cancelled, dismissed): take its heads-up down.
+      if (_lastNotifiedId.isNotEmpty && !list.any((r) => r['id']?.toString() == _lastNotifiedId)) {
+        await _fln.cancel(RideAlertService.incomingNotificationId);
+      }
+      if (list.isEmpty) {
+        _lastNotifiedId = '';
+        _lastCount = 0;
+        _showStatus();
+        return;
+      }
       final first = list.first;
       final id = first['id']?.toString() ?? '';
       if (id.isEmpty) return;
       // Same top request, same count: nothing new to say.
       if (id == _lastNotifiedId && list.length == _lastCount) return;
-      // A new top request rings; only the count changing updates it quietly.
-      final quiet = id == _lastNotifiedId;
+      // A new top request rings; only the count changing updates it quietly —
+      // and so does an offer already rung once (it left the feed and came
+      // back): it is not new.
+      final offer = _offerKey(first);
+      final quiet = id == _lastNotifiedId || _rung[id] == offer;
       _lastNotifiedId = id;
       _lastCount = list.length;
+      _rung[id] = offer;
+      if (_rung.length > 50) _rung.remove(_rung.keys.first);
 
       final text = incomingAlertText(list);
       final expires = DateTime.tryParse((first['offerExpiresAt'] ?? '').toString());
@@ -484,7 +680,12 @@ class RideAlertTaskHandler extends TaskHandler {
         notificationTitle: list.length > 1 ? '{n} new ride requests'.trf({'n': list.length}) : 'New ride request!'.tr,
         notificationText: '{fare} — tap to open'.trf({'fare': fare}),
       );
-    } catch (_) {/* keep the service alive on transient errors */}
+    } catch (_) {
+      // No connection / timeout: keep the service alive, and wait longer.
+      if (seq == _pollSeq) _failedPoll();
+    } finally {
+      if (seq == _pollSeq) _polling = false;
+    }
   }
 
   Future<void> _showIncoming(String title, String body,
@@ -512,6 +713,11 @@ class RideAlertTaskHandler extends TaskHandler {
           timeoutAfter: timeoutMs,
           number: count > 1 ? count : null,
           onlyAlertOnce: quiet,
+          // Fix 3: an offer already rung once that left the feed and came
+          // back is shown again without a sound (onlyAlertOnce alone rings a
+          // notification that is not showing any more).
+          silent: quiet,
+          icon: statusBarIcon,
           additionalFlags: Int32List.fromList([insistentFlag]),
           styleInformation: count > 1 ? BigTextStyleInformation(body, contentTitle: title) : null,
         ),

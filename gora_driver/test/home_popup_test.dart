@@ -32,6 +32,7 @@ import 'package:gora_driver/providers/driver_provider.dart';
 import 'package:gora_driver/providers/theme_provider.dart';
 import 'package:gora_driver/services/app_update.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
+import 'package:gora_driver/services/online_seen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The admin's app-open popup (GET /api/banners/popup?app=driver): shown once
@@ -639,7 +640,7 @@ void main() {
 
     testWidgets('online, a request already waiting (opened from its alert): not even shown before the first poll', (tester) async {
       _size(tester);
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true,
+      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow(),
         'bg_location_disclosure_seen': true, 'battery_opt_asked': true});
       _pending = [_request('r1')];
       await _withApi(() async {
@@ -660,7 +661,7 @@ void main() {
 
     testWidgets('online, a request only lapsed on this phone: the popup still shows', (tester) async {
       _size(tester);
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true,
+      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow(),
         'bg_location_disclosure_seen': true, 'battery_opt_asked': true});
       // Its countdown ran out here: the poller skips it, so must the popup.
       final lapsed = {..._request('r0'), 'offerExpiresAt': DateTime.now().subtract(const Duration(seconds: 5)).toUtc().toIso8601String()};
@@ -675,7 +676,7 @@ void main() {
 
     testWidgets('online, the request feed failing: not shown', (tester) async {
       _size(tester);
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true,
+      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow(),
         'bg_location_disclosure_seen': true, 'battery_opt_asked': true});
       await http.runWithClient(() async {
         await _home(tester, ms: 3500);
@@ -692,7 +693,7 @@ void main() {
 
     testWidgets('online with a request waiting, popup slow: the request page opens; the popup never shows', (tester) async {
       _size(tester);
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true,
+      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow(),
         'bg_location_disclosure_seen': true, 'battery_opt_asked': true});
       _pending = [_request('r1')];
       HomePopup.settle = const Duration(seconds: 6);
@@ -710,7 +711,7 @@ void main() {
 
     testWidgets('showing when a request arrives: closed, the request page on top, not left underneath', (tester) async {
       _size(tester);
-      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true,
+      SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true, OnlineSeen.key: _onlineJustNow(),
         'bg_location_disclosure_seen': true, 'battery_opt_asked': true});
       await _withApi(() async {
         await _home(tester);
@@ -954,3 +955,7 @@ void main() {
 extension on String {
   int allMatchesIn(String s) => RegExp(RegExp.escape(this)).allMatches(s).length;
 }
+
+/// Online a moment ago: 1.7.0 (fix 5) brings "online" back on reopen only if
+/// the driver was online within the last 30 minutes.
+int _onlineJustNow() => DateTime.now().millisecondsSinceEpoch;

@@ -4,6 +4,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/location_guard.dart' show mockLocationText;
 import '../pages/collect_fare_page.dart';
 import '../pages/invoice_page.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
@@ -216,7 +217,9 @@ Future<RideCompletionArgs?> settleForInvoice(BuildContext context, RideRequestMo
   } catch (_) {
     res = {'error': 'No connection'.tr};
   }
-  final error = res['error']?.toString();
+  var error = res['error']?.toString();
+  // C7: refused over a fake location — said plainly.
+  if (res['code'] == 'MOCK_LOCATION') error = mockLocationText.tr;
   if (error == null) {
     if (!context.mounted) return null;
     return afterComplete(context, ride, res,
@@ -241,7 +244,7 @@ Future<RideCompletionArgs?> settleForInvoice(BuildContext context, RideRequestMo
       final cash = _n(doc['amountDue'] ?? res['amountDue']);
       if (cash + tollsInHand > 0 && context.mounted) {
         await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
-          amount: (cash + tollsInHand).toDouble(), title: cashTitle(tollsInHand))));
+          amount: (cash + tollsInHand).toDouble(), title: cashTitle(tollsInHand), rideId: ride.id)));
       }
     }
     return invoiceFor(ride, doc, tollCollected: tollCollected, earningPending: pending);
@@ -283,6 +286,7 @@ Future<RideCompletionArgs> afterComplete(BuildContext context, RideRequestModel 
       await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
         amount: cash.toDouble(),
         title: walletShortTitle(cash),
+        rideId: ride.id,
       )));
     }
   } else if (mode == 'cash' && !cashCollected) {
@@ -290,7 +294,7 @@ Future<RideCompletionArgs> afterComplete(BuildContext context, RideRequestModel 
     final cash = serverCashToCollect(res) ?? _n(res['amountDue']);
     if (cash + tollsInHand > 0) {
       await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
-        amount: (cash + tollsInHand).toDouble(), title: cashTitle(tollsInHand))));
+        amount: (cash + tollsInHand).toDouble(), title: cashTitle(tollsInHand), rideId: ride.id)));
     }
   } else if (res['awaitingPayment'] == true && mode == 'online') {
     pending = await waitForOnlinePayment(context, ride, amountDue: _n(res['amountDue'])) == OnlinePayment.later;

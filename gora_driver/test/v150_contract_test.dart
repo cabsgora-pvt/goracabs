@@ -35,6 +35,7 @@ import 'package:gora_driver/providers/theme_provider.dart';
 import 'package:gora_driver/services/app_update.dart';
 import 'package:gora_driver/services/driver_api_service.dart';
 import 'package:gora_driver/services/ride_alert_service.dart';
+import 'package:gora_driver/services/online_seen.dart';
 import 'package:gora_driver/services/session.dart';
 import 'package:gora_driver/services/token_store.dart';
 import 'package:gora_driver/widgets/update_gate.dart';
@@ -171,8 +172,8 @@ void main() {
     final pub = File('pubspec.yaml').readAsStringSync();
     final m = RegExp(r'^version:\s*([0-9.]+)\+(\d+)\s*$', multiLine: true).firstMatch(pub)!;
     expect(m.group(1), appVersion);
-    expect(appVersion, '1.6.8');
-    expect(int.parse(m.group(2)!), 21, reason: '1.6.8 is build 21 (1.6.7 was 20)');
+    expect(appVersion, '1.7.0');
+    expect(int.parse(m.group(2)!), 22, reason: '1.7.0 is build 22 (1.6.8 was 21)');
   });
 
   // ── 1. Sessions ───────────────────────────────────────────────────────────
@@ -756,7 +757,9 @@ void main() {
   test('reopened while online: the online service is started again on resume', () async {
     var starts = 0;
     RideAlertService.startImpl = () async { starts++; return true; };
-    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true});
+    // Online a moment ago (1.7.0 fix 5: only a recent "online" comes back).
+    SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': true,
+        OnlineSeen.key: DateTime.now().millisecondsSinceEpoch});
     await withApi(() => Session.onResumed());
     expect(starts, 1);
     SharedPreferences.setMockInitialValues({'driver_token': 't', 'driver_online': false});

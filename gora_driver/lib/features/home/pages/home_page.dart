@@ -11,9 +11,12 @@ import '../../../providers/driver_provider.dart';
 import '../../account/service_prefs.dart' show servicesSummaryOf;
 import '../../../services/alert_launch.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/location_guard.dart';
 import '../../../services/location_service.dart';
+import '../../../services/online_seen.dart';
 import '../../../services/ride_alert_service.dart';
 import '../../../services/device_channel.dart';
+import '../../../widgets/status_banners.dart';
 import '../../earnings/pages/earnings_page.dart';
 import '../../history/pages/trip_detail_page.dart';
 import '../../history/ride_record.dart';
@@ -101,6 +104,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _syncAwake(state);
+    if (state == AppLifecycleState.resumed) {
+      // Back in front: still online only if the driver was online recently
+      // (fix 5), and the location switch as it is now (fix 2).
+      _bloc.add(ResumeCheckEvent());
+      if (GpsWatch.watching) unawaited(GpsWatch.check());
+    }
   }
 
   void _syncAwake([AppLifecycleState? state]) {
@@ -255,7 +264,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
 
   void _onState(BuildContext context, HomeState state) {
-    if (state is FaceVerificationLockedState) {
+    if (state is PreciseLocationNeededState) {
+      // Fix 1: "Approximate" location — why precise is needed, and Settings.
+      unawaited(showPreciseLocationDialog(context));
+    } else if (state is DocsExpiredState) {
+      // C8: which documents expired, and the way to update them.
+      unawaited(showDocsExpiredDialog(context, state.docs));
+    } else if (state is ActiveRideBlockedState) {
+      // C6: no going offline during a ride.
+      unawaited(showActiveRideBlocked(context));
+    } else if (state is OnlineRestoreExpiredState) {
+      // Fix 5: reopened long after the driver was last online.
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('online_restore_expired'),
+        content: Text(onlineRestoreExpiredText.tr),
+        duration: const Duration(seconds: 6),
+      ));
+    } else if (state is FaceVerificationLockedState) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => FaceReverifyPage(reason: state.reason)));
     } else if (state is AccountHoldState) {
       // Refresh so the red hold banner shows on the map too.
@@ -367,6 +392,82 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 }
+
+/// Fix 1: GO with location allowed only as "Approximate". Why the precise
+/// location is needed, and the app's settings (where "Use precise location"
+/// is). The driver stays offline.
+class PreciseLocationDialog {
+  PreciseLocationDialog._();
+  /// Opens the app's settings. A test replaces it.
+  @visibleForTesting
+  static Future<void> Function() openSettings = () async {
+    try { await Geolocator.openAppSettings(); } catch (_) {}
+  };
+}
+
+Future<void> showPreciseLocationDialog(BuildContext context) => showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('precise_location_dialog'),
+        icon: const Icon(Icons.my_location_rounded, color: Cap.orange, size: 32),
+        title: Text('Turn on precise location'.tr),
+        content: SingleChildScrollView(child: Text(preciseLocationText.tr)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Not now'.tr)),
+          FilledButton(
+            key: const ValueKey('precise_location_settings'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              unawaited(PreciseLocationDialog.openSettings());
+            },
+            child: Text('Open settings'.tr),
+          ),
+        ],
+      ),
+    );
+
+/// C8: going online was refused — these documents have expired. Each with
+/// its expiry date, and "Update documents" (Account → Documents).
+Future<void> showDocsExpiredDialog(BuildContext context, List<ExpiredDoc> docs) => showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('docs_expired_dialog'),
+        icon: const Icon(Icons.event_busy_rounded, color: Cap.red, size: 32),
+        title: Text('Documents expired'.tr),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('You can go online again once you upload the renewed documents and they are approved.'.tr),
+            const SizedBox(height: 12),
+            for (final d in docs)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Icon(Icons.description_outlined, size: 18, color: Cap.red),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(d.name.tr, style: Cap.body(size: 14, weight: FontWeight.w800)),
+                      if (d.expiry != null)
+                        Text('Expired on {date}'.trf({'date': fmtDate(d.expiry)}), style: Cap.caption(size: 12.5)),
+                    ]),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Later'.tr)),
+          FilledButton(
+            key: const ValueKey('docs_expired_open'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.pushNamed(context, '/documents');
+            },
+            child: Text('Update documents'.tr),
+          ),
+        ],
+      ),
+    );
 
 /// Going online was refused over the vehicle: [message] as the server worded
 /// it, with "My vehicles" to switch to another vehicle.
@@ -553,6 +654,10 @@ class _HomeTabState extends State<_HomeTab> {
                         : Navigator.pushNamed(context, '/admin-chat'),
                   ),
                 ],
+                // Fix 2 / C7 / fix 9: why no request can come right now.
+                if (isOnline) const GpsOffBanner(),
+                const MockLocationBanner(),
+                const NoInternetBanner(),
                 // Outside every active zone: no ride service here.
                 ListenableBuilder(
                   listenable: widget.feed,
@@ -1043,6 +1148,8 @@ class _RidePollerState extends State<_RidePoller> with WidgetsBindingObserver {
     _locTimer = Timer.periodic(const Duration(seconds: 15), (_) => _pushLocation());
     AlertLaunch.taps.addListener(_onAlertTap);
     WidgetsBinding.instance.addObserver(this);
+    // Online: watch the phone's location switch (fix 2) — off means no rides.
+    unawaited(GpsWatch.start());
   }
 
   void _schedulePoll([Duration? after]) {
@@ -1085,6 +1192,8 @@ class _RidePollerState extends State<_RidePoller> with WidgetsBindingObserver {
     AlertLaunch.taps.removeListener(_onAlertTap);
     WidgetsBinding.instance.removeObserver(this);
     feedBlock.value = null;
+    // Offline (or signed out): the location switch no longer matters here.
+    GpsWatch.stop();
     super.dispose();
   }
 
@@ -1140,6 +1249,10 @@ class _RidePollerState extends State<_RidePoller> with WidgetsBindingObserver {
   Future<void> _poll() async {
     // The app is in front: the background service's own poll can rest.
     RideAlertService.foregroundHeartbeat();
+    // Online and on screen — on home, a request or a ride (fix 5: "online"
+    // is restored on reopen only if recent; this keeps it recent, about once
+    // a minute). Minimised, the background service keeps it.
+    if (!_inBackground) unawaited(OnlineSeen.touch());
     if (_navigating || !mounted) return;
     // Minimised: the online service's background poll takes over (it only
     // polls while this screen's heartbeats have stopped).

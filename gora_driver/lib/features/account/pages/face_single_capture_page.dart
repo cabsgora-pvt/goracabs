@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import '../../../l10n/l10n.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/temp_files.dart';
 import '../../registration/face_capture_page.dart';
 import '../../ride/widgets/face_camera_view.dart';
 
 /// Single-shot "look straight at the camera" capture, used both for the
-/// mid-ride mandatory re-check and the standalone unlock-after-lock flow.
+/// check at the pickup (C1) and the standalone unlock-after-lock flow.
 /// [submit] does the actual API call and gets back the raw response, so the
 /// caller decides what matched/mismatch/error means for its own flow.
 ///
@@ -67,7 +68,13 @@ class _FaceSingleCapturePageState extends State<FaceSingleCapturePage> {
     setState(() { _busy = false; _saving = true; });
     try {
       // Face photos are private uploads (served only with the driver's token).
-      final url = await DriverApiService.uploadFile(photo, private: true, purpose: 'face');
+      final String? url;
+      try {
+        url = await DriverApiService.uploadFile(photo, private: true, purpose: 'face');
+      } finally {
+        // Fix 6: sent (or failed) — the photo is not left on the phone.
+        await TempFiles.delete(photo);
+      }
       if (!mounted) return;
       if (url == null) {
         setState(() {

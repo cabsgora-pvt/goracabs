@@ -5,6 +5,7 @@ import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../account/pages/support_page.dart';
 import '../logic/rider_rating.dart';
+import '../widgets/cash_not_paid_button.dart';
 import '../widgets/ride_details_sheet.dart' show paymentModeIcon, serviceName;
 import '../../../widgets/captain_ui/captain_ui.dart';
 
@@ -298,6 +299,11 @@ class _InvoicePageState extends State<InvoicePage> {
                   _line('COD collected for the sender'.tr, '₹${data.codCollected.round()}'),
                   Text("The sender's money — not part of your earning.".tr,
                       style: TextStyle(fontSize: 11.5, color: AppColors.textGrey)),
+                ],
+                // C9: the rider left without paying the cash.
+                if (mode == 'cash' && ride.id.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  CashNotPaidButton(rideId: ride.id),
                 ],
               ])),
               const SizedBox(height: 14),

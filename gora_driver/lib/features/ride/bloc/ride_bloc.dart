@@ -107,6 +107,31 @@ class OtpErrorState extends RideState {
   @override List<Object?> get props => [ride, message, locked, _nonce];
 }
 
+/// C1: the server refused the start (409 FACE_CHECK_REQUIRED) — the face
+/// check at the pickup comes first. [otp] is the code the driver entered,
+/// sent again once the check has matched.
+class FaceCheckRequiredState extends RideState {
+  final RideRequestModel ride;
+  final String otp;
+  final int _nonce = DateTime.now().microsecondsSinceEpoch;
+  FaceCheckRequiredState(this.ride, this.otp);
+  @override List<Object?> get props => [ride, otp, _nonce];
+}
+
+/// The start was refused for something other than the OTP: not at the
+/// pickup (C3, NOT_AT_PICKUP) or a fake location (C7, MOCK_LOCATION).
+class StartRefusedState extends RideState {
+  final RideRequestModel ride;
+  final String message;
+  final String code;
+  final int _nonce = DateTime.now().microsecondsSinceEpoch;
+  StartRefusedState(this.ride, this.message, this.code);
+  @override List<Object?> get props => [ride, message, code, _nonce];
+}
+
+/// The start refusals that are not about the OTP.
+const startRefusalCodes = {'NOT_AT_PICKUP', 'MOCK_LOCATION'};
+
 class RideBloc extends Bloc<RideEvent, RideState> {
   RideRequestModel? currentRide;
 
@@ -169,6 +194,10 @@ class RideBloc extends Bloc<RideEvent, RideState> {
         // 409 RIDE_CANCELLED, or an older server's 400 "Ride cannot be
         // started (status: cancelled)" — which read as a wrong OTP before.
         emit(RideCancelledState(cancelledLineOf(res)));
+      } else if (res['code'] == 'FACE_CHECK_REQUIRED') {
+        emit(FaceCheckRequiredState(currentRide!, e.otp));
+      } else if (startRefusalCodes.contains(res['code'])) {
+        emit(StartRefusedState(currentRide!, rideActionError(res), res['code'].toString()));
       } else {
         // Attempts left / locked / rate-limited, as the server counts them.
         emit(OtpErrorState(currentRide!, otpErrorMessage(res), res['code'] == 'OTP_LOCKED'));
@@ -190,6 +219,8 @@ class RideBloc extends Bloc<RideEvent, RideState> {
       res = {'error': _offline.tr};
     }
     var error = res['error']?.toString();
+    // C7: refused over a fake location — said plainly.
+    if (res['code'] == 'MOCK_LOCATION') error = rideActionError(res);
     if (error == 'Already completed') {
       // Settled by an earlier attempt whose reply never arrived: the ride
       // itself holds what it paid.

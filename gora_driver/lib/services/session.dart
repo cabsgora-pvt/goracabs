@@ -5,9 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../features/home/logic/screen_awake.dart';
 import '../features/ride/logic/dismissed_requests.dart';
 import '../features/wallet/wallet_sync.dart';
+import 'active_ride.dart';
 import 'app_update.dart';
 import 'driver_api_service.dart';
+import 'location_guard.dart';
+import 'online_seen.dart';
 import 'ride_alert_service.dart';
+import 'temp_files.dart';
 import '../l10n/l10n.dart';
 
 /// When the session token should be exchanged for a fresh one (sliding
@@ -66,6 +70,8 @@ class Session {
     'face_consent_at',
     // Chat blocks per ride (features/ride/logic/chat_block.dart).
     'chat_blocked_rides',
+    // When the driver was last online (fix 5).
+    OnlineSeen.key,
   ];
 
   static bool _ending = false;
@@ -155,7 +161,9 @@ class Session {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool('driver_online') == true && await DriverApiService.getToken() != null) {
-        await RideAlertService.start();
+        // Only when the driver was online within the last 30 minutes, or is
+        // on a ride (fix 5) — otherwise home puts them offline and says so.
+        if (await OnlineSeen.isRecent() || await hasActiveRide()) await RideAlertService.start();
       }
     } catch (_) {}
   }
@@ -167,13 +175,19 @@ class Session {
   }
 
   /// Logout: tells the server the driver is offline (while the token still
-  /// works), then [_end].
-  static Future<void> logout({BuildContext? context}) async {
+  /// works), then [_end]. Returns null when signed out, or why not: C6 — not
+  /// during a ride ([activeRideBlockText]; asked first, and the server's 409
+  /// ACTIVE_RIDE too). [beforeEnd] runs just before the session is cleared.
+  static Future<String?> logout({BuildContext? context, VoidCallback? beforeEnd}) async {
     final nav = context != null && context.mounted ? Navigator.of(context) : null;
+    if (await hasActiveRide()) return activeRideBlockText;
     try {
-      await DriverApiService.setOnline(false).timeout(const Duration(seconds: 6));
+      final r = await DriverApiService.setOnline(false).timeout(const Duration(seconds: 6));
+      if (isActiveRideRefusal(r)) return activeRideBlockText;
     } catch (_) {/* offline or already signed out: the server's own staleness check takes it */}
+    beforeEnd?.call();
     await _end(fallback: nav);
+    return null;
   }
 
   /// "Log out from all devices" (Settings): POST /auth/driver/logout-all ends
@@ -184,6 +198,9 @@ class Session {
   /// driver signed in — and online again on the server if they were.
   static Future<Map<String, dynamic>> logoutAll({BuildContext? context}) async {
     final nav = context != null && context.mounted ? Navigator.of(context) : null;
+    // C6: not during a ride — the rider is waiting for this driver.
+    final busy = {'error': activeRideBlockText.tr, 'code': activeRideCode};
+    if (await hasActiveRide()) return busy;
     var wasOnline = false;
     try {
       wasOnline = (await SharedPreferences.getInstance()).getBool('driver_online') == true;
@@ -191,6 +208,7 @@ class Session {
     var wentOffline = false;
     try {
       final r = await DriverApiService.setOnline(false).timeout(const Duration(seconds: 6));
+      if (isActiveRideRefusal(r)) return busy;
       wentOffline = r['error'] == null;
     } catch (_) {}
     Map<String, dynamic> res;
@@ -245,6 +263,12 @@ class Session {
     DismissedRequests.clear();
     // A paid-but-unconfirmed top-up is no longer looked for.
     WalletSync.stopWatching();
+    // Not online any more: no "location off" / fake-location banner.
+    GpsWatch.stop();
+    MockLocation.blocked.value = false;
+    // Fix 6: this driver's face and document photos, voice notes and saved
+    // invoices are not left on the phone for the next one.
+    await TempFiles.wipe();
   }
 
   /// The server refused the session token (401), or the account is blocked /

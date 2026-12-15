@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import '../../core/constants/app_colors.dart';
 import '../../l10n/l10n.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/face_service.dart';
+import '../../services/temp_files.dart';
 import '../ride/widgets/face_camera_view.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
 import 'face_consent.dart';
@@ -35,10 +37,14 @@ Future<FrontCapture> captureFrontFace(Future<XFile?> Function() capture) async {
   try {
     shot = await FaceService.analyze(photo.path);
   } catch (_) {
+    unawaited(TempFiles.delete(photo)); // fix 6: a refused shot is not kept
     return (photo: null, vector: null, error: "Couldn't check the photo. Please try again.".tr);
   }
   final issue = FaceService.frontIssue(shot);
-  if (issue != null) return (photo: null, vector: null, error: frontFaceIssueText(issue));
+  if (issue != null) {
+    unawaited(TempFiles.delete(photo));
+    return (photo: null, vector: null, error: frontFaceIssueText(issue));
+  }
   return (photo: photo, vector: shot.vector, error: null);
 }
 
@@ -90,7 +96,14 @@ class _FaceCapturePageState extends State<FaceCapturePage> {
   Future<void> _save(XFile photo, List<double> vector) async {
     try {
       // Private: the face photo is served only to the driver and admins.
-      final url = await DriverApiService.uploadFile(photo, private: true, purpose: 'face');
+      final String? url;
+      try {
+        url = await DriverApiService.uploadFile(photo, private: true, purpose: 'face');
+      } finally {
+        // Fix 6: sent (or failed) — the photo is not left on the phone. A
+        // retry takes a new one.
+        await TempFiles.delete(photo);
+      }
       if (!mounted) return;
       if (url == null) {
         setState(() {

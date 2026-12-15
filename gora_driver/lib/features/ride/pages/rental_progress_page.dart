@@ -6,6 +6,7 @@ import '../../../core/widgets/app_widgets.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/location_guard.dart' show MockLocation;
 import '../../../services/location_service.dart';
 import 'invoice_page.dart';
 import 'collect_fare_page.dart';
@@ -128,6 +129,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       DriverApiService.rentalAction(widget.ride.id, {
         'action': 'ping', 'lat': pos.latitude, 'lng': pos.longitude,
         'at': pos.timestamp.millisecondsSinceEpoch,
+        'mocked': MockLocation.flagOf(pos), // C7
       }).catchError((_) => <String, dynamic>{});
     }, onError: (_) {});
   }
@@ -138,6 +140,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
     try {
       res = await DriverApiService.rentalAction(widget.ride.id, {
         'action': 'start', 'lat': pos?.latitude, 'lng': pos?.longitude,
+        'mocked': MockLocation.flagOf(pos),
       });
     } catch (_) {
       res = {'error': 'No connection'.tr};
@@ -155,6 +158,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       final res = await DriverApiService.rentalAction(widget.ride.id, {
         'action': 'ping', 'lat': pos.latitude, 'lng': pos.longitude,
         'at': pos.timestamp.millisecondsSinceEpoch,
+        'mocked': MockLocation.flagOf(pos),
       });
       // ignoredPing: this point was not counted; the figures are still current.
       if (mounted) _apply(res['rental'] as Map<String, dynamic>?);
@@ -202,6 +206,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       try {
         res = await DriverApiService.rentalAction(widget.ride.id, {
           'action': 'wait', 'isWaiting': wanted, 'lat': pos?.latitude, 'lng': pos?.longitude,
+          'mocked': MockLocation.flagOf(pos),
         });
       } catch (_) {
         res = {'error': 'No connection'.tr};
@@ -270,6 +275,7 @@ class _RentalProgressPageState extends State<RentalProgressPage> {
       final pos = await LocationService.getCurrentLocation();
       final res = await DriverApiService.rentalAction(widget.ride.id, {
         'action': 'end', 'lat': pos?.latitude, 'lng': pos?.longitude,
+        'mocked': MockLocation.flagOf(pos),
       });
       if (!mounted) return;
       setState(() => _ending = false);

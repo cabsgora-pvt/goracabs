@@ -30,11 +30,36 @@ class DismissedRequests {
   /// Clock hook for tests.
   static DateTime Function() now = DateTime.now;
 
+  /// Told of every [dismiss] in this isolate. The app sets it to pass the id
+  /// on to the online service's background isolate (which keeps its own
+  /// list), so a request timed out or declined on screen never rings again
+  /// from the background poll. Unset in the background isolate itself.
+  static void Function(String id, DateTime? offerExpiresAt)? onDismiss;
+
   /// Hide [id] locally after its countdown ran out. [offerExpiresAt] is the
   /// offer window the card was counting down to (null for open-pool requests).
   static void dismiss(String id, {DateTime? offerExpiresAt}) {
     if (id.isEmpty) return;
     _entries[id] = _Entry(now().add(ttl), offerExpiresAt);
+    final cb = onDismiss;
+    if (cb != null) {
+      try { cb(id, offerExpiresAt); } catch (_) {}
+    }
+  }
+
+  /// The message that carries a dismissal to the background isolate:
+  /// `dismissed|<id>|<offerExpiresAt ms or empty>`.
+  static String messageFor(String id, DateTime? offerExpiresAt) =>
+      'dismissed|$id|${offerExpiresAt?.millisecondsSinceEpoch ?? ''}';
+
+  /// Applies a [messageFor] message here; false when [data] is not one.
+  static bool applyMessage(Object? data) {
+    if (data is! String || !data.startsWith('dismissed|')) return false;
+    final parts = data.split('|');
+    if (parts.length < 3 || parts[1].isEmpty) return false;
+    final ms = int.tryParse(parts[2]);
+    _entries[parts[1]] = _Entry(now().add(ttl), ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms));
+    return true;
   }
 
   /// True while [id] should stay hidden from this driver.
@@ -44,7 +69,9 @@ class DismissedRequests {
     if (e == null) return false;
     final freshOffer = offeredToMe &&
         offerExpiresAt != null &&
-        offerExpiresAt != e.offerExpiresAt &&
+        // Compared to the millisecond: a dismissal passed from the app to
+        // the background isolate carries milliseconds only.
+        offerExpiresAt.millisecondsSinceEpoch != e.offerExpiresAt?.millisecondsSinceEpoch &&
         offerExpiresAt.difference(now()) > minFreshOffer;
     if (freshOffer) {
       _entries.remove(id);

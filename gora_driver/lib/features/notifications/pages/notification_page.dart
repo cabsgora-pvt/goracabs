@@ -7,6 +7,7 @@ import '../../../models/models.dart';
 import '../bloc/notification_bloc.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../l10n/l10n.dart';
+import '../../../widgets/status_banners.dart' show LoadFailedView;
 
 class NotificationPage extends StatelessWidget {
   static const route = '/notifications';
@@ -22,6 +23,9 @@ class NotificationPage extends StatelessWidget {
         body: BlocBuilder<NotifBloc, NotifState>(
           builder: (context, state) {
             if (state is NotifLoading) return const AppLoader();
+            if (state is NotifError) {
+              return LoadFailedView(onRetry: () => context.read<NotifBloc>().add(LoadNotifEvent()));
+            }
             if (state is NotifLoaded && state.items.isNotEmpty) return _NotifList(items: state.items);
             return EmptyState(message: 'No notifications'.tr, icon: Icons.notifications_off);
           },
