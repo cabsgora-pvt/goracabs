@@ -5,6 +5,7 @@
 import DocumentType from '@/models/DocumentType'
 import Upload from '@/models/Upload'
 import { appliesTo } from './doc-types'
+import { expiryDay, expiryEnd } from './doc-expiry'
 import { PRIVATE_PREFIX } from './private-files'
 
 export type VehicleDoc = { type: string; name: string; frontUrl: string; backUrl?: string; number?: string; expiry?: Date | null }
@@ -47,9 +48,12 @@ export async function checkVehicleDocs(raw: any, vehicleTypeName: string, driver
     if (ok && t.needsNumber !== false) ok = number.length >= 3
     let expiry: Date | null = null
     if (ok && t.needsExpiry) {
-      const e = new Date(String(p?.expiry ?? p?.expiryDate ?? ''))
-      ok = !isNaN(e.getTime()) && e.getTime() > Date.now()
-      expiry = ok ? e : null
+      // The app sends dd-MM-yyyy (its date picker); yyyy-MM-dd is read too
+      // (lib/doc-expiry). Valid through that day in IST; a past or unreadable
+      // date is not accepted. Stored as the instant that day ends.
+      const day = expiryDay(String(p?.expiry ?? p?.expiryDate ?? '').trim())
+      ok = !!day && expiryEnd(day) >= Date.now()
+      expiry = ok && day ? new Date(expiryEnd(day)) : null
     }
     if (!ok) { missing.push({ type: t.key, name: t.name }); continue }
     docs.push({ type: t.key, name: t.name, frontUrl, ...(t.needsBack ? { backUrl } : {}), ...(t.needsNumber !== false ? { number } : {}), ...(t.needsExpiry ? { expiry } : {}) })

@@ -74,6 +74,9 @@ const MUTATIONS = [
   ['C8 dd-MM read month first', 'lib/doc-expiry.ts', '{ d = +k[1]; mo = +k[2]; y = +k[3] }', '{ mo = +k[1]; d = +k[2]; y = +k[3] }', 'c8'],
   ['C8 unknown expiry strings guessed', 'lib/doc-expiry.ts', '    else return null\n', '    else { const g = new Date(s).getTime(); if (!Number.isFinite(g)) return null; return new Date(g + IST_MS).toISOString().slice(0, 10) }\n', 'c8'],
   ['C8 ID card ignores app dates', 'app/api/auth/driver/idcard/route.ts', 'const e = expiryDay(d?.expiryDate)', "const e = /^\\d{4}-/.test(String(d?.expiryDate || '')) ? String(d.expiryDate).slice(0, 10) : null", 'c8'],
+  ['C8 vehicle docs: app dates not read', 'lib/vehicle-docs.ts', "      const day = expiryDay(String(p?.expiry ?? p?.expiryDate ?? '').trim())\n      ok = !!day && expiryEnd(day) >= Date.now()\n      expiry = ok && day ? new Date(expiryEnd(day)) : null\n", "      const e = new Date(String(p?.expiry ?? p?.expiryDate ?? ''))\n      ok = !isNaN(e.getTime()) && e.getTime() > Date.now()\n      expiry = ok ? e : null\n", 'c8'],
+  ['C8 vehicle expiry refused on its last day', 'lib/vehicle-docs.ts', 'ok = !!day && expiryEnd(day) >= Date.now()', 'ok = !!day && Date.parse(day) > Date.now()', 'c8'],
+  ['C8 vehicle past expiry accepted', 'lib/vehicle-docs.ts', 'ok = !!day && expiryEnd(day) >= Date.now()', 'ok = !!day', 'c8'],
   ['C9 report after 48 h', 'app/api/rides/[id]/cash-not-paid/route.ts', '    if (!ended || Date.now() - ended > REPORT_WINDOW_MS) {', '    if (!ended) {', 'c9'],
   ['C10 platform not saved', 'app/api/auth/user/fcm-token/route.ts', 'platform ? { $set: { fcmToken: token, fcmPlatform: platform } }', 'platform ? { $set: { fcmToken: token } }', 'c10'],
   ['C10 no started push', 'app/api/rides/[id]/start/route.ts', "data: { type: 'ride_started', rideId: String(ride._id) },", "data: { rideId: String(ride._id) },", 'c10'],
@@ -599,6 +602,50 @@ if (process.env.MUTATE === '1') {
       await setDrv(9, { documents: fullDocs, isOnline: false })
       r = await call('POST', '/auth/driver/online', { token: tD[9], body: { isOnline: true, lat: SPOT.lat, lng: SPOT.lng } })
       check('C8 renewed document → online, docsExpired cleared', r.s === 200 && !(await drvRow(9)).docsExpired, S(r))
+      // Vehicle documents (My vehicles → Add): the app sends dd-MM-yyyy.
+      {
+        const vnm = () => `${Date.now()}${Math.floor(Math.random() * 1e3)}-${crypto.randomBytes(6).toString('hex')}.jpg`
+        const vf = [vnm(), vnm()]
+        await C('uploads').insertMany(vf.map(name => ({ name, ownerType: 'driver', ownerId: String(D[9]), mime: 'image/jpeg', private: false, size: 1, createdAt: new Date() })))
+        const vTypes = docTypes.filter(t => t.category === 'vehicle' && t.isActive !== false && t.required !== false)
+        const istDay = off => new Date(Date.now() + 330 * 60000 + off * 864e5).toISOString().slice(0, 10)
+        const dmy = iso => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`
+        const Y = new Date().getUTCFullYear() + 2
+        let vn = 0
+        const addVeh = exp => {
+          const plate = `QAS2V${++vn}${RUN}`.toUpperCase().slice(0, 15)
+          const documents = vTypes.map(t => ({ type: t.key, frontUrl: `/uploads/${vf[0]}`, ...(t.needsBack ? { backUrl: `/uploads/${vf[1]}` } : {}), number: 'QAV' + t.key, ...(t.needsExpiry && exp !== undefined ? { expiry: exp } : {}) }))
+          return call('POST', '/auth/driver/vehicles', { token: tD[9], body: { vehicleTypeId: String(CAB._id), model: 'QA Dzire', year: new Date().getFullYear() - 1, registrationNumber: plate, documents } }).then(r => ({ ...r, plate }))
+        }
+        const storedDay = async plate => {
+          const v = ((await drvRow(9)).vehicles || []).find(x => x.registrationNumber === plate)
+          const d = (v?.documents || []).find(x => x.type === 'insurance')
+          return d?.expiry ? new Date(new Date(d.expiry).getTime() + 330 * 60000).toISOString().slice(0, 10) : null
+        }
+        const refused = r => r.s === 400 && r.j.code === 'DOCS_REQUIRED' && (r.j.missing || []).some(m => m.type === 'insurance')
+        check('C8 vehicle precondition: insurance is a vehicle document with an expiry', vTypes.some(t => t.key === 'insurance' && t.needsExpiry === true))
+        let v = await addVeh(`25-03-${Y}`)
+        check('C8 vehicle add: app date 25-03 (day > 12) → added', v.s === 201, S(v))
+        check('C8 … stored expiry is 25 March', (await storedDay(v.plate)) === `${Y}-03-25`, S(await storedDay(v.plate)))
+        v = await addVeh(`03-04-${Y}`)
+        check('C8 vehicle add: 03-04 is day first → 3 April', v.s === 201 && (await storedDay(v.plate)) === `${Y}-04-03`, S({ s: v.s, d: await storedDay(v.plate) }))
+        v = await addVeh(dmy(istDay(0)))
+        check('C8 vehicle add: expiring today (IST) → still valid, added', v.s === 201 && (await storedDay(v.plate)) === istDay(0), S({ s: v.s, j: v.j.error, d: await storedDay(v.plate) }))
+        v = await addVeh(`${Y}-06-15`)
+        check('C8 vehicle add: yyyy-MM-dd still read', v.s === 201 && (await storedDay(v.plate)) === `${Y}-06-15`, S({ s: v.s, d: await storedDay(v.plate) }))
+        v = await addVeh(dmy(istDay(-1)))
+        check('C8 vehicle add: expired yesterday → 400 DOCS_REQUIRED insurance', refused(v), S(v))
+        v = await addVeh('January 5, 2035')
+        check('C8 vehicle add: unknown date format → refused, not guessed', refused(v), S(v))
+        v = await addVeh(undefined)
+        check('C8 vehicle add: no expiry → refused', refused(v), S(v))
+        // The online gate reads the stored vehicle date as the same day (valid).
+        const keep = ((await drvRow(9)).vehicles || []).find(x => x.registrationNumber === `QAS2V1${RUN}`.toUpperCase().slice(0, 15))
+        await setDrv(9, { activeVehicleId: String(keep?._id), isOnline: false })
+        r = await call('POST', '/auth/driver/online', { token: tD[9], body: { isOnline: true, lat: SPOT.lat, lng: SPOT.lng } })
+        check('C8 a vehicle added with an app date is not seen as expired (online 200)', !!keep && r.s === 200 && !(await drvRow(9)).docsExpired, S(r))
+        await setDrv(9, { isOnline: false })
+      }
       await C('rides').updateOne({ _id: P }, { $set: { status: 'cancelled' } })
     }
 
