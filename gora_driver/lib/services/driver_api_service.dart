@@ -336,8 +336,22 @@ class DriverApiService {
 
   // C6: [consent] = {terms, privacy} — the legal versions the login screen
   // agreed to (AppLinks.consent), sent only when app-config named both.
-  static Future<Map<String, dynamic>> verifyOtp(String phone, String otp, {Map<String, String>? consent}) =>
-      post('/auth/driver/verify-otp', {'phone': phone, 'otp': otp, if (consent != null) 'consent': consent});
+  // [googleTicket]: from [googleSignIn] when that Google account was not
+  // linked yet — this OTP links it to the number's account (the answer says
+  // google: 'linked', or 'taken' when another number has it).
+  static Future<Map<String, dynamic>> verifyOtp(String phone, String otp, {Map<String, String>? consent, String? googleTicket}) =>
+      post('/auth/driver/verify-otp', {
+        'phone': phone,
+        'otp': otp,
+        if (consent != null) 'consent': consent,
+        if (googleTicket != null) 'googleTicket': googleTicket,
+      });
+
+  /// "Continue with Google": a linked Google account answers like verifyOtp
+  /// (token, driver, step); one not linked yet answers {needPhone,
+  /// googleTicket, email?, name?} and the driver finishes with the OTP.
+  static Future<Map<String, dynamic>> googleSignIn(String idToken, {Map<String, String>? consent}) =>
+      post('/auth/driver/google', {'idToken': idToken, if (consent != null) 'consent': consent});
 
   /// {driver, refreshAfter}. refreshAfter (ISO) is when the token may be
   /// exchanged for a fresh one; [onProfile] passes it to the session.
@@ -419,8 +433,8 @@ class DriverApiService {
     return {..._decode(res, sentToken: token), 'statusCode': res.statusCode};
   }
 
-  // Register the device's FCM push token so the backend can wake the app with a
-  // ride alert even when it's fully closed (Layer 2 — needs Firebase configured).
+  // This phone's FCM push token (PushService): chat, cancellations, document
+  // and support news reach the driver with the app closed.
   static Future<Map<String, dynamic>> saveFcmToken(String token) =>
       post('/auth/driver/fcm-token', {'token': token}, auth: true);
 

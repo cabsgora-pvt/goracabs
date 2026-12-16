@@ -1,5 +1,6 @@
 package com.gora.gora_driver
 
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -77,12 +78,33 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        createPushChannels()
         // A re-created activity (savedInstanceState) still holds its first
         // intent: an old alert is not honoured again.
         if (savedInstanceState == null && isRideAlert(intent)) {
             setLockScreen(true)
             alertLaunch = true
         }
+    }
+
+    // The channels the server's pushes name (goraadmin lib/push.ts channelId):
+    // chat, cancellations and payment changes on a ride; documents, vehicles
+    // and support news. Ride offers come as data only — the online service's
+    // own "Incoming Ride Requests" channel rings for those. Creating an
+    // existing channel again changes nothing.
+    private fun createPushChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(
+            NotificationChannel("ride_updates", "Ride updates", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Rider messages, cancellations and payment changes on a trip"
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel("general", "Account and announcements", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Documents, vehicles, support replies and news from Gora"
+            }
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

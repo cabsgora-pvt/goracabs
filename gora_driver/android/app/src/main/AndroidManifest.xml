@@ -97,6 +97,14 @@
         <meta-data
             android:name="com.gora.gora_driver.STATUS_BAR_ICON"
             android:resource="@drawable/ic_stat_gora" />
+        <!-- Push (FCM): the monochrome status-bar icon, and the channel a
+             message lands in when it names none (MainActivity creates it). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_gora" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="ride_updates" />
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="AIzaSyC6B8ARqVLWPF04slIHciG3o9eA_gPexIE"/>

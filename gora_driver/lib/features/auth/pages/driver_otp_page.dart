@@ -1,20 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
-import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/app_links.dart';
-import '../../home/pages/home_page.dart';
-import '../../registration/kyc_pending_page.dart';
-import '../../registration/rejection_page.dart';
-import '../../registration/personal_details_page.dart';
-import '../../registration/resume_registration.dart';
 import '../../registration/widgets/reg_motion.dart';
 import '../../registration/widgets/reg_ui.dart';
-import '../bloc/auth_bloc.dart';
+import '../sign_in_route.dart';
 import '../sms_otp.dart';
 import '../widgets/auth_hero.dart';
 import '../../../l10n/l10n.dart';
@@ -129,15 +122,30 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
     }
   }
 
+  /// The route's arguments: the phone, or after "Continue with Google" for a
+  /// Google account not linked yet {phone, googleTicket, googleName} — this
+  /// OTP then links it.
+  Map<String, String?> get _args {
+    final a = ModalRoute.of(context)?.settings.arguments;
+    if (a is Map) {
+      return {
+        'phone': a['phone']?.toString(),
+        'googleTicket': a['googleTicket']?.toString(),
+        'googleName': a['googleName']?.toString(),
+      };
+    }
+    return {'phone': a as String?};
+  }
+
   Future<void> _verify() async {
     if (_loading || _otp.length != _length) return;
-    final phone = ModalRoute.of(context)?.settings.arguments as String? ?? '';
-    // Taken before any await, for the resume navigation below.
-    final nav = Navigator.of(context);
+    final args = _args;
+    final phone = args['phone'] ?? '';
+    final ticket = args['googleTicket'];
     setState(() => _loading = true);
     try {
       // The Terms / Privacy versions the login screen showed (C6), if known.
-      final result = await DriverApiService.verifyOtp(phone, _otp, consent: AppLinks.current.consent);
+      final result = await DriverApiService.verifyOtp(phone, _otp, consent: AppLinks.current.consent, googleTicket: ticket);
       if (!mounted) return;
 
       if (result['error'] != null) {
@@ -153,49 +161,8 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
         return;
       }
 
-      // Save token
-      final token = result['token'] as String?;
-      if (token != null) await DriverApiService.saveToken(token);
-      if (!mounted) return;
-
-      // Load profile into provider
-      if (result['driver'] != null) {
-        context.read<DriverProvider>().setData(result['driver'] as Map<String, dynamic>);
-      }
-
-      if (result['isApproved'] == true || result['isApproved'] == 'true') {
-        Navigator.pushNamedAndRemoveUntil(context, HomePage.route, (_) => false);
-      } else if (result['isRejected'] == true) {
-        final reason = result['rejectionReason'] as String? ?? 'Your application was rejected.'.tr;
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          RejectionPage.route,
-          (_) => false,
-          arguments: {'reason': reason, 'driver': result['driver']},
-        );
-      } else if (result['registrationStep'] == 'submitted') {
-        Navigator.pushNamedAndRemoveUntil(context, KycPendingPage.route, (_) => false);
-      } else {
-        // Resume an unfinished registration at the server's step (after the
-        // selfie → vehicle, after the vehicle → documents, documents saved by
-        // an older build ('bank') → submit, no bank form…). A new account,
-        // or a step not listed, starts at personal details as before.
-        final driver = result['driver'] is Map
-            ? Map<String, dynamic>.from(result['driver'] as Map)
-            : <String, dynamic>{};
-        driver['registrationStep'] ??= result['registrationStep'];
-        final step = resumeStepFor(driver) ?? ResumeStep.personal;
-        if (step == ResumeStep.personal) {
-          Navigator.pushNamedAndRemoveUntil(
-            context,
-            PersonalDetailsPage.route,
-            (_) => false,
-            arguments: {'phone': phone},
-          );
-        } else {
-          openRegistrationStep(nav, step, phone: phone, driver: driver);
-        }
-      }
+      await completeDriverSignIn(context, result,
+          phone: phone, viaGoogle: ticket != null, googleName: args['googleName']);
     } catch (_) {
       // A timeout or a dropped connection. The raw exception
       // ("TimeoutException after 0:00:20.000000 …") meant nothing to a driver.
@@ -221,7 +188,7 @@ class _DriverOtpPageState extends State<DriverOtpPage> {
 
   @override
   Widget build(BuildContext context) {
-    final phone = ModalRoute.of(context)?.settings.arguments as String? ?? '';
+    final phone = _args['phone'] ?? '';
     final canPop = Navigator.canPop(context);
     final complete = _otp.length == _length;
     return RegHeroPage(

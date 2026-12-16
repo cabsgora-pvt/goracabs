@@ -9,11 +9,13 @@ import 'package:gora_driver/features/ride/pages/incoming_requests_page.dart';
 import 'package:gora_driver/features/ride/widgets/arrival_hint.dart';
 import 'package:gora_driver/features/wallet/wallet_sync.dart';
 import 'package:geolocator/geolocator.dart' show LocationAccuracyStatus, ServiceStatus;
+import 'package:gora_driver/services/google_auth.dart';
 import 'package:gora_driver/services/location_guard.dart';
 import 'package:gora_driver/services/location_service.dart';
 import 'package:gora_driver/services/map_start.dart';
 import 'package:gora_driver/services/net_status.dart';
 import 'package:gora_driver/services/online_seen.dart';
+import 'package:gora_driver/services/push_service.dart';
 import 'package:gora_driver/services/temp_files.dart';
 import 'package:gora_driver/services/token_store.dart';
 
@@ -30,7 +32,12 @@ const _secureChannel = MethodChannel('plugins.it_nomads.com/flutter_secure_stora
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // No Firebase / Google Play services under flutter_tester.
+  PushService.enabled = false;
   setUp(() {
+    // The Google button is Android-only; tests that cover it switch it on.
+    GoogleAuth.available = false;
+    GoogleAuth.debugIdToken = null;
     final store = <String, String>{};
     TokenStore.resetForTest();
     // Where the maps start: no fix remembered from an earlier test.

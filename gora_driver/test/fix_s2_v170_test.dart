@@ -207,9 +207,9 @@ void main() {
     L10n.debugSet('en');
   });
 
-  test('version 1.7.0+22', () {
-    expect(appVersion, '1.7.0');
-    expect(RegExp(r'^version:\s*1\.7\.0\+22\s*$', multiLine: true).hasMatch(File('pubspec.yaml').readAsStringSync()),
+  test('version 1.7.0+22, now 1.7.1+23 (push + Google sign-in)', () {
+    expect(appVersion, '1.7.1');
+    expect(RegExp(r'^version:\s*1\.7\.1\+23\s*$', multiLine: true).hasMatch(File('pubspec.yaml').readAsStringSync()),
         isTrue);
   });
 

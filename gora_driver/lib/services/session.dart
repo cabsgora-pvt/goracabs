@@ -10,6 +10,7 @@ import 'app_update.dart';
 import 'driver_api_service.dart';
 import 'location_guard.dart';
 import 'online_seen.dart';
+import 'push_service.dart';
 import 'ride_alert_service.dart';
 import 'temp_files.dart';
 import '../l10n/l10n.dart';
@@ -158,6 +159,7 @@ class Session {
   static Future<void> onResumed() async {
     unawaited(maybeRefresh());
     unawaited(AppUpdate.check());
+    unawaited(registerPush());
     try {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool('driver_online') == true && await DriverApiService.getToken() != null) {
@@ -165,6 +167,15 @@ class Session {
         // on a ride (fix 5) — otherwise home puts them offline and says so.
         if (await OnlineSeen.isRecent() || await hasActiveRide()) await RideAlertService.start();
       }
+    } catch (_) {}
+  }
+
+  /// This phone's push token for the signed-in driver (once per token). At
+  /// start (SplashPage) and on every resume; nothing while signed out.
+  static Future<void> registerPush() async {
+    try {
+      final t = await DriverApiService.getToken();
+      if (t != null && t.isNotEmpty) await PushService.register();
     } catch (_) {}
   }
 
@@ -253,6 +264,8 @@ class Session {
     // never outlives the session (no navigator yet, a background end).
     try { await RideAlertService.stop(); } catch (_) {}
     try { ScreenAwake.set(false); } catch (_) {}
+    // This phone stops getting the old account's chat and account news.
+    try { await PushService.unregister(); } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final k in sessionKeys) {

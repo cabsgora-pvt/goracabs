@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../services/driver_api_service.dart';
+import '../../../services/google_auth.dart';
+import '../../../widgets/google_button.dart';
 import '../../../utils/phone_input.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../services/app_links.dart';
 import '../../registration/widgets/reg_motion.dart';
 import '../../registration/widgets/reg_ui.dart';
 import '../widgets/auth_hero.dart';
+import '../sign_in_route.dart';
 import 'driver_otp_page.dart';
 import '../../../l10n/l10n.dart';
 
@@ -32,7 +35,14 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _phone = TextEditingController();
+  final _phoneFocus = FocusNode();
   bool _loading = false;
+  bool _googleLoading = false;
+  // A Google account not linked to a number yet (POST /auth/driver/google
+  // said needPhone): the OTP for the number typed next links it.
+  String? _googleTicket;
+  String? _googleEmail;
+  String? _googleName;
 
   @override
   void initState() {
@@ -41,7 +51,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   @override
-  void dispose() { _phone.dispose(); super.dispose(); }
+  void dispose() { _phone.dispose(); _phoneFocus.dispose(); super.dispose(); }
 
   Future<void> _sendOtp() async {
     if (_loading) return;
@@ -57,7 +67,10 @@ class _LoginPageState extends State<LoginPage> {
       final res = await DriverApiService.sendOtp(phone);
       if (!mounted) return;
       if (res['success'] == true) {
-        Navigator.pushNamed(context, DriverOtpPage.route, arguments: phone);
+        Navigator.pushNamed(context, DriverOtpPage.route,
+            arguments: _googleTicket == null
+                ? phone
+                : {'phone': phone, 'googleTicket': _googleTicket, 'googleName': _googleName});
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(res['error']?.toString() ?? 'Failed to send OTP'.tr), backgroundColor: AppColors.red),
@@ -71,6 +84,71 @@ class _LoginPageState extends State<LoginPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _continueWithGoogle() async {
+    if (_googleLoading || _loading) return;
+    setState(() => _googleLoading = true);
+    try {
+      final idToken = await GoogleAuth.idToken();
+      if (idToken == null || !mounted) return; // picker closed
+      final res = await DriverApiService.googleSignIn(idToken, consent: AppLinks.current.consent);
+      if (!mounted) return;
+      if (res['token'] != null) {
+        final driver = res['driver'];
+        final phone = (driver is Map ? driver['phone'] : null)?.toString() ?? '';
+        await completeDriverSignIn(context, res, phone: phone, viaGoogle: true);
+      } else if (res['needPhone'] == true && res['googleTicket'] is String) {
+        setState(() {
+          _googleTicket = res['googleTicket'] as String;
+          _googleEmail = res['email']?.toString();
+          _googleName = res['name']?.toString();
+        });
+        _phoneFocus.requestFocus();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text((res['error'] ?? 'Google sign-in failed. Please use your phone number.'.tr).toString()),
+          backgroundColor: AppColors.red,
+        ));
+      }
+    } on GoogleAuthError catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message.tr), backgroundColor: AppColors.red));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Cannot connect to server'.tr), backgroundColor: AppColors.red),
+      );
+    } finally {
+      if (mounted) setState(() => _googleLoading = false);
+    }
+  }
+
+  /// Shown while a Google account waits for its mobile number.
+  Widget _googleLinkNote() {
+    final who = (_googleEmail ?? '').isNotEmpty ? _googleEmail! : 'your Google account'.tr;
+    return Container(
+      key: const ValueKey('google-link-note'),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(
+        color: Cap.accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(children: [
+        Icon(Icons.link_rounded, size: 18, color: Cap.accent),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text('Enter your mobile number to finish. {who} will be linked to it.'.trf({'who': who}),
+              style: Cap.caption(size: 12.5, color: Cap.ink).copyWith(height: 1.35)),
+        ),
+        IconButton(
+          tooltip: 'Cancel'.tr,
+          icon: const Icon(Icons.close_rounded, size: 18),
+          onPressed: () => setState(() { _googleTicket = null; _googleEmail = null; _googleName = null; }),
+        ),
+      ]),
+    );
   }
 
   @override
@@ -140,6 +218,7 @@ class _LoginPageState extends State<LoginPage> {
         RegEntrance(
           index: 3,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_googleTicket != null) _googleLinkNote(),
             Text('Enter your mobile number'.tr, style: Cap.title(size: 21)),
             const SizedBox(height: 4),
             Text("We'll send a 6-digit code to verify it".tr, style: Cap.caption(size: 13.5)),
@@ -165,6 +244,7 @@ class _LoginPageState extends State<LoginPage> {
                 child: TextField(
                   key: const ValueKey('login_phone'),
                   controller: _phone,
+                  focusNode: _phoneFocus,
                   autofocus: false,
                   keyboardType: TextInputType.phone,
                   autofillHints: const [AutofillHints.telephoneNumberNational],
@@ -201,6 +281,25 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ]),
             ),
+            // "Continue with Google" (Android, see GoogleAuth): a linked
+            // account signs straight in; a new one is linked by the OTP.
+            if (GoogleAuth.available && _googleTicket == null) ...[
+              const SizedBox(height: 14),
+              Row(children: [
+                const Expanded(child: Divider()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text('or'.tr, style: Cap.caption(size: 12)),
+                ),
+                const Expanded(child: Divider()),
+              ]),
+              const SizedBox(height: 12),
+              GoogleSignInButton(
+                label: 'Continue with Google'.tr,
+                loading: _googleLoading,
+                onPressed: _loading ? null : _continueWithGoogle,
+              ),
+            ],
           ]),
         ),
       ],

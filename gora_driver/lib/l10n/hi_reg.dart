@@ -93,6 +93,22 @@ const Map<String, String> hiReg = {
   'Failed to send OTP': 'OTP नहीं भेजा जा सका',
   'Cannot connect to server': 'सर्वर से कनेक्ट नहीं हो पा रहा',
   'Enter your mobile number': 'अपना मोबाइल नंबर डालें',
+  // "Continue with Google" (login, GoogleAuth)
+  'Continue with Google': 'Google से जारी रखें',
+  'or': 'या',
+  'your Google account': 'आपका Google खाता',
+  'Enter your mobile number to finish. {who} will be linked to it.':
+      'पूरा करने के लिए अपना मोबाइल नंबर डालें। {who} इससे जुड़ जाएगा।',
+  'Google account linked. Next time just tap Continue with Google.':
+      'Google खाता जुड़ गया। अगली बार बस "Google से जारी रखें" दबाएँ।',
+  'That Google account is already linked to another mobile number.':
+      'यह Google खाता पहले से किसी दूसरे मोबाइल नंबर से जुड़ा है।',
+  'Google sign-in failed. Please use your phone number.':
+      'Google से साइन-इन नहीं हुआ। कृपया अपने फ़ोन नंबर से साइन-इन करें।',
+  'Google sign-in is not available right now. Please use your phone number.':
+      'Google साइन-इन अभी उपलब्ध नहीं है। कृपया अपने फ़ोन नंबर से साइन-इन करें।',
+  'Google did not return a sign-in token. Please try again.':
+      'Google से साइन-इन टोकन नहीं मिला। कृपया फिर से कोशिश करें।',
   "We'll send a 6-digit code to verify it": 'इसे जाँचने के लिए हम 6 अंकों का कोड भेजेंगे',
   'By continuing, you agree to our ': 'आगे बढ़कर आप हमारी ',
   'Terms': 'शर्तों',

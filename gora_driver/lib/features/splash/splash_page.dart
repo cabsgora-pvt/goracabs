@@ -9,6 +9,7 @@ import '../registration/rejection_page.dart';
 import '../registration/resume_registration.dart';
 import '../../services/alert_launch.dart';
 import '../../services/app_update.dart';
+import '../../services/session.dart';
 import '../../l10n/l10n.dart';
 
 class SplashPage extends StatefulWidget {
@@ -33,6 +34,8 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     _ctrl.forward();
     // Force-update settings: a build below the admin's minVersion is blocked.
     AppUpdate.check();
+    // A signed-in driver's push token (chat, cancellations, account news).
+    Session.registerPush();
     // Opened from the "New ride request" alert: no pause — the offer is
     // already counting down.
     Future.delayed(AlertLaunch.pending ? Duration.zero : splashPause, () {

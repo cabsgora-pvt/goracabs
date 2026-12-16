@@ -8,6 +8,7 @@ import 'l10n/l10n.dart';
 import 'services/alert_launch.dart';
 import 'services/location_service.dart';
 import 'services/map_start.dart';
+import 'services/push_service.dart';
 import 'services/ride_alert_service.dart';
 import 'services/session.dart';
 import 'widgets/location_settings_dialog.dart';
@@ -20,6 +21,8 @@ void main() async {
   AppTheme.useAppFonts = true;
   // Where the maps open before GPS answers: the last fix this phone had.
   await LastFix.load();
+  // Firebase for push (Android); never throws.
+  await PushService.init();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
