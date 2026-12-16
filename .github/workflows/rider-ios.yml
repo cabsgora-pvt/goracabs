@@ -46,7 +46,19 @@ jobs:
       # ── no secrets: unsigned build (compile check) ──
       - name: Unsigned build
         if: env.HAS_SIGNING != 'true'
-        run: flutter build ipa --release --no-codesign
+        run: |
+          set -o pipefail
+          flutter build ipa --release --no-codesign -v 2>&1 | tee build.log
+          ec=${PIPESTATUS[0]}
+          if [ "$ec" != "0" ]; then
+            # Public annotations (logs need a GitHub login): the error lines
+            # and the end of the output.
+            { grep -nE "error:|Error:|ERROR|Exception|failed|requires|Unable to|Could not|\[!\]" build.log | grep -v "^\s*$" | tail -40; echo "----- tail -----"; tail -60 build.log; } > why.txt
+            split -b 3500 why.txt part_
+            n=0; for f in part_*; do n=$((n+1)); [ $n -gt 9 ] && break
+              msg=$(sed -e 's/%/%25/g' "$f" | awk '{printf "%s%%0A", $0}'); echo "::error title=build output $n::$msg"; done
+            exit "$ec"
+          fi
 
       - name: Keep the unsigned archive
         if: env.HAS_SIGNING != 'true'
