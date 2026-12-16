@@ -1,17 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../l10n/l10n.dart';
 import '../widgets/ride_ui/ride_tokens.dart';
-import '../providers/user_provider.dart';
 import '../utils/app_contact.dart';
-import '../utils/rider_local_data.dart';
 import '../utils/sms_otp.dart';
-import 'signup_screen.dart';
-import 'home_screen.dart';
+import '../services/rider_sign_in.dart';
 
 /// How long the rider waits before asking for another OTP. The screen opens
 /// right after one was sent, so the wait starts then.
@@ -19,7 +15,12 @@ const kOtpResendCooldown = Duration(seconds: 30);
 
 class OtpScreen extends StatefulWidget {
   final String phone;
-  const OtpScreen({super.key, required this.phone});
+  /// From "Continue with Google" for a Google account not linked yet: this
+  /// OTP links it (ApiService.verifyOtp).
+  final String? googleTicket;
+  /// The Google profile name, to prefill the sign-up form.
+  final String? googleName;
+  const OtpScreen({super.key, required this.phone, this.googleTicket, this.googleName});
 
   @override
   State<OtpScreen> createState() => _OtpScreenState();
@@ -122,28 +123,11 @@ class _OtpScreenState extends State<OtpScreen> {
       // on the login screen: their versions go with the check (an older
       // config names none, and the server records its current ones).
       final res = await ApiService.verifyOtp(widget.phone, code,
-          consent: consentVersionsOf(ApiService.cachedAppConfig));
+          consent: consentVersionsOf(ApiService.cachedAppConfig), googleTicket: widget.googleTicket);
       if (!mounted) return;
 
       if (res['token'] != null) {
-        await ApiService.saveToken(res['token']);
-        // Another account's emergency contacts, places and lists stay out
-        // of this one (see RiderLocalData).
-        await RiderLocalData.signedIn(RiderLocalData.idOf(res['user']));
-        // A rider who left the sign-up form last time has an account with no
-        // name: show the form again instead of the home screen.
-        final user = res['user'];
-        final isNewUser = res['isNewUser'] == true ||
-            (user is Map && UserProvider.nameMissing(user));
-        if (!mounted) return;
-        if (!isNewUser && res['user'] != null) {
-          context.read<UserProvider>().setUser(res['user'] as Map<String, dynamic>);
-        }
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(builder: (_) => isNewUser ? SignupScreen(phone: widget.phone) : const HomeScreen()),
-          (route) => false,
-        );
+        await completeRiderSignIn(context, res, phone: widget.phone, googleName: widget.googleName);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text((res['error'] ?? res['message'] ?? 'Invalid OTP'.tr).toString())),

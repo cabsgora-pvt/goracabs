@@ -474,8 +474,21 @@ class ApiService {
   /// [consent]: the Terms / Privacy Policy versions the rider agreed to by
   /// continuing ({terms, privacy}, from config.legal); left out when the
   /// config did not name them — the server then records its current ones.
-  static Future<Map<String, dynamic>> verifyOtp(String phone, String otp, {Map<String, String>? consent}) =>
-      post('/auth/user/verify-otp', {'phone': phone, 'otp': otp, 'consent': ?consent});
+  /// [googleTicket]: from [googleSignIn] when that Google account was not
+  /// linked yet — this OTP then links it to the phone's account (the answer
+  /// says `google: 'linked'`, or `'taken'` when another number has it).
+  static Future<Map<String, dynamic>> verifyOtp(String phone, String otp, {Map<String, String>? consent, String? googleTicket}) =>
+      post('/auth/user/verify-otp', {'phone': phone, 'otp': otp, 'consent': ?consent, 'googleTicket': ?googleTicket});
+
+  /// "Continue with Google": a linked Google account answers like verifyOtp
+  /// ({token, user}); one not linked yet answers {needPhone, googleTicket,
+  /// email?, name?} and the rider finishes with the phone OTP.
+  static Future<Map<String, dynamic>> googleSignIn(String idToken, {Map<String, String>? consent}) =>
+      post('/auth/user/google', {'idToken': idToken, 'consent': ?consent});
+
+  /// This phone's push token, so ride updates reach a closed app.
+  static Future<Map<String, dynamic>> saveFcmToken(String token, String platform) =>
+      post('/auth/user/fcm-token', {'token': token, 'platform': platform}, auth: true);
 
   static Future<Map<String, dynamic>> register({
     required String name,

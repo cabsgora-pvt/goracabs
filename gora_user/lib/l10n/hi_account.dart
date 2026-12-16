@@ -20,6 +20,22 @@ const Map<String, String> hiAccount = {
   'Enter your phone number': 'अपना फ़ोन नंबर डालें',
   "We'll send a 6-digit OTP to verify your number": 'नंबर की पुष्टि के लिए हम 6 अंकों का OTP भेजेंगे',
   'Send OTP': 'OTP भेजें',
+  // "Continue with Google" (login screen, GoogleAuth)
+  'Continue with Google': 'Google से जारी रखें',
+  'or': 'या',
+  'your Google account': 'आपका Google खाता',
+  'Enter your mobile number to finish. {who} will be linked to it.':
+      'पूरा करने के लिए अपना मोबाइल नंबर डालें। {who} इससे जुड़ जाएगा।',
+  'Google account linked. Next time just tap Continue with Google.':
+      'Google खाता जुड़ गया। अगली बार बस "Google से जारी रखें" दबाएँ।',
+  'That Google account is already linked to another mobile number.':
+      'यह Google खाता पहले से किसी दूसरे मोबाइल नंबर से जुड़ा है।',
+  'Google sign-in failed. Please use your phone number.':
+      'Google से साइन-इन नहीं हुआ। कृपया अपने फ़ोन नंबर से साइन-इन करें।',
+  'Google sign-in is not available right now. Please use your phone number.':
+      'Google साइन-इन अभी उपलब्ध नहीं है। कृपया अपने फ़ोन नंबर से साइन-इन करें।',
+  'Google did not return a sign-in token. Please try again.':
+      'Google से साइन-इन टोकन नहीं मिला। कृपया फिर से कोशिश करें।',
   'Enter the 6-digit OTP': '6 अंकों का OTP डालें',
   'Invalid OTP': 'गलत OTP',
   'Could not reach Gora. Check your connection.': 'गोरा से कनेक्ट नहीं हो पाया। अपना इंटरनेट कनेक्शन जाँचें।',

@@ -1,5 +1,6 @@
 import 'api_service.dart';
 import 'payment_service.dart';
+import 'push_service.dart';
 import 'session_guard.dart';
 import 'session_refresh.dart';
 import 'update_gate.dart';
@@ -31,6 +32,8 @@ class AppForeground {
       if (token != null && token.isNotEmpty && !SessionGuard.signedOut) {
         await SessionRefresher.maybeRefresh();
         await PaymentService.retryPendingProofs();
+        // This phone's push token for the account (once per token).
+        await PushService.register();
       }
     } catch (_) {}
     await update;

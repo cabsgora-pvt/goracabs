@@ -6,6 +6,7 @@ import 'providers/user_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/splash_screen.dart';
 import 'services/app_foreground.dart';
+import 'services/push_service.dart';
 import 'services/route_observer.dart';
 import 'services/session_guard.dart';
 import 'services/update_gate.dart';
@@ -25,6 +26,8 @@ void main() async {
   await L10n.instance.load();
   // The last GPS fix, so maps open where the rider is (lib/utils/map_start).
   await MapStart.load();
+  // Firebase for push (Android); never throws.
+  await PushService.init();
   runApp(
     MultiProvider(
       providers: [

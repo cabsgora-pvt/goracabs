@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:customer_app/services/api_service.dart';
 import 'package:customer_app/services/app_foreground.dart';
 import 'package:customer_app/services/device_id.dart';
+import 'package:customer_app/services/google_auth.dart';
+import 'package:customer_app/services/push_service.dart';
 import 'package:customer_app/services/location_service.dart';
 import 'package:customer_app/services/session_guard.dart';
 import 'package:customer_app/services/session_refresh.dart';
@@ -30,6 +32,8 @@ import 'package:customer_app/widgets/app_open_popup.dart';
 /// refresh hint and the update state are cleared so no test sees another's.
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   AppForeground.enabled = false;
+  // No Firebase / Google Play services under flutter_tester.
+  PushService.enabled = false;
   setUp(() {
     ApiService.resetConfigCaches();
     SessionRefresher.reset();
@@ -50,6 +54,9 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     // No audio plugin under flutter_tester: the SOS siren plays nothing.
     SirenKit.create = SilentSiren.new;
     ChatBlockStore.blocked.value = <String>{};
+    // The Google button is Android-only; tests that cover it switch it on.
+    GoogleAuth.available = false;
+    GoogleAuth.debugIdToken = null;
   });
   await testMain();
 }

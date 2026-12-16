@@ -14,17 +14,20 @@ import 'legal_screens.dart';
 
 class SignupScreen extends StatefulWidget {
   final String phone;
-  const SignupScreen({super.key, required this.phone});
+  /// Prefilled from the Google account after "Continue with Google".
+  final String? initialName;
+  final String? initialEmail;
+  const SignupScreen({super.key, required this.phone, this.initialName, this.initialEmail});
 
   @override
   State<SignupScreen> createState() => _SignupScreenState();
 }
 
 class _SignupScreenState extends State<SignupScreen> {
-  final _nameController = TextEditingController();
+  late final _nameController = TextEditingController(text: widget.initialName ?? '');
   final _cityController = TextEditingController();
   late final _phoneController = TextEditingController(text: widget.phone);
-  final _emailController = TextEditingController();
+  late final _emailController = TextEditingController(text: widget.initialEmail ?? '');
   final _referralController = TextEditingController();
   final _cityFocusNode = FocusNode();
 

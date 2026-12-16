@@ -6,6 +6,9 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    // Firebase config from app/google-services.json (kept out of git: the
+    // repo is public; download it from the Firebase console, project gora-496107).
+    id("com.google.gms.google-services")
 }
 
 // Load release signing config from android/key.properties (kept out of version control).

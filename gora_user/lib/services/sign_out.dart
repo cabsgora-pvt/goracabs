@@ -4,6 +4,7 @@ import '../utils/recent_places.dart';
 import 'api_service.dart';
 import 'live_location_share.dart';
 import 'payment_service.dart';
+import 'push_service.dart';
 import 'session_refresh.dart';
 import 'update_gate.dart';
 
@@ -27,6 +28,8 @@ class SignOutCleanup {
     // A live location share in the ride chat stops here (the server ends it
     // with the ride; a refused token could not tell it anyway).
     LiveLocationShare.stopLocally();
+    // This phone stops getting the old account's ride updates and chat.
+    await PushService.unregister();
     await ApiService.clearToken();
     if (clearPaymentProofs) await PendingPaymentProofs.clear();
     await PendingCoupon.clear();
