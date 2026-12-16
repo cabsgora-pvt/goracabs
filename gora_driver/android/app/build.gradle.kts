@@ -32,7 +32,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.gora.gora_driver"
+        applicationId = "com.goracaptain.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

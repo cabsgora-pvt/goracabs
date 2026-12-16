@@ -831,7 +831,7 @@ void main() {
         await tester.ensureVisible(find.byKey(const ValueKey('settings-rate')));
         await tester.tap(find.byKey(const ValueKey('settings-rate')));
         await _pumpFor(tester, 200);
-        expect(opened.first, Uri.parse('market://details?id=com.gora.gora_driver'), reason: 'Android: the Play Store app');
+        expect(opened.first, Uri.parse('market://details?id=com.goracaptain.app'), reason: 'Android: the Play Store app');
 
         platformName = () => 'ios';
         await tester.pumpWidget(_app(const SettingsPage(), nav: GlobalKey()));

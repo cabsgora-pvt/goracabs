@@ -6,4 +6,4 @@
 const appVersion = '1.7.0';
 
 /// Where "Update" goes when the admin has not set a store link.
-const defaultStoreUrl = 'https://play.google.com/store/apps/details?id=com.gora.gora_driver';
+const defaultStoreUrl = 'https://play.google.com/store/apps/details?id=com.goracaptain.app';

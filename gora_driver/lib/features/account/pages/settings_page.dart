@@ -219,7 +219,7 @@ class _ThemeRow extends StatelessWidget {
 }
 
 /// Gora Captain's Play Store page (the Play Store app, else the browser).
-const kPlayStoreId = 'com.gora.gora_driver';
+const kPlayStoreId = 'com.goracaptain.app';
 
 /// This platform's store page (C1, [AppLinks.storeUrl]): on Android the Play
 /// Store app first when the link is the Play listing, else the link itself.
