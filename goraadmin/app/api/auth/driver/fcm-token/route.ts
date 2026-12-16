@@ -17,12 +17,16 @@ export async function POST(req: NextRequest) {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
 
-    const { token } = await req.json()
-    if (!token || typeof token !== 'string') {
+    const b = await req.json().catch(() => null)
+    const token = typeof b?.token === 'string' ? b.token.trim() : ''
+    if (!token || token.length > 4096) {
       return withCors({ error: 'Token is required' }, 400)
     }
 
     await connectDB()
+    // One phone, one account: a token another driver signed in with on this
+    // phone leaves that account, or their ride offers would ring this phone.
+    await Driver.updateMany({ fcmToken: token, _id: { $ne: payload.id } }, { $unset: { fcmToken: 1 } })
     await Driver.findByIdAndUpdate(payload.id, { fcmToken: token })
     return withCors({ success: true })
   } catch (error: any) {

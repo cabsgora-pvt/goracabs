@@ -24,6 +24,10 @@ export async function POST(req: NextRequest) {
     const platform = b?.platform === 'ios' || b?.platform === 'android' ? b.platform : undefined
 
     await connectDB()
+    // One phone, one account: a token another rider signed in with on this
+    // phone (logout → login as someone else) leaves that account, or that
+    // account's ride updates and chat would keep arriving on this phone.
+    await User.updateMany({ fcmToken: token, _id: { $ne: auth.id } }, { $unset: { fcmToken: 1, fcmPlatform: 1 } })
     await User.updateOne(
       { _id: auth.id },
       platform ? { $set: { fcmToken: token, fcmPlatform: platform } } : { $set: { fcmToken: token }, $unset: { fcmPlatform: 1 } },

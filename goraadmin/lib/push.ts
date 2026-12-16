@@ -31,6 +31,13 @@ type PushMessage = {
   channelId?: string
   /** Big picture shown in the notification (absolute https URL). */
   imageUrl?: string
+  /**
+   * No notification of its own: only the data reaches the app (high priority).
+   * For a ride offer to a driver — the driver app's online service already
+   * rings for every request it polls, and a second, system-shown notification
+   * for the same offer would ring twice.
+   */
+  dataOnly?: boolean
 }
 
 type Creds = { projectId: string; clientEmail: string; privateKey: string }
@@ -157,6 +164,38 @@ async function fetchAccessToken(creds: Creds): Promise<string | null> {
   }
 }
 
+/** The FCM HTTP v1 `message` for one device. */
+export function fcmMessage(token: string, msg: PushMessage): Record<string, any> {
+  if (msg.dataOnly) {
+    return {
+      token,
+      // The title / body ride along as data, for an app that wants to show them.
+      data: { ...(msg.data || {}), title: msg.title, body: msg.body },
+      android: { priority: 'HIGH' },
+      apns: {
+        headers: { 'apns-priority': '5', 'apns-push-type': 'background' },
+        payload: { aps: { 'content-available': 1 } },
+      },
+    }
+  }
+  return {
+    token,
+    notification: { title: msg.title, body: msg.body, ...(msg.imageUrl ? { image: msg.imageUrl } : {}) },
+    data: msg.data || {},
+    android: {
+      priority: 'HIGH',
+      notification: {
+        channel_id: msg.channelId || 'ride_requests',
+        sound: 'default',
+      },
+    },
+    apns: {
+      headers: { 'apns-priority': '10' },
+      payload: { aps: { sound: 'default', 'content-available': 1 } },
+    },
+  }
+}
+
 /**
  * Sends to one device token. Resolves false on any failure — a push must never
  * break the request that triggered it.
@@ -183,24 +222,7 @@ export async function sendPush(
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: {
-            token,
-            notification: { title: msg.title, body: msg.body, ...(msg.imageUrl ? { image: msg.imageUrl } : {}) },
-            data: msg.data || {},
-            android: {
-              priority: 'HIGH',
-              notification: {
-                channel_id: msg.channelId || 'ride_requests',
-                sound: 'default',
-              },
-            },
-            apns: {
-              headers: { 'apns-priority': '10' },
-              payload: { aps: { sound: 'default', 'content-available': 1 } },
-            },
-          },
-        }),
+        body: JSON.stringify({ message: fcmMessage(token, msg) }),
       },
     )
     if (res.ok) return 'sent'

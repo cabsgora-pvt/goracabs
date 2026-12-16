@@ -87,7 +87,9 @@ export async function softDeleteAccount(
     email: '',
     fcmToken: '',
   }
-  const unset: Record<string, ''> = {}
+  // The linked Google account goes too, so "Continue with Google" cannot reach
+  // the deleted account and the same Google account can sign up again.
+  const unset: Record<string, ''> = { googleSub: '', googleEmail: '', googleLinkedAt: '' }
   if (kind === 'driver') {
     Object.assign(set, {
       isOnline: false, documents: [], bankAccounts: [], upiId: '', upiQrUrl: '', paymentQrUrl: '',

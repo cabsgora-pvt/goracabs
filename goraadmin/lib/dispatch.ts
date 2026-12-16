@@ -676,6 +676,8 @@ export async function offerNext(rideId: string, expect?: { offeredTo: any }): Pr
     title: 'New ride request',
     body: `${next.etaMin} min away · ${ride.pickupAddress || 'Pickup nearby'}`,
     channelId: 'ride_requests',
+    // The app's online service rings for it already (see PushMessage.dataOnly).
+    dataOnly: true,
     data: {
       type: 'ride_offer',
       rideId: String(ride._id),

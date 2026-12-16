@@ -206,6 +206,11 @@ const DriverSchema = new Schema({
   // passValidIn). Empty = a pass from before this rule, valid everywhere.
   subscriptionZoneId: { type: String, default: '' },
   documents: [DocumentSchema],
+  // "Continue with Google" (lib/google-signin): the Google account linked to
+  // this phone's account after an OTP. Unique: one Google account, one account.
+  googleSub: { type: String, unique: true, sparse: true },
+  googleEmail: String,
+  googleLinkedAt: Date,
   fcmToken: String,
   currentLat: Number,
   currentLng: Number,

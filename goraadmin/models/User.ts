@@ -30,6 +30,11 @@ const UserSchema = new Schema({
   gender: { type: String, enum: ['female', 'male', 'other'] },
   idNumber: String,
   idPhotoUrl: String,
+  // "Continue with Google" (lib/google-signin): the Google account linked to
+  // this phone's account after an OTP. Unique: one Google account, one account.
+  googleSub: { type: String, unique: true, sparse: true },
+  googleEmail: String,
+  googleLinkedAt: Date,
   fcmToken: String,
   fcmPlatform: String,   // 'android' | 'ios', with fcmToken (C10)
   // Up to 5 distinct app install ids (x-device-id), the newest last (C11):

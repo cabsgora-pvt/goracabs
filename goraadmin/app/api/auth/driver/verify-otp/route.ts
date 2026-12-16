@@ -2,13 +2,13 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
-import { signAppToken, invalidateAccountCache, APP_TOKEN_TTL_SECONDS } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { checkOtp } from '@/lib/otp'
 import { normalizePhone } from '@/lib/phone'
 import { rateLimitAsync } from '@/lib/rate-limit'
-import { DRIVER_PRIVATE_SELECT, publicDriver } from '@/lib/driver-public'
-import { afterOtpSignIn } from '@/lib/consent'
+import { DRIVER_PRIVATE_SELECT } from '@/lib/driver-public'
+import { driverSignInResponse } from '@/lib/driver-signin'
+import { linkGoogleAfterOtp } from '@/lib/google-signin'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -37,37 +37,12 @@ export async function POST(req: NextRequest) {
       driver = created.toObject()
     }
 
-    // C6 consent record (+ C8 reviewer demo flag) — never fails the sign-in.
-    // Optional body.consent: { terms, privacy } = the versions the app showed.
-    await afterOtpSignIn('driver', driver._id, phone, body, req)
+    // "Continue with Google" for a Google account not linked yet: the app did
+    // this OTP with the link ticket from /auth/driver/google (lib/google-signin).
+    const google = body?.googleTicket ? await linkGoogleAfterOtp(Driver, driver._id, body.googleTicket, 'driver') : undefined
+    if (google === 'linked') driver = (await Driver.findById(driver._id).select(DRIVER_PRIVATE_SELECT).lean()) || driver
 
-    // One phone per account: signing in ends every other session of this
-    // driver (their tokens carry the old tokenVersion, so the next request
-    // from that phone answers SESSION_REVOKED). tv: the new tokenVersion —
-    // also bumped on block / delete / "log out from all devices".
-    const bumped: any = await Driver.findByIdAndUpdate(driver._id, { $inc: { tokenVersion: 1 } }, { returnDocument: 'after' }).select('tokenVersion').lean()
-    invalidateAccountCache('driver', String(driver._id))
-    const tv = Number(bumped?.tokenVersion ?? (Number(driver.tokenVersion || 0) + 1))
-    // C12: 30 days, renewable up to 180 days from this sign-in (authAt).
-    const token = signAppToken({ id: driver._id, phone, type: 'driver', tv })
-    // Never the face template or internal keys (same as GET /auth/driver/profile).
-    driver = publicDriver(driver)
-
-    // Set cookie
-    const response = withCors(
-      driver.status === 'approved'
-        ? { token, driver, isApproved: true }
-        : driver.status === 'rejected'
-        ? { token, driver, isRejected: true, rejectionReason: driver.rejectionReason }
-        : driver.registrationStep === 'submitted'
-        ? { token, driver, registrationStep: 'submitted' }
-        : { token, driver, registrationStep: driver.registrationStep || 'otp' }
-    )
-
-    response.cookies.set('driver_token', token, {
-      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: APP_TOKEN_TTL_SECONDS,
-    })
-    return response
+    return await driverSignInResponse(driver, phone, body, req, google && google !== 'none' ? { google } : {})
   } catch (error: any) {
     console.error('[api/auth/driver/verify-otp]', error)
     return withCors({ error: 'Server error' }, 500)

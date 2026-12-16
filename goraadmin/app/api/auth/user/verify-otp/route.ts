@@ -9,6 +9,7 @@ import { checkOtp } from '@/lib/otp'
 import { normalizePhone } from '@/lib/phone'
 import { rateLimitAsync } from '@/lib/rate-limit'
 import { afterOtpSignIn } from '@/lib/consent'
+import { linkGoogleAfterOtp } from '@/lib/google-signin'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -43,6 +44,11 @@ export async function POST(req: NextRequest) {
     // C11: remember this phone's install id (x-device-id), best effort.
     await rememberDevice(user._id, deviceIdFrom(req))
 
+    // "Continue with Google" for a Google account not linked yet: the app did
+    // this OTP with the link ticket from /auth/user/google (lib/google-signin).
+    const google = body?.googleTicket ? await linkGoogleAfterOtp(User, user._id, body.googleTicket, 'user') : undefined
+    if (google === 'linked') user = (await User.findById(user._id)) || user
+
     // tv: the account's tokenVersion — bumped on block / delete to revoke.
     // C12: 30 days, renewable up to 180 days from this sign-in (authAt).
     const token = signAppToken({ id: user._id, phone: user.phone, type: 'user', tv: Number(user.tokenVersion || 0) })
@@ -50,6 +56,7 @@ export async function POST(req: NextRequest) {
     return withCors({
       token,
       isNewUser,
+      ...(google && google !== 'none' ? { google } : {}),
       user: {
         id: user._id,
         name: user.name,
