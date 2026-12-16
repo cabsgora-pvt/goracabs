@@ -1,0 +1,109 @@
+name: Rider iOS build
+
+# Builds the rider (customer) app, gora_user, for iPhone on a GitHub macOS
+# runner. Start it from Actions → "Rider iOS build" → Run workflow, or by
+# pushing a tag rider-ios-*.
+#
+# Without the App Store secrets it makes an UNSIGNED build: proof that the iOS
+# code compiles (not installable on a phone). With all four secrets it signs
+# the app and uploads it to App Store Connect (TestFlight):
+#   APPLE_TEAM_ID  — the 10-character Team ID (developer.apple.com → Membership)
+#   ASC_KEY_ID     — App Store Connect API key id (Users and Access → Integrations → keys, role Admin)
+#   ASC_ISSUER_ID  — the issuer id shown on that page
+#   ASC_KEY_P8     — the whole text of the downloaded AuthKey_XXXX.p8 file
+on:
+  workflow_dispatch:
+  push:
+    tags: ['rider-ios-*']
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: gora_user
+    env:
+      HAS_SIGNING: ${{ secrets.APPLE_TEAM_ID != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+
+      - name: Tool versions
+        run: xcodebuild -version && flutter --version
+
+      - run: flutter pub get
+
+      # ── no secrets: unsigned build (compile check) ──
+      - name: Unsigned build
+        if: env.HAS_SIGNING != 'true'
+        run: flutter build ipa --release --no-codesign
+
+      - name: Keep the unsigned archive
+        if: env.HAS_SIGNING != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rider-ios-unsigned
+          path: gora_user/build/ios/archive/Runner.xcarchive
+          retention-days: 7
+
+      # ── with secrets: signed IPA → App Store Connect / TestFlight ──
+      - name: Signed archive and IPA
+        if: env.HAS_SIGNING == 'true'
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.appstoreconnect/private_keys
+          KEY=~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          flutter build ios --release --config-only
+          (cd ios && pod install)
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/ios/Runner.xcarchive archive \
+            "${AUTH[@]}" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic
+          cat > build/ios/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>destination</key><string>export</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/ios/Runner.xcarchive \
+            -exportPath build/ios/ipa -exportOptionsPlist build/ios/ExportOptions.plist "${AUTH[@]}"
+          ls -la build/ios/ipa
+
+      - name: Upload to App Store Connect (TestFlight)
+        if: env.HAS_SIGNING == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: xcrun altool --upload-app --type ios --file build/ios/ipa/*.ipa --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Keep the IPA
+        if: env.HAS_SIGNING == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rider-ios-ipa
+          path: gora_user/build/ios/ipa/*.ipa
+          retention-days: 14
+
+      - name: Remove the API key
+        if: always()
+        run: rm -rf ~/.appstoreconnect
