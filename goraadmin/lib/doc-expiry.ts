@@ -132,14 +132,23 @@ export function reminderDue(day: string, now = Date.now()): number | null {
 }
 
 /** Sends one reminder, once (claimed on Driver.docReminders). */
-async function remind(driverId: any, doc: ExpiredDoc, days: number): Promise<boolean> {
+/** Calendar days (IST) from today to the expiry day: 0 today, 1 tomorrow… */
+export function daysUntil(day: string, now = Date.now()): number {
+  const today = new Date(now + IST_MS).toISOString().slice(0, 10)
+  return Math.round((Date.parse(day) - Date.parse(today)) / DAY_MS)
+}
+
+async function remind(driverId: any, doc: ExpiredDoc, days: number, now = Date.now()): Promise<boolean> {
   const key = `${doc.type}:${doc.expiry}:${days}`
   const claimed = await Driver.updateOne(
     { _id: driverId, docReminders: { $ne: key } },
     { $push: { docReminders: { $each: [key], $slice: -50 } } },
   )
   if (!claimed.modifiedCount) return false
-  const title = days <= 1 ? `${doc.name} expires tomorrow` : `${doc.name} expires in ${days} days`
+  // `days` is the reminder step (15 / 7 / 1, part of the key); the title
+  // says how many days are really left.
+  const left = daysUntil(doc.expiry, now)
+  const title = left <= 0 ? `${doc.name} expires today` : left === 1 ? `${doc.name} expires tomorrow` : `${doc.name} expires in ${left} days`
   const message = `Your ${doc.name} expires on ${doc.expiry}. Upload the renewed document so you can keep taking rides.`
   await PushNotification.create({
     title, message, target: 'specific', targetUserId: String(driverId),
@@ -167,7 +176,7 @@ export async function sweepDocExpiry(now = Date.now(), opts: { ids?: string[] } 
     await storeExpired(d, gone)
     for (const doc of all) {
       const due = reminderDue(doc.expiry, now)
-      if (due != null && (await remind(d._id, doc, due))) reminders++
+      if (due != null && (await remind(d._id, doc, due, now))) reminders++
     }
   }
   return { checked, expired, reminders }

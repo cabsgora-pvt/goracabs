@@ -77,6 +77,7 @@ const MUTATIONS = [
   ['C8 vehicle docs: app dates not read', 'lib/vehicle-docs.ts', "      const day = expiryDay(String(p?.expiry ?? p?.expiryDate ?? '').trim())\n      ok = !!day && expiryEnd(day) >= Date.now()\n      expiry = ok && day ? new Date(expiryEnd(day)) : null\n", "      const e = new Date(String(p?.expiry ?? p?.expiryDate ?? ''))\n      ok = !isNaN(e.getTime()) && e.getTime() > Date.now()\n      expiry = ok ? e : null\n", 'c8'],
   ['C8 vehicle expiry refused on its last day', 'lib/vehicle-docs.ts', 'ok = !!day && expiryEnd(day) >= Date.now()', 'ok = !!day && Date.parse(day) > Date.now()', 'c8'],
   ['C8 vehicle past expiry accepted', 'lib/vehicle-docs.ts', 'ok = !!day && expiryEnd(day) >= Date.now()', 'ok = !!day', 'c8'],
+  ['C8 reminder title says the step', 'lib/doc-expiry.ts', '  const left = daysUntil(doc.expiry, now)\n', '  const left = days\n', 'c8'],
   ['C9 report after 48 h', 'app/api/rides/[id]/cash-not-paid/route.ts', '    if (!ended || Date.now() - ended > REPORT_WINDOW_MS) {', '    if (!ended) {', 'c9'],
   ['C10 platform not saved', 'app/api/auth/user/fcm-token/route.ts', 'platform ? { $set: { fcmToken: token, fcmPlatform: platform } }', 'platform ? { $set: { fcmToken: token } }', 'c10'],
   ['C10 no started push', 'app/api/rides/[id]/start/route.ts', "data: { type: 'ride_started', rideId: String(ride._id) },", "data: { rideId: String(ride._id) },", 'c10'],
@@ -581,6 +582,7 @@ if (process.env.MUTATE === '1') {
       const d16 = await drvRow(16)
       const pn = await C('pushnotifications').find({ targetUserId: String(D[16]), source: 'doc_expiry' }).toArray()
       check('C8 7-day reminder for a document expiring in 5 days (in-app row)', (d16.docReminders || []).includes(`insurance:${in5}:7`) && pn.length === 1 && /expires in 7 days|expires/.test(pn[0].title), S({ k: d16.docReminders, n: pn.length }))
+      check('C8 … the title says the days really left (5), not the step (7)', pn[0]?.title === `${ins.name} expires in 5 days`, S(pn[0]?.title))
       const dn = await call('GET', '/auth/driver/notifications', { token: tD[16] })
       check('C8 the reminder shows in the driver app\'s notification list', dn.s === 200 && (dn.j.notifications || []).some(n => n.type === 'personal' && /insurance|Insurance/.test(n.title + n.body)), S(dn.j))
       check('C8 a valid driver is not touched', !(await drvRow(0)).docsExpired && !(await drvRow(0)).docReminders)
