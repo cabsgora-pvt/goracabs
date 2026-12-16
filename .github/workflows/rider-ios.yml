@@ -47,9 +47,10 @@ jobs:
       - name: Unsigned build
         if: env.HAS_SIGNING != 'true'
         run: |
-          set -o pipefail
-          flutter build ipa --release --no-codesign -v 2>&1 | tee build.log
-          ec=${PIPESTATUS[0]}
+          set +e
+          flutter build ipa --release --no-codesign -v > build.log 2>&1
+          ec=$?
+          tail -200 build.log
           if [ "$ec" != "0" ]; then
             # Public annotations (logs need a GitHub login): the error lines
             # and the end of the output.
