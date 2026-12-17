@@ -506,10 +506,10 @@ void main() {
       expect(File('lib/main.dart').readAsStringSync(), contains('SystemChrome.setPreferredOrientations(kRiderOrientations)'));
     });
 
-    // Bumped since: 1.8.0+24 (fix round s2), 1.8.1+25 (push + Google sign-in), now 1.8.2+26 (batch 2026-12-16). The build number only grows.
-    test('version 1.8.2+26', () {
-      expect(kAppVersion, '1.8.2');
-      expect(File('pubspec.yaml').readAsStringSync(), contains('\nversion: 1.8.2+26\n'));
+    // Bumped since: 1.8.0+24 (fix round s2), 1.8.1+25 (push + Google sign-in), 1.8.2+26 (batch 2026-12-16), now 1.8.3+27 (RideCheck, lost item, auto-share, extra km). The build number only grows.
+    test('version 1.8.3+27', () {
+      expect(kAppVersion, '1.8.3');
+      expect(File('pubspec.yaml').readAsStringSync(), contains('\nversion: 1.8.3+27\n'));
     });
   });
 

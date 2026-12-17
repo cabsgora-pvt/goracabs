@@ -41,6 +41,14 @@ const Map<String, String> kServerErrorText = {
   'ACCOUNT_BLOCKED': 'Your account is blocked, contact support',
   'UNPAID_RIDE': 'Please pay for your last ride before booking a new one.',
   'DEVICE_ALREADY_USED': 'This offer has already been used on this phone.',
+  // "Lost an item?" (POST /rides/:id/lost-item).
+  'LOST_NOT_COMPLETED': 'You can report a lost item once the ride is completed.',
+  'LOST_NOT_AVAILABLE': 'Lost items can be reported for rides you travelled in.',
+  'LOST_NO_DRIVER': 'This ride has no captain to ask.',
+  'LOST_WINDOW_PASSED': 'Lost items can be reported up to 7 days after the ride. Please contact support.',
+  'LOST_DESCRIPTION_REQUIRED': 'Please say what you lost',
+  'LOST_DESCRIPTION_TOO_LONG': 'Please describe the item in at most 300 characters.',
+  'LOST_BAD_PHOTO': 'Attach a photo uploaded from the app.',
 };
 
 /// Fuller words for some codes, with the figures the answer carries

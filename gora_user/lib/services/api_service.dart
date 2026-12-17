@@ -667,6 +667,18 @@ class ApiService {
   /// {shareToken, path: '/track/{token}'}. The tracker answers only to it.
   static Future<Map<String, dynamic>> getShareToken(String rideId) => get('/rides/$rideId/share-token');
 
+  /// RideCheck: the rider's answer to "Is everything OK?" (the ride's
+  /// `rideCheck` {id, kind, at} on GET /rides/{id}). [answer] 'ok' | 'help'.
+  /// -> {success, check: {id, kind, answer}}; 404 CHECK_NOT_FOUND.
+  static Future<Map<String, dynamic>> answerRideCheck(String rideId, String checkId, String answer) =>
+      post('/rides/$rideId/ride-check', {'checkId': checkId, 'answer': answer}, auth: true);
+
+  /// "Share my rides automatically": {mode: 'off'|'always'|'night', smsReady,
+  /// contacts}. smsReady: Gora texts the contacts itself.
+  static Future<Map<String, dynamic>> getAutoShare() => get('/user/auto-share');
+  static Future<Map<String, dynamic>> setAutoShare(String mode) =>
+      post('/user/auto-share', {'mode': mode}, auth: true);
+
   /// Tells Gora something is wrong with the driver of a live ride.
   /// kind: 'driver_unreachable' | 'driver_not_arrived' | 'other'.
   /// -> {success, needsReview, cancelled?, cancellationFee?, status}. A
@@ -831,6 +843,21 @@ class ApiService {
       client.close();
     }
   }
+  /// "Lost an item?" on a completed ride: {canReport, code?, reason?,
+  /// windowEndsAt, maxDescription, lostItem: null | {ticketId, status:
+  /// reported|found|not_found, open, description, note, photo, ...}}.
+  static Future<Map<String, dynamic>> getLostItem(String rideId) =>
+      get('/rides/${Uri.encodeComponent(rideId)}/lost-item');
+
+  /// Reports a lost item (description ≤ 300, optional photo uploaded with
+  /// [uploadSupportScreenshot]) → {success, created, lostItem}. created=false:
+  /// a report for this ride is already open (that one is returned).
+  static Future<Map<String, dynamic>> reportLostItem(String rideId, String description, {String? photo}) =>
+      post('/rides/${Uri.encodeComponent(rideId)}/lost-item', {
+        'description': description,
+        if (photo != null && photo.isNotEmpty) 'photo': photo,
+      }, auth: true);
+
   static Future<Map<String, dynamic>> getSupportTicket(String id) =>
       get('/user/support/tickets/${Uri.encodeComponent(id)}');
   static Future<Map<String, dynamic>> replySupportTicket(String id, String message) =>

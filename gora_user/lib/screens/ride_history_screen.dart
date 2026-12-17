@@ -166,6 +166,8 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
                     : status,
             'rating': _numOf(r['driverRating'])?.toDouble() ?? 0,
             'createdAt': (r['createdAt'] ?? '').toString(),
+            // When the ride ended ("Lost an item?" is offered for 7 days).
+            'completedAt': (r['completedAt'] ?? '').toString(),
             'vehicle': (r['vehicleType'] ?? '').toString(),
             // null when the record has no point (a hire with no drop, an old
             // record): the maps leave it out instead of pinning 0,0 off Africa.

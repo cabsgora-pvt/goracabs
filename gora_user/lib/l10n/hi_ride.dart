@@ -22,6 +22,7 @@ const Map<String, String> hiRide = {
   '{h} hr / {km} km': '{h} घंटे / {km} किमी',
   'Extra hours': 'अतिरिक्त घंटे',
   'Extra km': 'अतिरिक्त किमी',
+  'Extra km ({km} km × ₹{rate})': 'अतिरिक्त किमी ({km} km × ₹{rate})',
   'Night charge': 'रात का शुल्क',
   'Trip type': 'यात्रा का प्रकार',
   'Passengers': 'यात्री',
@@ -1283,4 +1284,53 @@ const Map<String, String> hiRide = {
       'यह ऑफ़र इस फ़ोन पर पहले ही इस्तेमाल हो चुका है।',
   // ── Batch D11: captain finishing a nearby trip first ──
   'Your captain is finishing a trip nearby and will come to you next.': 'आपका कैप्टन पास की एक ट्रिप पूरी कर रहा है, उसके बाद आपके पास आएगा।',
+  // ── RideCheck + auto-share fallback (widgets/ride_safety.dart) ──
+  'Is everything OK?': 'क्या सब ठीक है?',
+  'Your ride seems to be going a different way.': 'आपकी राइड किसी दूसरे रास्ते पर जाती दिख रही है।',
+  'Your ride has been stopped for a while.': 'आपकी राइड काफ़ी देर से रुकी हुई है।',
+  'Get help': 'मदद लें',
+  "I'm OK": 'मैं ठीक हूँ',
+  'your emergency contacts': 'अपने इमरजेंसी कॉन्टैक्ट्स',
+  '{a} and {b}': '{a} और {b}',
+  '{a}, {b} and {n} more': '{a}, {b} और {n} अन्य',
+  'I am on a Gora ride. Follow it live here: {link}': 'मैं गोरा राइड पर हूँ। इसे यहाँ लाइव देखें: {link}',
+  'Share this ride with {names}': 'यह राइड {names} के साथ शेयर करें',
+  'They can follow it live until it ends.': 'राइड खत्म होने तक वे इसे लाइव देख सकते हैं।',
+  'Share live ride': 'लाइव राइड शेयर करें',
+  'My live Gora ride': 'मेरी लाइव गोरा राइड',
+  // ── Lost an item? (Trip details, lost_item_screen.dart) ──
+  'Lost an item?': 'कोई सामान छूट गया?',
+  'Lost something else?': 'कुछ और छूट गया?',
+  "Tell us what you left behind and we'll ask your captain.": 'बताइए क्या छूट गया, हम आपके कैप्टन से पूछेंगे।',
+  'Lost item report': 'छूटे सामान की रिपोर्ट',
+  'Your captain found it. Our support team will help you get it back.':
+      'आपके कैप्टन को सामान मिल गया। हमारी सपोर्ट टीम उसे वापस दिलाने में आपकी मदद करेगी।',
+  'Your captain did not find it in the vehicle. Our support team will follow up.':
+      'आपके कैप्टन को गाड़ी में सामान नहीं मिला। हमारी सपोर्ट टीम आगे देखेगी।',
+  "We've asked your captain to check the vehicle. You'll get a notification when they answer.":
+      'हमने आपके कैप्टन से गाड़ी में देखने को कहा है। जवाब आने पर आपको सूचना मिलेगी।',
+  "Captain's note: {note}": 'कैप्टन का नोट: {note}',
+  'View ticket': 'टिकट देखें',
+  'Report a lost item': 'छूटे सामान की रिपोर्ट करें',
+  'What did you leave in the vehicle?': 'आपका क्या सामान गाड़ी में छूट गया?',
+  'e.g. Black backpack on the back seat': 'जैसे: पीछे की सीट पर काला बैग',
+  'Add a photo (optional)': 'फ़ोटो जोड़ें (ज़रूरी नहीं)',
+  'Your phone number is not shared. Your captain answers in the app, and our support team helps you get it back.':
+      'आपका फ़ोन नंबर शेयर नहीं किया जाता। आपके कैप्टन ऐप में जवाब देंगे, और हमारी सपोर्ट टीम सामान वापस दिलाने में मदद करेगी।',
+  'Uploading…': 'अपलोड हो रहा है…',
+  'Photo added': 'फ़ोटो जुड़ गई',
+  'Could not upload the photo': 'फ़ोटो अपलोड नहीं हो सकी',
+  'Please say what you lost': 'कृपया बताइए कि क्या छूट गया',
+  'Please wait for the photo to upload': 'कृपया फ़ोटो अपलोड होने तक रुकें',
+  'The photo did not upload. Retry it or remove it.': 'फ़ोटो अपलोड नहीं हुई। फिर से कोशिश करें या उसे हटा दें।',
+  'You already reported an item for this ride. Your captain has been asked.':
+      'आप इस राइड के लिए पहले ही सामान की रिपोर्ट कर चुके हैं। आपके कैप्टन से पूछा जा चुका है।',
+  "Report sent. We've asked your captain to check.": 'रिपोर्ट भेज दी गई। हमने आपके कैप्टन से देखने को कहा है।',
+  'You can report a lost item once the ride is completed.': 'राइड पूरी होने के बाद ही आप छूटे सामान की रिपोर्ट कर सकते हैं।',
+  'Lost items can be reported for rides you travelled in.': 'छूटे सामान की रिपोर्ट सिर्फ़ उन्हीं राइड के लिए हो सकती है जिनमें आपने सफ़र किया।',
+  'This ride has no captain to ask.': 'इस राइड में पूछने के लिए कोई कैप्टन नहीं है।',
+  'Lost items can be reported up to 7 days after the ride. Please contact support.':
+      'छूटे सामान की रिपोर्ट राइड के 7 दिन बाद तक ही हो सकती है। कृपया सपोर्ट से संपर्क करें।',
+  'Please describe the item in at most 300 characters.': 'कृपया सामान के बारे में ज़्यादा से ज़्यादा 300 अक्षरों में लिखें।',
+  'Attach a photo uploaded from the app.': 'ऐप से अपलोड की गई फ़ोटो लगाएँ।',
 };

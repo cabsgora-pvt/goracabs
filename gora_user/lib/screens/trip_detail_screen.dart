@@ -11,6 +11,7 @@ import '../widgets/ride_service_panels.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import '../utils/map_markers.dart';
 import 'invoice_screen.dart';
+import 'lost_item_screen.dart';
 import 'rating_screen.dart';
 import 'support_screen.dart';
 import '../utils/map_styles.dart';
@@ -171,6 +172,10 @@ class TripDetailScreen extends StatelessWidget {
                 )))),
         ])),
 
+        // "Lost an item?" (completed taxi / rental / outstation, 7 days), or
+        // the report already made and the captain's answer.
+        LostItemCard(ride: ride),
+
         const SizedBox(height: 20),
       ]),
     );
@@ -265,6 +270,7 @@ class TripDetailScreen extends StatelessWidget {
     }
 
     if (receipt.waiting > 0) rows.add(_fareRow(context, 'Waiting charge'.tr, '₹${receipt.waiting}'));
+    if (receipt.extraKmCharge > 0) rows.add(_fareRow(context, receipt.extraKmLabel(), '₹${receipt.extraKmCharge}'));
     if (_n(ride['tip']) > 0) rows.add(_fareRow(context, 'Tip'.tr, '₹${_n(ride['tip'])}', color: Colors.green));
     if (receipt.autoToll > 0) rows.add(_fareRow(context, 'Toll charges'.tr, '₹${receipt.autoToll}'));
     if (receipt.parking > 0) rows.add(_fareRow(context, receipt.parkingLabel(), '₹${receipt.parking}'));
@@ -356,6 +362,7 @@ class TripDetailScreen extends StatelessWidget {
       if (receipt.isCancelled) _cancellationLine(receipt),
       '',
       if (receipt.waiting > 0) 'Waiting charge: ₹{n}'.trf({'n': receipt.waiting}),
+      if (receipt.extraKmCharge > 0) '${receipt.extraKmLabel()}: ₹${receipt.extraKmCharge}',
       if (receipt.autoToll > 0) 'Toll charges: ₹{n}'.trf({'n': receipt.autoToll}),
       if (receipt.parking > 0) 'Parking charges: ₹{n}'.trf({'n': receipt.parking}),
       if (receipt.couponOff > 0) 'Coupon: -₹{n}'.trf({'n': receipt.couponOff}),

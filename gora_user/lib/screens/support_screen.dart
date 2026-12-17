@@ -888,6 +888,9 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
     final color = _ticketStatusColor(status);
     final msgs = (t['messages'] as List?) ?? const [];
     final adminReplied = msgs.any((m) => m is Map && m['sender'] != 'user');
+    // A lost-item report: the last answer may be the ride's captain's.
+    final lastOther = msgs.lastWhere((m) => m is Map && m['sender'] != 'user', orElse: () => null);
+    final captainReplied = lastOther is Map && lastOther['sender'] == 'driver';
     return InkWell(
       key: ValueKey('ticket-${t['id']}'),
       borderRadius: BorderRadius.circular(12),
@@ -936,7 +939,7 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
             const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.only(left: 52),
-              child: Text('Support replied — tap to read'.tr,
+              child: Text(captainReplied ? 'Your captain replied — tap to read'.tr : 'Support replied — tap to read'.tr,
                   style: TextStyle(fontSize: 12.5, color: Premium.accent(context), fontWeight: FontWeight.w700)),
             ),
           ],
@@ -1082,7 +1085,9 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(mine ? 'You'.tr : 'Gora Support'.tr, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          // 'driver': the ride's captain answering a lost-item report.
+          Text(mine ? 'You'.tr : m['sender'] == 'driver' ? 'Your captain'.tr : 'Gora Support'.tr,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text((m['message'] ?? '').toString(), style: const TextStyle(fontSize: 14.5)),
           const SizedBox(height: 4),

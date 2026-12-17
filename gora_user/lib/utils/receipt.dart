@@ -46,6 +46,11 @@ class TripReceipt {
   final String paymentStatus;
   final int billable;
   final int waiting;
+  /// Batch C3: an outstation round trip's km above what its fare covered,
+  /// billed at the end (server lib/round-trip): the charge, the km, the rate.
+  final int extraKmCharge;
+  final int extraKm;
+  final int extraKmRate;
   final int tip;
   final int couponDiscount;
   final String couponCode;
@@ -69,6 +74,9 @@ class TripReceipt {
     required this.paymentStatus,
     required this.billable,
     required this.waiting,
+    this.extraKmCharge = 0,
+    this.extraKm = 0,
+    this.extraKmRate = 0,
     required this.tip,
     required this.couponDiscount,
     required this.couponCode,
@@ -138,6 +146,9 @@ class TripReceipt {
       paymentStatus: _s(ride['paymentStatus']).toLowerCase(),
       billable: svcFinal > 0 ? svcFinal : _n(ride['baseFare'] ?? ride['fare']),
       waiting: _n(ride['waitingChargeTotal']),
+      extraKmCharge: _n(ride['rtExtraKmCharge']),
+      extraKm: _n(ride['rtExtraKm']),
+      extraKmRate: _n(ride['rtExtraKmRate']),
       tip: _n(ride['tip']),
       couponDiscount: _n(ride['couponDiscount']),
       couponCode: _s(ride['couponCode']),
@@ -159,7 +170,12 @@ class TripReceipt {
   bool get isPaid => paymentStatus == 'paid';
 
   /// The fare before the coupon: what the server recorded, else its parts.
-  int get gross => recordedTotal > 0 ? recordedTotal : billable + waiting + tip + autoToll + parking;
+  int get gross => recordedTotal > 0 ? recordedTotal : billable + waiting + extraKmCharge + tip + autoToll + parking;
+
+  /// "Extra km (52 km × ₹10)" — the round trip's extra km line (C3).
+  String extraKmLabel({bool english = false}) => extraKm > 0 && extraKmRate > 0
+      ? localized('Extra km ({km} km × ₹{rate})', english: english, args: {'km': extraKm, 'rate': extraKmRate})
+      : localized('Extra km', english: english);
 
   /// The coupon actually taken off what the rider pays (0 on a rental, whose
   /// fare already has it off).

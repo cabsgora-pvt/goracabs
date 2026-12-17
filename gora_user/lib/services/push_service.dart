@@ -4,8 +4,11 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../config/app_config.dart';
 import 'api_service.dart';
+import 'push_open.dart';
 
 /// Push notifications (Firebase Cloud Messaging).
 ///
@@ -15,6 +18,8 @@ import 'api_service.dart';
 /// background or closed Android shows them itself, in the channel the server
 /// names (created in MainActivity); a tap opens the app, whose own polling
 /// then shows the current state. In the foreground the screens already poll.
+/// A ride reminder or a lost-item answer opens its ride / ticket when tapped
+/// (push_open.dart).
 ///
 /// Android only for now: iOS needs the APNs key and GoogleService-Info.plist
 /// first, and without them Firebase.initializeApp would fail at start.
@@ -44,6 +49,11 @@ class PushService {
       await Firebase.initializeApp();
       FirebaseMessaging.onBackgroundMessage(_onBackgroundMessage);
       FirebaseMessaging.instance.onTokenRefresh.listen((t) => _send(t));
+      // A tap with the app in the background: open what it is about.
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => PushOpen.open(m.data));
+      // A contact's "<name> started a Gora ride" (goraadmin lib/trip-share):
+      // the tap opens that ride's live page.
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => openTripShare(m.data));
       _ready = true;
     } catch (e) {
       debugPrint('[push] init failed: $e');
@@ -64,10 +74,20 @@ class PushService {
       }
       final t = await FirebaseMessaging.instance.getToken();
       if (t != null && t.isNotEmpty) await _send(t);
+      // Opened from a push while the app was closed: once signed in, go
+      // there (PushOpen waits for home).
+      if (!_initialHandled) {
+        _initialHandled = true;
+        final m = await FirebaseMessaging.instance.getInitialMessage();
+        if (m != null) PushOpen.open(m.data);
+        if (m != null) await openTripShare(m.data);
+      }
     } catch (e) {
       debugPrint('[push] register failed: $e');
     }
   }
+
+  static bool _initialHandled = false;
 
   static Future<void> _send(String token) async {
     if (token == _sent) return;
@@ -90,6 +110,31 @@ class PushService {
     try {
       await FirebaseMessaging.instance.deleteToken();
     } catch (_) {}
+  }
+}
+
+/// The live-ride page a "trip_share" push points to — only Gora's own
+/// `/track/<token>` page, never any other address a payload might carry.
+Uri? tripShareUrlOf(Map<String, dynamic> data) {
+  if ((data['type'] ?? '').toString() != 'trip_share') return null;
+  final u = Uri.tryParse((data['url'] ?? '').toString().trim());
+  final server = Uri.parse(AppConfig.serverBaseUrl);
+  if (u == null || u.scheme != server.scheme || u.host != server.host || u.port != server.port) return null;
+  if (u.userInfo.isNotEmpty) return null;
+  // The page itself is track/<token>: exactly two path segments.
+  final seg = u.pathSegments;
+  if (seg.length != 2 || seg[0] != 'track' || seg[1].isEmpty) return null;
+  return u;
+}
+
+/// Opens the live-ride page of a "trip_share" push in the browser.
+Future<void> openTripShare(Map<String, dynamic> data) async {
+  final u = tripShareUrlOf(data);
+  if (u == null) return;
+  try {
+    await launchUrl(u, mode: LaunchMode.externalApplication);
+  } catch (e) {
+    debugPrint('[push] could not open the shared ride: $e');
   }
 }
 

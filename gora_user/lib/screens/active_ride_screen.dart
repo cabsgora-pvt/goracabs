@@ -35,6 +35,8 @@ import '../utils/book_again.dart';
 import '../utils/chat_block.dart';
 import '../utils/share_origin.dart';
 import '../widgets/ride_ui/ride_ui.dart';
+import '../widgets/ride_safety.dart';
+import '../utils/emergency_contacts_store.dart';
 import 'emergency_actions_screen.dart';
 import 'live_trip_details_screen.dart';
 import 'parcel_bill_screen.dart';
@@ -223,6 +225,15 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   // Null until the first answer, so tolls entered before this screen opened are
   // listed but not announced as new.
   Set<String>? _seenTolls;
+
+  // RideCheck ("Is everything OK?", widgets/ride_safety.dart): an answer on its
+  // way, and the checks answered here — a poll already out may still carry one.
+  bool _rideCheckBusy = false;
+  final Set<String> _rideChecksAnswered = {};
+  // Auto-share fallback: the one-tap banner was used or closed, and the
+  // contacts it names (the cached SOS list).
+  bool _tripShareDone = false;
+  List<Map<String, String>>? _shareContacts;
 
   // Where the current leg ends: 'pickup', 'drop', or null when the trip has no
   // fixed destination. Tracked apart from the phase because it can change while
@@ -1763,6 +1774,86 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   void _sos() => Navigator.push(context, MaterialPageRoute(
       builder: (_) => EmergencyActionsScreen(rideId: widget.rideId)));
 
+  /// RideCheck answer. "Get help" opens SOS at once — the answer goes out
+  /// alongside, and SOS never waits on it.
+  Future<void> _answerRideCheck(String checkId, String answer) async {
+    if (_rideCheckBusy) return;
+    if (answer == 'help') {
+      setState(() => _rideChecksAnswered.add(checkId));
+      unawaited(ApiService.answerRideCheck(widget.rideId, checkId, 'help').catchError((_) => <String, dynamic>{}));
+      _sos();
+      return;
+    }
+    setState(() => _rideCheckBusy = true);
+    Map<String, dynamic> res;
+    try {
+      res = await ApiService.answerRideCheck(widget.rideId, checkId, answer);
+    } catch (_) {
+      res = {'error': 'offline'};
+    }
+    if (!mounted) return;
+    final ok = res['error'] == null || res['code'] == 'CHECK_NOT_FOUND';
+    setState(() {
+      _rideCheckBusy = false;
+      if (ok) _rideChecksAnswered.add(checkId);
+    });
+    if (!ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Could not send. Please try again.'.tr)));
+    }
+  }
+
+  /// The one-tap share of the auto-share fallback: the live link to the
+  /// rider's emergency contacts by WhatsApp or SMS.
+  Future<void> _shareWithContacts() async {
+    final link = await trackingLinkFor(widget.rideId);
+    if (!mounted) return;
+    if (link == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Link not ready, try again'.tr)));
+      return;
+    }
+    final phones = (_shareContacts ?? const <Map<String, String>>[])
+        .map((c) => c['phone'] ?? '').where((p) => p.isNotEmpty).toList();
+    await shareRideWithContacts(context, link: link, phones: phones);
+    if (mounted) setState(() => _tripShareDone = true);
+  }
+
+  /// The RideCheck card over the map, while the rider has a question to answer.
+  Widget? _rideCheckOverlay(Map<String, dynamic> r, double top) {
+    final c = openRideCheckOf(r);
+    if (c == null || _rideChecksAnswered.contains(c['id'])) return null;
+    final id = c['id'] as String;
+    return Positioned(
+      top: top, left: 12, right: 12,
+      child: RideCheckCard(
+        kind: (c['kind'] ?? '').toString(),
+        busy: _rideCheckBusy,
+        onOk: () => _answerRideCheck(id, 'ok'),
+        onHelp: () => _answerRideCheck(id, 'help'),
+      ),
+    );
+  }
+
+  /// The auto-share fallback banner (top of the sheet), or null.
+  Widget? _tripShareBanner(Map<String, dynamic> r) {
+    if (_tripShareDone || !showTripShareBanner(r)) return null;
+    if (_shareContacts == null) {
+      // Once: the contacts' names for the banner (the phone's cached list).
+      _shareContacts = const [];
+      EmergencyContactsStore.load().then((c) {
+        if (mounted) setState(() => _shareContacts = c);
+      });
+    }
+    return TripShareBanner(
+      names: contactNamesLine(_shareContacts ?? const []),
+      onShare: _shareWithContacts,
+      onDismiss: () => setState(() => _tripShareDone = true),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = _ride;
@@ -1984,6 +2075,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                   // difference back in the wallet (ride.prepaidExcessRefunded).
                   final excess = excessRefundMessage(r['prepaidExcessRefunded']);
                   if (excess != null && kids.isNotEmpty) kids.insert(1, _excessRefundNote(excess));
+                  // Auto-share could not text the contacts: one tap does it.
+                  final share = _tripShareBanner(r);
+                  if (share != null && kids.isNotEmpty) kids.insert(1, share);
                   return kids;
                 })(),
               ],
@@ -2027,6 +2121,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             ),
           ),
         ),
+        // RideCheck: "Is everything OK?" over the map, under the controls.
+        ?_rideCheckOverlay(r, controlsH + 4),
       ]),
     ),
     );

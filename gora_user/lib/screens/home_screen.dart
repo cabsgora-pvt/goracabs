@@ -12,6 +12,7 @@ import '../providers/user_provider.dart';
 import '../services/api_service.dart';
 import '../services/live_location_share.dart';
 import '../services/payment_service.dart';
+import '../services/push_open.dart';
 import '../services/sign_out.dart';
 import '../services/route_observer.dart';
 import '../services/update_gate.dart';
@@ -183,6 +184,8 @@ class _HomeScreenState extends State<HomeScreen>
     _userProv = context.read<UserProvider>()..addListener(_onUserChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<UserProvider>().loadProfile();
+      // A tapped push (ride reminder, lost-item answer) that started the app.
+      if (mounted) PushOpen.homeReady(this);
     });
     WidgetsBinding.instance.addObserver(this);
     _checkActiveRide();
@@ -639,6 +642,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     UpdateGate.setRideLive('home', false);
+    PushOpen.homeGone(this);
     WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
     _userProv?.removeListener(_onUserChanged);

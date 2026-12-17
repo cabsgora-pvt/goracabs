@@ -254,6 +254,8 @@ const Map<String, String> hiAccount = {
   'Open': 'खुला',
   'Could not load your tickets': 'आपके टिकट लोड नहीं हो सके',
   'Support replied — tap to read': 'सपोर्ट ने जवाब दिया — पढ़ने के लिए टैप करें',
+  'Your captain replied — tap to read': 'आपके कैप्टन ने जवाब दिया — पढ़ने के लिए टैप करें',
+  'Your captain': 'आपके कैप्टन',
   'Retry': 'फिर से कोशिश करें',
   'No tickets yet': 'अभी कोई टिकट नहीं है',
   'Raise a ticket and our team will reply here.': 'टिकट बनाएँ, हमारी टीम यहीं जवाब देगी।',
@@ -403,4 +405,16 @@ const Map<String, String> hiAccount = {
       'आप उससे पहले अनुरोध रद्द कर सकते हैं',
   'I understand my wallet balance of ₹{amount} will be lost':
       'मुझे पता है कि मेरा ₹{amount} का वॉलेट बैलेंस खत्म हो जाएगा',
+  // ── Settings: share my rides automatically (widgets/ride_safety.dart) ──
+  'Share my rides automatically': 'मेरी राइड अपने-आप शेयर करें',
+  'Off': 'बंद',
+  'Every ride': 'हर राइड',
+  'Only at night (10 PM–6 AM)': 'सिर्फ़ रात में (रात 10 से सुबह 6 बजे)',
+  'When a ride starts, your emergency contacts get a text with a link to follow it live.':
+      'राइड शुरू होते ही आपके इमरजेंसी कॉन्टैक्ट्स को उसे लाइव देखने के लिंक वाला मैसेज मिलेगा।',
+  'When a ride starts, you get a one-tap button to send your emergency contacts a link to follow it live.':
+      'राइड शुरू होते ही आपको एक बटन मिलेगा, जिससे एक टैप में अपने इमरजेंसी कॉन्टैक्ट्स को उसे लाइव देखने का लिंक भेज सकेंगे।',
+  'Add an emergency contact first, so there is someone to share with.':
+      'पहले एक इमरजेंसी कॉन्टैक्ट जोड़ें, ताकि शेयर करने के लिए कोई हो।',
+  'Could not save. Please try again.': 'सेव नहीं हो सका। कृपया फिर से कोशिश करें।',
 };

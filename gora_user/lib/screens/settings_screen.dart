@@ -10,6 +10,7 @@ import '../utils/phone_input_formatter.dart';
 import '../utils/store_links.dart';
 import 'delete_account_screen.dart';
 import '../widgets/premium.dart';
+import '../widgets/ride_safety.dart' show autoShareModes, autoShareModeLabel, showAutoShareSheet;
 import '../l10n/l10n.dart';
 import 'language_screen.dart';
 
@@ -24,12 +25,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // The admin's config: this platform's store page ("Rate us" only with one).
   Map<String, dynamic>? _cfg = ApiService.cachedAppConfig;
 
+  // "Share my rides automatically" (widgets/ride_safety.dart): the rider's
+  // choice, whether Gora texts the contacts itself, and how many there are.
+  String _autoShare = 'off';
+  bool _smsReady = false;
+  int _contacts = 0;
+
   @override
   void initState() {
     super.initState();
     ApiService.getAppConfig().then((c) {
       if (mounted && c.isNotEmpty) setState(() => _cfg = c);
     }).catchError((_) {});
+    _loadAutoShare();
+  }
+
+  void _applyAutoShare(Map<String, dynamic> r) {
+    if (!mounted || r['error'] != null) return;
+    setState(() {
+      final m = (r['mode'] ?? 'off').toString();
+      _autoShare = autoShareModes.contains(m) ? m : 'off';
+      _smsReady = r['smsReady'] == true;
+      final n = r['contacts'];
+      _contacts = n is num ? n.toInt() : 0;
+    });
+  }
+
+  Future<void> _loadAutoShare() async {
+    try {
+      _applyAutoShare(await ApiService.getAutoShare());
+    } catch (_) {}
+  }
+
+  void _openContacts() => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmergencyContactsScreen()))
+      .then((_) => _loadAutoShare());
+
+  Future<void> _pickAutoShare() async {
+    final m = await showAutoShareSheet(context,
+        current: _autoShare, smsReady: _smsReady, contacts: _contacts, onAddContacts: _openContacts);
+    if (m == null || m == _autoShare || !mounted) return;
+    final prev = _autoShare;
+    setState(() => _autoShare = m);
+    Map<String, dynamic> res;
+    try {
+      res = await ApiService.setAutoShare(m);
+    } catch (_) {
+      res = {'error': 'offline'};
+    }
+    if (!mounted) return;
+    if (res['error'] != null) {
+      setState(() => _autoShare = prev);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Could not save. Please try again.'.tr)));
+    } else {
+      _applyAutoShare(res);
+    }
   }
 
   @override
@@ -69,7 +120,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Icons.contacts_rounded,
               'Emergency Contacts'.tr,
               'Manage SOS contacts'.tr,
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmergencyContactsScreen())),
+              _openContacts,
+            ),
+            _buildSettingTile(
+              Icons.share_location_rounded,
+              'Share my rides automatically'.tr,
+              autoShareModeLabel(_autoShare).tr,
+              _pickAutoShare,
+              key: const ValueKey('settings-auto-share'),
             ),
           ]),
           PremiumSection('Legal'.tr),
