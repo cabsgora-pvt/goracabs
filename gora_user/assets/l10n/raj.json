@@ -1694,7 +1694,7 @@
  "{time} away": "{time} अळगो",
  "{time} away · Drop {clock}": "{time} अळगो · ड्रॉप {clock}",
  "{type} Trip": "{type}",
- "{type} Trip Conditions": "{type} री शर्तां",
+ "{type} conditions": "{type} री शर्तां",
  "{type} · {kg} kg": "{type} · {kg} kg",
  "{type} • {n} seats": "{type} • {n} सीटां",
  "{vehicle} • Driver: {driver}": "{vehicle} • ड्राइवर: {driver}",

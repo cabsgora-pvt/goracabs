@@ -395,7 +395,7 @@ void main() {
         await tester.scrollUntilVisible(find.text('Prime SUV'), 150, scrollable: sheet);
         await tester.tap(find.text('Prime SUV'));
         await wait(tester, 300);
-        final conditions = find.text('Round Trip Trip Conditions');
+        final conditions = find.text('Round Trip conditions');
         await tester.scrollUntilVisible(conditions, 150, scrollable: sheet);
         await tester.tap(conditions);
         await wait(tester, 400);

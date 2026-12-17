@@ -639,7 +639,7 @@ const Map<String, String> hiRide = {
   'GST as applicable': 'लागू GST',
   'Any waiting beyond free time': 'फ़्री समय के बाद इंतज़ार',
   'Got it': 'समझ गए',
-  '{type} Trip Conditions': '{type} की शर्तें',
+  '{type} conditions': '{type} की शर्तें',
   '₹{n}/hr will be charged for additional hours': 'ज़्यादा घंटों के लिए ₹{n}/घंटा लगेगा',
   '₹{n}/km will be charged for extra km': 'ज़्यादा किमी के लिए ₹{n}/किमी लगेगा',
   '₹{fee} cancellation fee will be taken from your Gora wallet': '₹{fee} का कैंसलेशन शुल्क आपके गोरा वॉलेट से लिया जाएगा',

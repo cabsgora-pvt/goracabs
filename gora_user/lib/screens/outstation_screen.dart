@@ -1416,7 +1416,7 @@ class _OutstationScreenState extends State<OutstationScreen>
     return CollapsibleInfo(
       // Re-created per trip type so the list matches the chosen trip.
       key: ValueKey('conditions-$_tripType'),
-      title: '{type} Trip Conditions'.trf({'type': _tripType.tr}),
+      title: '{type} conditions'.trf({'type': _tripType.tr}),
       icon: Icons.info_outline,
       children: [
         for (final c in charges) InfoLine(c.icon, c.title, subtitle: c.subtitle),

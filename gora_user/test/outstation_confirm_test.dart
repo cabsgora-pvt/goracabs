@@ -277,7 +277,7 @@ void main() {
 
         // The trip conditions on the form say the same about tolls and parking.
         final sheet = find.descendant(of: find.byType(DraggableScrollableSheet), matching: find.byType(Scrollable)).first;
-        final conditions = find.text('One Way Trip Conditions');
+        final conditions = find.text('One Way conditions');
         await tester.scrollUntilVisible(conditions, 150, scrollable: sheet);
         await tester.tap(conditions);
         await wait(tester, 400);

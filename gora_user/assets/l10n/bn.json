@@ -1694,7 +1694,7 @@
  "{time} away": "{time} দূরে",
  "{time} away · Drop {clock}": "{time} দূরে · ড্রপ {clock}",
  "{type} Trip": "{type} ট্রিপ",
- "{type} Trip Conditions": "{type} ট্রিপের শর্তাবলী",
+ "{type} conditions": "{type} ট্রিপের শর্তাবলী",
  "{type} · {kg} kg": "{type} · {kg} kg",
  "{type} • {n} seats": "{type} • {n}টি সিট",
  "{vehicle} • Driver: {driver}": "{vehicle} • ড্রাইভার: {driver}",
