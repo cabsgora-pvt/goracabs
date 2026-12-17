@@ -1,7 +1,7 @@
 name: gora_driver
 description: Gora Driver App
 publish_to: 'none'
-version: 1.7.1+23
+version: 1.7.2+24
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -85,6 +85,8 @@ flutter_native_splash:
 flutter:
   uses-material-design: true
   assets:
+    # Gujarati, Marathi, Punjabi, Bengali, Rajasthani: English text → translation (l10n.dart).
+    - assets/l10n/
     - assets/images/
     - assets/images/services/
     - assets/images/topview/

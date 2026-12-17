@@ -407,16 +407,17 @@ void main() {
       var adds = 0;
       _api = (r) {
         if (_is(r, 'GET', '/auth/driver/vehicles')) {
-          return _json(_list([_veh('v1', 'RJ19AB1234', active: true), if (adds > 1) _veh('v9', 'GJ05CD5678', owner: 'Ramesh')]));
+          return _json(_list([_veh('v1', 'RJ19AB1234', active: true, type: 'Bike'), if (adds > 1) _veh('v9', 'GJ05CD5678', owner: 'Ramesh', type: 'Bike')]));
         }
         if (_is(r, 'POST', '/auth/driver/vehicles')) {
           adds++;
           if (adds == 1) return _json({'error': 'On another account', 'code': 'VEHICLE_ON_OTHER_ACCOUNT'}, 409);
-          return _json({'success': true, 'vehicle': _veh('v9', 'GJ05CD5678', owner: 'Ramesh'),
-            ..._list([_veh('v1', 'RJ19AB1234', active: true), _veh('v9', 'GJ05CD5678', owner: 'Ramesh')])}, 201);
+          return _json({'success': true, 'vehicle': _veh('v9', 'GJ05CD5678', owner: 'Ramesh', type: 'Bike'),
+            ..._list([_veh('v1', 'RJ19AB1234', active: true, type: 'Bike'), _veh('v9', 'GJ05CD5678', owner: 'Ramesh', type: 'Bike')])}, 201);
         }
         return null;
       };
+      // Batch D12: a bike rider adds another bike (a car driver adds only cars).
       await _withApi(() async {
         await tester.pumpWidget(_app(const MyVehiclesPage()));
         await _pumpFor(tester);
@@ -427,7 +428,7 @@ void main() {
         await tester.tap(find.text('Continue'));
         await _pumpFor(tester, 1000);
         expect(find.byType(VehicleDetailsPage), findsOneWidget);
-        await tester.enterText(find.byType(TextFormField).at(0), 'Swift');
+        await tester.enterText(find.byType(TextFormField).at(0), 'Pulsar');
         await tester.enterText(find.byType(TextFormField).at(1), 'GJ05CD5678');
         await tester.tap(find.byType(DropdownButtonFormField<int>));
         await _pumpFor(tester, 500);

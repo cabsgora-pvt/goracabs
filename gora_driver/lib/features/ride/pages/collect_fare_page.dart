@@ -24,6 +24,11 @@ String upiIdOf(Map<String, dynamic>? driver) => (driver?['upiId'] ?? '').toStrin
 String upiPayUri(String upiId, String name, num amount) =>
     'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(name)}&am=${amount.toStringAsFixed(0)}&cu=INR';
 
+/// The pay-me link with no amount (Account → My QR): the rider's UPI app
+/// asks them for it.
+String upiOpenPayUri(String upiId, String name) =>
+    'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(name)}&cu=INR';
+
 // Shown when the driver ends a CASH ride: rider scans the driver's UPI QR to
 // pay 100% directly, then the driver taps "Collect Fare" to complete the ride.
 // Returns true via Navigator.pop when the driver confirms collection.

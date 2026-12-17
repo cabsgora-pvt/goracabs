@@ -5,6 +5,7 @@ import '../../providers/driver_provider.dart';
 import '../../services/driver_api_service.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
 import '../../l10n/l10n.dart';
+import '../registration/widgets/vehicle_visuals.dart' show vehicleAssetFor, vehicleIconFor;
 
 // Shared definitions + UI for the driver's service preferences, used by the
 // "Preference" top-sheet (opened from the home bar) and the Preferences page.
@@ -42,7 +43,37 @@ const kTaxiImage = 'assets/images/services/taxi.png';
 // exactly; several WITHOUT Taxi come back with Taxi on as well, and the page
 // shows what the server answered ([savedServicesOf]).
 
-const kTaxiDef = ServiceDef('taxi', 'Taxi / Cab', 'Point-to-point city rides', kTaxiImage);
+// "Taxi", not "Taxi / Cab": a Bike or Auto captain takes taxi rides too
+// (client ask, Dec 2026). The cards show the driver's own vehicle
+// ([taxiDefFor]).
+const kTaxiDef = ServiceDef('taxi', 'Taxi', 'Point-to-point city rides', kTaxiImage);
+
+/// The Taxi card for the driver's own vehicle type ("Taxi · Bike", the bike
+/// photo), from the admin's type name; the plain one when none is known.
+/// The title is already in the app's language.
+ServiceDef taxiDefFor(String vehicleTypeName) {
+  final name = vehicleTypeName.trim();
+  if (name.isEmpty) return kTaxiDef;
+  return ServiceDef('taxi', 'Taxi · {vehicle}'.trf({'vehicle': name}), kTaxiDef.sub, vehicleAssetFor(name));
+}
+
+/// [taxiDefFor] in place of the plain Taxi card, the other services as they are.
+List<ServiceDef> serviceDefsFor(String vehicleTypeName, Iterable<ServiceDef> defs) =>
+    [for (final s in defs) s.key == 'taxi' ? taxiDefFor(vehicleTypeName) : s];
+
+/// The Taxi card's icon follows the vehicle (a two-wheeler for a Bike).
+IconData serviceIconFor(String key, String vehicleTypeName) =>
+    key == 'taxi' && vehicleTypeName.trim().isNotEmpty ? vehicleIconFor(vehicleTypeName) : serviceIconOf(key);
+
+/// Plain icon for each service.
+IconData serviceIconOf(String key) => switch (key) {
+      'taxi' => Icons.local_taxi_rounded,
+      'rental' => Icons.timer_outlined,
+      'outstation' => Icons.alt_route_rounded,
+      'hire_driver' => Icons.person_rounded,
+      'delivery' => Icons.inventory_2_outlined,
+      _ => Icons.directions_car_rounded,
+    };
 
 /// Every service a driver can pick, Taxi first.
 const kAllServiceDefs = <ServiceDef>[kTaxiDef, ...kServiceDefs];
@@ -129,7 +160,7 @@ List<String>? savedServicesFromReply(Map? reply, Map profile, {bool Function(Str
   }, usable: usable, reply: true);
 }
 
-/// "Taxi / Cab, Rental" in the app's language.
+/// "Taxi, Rental" in the app's language.
 String serviceNames(Iterable<String> keys) => [
       for (final k in orderedServices(keys)) kAllServiceDefs.firstWhere((s) => s.key == k).title.tr,
     ].join(', ');
@@ -269,7 +300,8 @@ class ServiceToggleTile extends StatelessWidget {
           decoration: BoxDecoration(color: Cap.surface, borderRadius: BorderRadius.circular(12)),
           clipBehavior: Clip.antiAlias,
           child: Image.asset(
-            image, fit: BoxFit.cover,
+            // A vehicle photo (the Taxi card, [taxiDefFor]) is shown whole.
+            image, fit: image.contains('/vehicles/') ? BoxFit.contain : BoxFit.cover,
             errorBuilder: (_, __, ___) => Icon(Icons.directions_car_rounded, color: Cap.accent),
           ),
         ),
@@ -550,7 +582,7 @@ class _ServicePrefsSheetState extends State<_ServicePrefsSheet> {
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
-    final shown = kAllServiceDefs.where((s) => _usable(s.key)).toList();
+    final shown = serviceDefsFor(vehicleTypeNameOf(_d), kAllServiceDefs.where((s) => _usable(s.key)));
     return Material(
       color: Colors.transparent,
       child: Container(

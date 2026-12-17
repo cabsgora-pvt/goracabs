@@ -25,6 +25,12 @@ class VehicleFlowMode {
 /// True when [args] (a route's arguments) are the My vehicles → Add flow.
 bool isAddVehicleFlow(Object? args) => args is Map && args['mode'] == VehicleFlowMode.add;
 
+/// Add vehicle: the families of the vehicles already on the account
+/// (`families` in the route arguments) — only those can be added. Empty =
+/// no limit (registration, or an older caller).
+Set<String> addFamiliesOf(Object? args) =>
+    args is Map && args['families'] is Iterable ? {for (final f in args['families'] as Iterable) '$f'} : const {};
+
 /// Registration step 3, in two levels:
 ///   1. a grid of vehicle CATEGORIES (Bike, Auto, Cab, Truck …) — the
 ///      category's basic-tier photo, its name and how many options it has.
@@ -56,6 +62,8 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
   bool _driverOnly = false;
   /// The driver-only choice is being saved.
   bool _saving = false;
+  /// Add vehicle limited to the driver's own family: say so.
+  bool _familyNote = false;
 
   VehicleCategory? get _open {
     for (final c in _categories) {
@@ -79,7 +87,18 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
       // isActive defaults to true on the server model, so a missing flag counts
       // as active.
       final active = types.where((t) => t['isActive'] != false).toList();
-      if (mounted) setState(() { _categories = groupVehicleTypes(active); _loading = false; });
+      if (!mounted) return;
+      // Add vehicle: only the family the driver already drives (a car driver
+      // adds cars, a bike driver bikes); the server checks the same.
+      final families = _addMode ? addFamiliesOf(ModalRoute.of(context)?.settings.arguments) : const <String>{};
+      final cats = categoriesInFamilies(groupVehicleTypes(active), families);
+      setState(() {
+        _categories = cats;
+        _familyNote = families.isNotEmpty;
+        _loading = false;
+        // One category left with several tiers: straight to its list.
+        if (cats.length == 1 && !cats.single.isSingle && families.isNotEmpty) _openKey = cats.single.key;
+      });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -177,9 +196,13 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
         title: open == null
             ? (_addMode ? 'Add a vehicle'.tr : 'Which vehicle will you drive?'.tr)
             : 'Which {type}?'.trf({'type': open.label.tr}),
-        subtitle: open == null
-            ? 'Pick the type that matches your RC book. It decides which rides you get.'.tr
-            : 'Premium types earn more per ride and need a vehicle that qualifies.'.tr,
+        subtitle: _familyNote
+            ? 'You can add only the kind of vehicle you already drive ({kind}).'.trf({
+                'kind': _categories.map((c) => c.label.tr).join(' / '),
+              })
+            : open == null
+                ? 'Pick the type that matches your RC book. It decides which rides you get.'.tr
+                : 'Premium types earn more per ride and need a vehicle that qualifies.'.tr,
         onBack: open == null ? null : _backToCategories,
         // Grey until a type is picked, but still tappable: it then says what
         // is missing.

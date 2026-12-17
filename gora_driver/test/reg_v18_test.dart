@@ -712,6 +712,7 @@ void main() {
       await _teardown(tester);
     });
 
+    // A Bike captain adds a second bike (Dec 2026: a vehicle of the same kind only).
     testWidgets('add: category → type → details; 409 other account shown; then added and the list reloads', (tester) async {
       _size(tester);
       var gets = 0;
@@ -719,7 +720,7 @@ void main() {
       _api = (r) {
         if (_is(r, 'GET', '/auth/driver/vehicles')) {
           gets++;
-          return _json(_list([_veh('v1', 'RJ19AB1234', active: true), if (adds > 1) _veh('v9', 'RJ14ZZ0001', type: 'Bike', model: 'Splendor')]));
+          return _json(_list([_veh('v1', 'RJ19AB1234', active: true, type: 'Bike', model: 'Pulsar'), if (adds > 1) _veh('v9', 'RJ14ZZ0001', type: 'Bike', model: 'Splendor')]));
         }
         if (_is(r, 'POST', '/auth/driver/vehicles')) {
           adds++;
@@ -727,7 +728,7 @@ void main() {
             return _json({'error': 'This vehicle is already registered on another account.', 'code': 'VEHICLE_ON_OTHER_ACCOUNT'}, 409);
           }
           return _json({'success': true, 'vehicle': _veh('v9', 'RJ14ZZ0001', type: 'Bike', model: 'Splendor'),
-            ..._list([_veh('v1', 'RJ19AB1234', active: true), _veh('v9', 'RJ14ZZ0001', type: 'Bike', model: 'Splendor')])}, 201);
+            ..._list([_veh('v1', 'RJ19AB1234', active: true, type: 'Bike', model: 'Pulsar'), _veh('v9', 'RJ14ZZ0001', type: 'Bike', model: 'Splendor')])}, 201);
         }
         return null;
       };

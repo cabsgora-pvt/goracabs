@@ -491,7 +491,7 @@ class EarningsBarChart extends StatelessWidget {
                 if (!byMonth && date != null)
                   FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(L10n.isHindi ? b.label.tr : b.label.substring(0, 1), maxLines: 1, style: labelStyle),
+                    child: Text(!L10n.isEnglish ? b.label.tr : b.label.substring(0, 1), maxLines: 1, style: labelStyle),
                   ),
               ]),
             ),

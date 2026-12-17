@@ -27,6 +27,7 @@ import '../../ride/pages/rental_progress_page.dart';
 import '../../ride/pages/hire_progress_page.dart';
 import '../../ride/pages/delivery_progress_page.dart';
 import '../../ride/widgets/ride_shell.dart';
+import '../../ride/logic/share_location.dart';
 import '../../../models/models.dart';
 import '../../wallet/pages/wallet_page.dart';
 import '../../wallet/widgets/add_balance_sheet.dart';
@@ -59,7 +60,10 @@ class HomePage extends StatefulWidget {
   const HomePage({super.key});
   /// Tests: forget that this launch already auto-opened the active ride.
   @visibleForTesting
-  static void resetRideResume() => _ActiveRideResumerState._autoResumed = false;
+  static void resetRideResume() {
+    _ActiveRideResumerState._autoResumed = false;
+    _ActiveRideResumerState._resumedId = null;
+  }
   @override State<HomePage> createState() => _HomePageState();
 }
 
@@ -293,6 +297,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } else if (state is GoOnlineFailedState && state.code == notificationsOffCode) {
       // Notifications blocked: no request could ring. Why, and the way there.
       unawaited(showNotificationsOffDialog(context, state.message));
+    } else if (state is GoOnlineFailedState && state.code == cancelLimitCode) {
+      // Batch D8: today's cancel limit — nothing to fix today, just why.
+      unawaited(showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          key: const Key('cancel_limit_dialog'),
+          title: Text('Daily cancel limit reached'.tr),
+          content: Text(state.message),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text('OK'.tr))],
+        ),
+      ));
     } else if (state is GoOnlineFailedState && state.code != null) {
       // About the vehicle (shared with another driver who is online with it,
       // or taken back by its owner): the server's own words, and the way out.
@@ -736,7 +751,20 @@ class _MapControls extends StatelessWidget {
               alignment: Alignment.bottomRight,
               child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
                 if (online) ...[HomeSosButton(onTap: onSos), const SizedBox(width: 10)],
-                RecenterButton(follow: follow),
+                // Share sits above re-centre: a 320 px phone has no room for a
+                // third button in the band while GO is showing.
+                Column(mainAxisSize: MainAxisSize.min, children: [
+                  // Batch D7: send someone where the captain is right now.
+                  MapCircleButton(
+                    key: const ValueKey('home_share_location'),
+                    icon: Icons.share_location_rounded,
+                    tooltip: 'Share my location'.tr,
+                    foreground: Cap.accent,
+                    onTap: () => shareMyLocation(context),
+                  ),
+                  const SizedBox(height: 10),
+                  RecenterButton(follow: follow),
+                ]),
               ]),
             ),
           ),
@@ -942,6 +970,8 @@ class _ActiveRideResumer extends StatefulWidget {
 
 class _ActiveRideResumerState extends State<_ActiveRideResumer> with WidgetsBindingObserver {
   static bool _autoResumed = false; // once per app launch
+  /// The ride last opened by itself (or already on screen when seen).
+  static String? _resumedId;
   Map<String, dynamic>? _ride;
   Timer? _t;
 
@@ -988,9 +1018,23 @@ class _ActiveRideResumerState extends State<_ActiveRideResumer> with WidgetsBind
       // opened by itself: the driver is free to take other rides until then.
       // A ride accepted from the request page is already on screen above home:
       // counts as resumed, and never gets a second copy pushed on top.
-      if (_ride != null && !_autoResumed && !_upcoming) {
-        _autoResumed = true;
-        if (!RideShell.tripOpen) _resume();
+      if (_ride != null && !_upcoming) {
+        final id = (_ride!['id'] ?? '').toString();
+        if (!_autoResumed) {
+          _autoResumed = true;
+          _resumedId = id;
+          if (!RideShell.tripOpen) _resume();
+        } else if (id.isNotEmpty && id != _resumedId) {
+          // Batch D11: another ride is the active one now — the next ride
+          // queued behind the trip that just ended (or a booking now due).
+          // Opened once home is on top, never over the fare / invoice screens.
+          if (RideShell.tripOpen) {
+            _resumedId = id;
+          } else if (ModalRoute.of(context)?.isCurrent ?? false) {
+            _resumedId = id;
+            _resume();
+          }
+        }
       }
     } catch (_) {}
   }
@@ -1226,6 +1270,12 @@ class _RidePollerState extends State<_RidePoller> with WidgetsBindingObserver {
   /// never opens Settings or a permission dialog.
   void _onServerOffline(Map<String, dynamic> res) {
     if (_bringingBack) return;
+    // Batch D8: the daily cancel limit — offline at once, with the reason.
+    if (res['cancelLimit'] == true) {
+      _offlineAnswers = 0;
+      if (mounted) context.read<HomeBloc>().add(ServerOfflineEvent(cancelLimit: true));
+      return;
+    }
     final auto = res['autoOffline'] == true;
     if (++_offlineAnswers == 1) {
       if (auto) unawaited(_bringBack());

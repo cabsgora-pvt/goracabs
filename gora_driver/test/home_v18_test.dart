@@ -298,7 +298,7 @@ void main() {
       profile['activeServices'] = ['taxi', 'rental'];
       await _api(() async {
         await _home(tester);
-        expect(subtitle(tester), 'Now: Taxi / Cab, Rental');
+        expect(subtitle(tester), 'Now: Taxi, Rental');
         await _teardown(tester);
       });
       profile.remove('activeServices');
@@ -313,7 +313,7 @@ void main() {
       profile['activeService'] = 'taxi';
       await _api(() async {
         await _home(tester);
-        expect(subtitle(tester), 'अभी: टैक्सी / कैब');
+        expect(subtitle(tester), 'अभी: टैक्सी');
         await _teardown(tester);
       });
     });

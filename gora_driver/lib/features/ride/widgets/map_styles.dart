@@ -88,22 +88,23 @@ const String kMapStyleNight = '''
 /// A fixed width is wrong at both ends: at city zoom a 6 px line smears across
 /// whole blocks, and at street zoom it is a thread lost between the kerbs.
 /// Widening with zoom keeps the line reading as "this road" at every scale.
-/// A step bolder than it was: at the driving zoom (16.5) the line was a thin
-/// 9 px stroke under the traffic colours; Google's and Uber's sit nearer 11.
+/// Thinner again (client ask, Dec 2026: "blue line make it thin"): about
+/// two-thirds of the 1.7 widths — 7 px at the driving zoom (16.5) — with a
+/// 1.5 px edge, so the road and its traffic colours show around it.
 double routeWidthForZoom(double zoom) {
-  if (zoom >= 18) return 16;
-  if (zoom >= 17) return 13;
-  if (zoom >= 15.5) return 11;
-  if (zoom >= 13) return 8;
-  return 6;
+  if (zoom >= 18) return 10;
+  if (zoom >= 17) return 8;
+  if (zoom >= 15.5) return 7;
+  if (zoom >= 13) return 5;
+  return 4;
 }
 
-/// Casing sits under the core line: a 2.5 px dark edge on each side, the same
+/// Casing sits under the core line: a 1.5 px dark edge on each side, the same
 /// at every zoom, so the outline stays crisp instead of turning into a halo.
-double casingWidthForZoom(double zoom) => routeWidthForZoom(zoom) + 5;
+double casingWidthForZoom(double zoom) => routeWidthForZoom(zoom) + 3;
 
 /// The dashed straight-line stand-in when there is no route: thin.
-const int directWidth = 4;
+const int directWidth = 3;
 
 /// Whether the navigation map should use the night basemap.
 ///

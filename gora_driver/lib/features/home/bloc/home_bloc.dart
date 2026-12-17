@@ -29,8 +29,10 @@ class LoadHomeDataEvent extends HomeEvent {}
 /// minute — undoing the server's "an hour without a location stays offline".)
 class ServerOfflineEvent extends HomeEvent {
   final bool auto;
-  ServerOfflineEvent({this.auto = false});
-  @override List<Object?> get props => [auto];
+  /// Batch D8: taken offline for reaching today's cancel limit.
+  final bool cancelLimit;
+  ServerOfflineEvent({this.auto = false, this.cancelLimit = false});
+  @override List<Object?> get props => [auto, cancelLimit];
 }
 /// The app is back in front: "online" is kept only if the driver was online
 /// within [OnlineSeen.maxGap] (or is on a ride) — see [HomeBloc].
@@ -163,6 +165,21 @@ class OnlineRestoreExpiredState extends HomeState {
 /// C8's refusal code.
 const docsExpiredCode = 'DOCS_EXPIRED';
 
+/// Batch D8: 409 CANCEL_LIMIT {cancelsToday, limit} — the admin's daily
+/// cancel limit was reached; offline until tomorrow (IST).
+const cancelLimitCode = 'CANCEL_LIMIT';
+
+/// The driver's own words for a cancel-limit refusal / cancel reply.
+String cancelLimitText(Map<String, dynamic> res) {
+  int? n(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+  final count = n(res['cancelsToday']), limit = n(res['limit']);
+  if (count == null || limit == null) return cancelLimitOfflineText.tr;
+  return 'You cancelled {n} rides today. The daily limit is {limit}. You can go online again tomorrow.'
+      .trf({'n': count, 'limit': limit});
+}
+
+const cancelLimitOfflineText = "You reached today's ride-cancel limit. You can go online again tomorrow.";
+
 /// Fix 1, shown in the dialog (English; `.tr`).
 const preciseLocationText =
     'Gora Captain needs your precise location. With "Approximate" location the map can be off by a kilometre or more, so ride requests would go to the wrong place and "Arrived" could not be marked. In Settings, open Location and turn on "Use precise location".';
@@ -199,8 +216,9 @@ String? vehicleOnlineRefusal(Map<String, dynamic> res) {
 /// now …") — not behind "Could not go online:". The server writes English, so
 /// Hindi gets the same meaning in Hindi.
 String goOnlineRefusedText(Map<String, dynamic> res) {
+  if ((res['code'] ?? '') == cancelLimitCode) return cancelLimitText(res);
   final e = (res['error'] ?? '').toString().trim();
-  final own = !L10n.isHindi && e.isNotEmpty;
+  final own = L10n.isEnglish && e.isNotEmpty;
   switch (vehicleOnlineRefusal(res)) {
     case 'VEHICLE_IN_USE':
       return own ? e : 'Another driver is online with this vehicle right now. Go online once they go offline, or switch vehicles in My vehicles.'.tr;
@@ -297,7 +315,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     // online behind a screen that says offline.
     try { await DriverApiService.setOnline(false); } catch (_) {}
     await _goOfflineLocally();
-    emit(ServerOfflineState((e.auto ? serverOfflineAutoText : serverOfflineText).tr, seq: ++_failSeq));
+    emit(ServerOfflineState((e.cancelLimit ? cancelLimitOfflineText : e.auto ? serverOfflineAutoText : serverOfflineText).tr, seq: ++_failSeq));
   }
 
   Future<void> _onLoad(LoadHomeDataEvent e, Emitter emit) async {
@@ -385,6 +403,12 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         } else {
           emit(FaceVerificationLockedState((res['faceVerificationReason'] ?? 'mismatch').toString()));
         }
+        return;
+      }
+      // Batch D8: reopened while online after reaching today's cancel limit.
+      if ((res['code'] ?? '') == cancelLimitCode) {
+        await _goOfflineLocally();
+        emit(GoOnlineFailedState(cancelLimitText(res), seq: ++_failSeq, code: cancelLimitCode));
         return;
       }
       // Reopened while online, but the shared vehicle is with another driver
@@ -488,7 +512,8 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         }
         if (res['error'] != null) {
           // Refused, or no answer (an HTML error page, a 5xx): still offline.
-          emit(GoOnlineFailedState(goOnlineRefusedText(res), seq: ++_failSeq, code: vehicleOnlineRefusal(res)));
+          emit(GoOnlineFailedState(goOnlineRefusedText(res), seq: ++_failSeq,
+              code: (res['code'] ?? '') == cancelLimitCode ? cancelLimitCode : vehicleOnlineRefusal(res)));
           return;
         }
         final z = (res['zoneChangedTo'] ?? '').toString();

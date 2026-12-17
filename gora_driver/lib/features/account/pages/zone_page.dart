@@ -295,7 +295,7 @@ class _ZonePageState extends State<ZonePage> {
             trailing: TextButton(
               onPressed: _busy ? null : () => _withdraw((pending['id'] ?? '').toString()),
               // 'Withdraw'.tr is the wallet's "take money out"; here it means take the request back.
-              child: Text(L10n.isHindi ? 'वापस लें' : 'Withdraw'),
+              child: Text(L10n.isHindi ? 'वापस लें' : 'Withdraw'.tr),
             ),
           ),
         ],

@@ -40,6 +40,21 @@ String vehicleCategoryOf(Map vt) {
   return c.isNotEmpty ? c : inferVehicleCategory(_nameOf(vt));
 }
 
+/// The family for "add another vehicle" (Dec 2026: a car driver adds cars, a
+/// bike driver bikes): the category, a scooter counted as a bike — the
+/// server's vehicleFamilyOf.
+String vehicleFamilyOf(Map vt) {
+  final c = vehicleCategoryOf(vt);
+  return c == 'scooter' ? 'bike' : c;
+}
+
+/// [cats] limited to the [families] the driver already drives; all of them
+/// when [families] is empty (registration, or nothing known).
+List<VehicleCategory> categoriesInFamilies(List<VehicleCategory> cats, Set<String> families) {
+  if (families.isEmpty) return cats;
+  return [for (final c in cats) if (c.types.any((t) => families.contains(vehicleFamilyOf(t)))) c];
+}
+
 /// The type's tier inside its category (1 = basic), stored or inferred.
 int vehicleRankOf(Map vt) {
   final r = vt['rank'];
@@ -64,7 +79,7 @@ String vehicleRequirementsText(Map vt) {
   final q = vt['requirements'];
   // In Hindi the rules are rebuilt from `requirements` so "or newer" /
   // "rating" read in Hindi too; the server's English text otherwise.
-  if (t.isNotEmpty && !(L10n.isHindi && q is Map)) return t;
+  if (t.isNotEmpty && !(!L10n.isEnglish && q is Map)) return t;
   if (q is! Map) return '';
   final parts = <String>[];
   final y = q['minModelYear'];

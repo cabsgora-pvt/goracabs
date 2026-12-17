@@ -207,9 +207,9 @@ void main() {
     L10n.debugSet('en');
   });
 
-  test('version 1.7.0+22, now 1.7.1+23 (push + Google sign-in)', () {
-    expect(appVersion, '1.7.1');
-    expect(RegExp(r'^version:\s*1\.7\.1\+23\s*$', multiLine: true).hasMatch(File('pubspec.yaml').readAsStringSync()),
+  test('version 1.7.0+22, 1.7.1+23 (push + Google sign-in), now 1.7.2+24 (batch)', () {
+    expect(appVersion, '1.7.2');
+    expect(RegExp(r'^version:\s*1\.7\.2\+24\s*$', multiLine: true).hasMatch(File('pubspec.yaml').readAsStringSync()),
         isTrue);
   });
 
@@ -599,6 +599,49 @@ void main() {
       final n = onlineNotificationFor(mocked: true);
       expect(n.title, mockNotificationTitle);
       expect(n.text, mockLocationText);
+    });
+  });
+
+  // ══ Batch D8: daily ride-cancel limit ══════════════════════════════════════
+  group('D8 daily cancel limit', () {
+    test('the refusal text: counts in the driver\'s words, Hindi too', () {
+      final res = {'error': 'x', 'code': 'CANCEL_LIMIT', 'cancelsToday': 3, 'limit': 3};
+      expect(cancelLimitText(res), 'You cancelled 3 rides today. The daily limit is 3. You can go online again tomorrow.');
+      expect(goOnlineRefusedText(Map.of(res)), cancelLimitText(res));
+      // Numbers missing: the plain line.
+      expect(cancelLimitText({'code': 'CANCEL_LIMIT'}), cancelLimitOfflineText);
+      L10n.debugSet('hi');
+      try {
+        expect(cancelLimitText(res), contains('3'));
+        expect(cancelLimitText(res), isNot(contains('You cancelled')));
+        expect(cancelLimitOfflineText.tr, isNot(cancelLimitOfflineText));
+        expect('Daily cancel limit reached'.tr, isNot('Daily cancel limit reached'));
+      } finally {
+        L10n.debugSet('en');
+      }
+    });
+
+    test('GO refused with CANCEL_LIMIT: still offline, nothing started, the reason', () async {
+      _api = (r) {
+        if (_is(r, 'POST', '/auth/driver/online')) {
+          return _json({'error': 'limit', 'code': 'CANCEL_LIMIT', 'cancelsToday': 4, 'limit': 3}, 409);
+        }
+        return null;
+      };
+      final states = <HomeState>[];
+      late HomeBloc bloc;
+      await _withApi(() async {
+        bloc = HomeBloc();
+        bloc.stream.listen(states.add);
+        bloc.add(ToggleOnlineEvent(true));
+        await _settle(bloc);
+      });
+      final f = states.whereType<GoOnlineFailedState>().single;
+      expect(f.code, cancelLimitCode);
+      expect(f.message, contains('4 rides today'));
+      expect(bloc.isOnline, isFalse);
+      expect(starts, 0);
+      await bloc.close();
     });
   });
 

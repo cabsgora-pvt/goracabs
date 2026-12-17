@@ -1042,6 +1042,15 @@ void main() {
       expect(legacy, contains('Ride invoice'));
       expect(legacy, contains('GST'));
     });
+
+    test('Gora Captain branding (Dec 2026): the name, the logo image, the footer — amounts as before', () async {
+      final bytes = await buildRideInvoicePdf(RideRecord(ride()), company: withGst);
+      final text = pdfText(bytes);
+      expect(text, contains('GORA CAPTAIN'));
+      expect(text, contains('Gora Captain'));
+      expect(text, contains('TAX INVOICE'), reason: 'the kind of document is unchanged');
+      expect(await invoiceLogo(), isNotNull, reason: 'the logo asset loads, so the header has it');
+    });
   });
 
   // ── 14: SOS (C4) ─────────────────────────────────────────────────────────
@@ -1102,9 +1111,9 @@ void main() {
   });
 
   // ── 17: version ──────────────────────────────────────────────────────────
-  test('the version: 1.6.8+21, then 1.7.0+22 (fix round s2), now 1.7.1+23', () {
-    expect(appVersion, '1.7.1');
-    expect(RegExp(r'^version:\s*1\.7\.1\+23\s*$', multiLine: true).hasMatch(_read('pubspec.yaml')), isTrue);
+  test('the version: 1.6.8+21, then 1.7.0+22 (fix round s2), 1.7.1+23, now 1.7.2+24', () {
+    expect(appVersion, '1.7.2');
+    expect(RegExp(r'^version:\s*1\.7\.2\+24\s*$', multiLine: true).hasMatch(_read('pubspec.yaml')), isTrue);
   });
 }
 

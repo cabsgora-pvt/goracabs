@@ -55,7 +55,7 @@ Future<void> chooseLanguage(String code) async {
   rebuildAllForLanguage();
 }
 
-/// English / हिंदी as two big cards.
+/// The app's languages (L10n.supported) as big cards.
 ///
 /// [firstRun] (from the splash on a fresh install): no back button; a tap
 /// switches the page to that language at once and "Continue" goes on to
@@ -118,20 +118,23 @@ class _LanguagePickPageState extends State<LanguagePickPage> {
           ]),
           const SizedBox(height: 28),
         ],
-        // Both languages on the heading, so it reads for either driver.
+        // Two languages on the heading, so it reads for any driver: English
+        // under any other language, Hindi under English.
         Text('Choose your language'.tr, style: Cap.title(size: 26)),
-        if (L10n.isHindi) ...[
-          const SizedBox(height: 2),
-          Text('Choose your language', style: Cap.caption(size: 13)),
-        ] else ...[
-          const SizedBox(height: 2),
-          Text('अपनी भाषा चुनें', style: Cap.caption(size: 13)),
-        ],
+        const SizedBox(height: 2),
+        Text(L10n.isEnglish ? 'अपनी भाषा चुनें' : 'Choose your language', style: Cap.caption(size: 13)),
         const SizedBox(height: 8),
         Text('The app will show text in the language you pick.'.tr, style: Cap.caption(size: 13.5)),
         const SizedBox(height: 22),
-        _LanguageCard(code: 'en', name: 'English', hint: 'English', glyph: 'A', selected: L10n.code == 'en', onTap: () => _pick('en')),
-        _LanguageCard(code: 'hi', name: 'हिंदी', hint: 'Hindi', glyph: 'अ', selected: L10n.code == 'hi', onTap: () => _pick('hi')),
+        for (final e in L10n.supported.entries)
+          _LanguageCard(
+            code: e.key,
+            name: e.value,
+            hint: L10n.englishNames[e.key] ?? e.value,
+            glyph: L10n.glyphs[e.key] ?? e.value.substring(0, 1),
+            selected: L10n.code == e.key,
+            onTap: () => _pick(e.key),
+          ),
         const SizedBox(height: 6),
         Text('You can change this later in Settings.'.tr, style: Cap.caption(size: 12.5)),
       ],
@@ -173,7 +176,7 @@ class _LanguageCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(20);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Semantics(
         button: true,
         selected: selected,
@@ -187,26 +190,26 @@ class _LanguageCard extends StatelessWidget {
             onTap: onTap,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
               decoration: BoxDecoration(
                 borderRadius: radius,
                 border: Border.all(color: selected ? Cap.accent : Cap.divider, width: selected ? 2 : 1.2),
               ),
               child: Row(children: [
                 Container(
-                  width: 56,
-                  height: 56,
+                  width: 48,
+                  height: 48,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: selected ? Cap.accent.withValues(alpha: 0.14) : Cap.tile,
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: Text(glyph, style: Cap.title(size: 26).copyWith(color: selected ? Cap.accent : Cap.ink)),
+                  child: Text(glyph, style: Cap.title(size: 22).copyWith(color: selected ? Cap.accent : Cap.ink)),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name, style: Cap.title(size: 21)),
+                    Text(name, style: Cap.title(size: 19)),
                     const SizedBox(height: 2),
                     Text(hint, style: Cap.caption(size: 13)),
                   ]),

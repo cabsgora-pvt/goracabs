@@ -144,6 +144,11 @@ class AccountPage extends StatelessWidget {
               CapMenuRow(icon: Icons.bar_chart_rounded, label: 'Earnings'.tr, onTap: () => push(const EarningsPage())),
               CapMenuRow(icon: Icons.account_balance_wallet_outlined, label: 'Wallet'.tr, sub: dp.balanceLoaded ? 'Balance {b}'.trf({'b': balanceLabel}) : null,
                   onTap: () => push(const WalletPage())),
+              // My QR: riders scan it to pay the fare straight to the
+              // driver's UPI (client ask, Dec 2026) — next to the wallet.
+              CapMenuRow(icon: Icons.qr_code_2_rounded, label: 'My QR — collect fare'.tr,
+                  sub: (dp.data?['upiId'] ?? '').toString().trim().isNotEmpty ? dp.data!['upiId'].toString().trim() : 'Set your UPI ID'.tr,
+                  onTap: () => go('/qr-code')),
               CapMenuRow(icon: Icons.history_rounded, label: 'Ride history'.tr, onTap: () => push(const HistoryPage())),
               CapMenuRow(icon: Icons.emoji_events_outlined, label: 'Incentives'.tr, onTap: () => go('/incentives')),
               CapMenuRow(icon: Icons.workspace_premium_outlined, label: 'Captain Pass'.tr, onTap: () => go('/subscription')),
@@ -159,7 +164,6 @@ class AccountPage extends StatelessWidget {
                   onTap: () => go('/zone')),
               CapMenuRow(icon: Icons.folder_outlined, label: 'Documents'.tr, onTap: () => go('/documents')),
               CapMenuRow(icon: Icons.badge_outlined, label: 'ID card'.tr, onTap: () => go('/id-card')),
-              CapMenuRow(icon: Icons.qr_code_2_rounded, label: 'Payment QR code'.tr, onTap: () => go('/qr-code')),
             ]),
 
             CapMenuGroup(title: 'Rewards'.tr, children: [
@@ -169,9 +173,15 @@ class AccountPage extends StatelessWidget {
 
             CapMenuGroup(title: 'Safety & help'.tr, children: [
               CapMenuRow(icon: Icons.sos_rounded, label: 'SOS contacts'.tr, iconColor: AppColors.red, onTap: () => go('/sos')),
+              // Batch D15: captains help each other on the road.
+              CapMenuRow(icon: Icons.handshake_outlined, label: 'Captain Help Center'.tr,
+                  sub: 'Get or give help on the road'.tr, onTap: () => go('/help-center')),
               CapMenuRow(icon: Icons.chat_bubble_outline_rounded, label: 'Chat with support'.tr, onTap: () => go('/admin-chat')),
               CapMenuRow(icon: Icons.support_agent_rounded, label: 'Support tickets'.tr, onTap: () => go('/support-tickets')),
               CapMenuRow(icon: Icons.help_outline_rounded, label: 'Help & FAQ'.tr, onTap: () => go('/faq')),
+              // Batch D16: the admin's "how to use the app" videos.
+              CapMenuRow(icon: Icons.ondemand_video_rounded, label: 'Training videos'.tr,
+                  sub: 'How to use the app'.tr, onTap: () => go('/training-videos')),
             ]),
 
             CapMenuGroup(title: 'App'.tr, children: [

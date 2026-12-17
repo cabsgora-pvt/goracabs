@@ -591,4 +591,21 @@ const Map<String, String> hiRide = {
   'Sender is with you? Enter pickup PIN': 'भेजने वाला आपके साथ है? पिकअप PIN डालें',
   'Start with OTP': 'OTP से शुरू करें',
   'Enter PIN': 'PIN डालें',
+  'Ride code {code}': 'राइड कोड {code}',
+  'Ride code': 'राइड कोड',
+  'Ride code copied': 'राइड कोड कॉपी हो गया',
+  // ── Batch D7: share live / current location ──
+  'Share live location': 'लाइव लोकेशन शेयर करें',
+  'Share my location': 'मेरी लोकेशन शेयर करें',
+  'My location': 'मेरी लोकेशन',
+  'Track my Gora Captain ride live: {url}': 'मेरी Gora Captain राइड लाइव देखें: {url}',
+  'My current location: {url}': 'मेरी अभी की लोकेशन: {url}',
+  'Could not find your location. Turn on location and try again.': 'आपकी लोकेशन नहीं मिली। लोकेशन चालू करके फिर से कोशिश करें।',
+  // ── Batch D11: back-to-back (next ride during a trip) ──
+  'Next ride request': 'अगली राइड का अनुरोध',
+  'after this ride': 'इस राइड के बाद',
+  '{n} km away': '{n} किमी दूर',
+  'Accept': 'स्वीकार करें',
+  'Next ride booked: {pickup}. It opens when this ride ends.': 'अगली राइड बुक: {pickup}। यह राइड खत्म होते ही खुलेगी।',
+  'Could not accept the next ride: {error}': 'अगली राइड स्वीकार नहीं हो सकी: {error}',
 };

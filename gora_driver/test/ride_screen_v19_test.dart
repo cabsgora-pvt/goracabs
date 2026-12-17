@@ -21,6 +21,7 @@ import 'package:gora_driver/features/ride/widgets/voice_guide.dart';
 import 'package:gora_driver/l10n/hi_ride.dart';
 import 'package:gora_driver/l10n/l10n.dart';
 
+import 'package:gora_driver/utils/ride_code.dart';
 import 'ride_shell_test.dart' as shell;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -409,6 +410,24 @@ void main() {
       });
     }
 
+    testWidgets('the ride code (Dec 2026): the id\'s last six, upper case, on the sheet; a tap copies it', (tester) async {
+      _installPhone();
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+        return null;
+      });
+      await shell.openScreen(tester, onRide: shell.ride(id: '6761a0b2c3d4e5f6a7b8c9d0'), override: _server);
+      expect(rideCode('6761a0b2c3d4e5f6a7b8c9d0'), 'B8C9D0');
+      expect(find.text('Ride code B8C9D0'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('trip-ride-code')));
+      await tester.tap(find.byKey(const Key('trip-ride-code')));
+      await tester.pump();
+      expect(copied, 'B8C9D0');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      await shell.teardown(tester);
+    });
+
     testWidgets('a parcel: "Go to Pickup" alone in the bar (no details sheet there)', (tester) async {
       await shell.openScreen(tester, page: DeliveryProgressPage(ride: shell.ride(service: 'delivery', status: 'ongoing')));
       expect(find.byKey(const Key('trip-go-to')), findsOneWidget);
@@ -510,8 +529,10 @@ void main() {
         expect(lines.keys.toSet(), {'route_casing', 'route_core'});
         final casing = lines['route_casing']!, core = lines['route_core']!;
         expect(casing.width, greaterThan(core.width));
-        expect(casing.width - core.width, greaterThanOrEqualTo(4), reason: 'an outline you can see on both sides');
-        expect(core.width, greaterThanOrEqualTo(10), reason: 'bold at the driving zoom');
+        // Thinner since Dec 2026 (client ask): a 1.5 px edge each side.
+        expect(casing.width - core.width, greaterThanOrEqualTo(3), reason: 'an outline you can see on both sides');
+        // Client ask (Dec 2026): a thin line — but still a road, not a thread.
+        expect(core.width, inInclusiveRange(5, 8), reason: 'thin at the driving zoom, still readable');
         expect(casing.zIndex, lessThan(core.zIndex), reason: 'casing beneath the core');
         expect(casing.color.computeLuminance(), lessThan(core.color.computeLuminance()), reason: 'darker outline');
         expect(core.color, routeCoreColor(night));

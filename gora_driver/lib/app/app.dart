@@ -35,8 +35,8 @@ class GoraDriverApp extends StatelessWidget {
           listenable: L10n.instance,
           builder: (context, _) => MaterialApp(
           title: 'Gora Captain',
-          locale: Locale(L10n.code),
-          supportedLocales: const [Locale('en'), Locale('hi')],
+          locale: L10n.materialLocale,
+          supportedLocales: L10n.materialLocales,
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,

@@ -288,11 +288,12 @@ void main() {
   // ── 3. Preferences: "Also take Cab, Prime Sedan rides" ─────────────────
   group('lower-tier rides switch', () {
     final sent = <Map<String, dynamic>>[];
-    MockClient api(List<String> lowerTiers, {bool on = false}) => MockClient((req) async {
+    MockClient api(List<String> lowerTiers, {bool on = false, List<String>? accepted}) => MockClient((req) async {
           final p = req.url.path;
           if (p.endsWith('/ride-preferences')) return _json({'preferences': []});
           if (p.endsWith('/auth/driver/profile')) {
-            return _json({'driver': {'_id': 'd1', 'selectedVehicleTypeName': 'Prime SUV', 'activeService': 'taxi', 'lowerTiers': lowerTiers, 'acceptLowerTiers': on}});
+            return _json({'driver': {'_id': 'd1', 'selectedVehicleTypeName': 'Prime SUV', 'activeService': 'taxi', 'lowerTiers': lowerTiers, 'acceptLowerTiers': on,
+              if (accepted != null) 'lowerTiersAccepted': accepted}});
           }
           if (p.endsWith('/auth/driver/preferences') && req.method == 'POST') {
             final b = jsonDecode(req.body) as Map<String, dynamic>;
@@ -336,6 +337,45 @@ void main() {
         await _pumpFor(tester);
         expect(sent.single.containsKey('acceptLowerTiers'), isFalse);
       }, () => api(const []));
+    });
+
+    // Batch D13: one by one — a Prime SUV driver takes Prime Sedan rides but not Cab ones.
+    testWidgets('per tier: the saved choice shows, a chip adds one, the switch clears all', (tester) async {
+      _size(tester, const Size(400, 1400));
+      await http.runWithClient(() async {
+        await tester.pumpWidget(const MaterialApp(home: PreferencesPage()));
+        await _pumpFor(tester);
+        FilterChip chip(String t) => tester.widget<FilterChip>(find.byKey(ValueKey('prefs_lower_tier_$t')));
+        expect(chip('Cab').selected, isFalse);
+        expect(chip('Prime Sedan').selected, isTrue);
+        expect(tester.widget<Switch>(find.byKey(const ValueKey('prefs_lower_tiers_switch'))).value, isTrue);
+        expect(find.text('All changes saved'), findsOneWidget, reason: 'nothing changed yet');
+
+        await tester.tap(find.byKey(const ValueKey('prefs_lower_tier_Cab')));
+        await tester.pump();
+        expect(chip('Cab').selected, isTrue);
+        await tester.tap(find.text('Save Preferences'));
+        await _pumpFor(tester);
+        expect(sent.last['lowerTiersAccepted'], ['Cab', 'Prime Sedan'], reason: 'in tier order');
+        expect(sent.last['acceptLowerTiers'], isTrue);
+
+        await tester.tap(find.byKey(const ValueKey('prefs_lower_tiers_switch')));
+        await tester.pump();
+        expect(chip('Cab').selected, isFalse);
+        expect(chip('Prime Sedan').selected, isFalse);
+        await tester.tap(find.text('Save Preferences'));
+        await _pumpFor(tester);
+        expect(sent.last['lowerTiersAccepted'], isEmpty);
+        expect(sent.last['acceptLowerTiers'], isFalse);
+      }, () => api(['Cab', 'Prime Sedan'], on: true, accepted: ['Prime Sedan']));
+    });
+
+    test('which lower tiers a reply says are taken', () {
+      const tiers = ['Cab', 'Prime Sedan'];
+      expect(acceptedLowerTiersOf({'acceptLowerTiers': true, 'lowerTiersAccepted': ['Prime Sedan', 'Truck']}, tiers), {'Prime Sedan'});
+      expect(acceptedLowerTiersOf({'acceptLowerTiers': true}, tiers), {'Cab', 'Prime Sedan'}, reason: 'the old switch: all of them');
+      expect(acceptedLowerTiersOf({'acceptLowerTiers': false}, tiers), isEmpty);
+      expect(acceptedLowerTiersOf({'lowerTiersAccepted': []}, tiers), isEmpty);
     });
 
     test('names from the reply', () {

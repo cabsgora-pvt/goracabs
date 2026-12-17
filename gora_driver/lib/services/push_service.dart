@@ -3,9 +3,20 @@ import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/l10n.dart';
 import 'driver_api_service.dart';
+import 'session.dart';
+
+/// Batch D15: the screen a tapped push should open, by its `type`. Null: just
+/// open the app (its own polling shows the current state).
+String? routeForPush(Map<String, dynamic> data) {
+  final t = (data['type'] ?? '').toString();
+  if (t.startsWith('help_')) return '/help-center';
+  return null;
+}
 
 /// Push notifications (Firebase Cloud Messaging).
 ///
@@ -45,6 +56,11 @@ class PushService {
       await Firebase.initializeApp();
       FirebaseMessaging.onBackgroundMessage(_onBackgroundMessage);
       FirebaseMessaging.instance.onTokenRefresh.listen((t) => _send(t));
+      // A tap on a Help Center push opens the Help Center (D15).
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => _openRoute(m.data));
+      // In the foreground Android shows nothing: a captain on the home screen
+      // still hears that someone nearby needs help.
+      FirebaseMessaging.onMessage.listen(_onForeground);
       _ready = true;
     } catch (e) {
       debugPrint('[push] init failed: $e');
@@ -65,9 +81,42 @@ class PushService {
       }
       final t = await FirebaseMessaging.instance.getToken();
       if (t != null && t.isNotEmpty) await _send(t);
+      // Opened from a push while the app was closed: once signed in, go there.
+      if (!_initialHandled) {
+        _initialHandled = true;
+        final m = await FirebaseMessaging.instance.getInitialMessage();
+        if (m != null) _openRoute(m.data);
+      }
     } catch (e) {
       debugPrint('[push] register failed: $e');
     }
+  }
+
+  static bool _initialHandled = false;
+
+  static void _openRoute(Map<String, dynamic> data) {
+    final route = routeForPush(data);
+    if (route == null) return;
+    final nav = Session.navigatorKey.currentState;
+    if (nav == null) return;
+    // Already there: its 10-second refresh picks the change up.
+    var here = false;
+    nav.popUntil((r) { here = r.settings.name == route; return true; });
+    if (!here) nav.pushNamed(route);
+  }
+
+  static void _onForeground(RemoteMessage m) {
+    if (routeForPush(m.data) == null) return;
+    final ctx = Session.navigatorKey.currentContext;
+    final title = m.notification?.title ?? '';
+    final body = m.notification?.body ?? '';
+    if (ctx == null || (title.isEmpty && body.isEmpty)) return;
+    ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(SnackBar(
+      key: const ValueKey('push_help_snack'),
+      content: Text([title, body].where((x) => x.isNotEmpty).join('\n')),
+      duration: const Duration(seconds: 8),
+      action: SnackBarAction(label: 'View'.tr, onPressed: () => _openRoute(m.data)),
+    ));
   }
 
   static Future<void> _send(String token) async {

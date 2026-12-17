@@ -48,6 +48,16 @@ int passDaysLeft(DateTime? expiresAt, [DateTime? now]) {
 /// The state of the driver's pass for the banner on top.
 enum PassState { none, active, expiringSoon, expired }
 
+/// How much of the pass is used, 0–1, from when it started to when it ends;
+/// null when either is unknown (the card then shows no bar).
+double? passUsedFraction(DateTime? startedAt, DateTime? expiresAt, [DateTime? now]) {
+  if (startedAt == null || expiresAt == null) return null;
+  final total = expiresAt.difference(startedAt).inMinutes;
+  if (total <= 0) return null;
+  final done = (now ?? DateTime.now()).toUtc().difference(startedAt.toUtc()).inMinutes;
+  return (done / total).clamp(0.0, 1.0).toDouble();
+}
+
 /// [current] / [history] as GET /auth/driver/subscription returns them.
 PassState passStateOf(Map<String, dynamic> current, List<Map<String, dynamic>> history, [DateTime? now]) {
   if (current['active'] == true) {
@@ -412,13 +422,21 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 // driver's pass paused by Gora (C). The plans are right below,
                 // so no buy button here.
                 PlanRulesNotice(rules: _rules, passActive: _activeHere, showBuy: false, padding: const EdgeInsets.only(bottom: 14)),
-                _hero(),
-                if (!_rules.passOff) ...[
+                // A driver with a pass sees it first (the current plan card);
+                // without one, the pitch and then why they have none.
+                if (_active) ...[
+                  _statusCard(),
                   const SizedBox(height: 14),
-                  _why(),
+                  _hero(),
+                ] else ...[
+                  _hero(),
+                  if (!_rules.passOff) ...[
+                    const SizedBox(height: 14),
+                    _why(),
+                  ],
+                  const SizedBox(height: 14),
+                  _statusCard(),
                 ],
-                const SizedBox(height: 14),
-                _statusCard(),
                 const SizedBox(height: 18),
                 Text(_activeHere ? 'Renew or extend'.tr : 'Choose your pass'.tr, style: Cap.title(size: 17)),
                 const SizedBox(height: 4),
@@ -535,60 +553,115 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     switch (state) {
       case PassState.active:
       case PassState.expiringSoon:
+        // "Current plan" (redesigned Dec 2026): a membership card — the plan
+        // and the days left big, how much of the pass is used, then its
+        // validity, rate, services and city. Same facts as before.
         final soon = state == PassState.expiringSoon;
         final left = passDaysLeft(_expiresAt);
-        final c = soon ? AppColors.orange : AppColors.green;
+        final used = passUsedFraction(DateTime.tryParse('${_current['startedAt'] ?? ''}'), _expiresAt);
+        final accent = soon ? AppColors.orange : AppColors.green;
+        const onCard = Colors.white;
         return Container(
           key: const ValueKey('pass_active'),
-          padding: const EdgeInsets.all(16), width: double.infinity,
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
           decoration: BoxDecoration(
-            color: c.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withValues(alpha: 0.6)),
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: soon ? const [Color(0xFF7A2E00), Color(0xFFE8650A)] : const [Color(0xFF071A4D), Color(0xFF0A3CC8)],
+            ),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 14, offset: const Offset(0, 6))],
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(soon ? Icons.timelapse_rounded : Icons.verified_rounded, color: c, size: 22), const SizedBox(width: 8),
-              Expanded(child: Text('{name} · Active'.trf({'name': _current['planName'] ?? 'Captain Pass'.tr}),
-                  style: Cap.body(size: 15, weight: FontWeight.w900))),
-              CapChip(left == 1 ? '1 day left'.tr : '{n} days left'.trf({'n': left}), color: c, solid: true, fontSize: 11),
+              Container(
+                width: 40, height: 40,
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), shape: BoxShape.circle),
+                child: const Icon(Icons.workspace_premium_rounded, color: onCard, size: 22),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('CURRENT PLAN'.tr, style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.1)),
+                Text('${_current['planName'] ?? 'Captain Pass'.tr}', key: const ValueKey('pass_active_name'),
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: onCard, fontSize: 19, fontWeight: FontWeight.w900)),
+              ])),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(soon ? Icons.timelapse_rounded : Icons.verified_rounded, color: accent, size: 14),
+                  const SizedBox(width: 4),
+                  Text(soon ? 'Ends soon'.tr : 'Active'.tr, style: TextStyle(color: accent, fontSize: 11.5, fontWeight: FontWeight.w900)),
+                ]),
+              ),
             ]),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(child: _activeStat('Valid till'.tr, _fmtDate(_current['expiresAt'], time: true))),
-              // Mode C: the pass's rate does not apply while Gora has passes paused.
-              Expanded(child: _activeStat('Your commission'.tr,
-                  _rules.passOff ? 'Paused (normal rate)'.tr : '${_current['commissionPercent'] ?? 0}%')),
-            ]),
+            const SizedBox(height: 16),
+            Text(left == 1 ? '1 day left'.tr : '{n} days left'.trf({'n': left}),
+                key: const ValueKey('pass_days_left'),
+                style: const TextStyle(color: onCard, fontSize: 26, fontWeight: FontWeight.w900, height: 1.1)),
+            if (used != null) ...[
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  key: const ValueKey('pass_progress'),
+                  value: 1 - used, minHeight: 6,
+                  backgroundColor: Colors.white.withValues(alpha: 0.22),
+                  valueColor: const AlwaysStoppedAnimation(onCard),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                Expanded(child: _activeStat('Valid till'.tr, _fmtDate(_current['expiresAt'], time: true), onCard: true)),
+                Container(width: 1, height: 30, color: Colors.white24),
+                const SizedBox(width: 12),
+                // Mode C: the pass's rate does not apply while Gora has passes paused.
+                Expanded(child: _activeStat('Your commission'.tr,
+                    _rules.passOff ? 'Paused (normal rate)'.tr : '${_current['commissionPercent'] ?? 0}%', onCard: true)),
+              ]),
+            ),
             // A pass limited to some services: say so, or a driver on another
             // service would expect the pass rate and get the normal one.
             if (_passServices.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Text('Only on {list} rides. Other rides pay the normal commission.'.trf({'list': passServicesLabel(_passServices)}),
-                  key: const ValueKey('pass_active_services'),
-                  style: Cap.body(size: 12.5, weight: FontWeight.w700)),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.local_taxi_rounded, size: 16, color: Colors.white70),
+                const SizedBox(width: 6),
+                Expanded(child: Text('Only on {list} rides. Other rides pay the normal commission.'.trf({'list': passServicesLabel(_passServices)}),
+                    key: const ValueKey('pass_active_services'),
+                    style: const TextStyle(color: onCard, fontSize: 12.5, fontWeight: FontWeight.w700))),
+              ]),
             ],
             // A pass works only in the city it was bought in.
             if (!_validHere)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
+              Container(
+                margin: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
                 child: Text('Not valid in your current city. It works only in {city}.'.trf({'city': _passCity.isNotEmpty ? _passCity : 'its own city'.tr}),
                     key: const ValueKey('pass_not_here'),
-                    style: Cap.body(size: 12.5, weight: FontWeight.w800, color: AppColors.red)),
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.red)),
               )
             else if (_passCity.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Row(children: [
-                  Icon(Icons.location_city_rounded, size: 16, color: Cap.muted),
+                  const Icon(Icons.location_city_rounded, size: 16, color: Colors.white70),
                   const SizedBox(width: 6),
                   Expanded(child: Text('Works only in {city}'.trf({'city': _passCity}),
-                      key: const ValueKey('pass_city'), style: Cap.body(size: 12.5, weight: FontWeight.w700))),
+                      key: const ValueKey('pass_city'), style: const TextStyle(color: onCard, fontSize: 12.5, fontWeight: FontWeight.w700))),
                 ]),
               ),
             if (soon) ...[
               const SizedBox(height: 10),
               Text('Your pass ends soon. Renew now to keep paying less commission.'.tr,
-                  style: Cap.body(size: 12.5, weight: FontWeight.w700, color: AppColors.orange)),
+                  style: const TextStyle(color: onCard, fontSize: 12.5, fontWeight: FontWeight.w800)),
             ],
           ]),
         );
@@ -684,10 +757,10 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     );
   }
 
-  Widget _activeStat(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Text(label, style: Cap.caption(size: 11)),
+  Widget _activeStat(String label, String value, {bool onCard = false}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(label, style: onCard ? const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600) : Cap.caption(size: 11)),
     const SizedBox(height: 2),
-    Text(value, style: Cap.body(size: 13, weight: FontWeight.w800)),
+    Text(value, style: onCard ? const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900) : Cap.body(size: 13, weight: FontWeight.w800)),
   ]);
 
   Widget _planCard(Map<String, dynamic> plan, {bool isActivePlan = false}) {

@@ -55,7 +55,7 @@ class AppTheme {
   static TextStyle text(TextStyle base) {
     if (!useAppFonts) return base;
     try {
-      return fontFor(textFont, L10n.isHindi ? base.copyWith(letterSpacing: 0) : base);
+      return fontFor(textFont, !L10n.isEnglish ? base.copyWith(letterSpacing: 0) : base);
     } catch (_) {
       return base;
     }
@@ -86,7 +86,7 @@ class AppTheme {
     if (!useAppFonts) return t;
     // The weights Material gives the styles [t] leaves open (labels w500 …),
     // so each gets its own font file rather than a synthesised weight.
-    final geometry = L10n.isHindi ? t.typography.dense : t.typography.englishLike;
+    final geometry = !L10n.isEnglish ? t.typography.dense : t.typography.englishLike;
     TextStyle? d(TextStyle? s) => s == null ? null : display(s);
     TextStyle? b(TextStyle? s) => s == null ? null : text(s);
     TextStyle? w(TextStyle? s, TextStyle? g) =>

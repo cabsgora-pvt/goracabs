@@ -13,8 +13,18 @@ import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../config/app_config.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../l10n/l10n.dart';
+import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../../../providers/driver_provider.dart';
+import '../../ride/pages/collect_fare_page.dart' show UpiIdDialog, upiIdOf, upiOpenPayUri;
 
 // ── QR Code Page (driver's own payment/UPI QR — riders scan to pay) ──
+// "My QR" (client ask, Dec 2026): with a UPI ID on the account the QR is made
+// from it — a pay-me link with no amount, the rider types the fare — so no
+// photo is needed; the UPI ID is set / changed right here (the same dialog
+// as the Payments page at the end of a cash ride). A driver with no UPI ID
+// still sees an uploaded QR photo, if they have one. Money goes straight to
+// the driver's own UPI account: Gora takes no part in it.
 class QrCodePage extends StatefulWidget {
   static const route = '/qr-code';
   const QrCodePage({super.key});
@@ -24,18 +34,39 @@ class QrCodePage extends StatefulWidget {
 
 class _QrCodePageState extends State<QrCodePage> {
   String _qrUrl = '';
+  String _upiId = '';
+  String _name = '';
   bool _loading = true, _busy = false;
 
   @override
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
+    DriverProvider? dp;
+    try { dp = context.read<DriverProvider>(); } catch (_) {}
+    _name = dp?.name ?? '';
+    _upiId = upiIdOf(dp?.data);
     try {
       final r = await DriverApiService.getProfile();
       final d = r['driver'] as Map?;
-      if (d != null) _qrUrl = (d['paymentQrUrl'] ?? '').toString();
+      if (d != null) {
+        _qrUrl = (d['paymentQrUrl'] ?? '').toString();
+        _upiId = upiIdOf(Map<String, dynamic>.from(d));
+        final n = (d['name'] ?? '').toString().trim();
+        if (n.isNotEmpty) _name = n;
+      }
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _setUpi() async {
+    final saved = await showDialog<String>(context: context, builder: (_) => UpiIdDialog(initial: _upiId));
+    if (saved == null || !mounted) return;
+    setState(() => _upiId = saved);
+    try {
+      final dp = context.read<DriverProvider>();
+      dp.setData({...?dp.data, 'upiId': saved});
+    } catch (_) {}
   }
 
   Future<void> _upload() async {
@@ -73,31 +104,70 @@ class _QrCodePageState extends State<QrCodePage> {
   @override
   Widget build(BuildContext context) {
     final full = _qrUrl.isEmpty ? '' : AppConfig.imageUrl(_qrUrl);
+    final hasUpi = _upiId.isNotEmpty;
+    final Widget qr = hasUpi
+        ? QrImageView(key: const ValueKey('my_upi_qr'), data: upiOpenPayUri(_upiId, _name.isEmpty ? 'Gora Captain' : _name),
+            size: 212, version: QrVersions.auto, backgroundColor: Colors.white)
+        : full.isNotEmpty
+            ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(full, fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => Icon(Icons.broken_image, size: 60, color: AppColors.textGrey)))
+            : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(Icons.qr_code_2, size: 90, color: Colors.black26),
+                const SizedBox(height: 8),
+                Text('Set your UPI ID'.tr, key: const ValueKey('my_qr_missing'),
+                    style: const TextStyle(color: Colors.black54, fontSize: 13, fontWeight: FontWeight.w700)),
+              ]);
     return Scaffold(
       appBar: blueAppBar('My QR Code'.tr),
       backgroundColor: AppColors.cardBg,
       body: _loading
           ? const AppLoader()
-          : Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          : ListView(padding: const EdgeInsets.fromLTRB(20, 24, 20, 24), children: [
               Container(
-                width: 240, height: 240, padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 20)]),
-                child: full.isEmpty
-                    ? Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        Icon(Icons.qr_code_2, size: 90, color: AppColors.textGrey.withValues(alpha: 0.6)),
-                        const SizedBox(height: 8),
-                        Text('No payment QR yet'.tr, style: TextStyle(color: AppColors.textGrey, fontSize: 12)),
-                      ])
-                    : ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(full, fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Icon(Icons.broken_image, size: 60, color: AppColors.textGrey))),
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+                decoration: BoxDecoration(color: const Color(0xFF111111), borderRadius: BorderRadius.circular(22)),
+                child: Column(children: [
+                  Text('Scan & pay'.tr, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  Text(_name.isEmpty ? 'Gora Captain' : _name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white70, fontSize: 14.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 16),
+                  Container(
+                    width: 240, height: 240, padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                    child: Center(child: qr),
+                  ),
+                  const SizedBox(height: 14),
+                  if (hasUpi)
+                    Text(_upiId, key: const ValueKey('my_upi_id'), style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Text(
+                    hasUpi
+                        ? 'Riders scan with any UPI app (GPay / PhonePe / Paytm) and pay straight to your account.'.tr
+                        : 'Add your UPI ID and your QR is ready — no photo needed.'.tr,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.35)),
+                ]),
               ),
-              const SizedBox(height: 20),
-              Text('Your Payment QR'.tr, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textDark)),
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 4),
-                child: Text('Riders can scan this to pay you directly (UPI / GPay / PhonePe).'.tr, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textGrey, fontSize: 12.5))),
-              const SizedBox(height: 24),
-              PrimaryButton(label: _qrUrl.isEmpty ? 'Upload QR Code'.tr : 'Change QR Code'.tr, width: 220, loading: _busy, onTap: _upload),
-            ])),
+              const SizedBox(height: 18),
+              PrimaryButton(
+                label: hasUpi ? 'Change UPI ID'.tr : 'Set UPI ID'.tr,
+                onTap: _busy ? null : _setUpi,
+              ),
+              if (!hasUpi) ...[
+                const SizedBox(height: 10),
+                Center(
+                  child: TextButton.icon(
+                    key: const ValueKey('my_qr_upload'),
+                    onPressed: _busy ? null : _upload,
+                    icon: _busy
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.upload_rounded, size: 18),
+                    label: Text(_qrUrl.isEmpty ? 'Or upload a QR photo'.tr : 'Change QR photo'.tr),
+                  ),
+                ),
+              ],
+            ]),
     );
   }
 }

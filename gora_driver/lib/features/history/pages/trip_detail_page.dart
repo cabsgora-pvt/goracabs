@@ -12,6 +12,7 @@ import '../ride_fare_lines.dart';
 import '../ride_invoice.dart';
 import '../ride_record.dart';
 import 'history_page.dart' show outcomeColor, outcomeIcon, serviceIcon;
+import '../../../utils/ride_code.dart';
 
 /// "Ride details" for one past ride, for every service (taxi, rental,
 /// outstation, parcel, hire a driver): what the driver earned, the fare line
@@ -106,6 +107,7 @@ class TripDetailPage extends StatelessWidget {
                 ),
             ],
             const SizedBox(height: 8),
+            if (r.id.isNotEmpty) _kv('Ride code'.tr, rideCode(r.id)),
             if (r.createdAt != null) _kv('Booked'.tr, fmtDateTime(r.createdAt)),
             if (r.scheduledAt != null) _kv('Scheduled for'.tr, fmtDateTime(r.scheduledAt)),
             if (r.startedAt != null) _kv('Started'.tr, fmtDateTime(r.startedAt)),

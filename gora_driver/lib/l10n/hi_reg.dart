@@ -185,6 +185,7 @@ const Map<String, String> hiReg = {
   'Please select a vehicle type': 'कृपया गाड़ी का प्रकार चुनें',
   'Please pick one {type} type': 'कृपया एक {type} चुनें',
   'Add a vehicle': 'गाड़ी जोड़ें',
+  'You can add only the kind of vehicle you already drive ({kind}).': 'आप वही गाड़ी जोड़ सकते हैं जो आप पहले से चलाते हैं ({kind})।',
   'Which vehicle will you drive?': 'आप कौन-सी गाड़ी चलाएँगे?',
   'Which {type}?': 'कौन-सी {type}?',
   'Pick the type that matches your RC book. It decides which rides you get.': 'वही प्रकार चुनें जो आपकी आरसी बुक में है। इसी से तय होगा कि आपको कौन-सी राइड मिलेंगी।',

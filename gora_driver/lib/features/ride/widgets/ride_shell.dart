@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/rendering.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import '../../../core/constants/app_colors.dart';
@@ -9,11 +10,13 @@ import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_ping.dart';
 import '../../../services/location_service.dart';
+import '../../../utils/ride_code.dart';
 import '../../../utils/call_util.dart';
 import '../../../models/models.dart';
 import '../../../widgets/captain_ui/cap_tokens.dart';
 import '../../../widgets/status_banners.dart' show MockLocationBanner, NoInternetBanner;
 import '../logic/chat_block.dart';
+import '../logic/share_location.dart';
 import '../pages/emergency_actions_page.dart';
 import '../pages/ride_chat_page.dart';
 import 'lower_tier_chip.dart';
@@ -181,6 +184,10 @@ class RideShell extends StatefulWidget {
   /// The next thing to do. Always visible, never scrolled out of reach.
   final List<Widget> actions;
 
+  /// Pinned at the top of the sheet, above the job's state (batch D11: the
+  /// next-ride request during a trip). Null: nothing.
+  final Widget? banner;
+
   /// Opens everything about the ride in one sheet; shows a "Ride details"
   /// button under the contact. Null: no button.
   final VoidCallback? onRideDetails;
@@ -209,6 +216,7 @@ class RideShell extends StatefulWidget {
     required this.status,
     required this.contact,
     required this.chatWith,
+    this.banner,
     this.vehicleType = '',
     this.rideVehicleType = '',
     this.fallbackPolyline,
@@ -527,6 +535,24 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
       // covers the ETA (in the map's button column it sat on the route card
       // whenever the banner was shown).
       const SizedBox(width: 12),
+      // Batch D7: the live-tracking link of this trip + the current spot.
+      Material(
+        key: const Key('trip-share-location'),
+        color: AppColors.white,
+        elevation: 4,
+        shadowColor: Colors.black38,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => shareMyLocation(context, rideId: widget.rideId),
+          child: Tooltip(
+            message: 'Share live location'.tr,
+            child: SizedBox(width: 44, height: 44,
+              child: Icon(Icons.share_location_rounded, size: 22, color: Cap.accent)),
+          ),
+        ),
+      ),
+      const SizedBox(width: 10),
       _sosButton(),
     ]),
   );
@@ -580,6 +606,7 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
         ),
       ),
       const SizedBox(height: 4),
+      if (widget.banner != null) widget.banner!,
       // Pinned: the job's state and the next action. Everything between them
       // shares one scroll area, so however much a service has to show — and
       // however small the phone or large the text — the sheet scrolls instead
@@ -593,6 +620,12 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
             if (_canNavigate || widget.onRideDetails != null || widget.onCancelRide != null) ...[
               const SizedBox(height: 12),
               _actionBar(),
+            ],
+            // The ride code (rider app: "Ride ID #…", admin search): what the
+            // captain reads out to support or the rider. Tap to copy.
+            if (widget.rideId.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _rideCodeRow(),
             ],
             if (lowerTierRideLabel(widget.rideVehicleType, ownVehicleTypeOf(context)) case final tier?) ...[
               const SizedBox(height: 10),
@@ -708,6 +741,33 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
   ]);
 
   /// Somewhere to drive to right now, so "Go to …" has a target.
+  Widget _rideCodeRow() {
+    final code = rideCode(widget.rideId);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: InkWell(
+        key: const Key('trip-ride-code'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: code));
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text('Ride code copied'.tr), duration: const Duration(seconds: 2)));
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.tag_rounded, size: 15, color: Cap.muted),
+            const SizedBox(width: 4),
+            Text('Ride code {code}'.trf({'code': code}), style: Cap.caption(size: 12).copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(width: 4),
+            Icon(Icons.copy_rounded, size: 13, color: Cap.muted),
+          ]),
+        ),
+      ),
+    );
+  }
+
   bool get _canNavigate => widget.hasDestination && widget.leg.isValid;
 
   /// One bar under the contact: "Go to Pickup" (Google Maps turn-by-turn to
@@ -739,7 +799,8 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     ]);
   }
 
-  static const double _barHeight = 52;
+  // Smaller (client ask, Dec 2026: "direction wala chhota karo"): 44, was 52.
+  static const double _barHeight = 44;
 
   Widget _goButton() {
     final label = 'Go to {place}'.trf({'place': navLegLabel(widget.leg.label)});
@@ -761,10 +822,10 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.assistant_direction_rounded, size: 21, color: Colors.white),
+            const Icon(Icons.assistant_direction_rounded, size: 18, color: Colors.white),
             const SizedBox(width: 8),
             Text(label, maxLines: 1,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Colors.white)),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Colors.white)),
           ]),
         ),
       ),
@@ -800,8 +861,9 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(icon, size: 20, color: color),
-                const SizedBox(height: 2),
+                // Fits two Hindi lines in the 44 pt bar.
+                Icon(icon, size: 17, color: color),
+                const SizedBox(height: 1),
                 Text(label,
                     maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
                     style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 10.5, height: 1.15)),

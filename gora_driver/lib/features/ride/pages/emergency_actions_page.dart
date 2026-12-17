@@ -12,6 +12,7 @@ import '../../../services/location_service.dart';
 import '../../../services/support_contact.dart';
 import '../../../utils/call_util.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
+import '../logic/share_location.dart';
 
 // SOS / Emergency Actions for the driver (same as rider side).
 class EmergencyActionsPage extends StatefulWidget {
@@ -204,6 +205,12 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
             _actionCard(Icons.notifications_active, 'Call Police'.tr, () => _dial(_policeNumber)),
             _actionCard(Icons.volume_up, 'Siren'.tr, _siren),
             _actionCard(Icons.headset_mic, 'Call Safety Team'.tr, () => _dial(safetyNumberOr112(_safetyNumber))),
+            // Batch D7: family / friends see where the captain is.
+            KeyedSubtree(
+              key: const Key('sos-share-location'),
+              child: _actionCard(Icons.share_location_rounded, 'Share live location'.tr,
+                  () => shareMyLocation(context, rideId: widget.rideId)),
+            ),
           ],
         ),
         const SizedBox(height: 20),

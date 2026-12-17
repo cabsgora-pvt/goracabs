@@ -786,16 +786,18 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
         if (step != null && !_arrived)
           Positioned(
             top: widget.topInset, left: 10, right: 10,
+            // Compact (client ask, Dec 2026): one line of text, a smaller
+            // glyph and distance — less of the road hidden under it.
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
                 color: AppColors.primary,
                 borderRadius: BorderRadius.circular(12),
                 boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)],
               ),
               child: Row(children: [
-                _ManeuverGlyph(kind: bannerKind),
-                const SizedBox(width: 12),
+                _ManeuverGlyph(kind: bannerKind, compact: true),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -803,12 +805,12 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
                     children: [
                       Text(
                         formatDistance(_progress?.toManeuverM ?? step.distanceM.toDouble()),
-                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white),
                       ),
                       Text(
                         bannerText,
-                        maxLines: 2, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12.5, height: 1.25, color: Colors.white),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, height: 1.2, color: Colors.white),
                       ),
                     ],
                   ),
@@ -829,7 +831,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
         // ── Full step list ──
         if (_showSteps && _steps.isNotEmpty && !_arrived)
           Positioned(
-            top: widget.topInset + 68, left: 10, right: 10,
+            top: widget.topInset + 56, left: 10, right: 10,
             child: Container(
               constraints: const BoxConstraints(maxHeight: 190),
               decoration: BoxDecoration(
@@ -873,7 +875,7 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
         // ── Leg header (destination + ETA) ──
         if (widget.showHeader)
           Positioned(
-            top: (step != null && !_arrived) ? widget.topInset + 68 : widget.topInset,
+            top: (step != null && !_arrived) ? widget.topInset + 56 : widget.topInset,
             left: 10, right: 10,
             child: (_showSteps && !_arrived)
                 ? const SizedBox.shrink()
@@ -946,8 +948,8 @@ class _NavMapPanelState extends State<NavMapPanel> with WidgetsBindingObserver {
           ),
 
         // ── Status strips ──
-        if (_rerouting) _strip(top: widget.topInset + 68, color: AppColors.orange, icon: Icons.autorenew, text: 'Off route — finding a new way'.tr),
-        if (_stationary && !_rerouting) _strip(top: widget.topInset + 68, color: AppColors.textGrey, icon: Icons.pause_circle_outline, text: 'Not moving — tap if you need help'.tr),
+        if (_rerouting) _strip(top: widget.topInset + 56, color: AppColors.orange, icon: Icons.autorenew, text: 'Off route — finding a new way'.tr),
+        if (_stationary && !_rerouting) _strip(top: widget.topInset + 56, color: AppColors.textGrey, icon: Icons.pause_circle_outline, text: 'Not moving — tap if you need help'.tr),
         // Brief, once per ride and leg, and only when no screen around the
         // map says it already (the trip screens show their own nudge). It
         // used to stay over the map for the whole wait at the pickup.
@@ -1114,11 +1116,13 @@ class _ManeuverGlyph extends StatelessWidget {
   final String kind;
   final bool small;
   final bool dark;
-  const _ManeuverGlyph({required this.kind, this.small = false, this.dark = false});
+  /// The banner's size: between [small] (the step list) and the old 30.
+  final bool compact;
+  const _ManeuverGlyph({required this.kind, this.small = false, this.dark = false, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
-    final size = small ? 18.0 : 30.0;
+    final size = small ? 18.0 : compact ? 24.0 : 30.0;
     final color = dark ? AppColors.primary : Colors.white;
     IconData icon;
     switch (kind) {

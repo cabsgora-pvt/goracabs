@@ -756,7 +756,9 @@ void main() {
         await tester.pumpWidget(_app(const SubscriptionPage()));
         await _pumpFor(tester);
         expect(find.byKey(const ValueKey('pass_active')), findsOneWidget);
-        expect(find.text('Weekly Pass · Active'), findsOneWidget);
+        // The current plan card (Dec 2026): the name, then an Active badge.
+        expect(find.text('Weekly Pass'), findsWidgets);
+        expect(find.descendant(of: find.byKey(const ValueKey('pass_active')), matching: find.text('Active')), findsOneWidget);
         expect(find.text('5 days left'), findsOneWidget);
         expect(find.text('Valid till'), findsOneWidget);
         expect(find.text('0%'), findsOneWidget);

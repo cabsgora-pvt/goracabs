@@ -6,6 +6,7 @@ import '../../providers/driver_provider.dart';
 import '../../utils/phone_input.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
 import '../account/pages/support_page.dart';
+import '../registration/vehicle_categories.dart' show vehicleFamilyOf;
 import '../registration/vehicle_selection_page.dart';
 import 'vehicles_api.dart';
 
@@ -157,7 +158,10 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
       _toast('You can have up to {n} vehicles. Delete one to add another.'.trf({'n': _list.maxVehicles}), error: true);
       return;
     }
-    final added = await Navigator.pushNamed(context, VehicleSelectionPage.route, arguments: {'mode': VehicleFlowMode.add});
+    // Only the family already driven (Cab → cabs, Bike → bikes).
+    final families = {for (final v in _list.vehicles) vehicleFamilyOf(v.typeForImage)};
+    final added = await Navigator.pushNamed(context, VehicleSelectionPage.route,
+        arguments: {'mode': VehicleFlowMode.add, 'families': families.toList()});
     if (!mounted) return;
     await _load();
     if (added is Map && mounted) {

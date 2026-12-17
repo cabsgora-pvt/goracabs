@@ -193,4 +193,8 @@ const Map<String, String> hiHome = {
   'Know more': 'और जानें',
   'Announcement': 'घोषणा',
   'Could not open the link': 'लिंक नहीं खुल सका',
+  // ── Batch D8: daily ride-cancel limit ──
+  'Daily cancel limit reached': 'आज की कैंसिल सीमा पूरी हो गई',
+  "You reached today's ride-cancel limit. You can go online again tomorrow.": 'आपने आज की राइड कैंसिल सीमा पूरी कर ली है। आप कल फिर से ऑनलाइन जा सकते हैं।',
+  'You cancelled {n} rides today. The daily limit is {limit}. You can go online again tomorrow.': 'आपने आज {n} राइड कैंसिल कीं। रोज़ की सीमा {limit} है। आप कल फिर से ऑनलाइन जा सकते हैं।',
 };

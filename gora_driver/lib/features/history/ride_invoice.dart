@@ -103,6 +103,18 @@ bool invoiceAvailableFor(RideRecord r) => r.isCompleted && r.totalFare > 0;
 
 pw.ThemeData? _theme;
 
+/// The Gora Captain logo for the invoice header (a 256 px copy of the app
+/// logo); null if it cannot be read — the invoice is printed without it.
+@visibleForTesting
+Future<pw.MemoryImage?> invoiceLogo() async {
+  try {
+    final b = await rootBundle.load('assets/images/invoice_logo.png');
+    return pw.MemoryImage(b.buffer.asUint8List());
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<pw.ThemeData> _pdfTheme() async {
   final t = _theme;
   if (t != null) return t;
@@ -137,11 +149,14 @@ List<(String, String)> invoiceRideRows(RideRecord r, InvoiceDriver d, {InvoiceKi
 /// the ride, the fare line by line, the commission and the driver's earning.
 Future<Uint8List> buildRideInvoicePdf(RideRecord r, {InvoiceCompany company = const InvoiceCompany(), InvoiceDriver driver = const InvoiceDriver()}) async {
   final theme = await _pdfTheme();
+  final logo = await invoiceLogo();
   final kind = invoiceKindFor(r, company);
   final receipt = kind == InvoiceKind.receipt;
   final doc = pw.Document(
       title: '${receipt ? 'Gora ride receipt' : 'Gora ride invoice'} ${invoiceNumberOf(r)}', author: company.displayName, theme: theme);
   const navy = PdfColor.fromInt(0xFF0A3CC8);
+  // Gora Captain branding (Dec 2026): the logo, its blue + orange.
+  const orange = PdfColor.fromInt(0xFFFF7A00);
   const grey = PdfColor.fromInt(0xFF6B7280);
   const line = PdfColor.fromInt(0xFFE5E7EB);
   final lines = fareLinesOf(r, english: true);
@@ -174,9 +189,15 @@ Future<Uint8List> buildRideInvoicePdf(RideRecord r, {InvoiceCompany company = co
     pageFormat: PdfPageFormat.a4,
     margin: const pw.EdgeInsets.fromLTRB(36, 36, 36, 32),
     build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-      // Header: Gora's details · "TAX INVOICE" / "RECEIPT" (C2)
+      // Header: the Gora Captain logo, Gora's details · "TAX INVOICE" /
+      // "RECEIPT" (C2). The legal name, GSTIN and amounts are unchanged.
       pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        if (logo != null) ...[
+          pw.ClipRRect(horizontalRadius: 10, verticalRadius: 10, child: pw.Image(logo, width: 58, height: 58)),
+          pw.SizedBox(width: 12),
+        ],
         pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.Text('GORA CAPTAIN', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: orange, letterSpacing: 1.2)),
           pw.Text(company.displayName, style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: navy)),
           if (company.address.isNotEmpty) pw.Text(company.address, style: const pw.TextStyle(fontSize: 9.5, color: grey)),
           if (company.gstin.isNotEmpty) pw.Text('GSTIN: ${company.gstin}', style: const pw.TextStyle(fontSize: 9.5, color: grey)),
@@ -187,7 +208,11 @@ Future<Uint8List> buildRideInvoicePdf(RideRecord r, {InvoiceCompany company = co
         ]),
       ]),
       pw.SizedBox(height: 14),
-      pw.Container(height: 2, color: navy),
+      // The brand bar: blue, then orange (as the logo's two loops).
+      pw.Row(children: [
+        pw.Expanded(flex: 3, child: pw.Container(height: 3, color: navy)),
+        pw.Expanded(flex: 1, child: pw.Container(height: 3, color: orange)),
+      ]),
       pw.SizedBox(height: 14),
       for (final (k, v) in invoiceRideRows(r, driver, kind: kind)) kv(k, v),
       pw.SizedBox(height: 16),
@@ -204,8 +229,13 @@ Future<Uint8List> buildRideInvoicePdf(RideRecord r, {InvoiceCompany company = co
       pw.Spacer(),
       pw.Container(height: 1, color: line),
       pw.SizedBox(height: 6),
-      pw.Text(receipt ? 'This is a computer-generated receipt and needs no signature.' : 'This is a computer-generated invoice and needs no signature.',
-          style: const pw.TextStyle(fontSize: 8.5, color: grey)),
+      pw.Row(children: [
+        pw.Expanded(
+          child: pw.Text(receipt ? 'This is a computer-generated receipt and needs no signature.' : 'This is a computer-generated invoice and needs no signature.',
+              style: const pw.TextStyle(fontSize: 8.5, color: grey)),
+        ),
+        pw.Text('Gora Captain', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: navy)),
+      ]),
     ]),
   ));
   return doc.save();

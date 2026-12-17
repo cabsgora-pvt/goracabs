@@ -12,11 +12,13 @@ import '../../../services/driver_api_service.dart';
 import '../../../services/location_ping.dart' show quietFix;
 import '../../../utils/format_minutes.dart';
 import '../bloc/ride_bloc.dart';
+import '../../home/bloc/home_bloc.dart' show cancelLimitOfflineText;
 import '../logic/job_settlement.dart';
 import '../logic/pickup_face_check.dart';
 import '../logic/ride_actions.dart';
 import '../logic/trip_end_check.dart';
 import '../widgets/nav_engine.dart';
+import '../widgets/next_ride_offer.dart';
 import '../widgets/arrival_hint.dart';
 import '../widgets/nav_map.dart';
 import '../widgets/otp_dialog.dart';
@@ -339,6 +341,10 @@ class _OnRideViewState extends State<_OnRideView> {
 
             return RideShell(
               rideId: r.id,
+              // Batch D11: the next taxi request near the drop (back-to-back).
+              banner: r.service == 'taxi' && r.tripType != 'round_trip'
+                  ? NextRideOffer(rideId: r.id, active: started)
+                  : null,
               vehicleType: r.rideType,
               rideVehicleType: r.vehicleTypeName,
               driving: started,
@@ -1145,9 +1151,24 @@ class _OnRideViewState extends State<_OnRideView> {
       return;
     }
     _arrivalHint.dismiss();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(res['alreadyCancelled'] == true ? 'This ride was already cancelled.'.tr : 'Ride cancelled'.tr),
-      duration: const Duration(seconds: 4)));
+    // Batch D8: this cancel reached the admin's daily limit — offline until
+    // tomorrow. Said plainly before the driver is back on the home screen.
+    if (res['cancelLimitReached'] == true) {
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          key: const Key('cancel_limit_dialog'),
+          title: Text('Daily cancel limit reached'.tr),
+          content: Text(cancelLimitOfflineText.tr),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text('OK'.tr))],
+        ),
+      );
+      if (!mounted || !context.mounted) return;
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(res['alreadyCancelled'] == true ? 'This ride was already cancelled.'.tr : 'Ride cancelled'.tr),
+        duration: const Duration(seconds: 4)));
+    }
     Navigator.popUntil(context, (route) => route.isFirst);
   }
 

@@ -41,19 +41,21 @@ class _PreferencesPageState extends State<PreferencesPage> {
   // of its category (profile lowerTiers: ["Cab", "Prime Sedan"]). The switch
   // shows only when there are some.
   List<String> _lowerTiers = const [];
-  bool _acceptLowerTiers = false;
+  /// Batch D13: the lower tiers taken, one by one (Prime SUV: Cab and/or
+  /// Prime Sedan). Empty = lower-tier rides off.
+  Set<String> _lowerOn = {};
   // What the server last confirmed, to tell "saved" from "unsaved changes".
   String _savedSig = '';
 
   String get _sig => [
         orderedServices(_on).join(','), (_ridePrefs.toList()..sort()).join(','),
-        _lowerTiers.isNotEmpty && _acceptLowerTiers,
+        _lowerTiers.isNotEmpty ? _lowerTiers.where(_lowerOn.contains).join(',') : '',
       ].join('|');
   String get _serverSig => [
-        _saved.join(','), _savedPrefs, _lowerTiers.isNotEmpty && _savedLower,
+        _saved.join(','), _savedPrefs, _lowerTiers.isNotEmpty ? _lowerTiers.where(_savedLower.contains).join(',') : '',
       ].join('|');
   String _savedPrefs = '';
-  bool _savedLower = false;
+  Set<String> _savedLower = {};
   bool get _dirty => !_loading && _sig != _savedSig;
 
   /// Hire a Driver account: that one service only ([isDriverOnly]).
@@ -81,7 +83,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
         _ridePrefs = ridePrefKeysOf(d['ridePreferences']);
         // No vehicle, so no lower tiers to take.
         _lowerTiers = isDriverOnly(_d) ? const [] : lowerTierNames(d['lowerTiers']);
-        _acceptLowerTiers = d['acceptLowerTiers'] == true;
+        _lowerOn = acceptedLowerTiersOf(d, _lowerTiers);
         _saved = savedServicesOf(_d, usable: _usable) ?? const [];
         _on = _saved.where(_usable).toSet();
         // Driver-only: Hire a Driver is their one service, always on.
@@ -101,7 +103,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
         _prefDefs = loadedDefs;
         _loading = false;
         _savedPrefs = (_ridePrefs.toList()..sort()).join(',');
-        _savedLower = _acceptLowerTiers;
+        _savedLower = {..._lowerOn};
         _savedSig = _serverSig;
       });
     }
@@ -132,8 +134,12 @@ class _PreferencesPageState extends State<PreferencesPage> {
         ...servicesBody(sent),
         // Only sent once the list loaded, so a failed load never clears them.
         if (_prefDefs.isNotEmpty) 'ridePreferences': _ridePrefs.toList(),
-        // Only when the switch is on screen.
-        if (_lowerTiers.isNotEmpty) 'acceptLowerTiers': _acceptLowerTiers,
+        // Only when the card is on screen. The list is per tier (batch D13);
+        // a server from before it reads only the switch.
+        if (_lowerTiers.isNotEmpty) ...{
+          'acceptLowerTiers': _lowerOn.isNotEmpty,
+          'lowerTiersAccepted': _lowerTiers.where(_lowerOn.contains).toList(),
+        },
       });
       if (!mounted) return;
       if (res['error'] != null) {
@@ -153,9 +159,11 @@ class _PreferencesPageState extends State<PreferencesPage> {
         _on = saved.where(_usable).toSet();
         if (prefs?['ridePreferences'] is List) _ridePrefs = ridePrefKeysOf(prefs?['ridePreferences']);
         if (prefs?['lowerTiers'] is List && !_driverOnly) _lowerTiers = lowerTierNames(prefs?['lowerTiers']);
-        _acceptLowerTiers = (prefs?['acceptLowerTiers'] as bool?) ?? _acceptLowerTiers;
+        if (prefs != null && (prefs['lowerTiersAccepted'] is List || prefs['acceptLowerTiers'] is bool)) {
+          _lowerOn = acceptedLowerTiersOf(prefs, _lowerTiers);
+        }
         _savedPrefs = (_ridePrefs.toList()..sort()).join(',');
-        _savedLower = _acceptLowerTiers;
+        _savedLower = {..._lowerOn};
         _savedSig = _serverSig;
       });
       syncSavedServices(context, saved);
@@ -177,7 +185,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final shown = kAllServiceDefs.where((s) => _offered(s.key)).toList();
+    final shown = serviceDefsFor(vehicleTypeNameOf(_d), kAllServiceDefs.where((s) => _offered(s.key)));
     final usable = [for (final s in shown) if (_allowed(s.key)) s.key];
     final onCount = usable.where(_on.contains).length;
     // A saved service is no longer offered (vehicle changed / admin turned it off).
@@ -243,7 +251,7 @@ class _PreferencesPageState extends State<PreferencesPage> {
                         title: s.title.tr,
                         sub: s.sub.tr,
                         image: s.image,
-                        icon: serviceIcon(s.key),
+                        icon: serviceIconFor(s.key, vehicleTypeNameOf(_d)),
                         selected: _on.contains(s.key),
                         allowed: _allowed(s.key),
                         // Driver-only: their one service, fixed.
@@ -259,8 +267,8 @@ class _PreferencesPageState extends State<PreferencesPage> {
                   sliver: SliverToBoxAdapter(
                     child: LowerTiersCard(
                       tiers: _lowerTiers,
-                      value: _acceptLowerTiers,
-                      onChanged: _saving ? null : (v) => setState(() => _acceptLowerTiers = v),
+                      selected: _lowerOn,
+                      onChanged: _saving ? null : (v) => setState(() => _lowerOn = v),
                     ),
                   ),
                 ),
@@ -320,16 +328,31 @@ String lowerTiersTitle(List<String> tiers) => 'Also take {tiers} rides'.trf({'ti
 
 String get lowerTiersSubtitle => "More rides when it's busy. You earn the fare of the ride the rider booked.".tr;
 
+/// The lower tiers a driver takes, from a profile / preferences reply: the
+/// per-tier list when there is one (batch D13), else all of them when the old
+/// switch is on, else none. Only names in [tiers].
+Set<String> acceptedLowerTiersOf(Map d, List<String> tiers) {
+  final list = d['lowerTiersAccepted'];
+  if (list is List) {
+    final names = list.map((e) => '$e'.trim()).toSet();
+    return tiers.where(names.contains).toSet();
+  }
+  return d['acceptLowerTiers'] == true ? tiers.toSet() : <String>{};
+}
+
 /// A higher-tier driver's opt-in to rides booked for the lower tiers of the
-/// same category: a card with a blue switch.
+/// same category: a card with a blue switch (all on / all off) and, with more
+/// than one lower tier, one chip per tier (batch D13: "Mini cab, Prime cab").
 class LowerTiersCard extends StatelessWidget {
   final List<String> tiers;
-  final bool value;
-  final ValueChanged<bool>? onChanged;
-  const LowerTiersCard({super.key, required this.tiers, required this.value, this.onChanged});
+  final Set<String> selected;
+  final ValueChanged<Set<String>>? onChanged;
+  const LowerTiersCard({super.key, required this.tiers, required this.selected, this.onChanged});
 
   @override
   Widget build(BuildContext context) {
+    final value = tiers.any(selected.contains);
+    final change = onChanged;
     return Container(
       key: const ValueKey('prefs_lower_tiers'),
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
@@ -339,42 +362,59 @@ class LowerTiersCard extends StatelessWidget {
         border: Border.all(color: value ? Cap.accent : Cap.divider, width: value ? 2 : 1),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4))],
       ),
-      child: Row(children: [
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(color: Cap.accent.withValues(alpha: 0.10), shape: BoxShape.circle),
-          child: Icon(Icons.layers_rounded, color: Cap.accent, size: 22),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(lowerTiersTitle(tiers), style: Cap.body(size: 15, weight: FontWeight.w900)),
-            const SizedBox(height: 3),
-            Text(lowerTiersSubtitle, style: Cap.caption(size: 12.5)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(color: Cap.accent.withValues(alpha: 0.10), shape: BoxShape.circle),
+            child: Icon(Icons.layers_rounded, color: Cap.accent, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(lowerTiersTitle(tiers), style: Cap.body(size: 15, weight: FontWeight.w900)),
+              const SizedBox(height: 3),
+              Text(lowerTiersSubtitle, style: Cap.caption(size: 12.5)),
+            ]),
+          ),
+          const SizedBox(width: 6),
+          Switch(
+            key: const ValueKey('prefs_lower_tiers_switch'),
+            value: value,
+            onChanged: change == null ? null : (on) => change(on ? tiers.toSet() : <String>{}),
+            activeTrackColor: Cap.accent,
+          ),
+        ]),
+        if (tiers.length > 1) ...[
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Text('Choose which ones:'.tr, style: Cap.caption(size: 12)),
+          ),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            for (final t in tiers)
+              FilterChip(
+                key: ValueKey('prefs_lower_tier_$t'),
+                label: Text(t),
+                selected: selected.contains(t),
+                showCheckmark: true,
+                selectedColor: Cap.accent.withValues(alpha: 0.16),
+                checkmarkColor: Cap.accent,
+                onSelected: change == null
+                    ? null
+                    : (on) => change(on ? {...selected, t} : ({...selected}..remove(t))),
+              ),
           ]),
-        ),
-        const SizedBox(width: 6),
-        Switch(
-          key: const ValueKey('prefs_lower_tiers_switch'),
-          value: value,
-          onChanged: onChanged,
-          activeTrackColor: Cap.accent,
-        ),
+        ],
       ]),
     );
   }
 }
 
 /// Plain icon for each service on the preferences tiles.
-IconData serviceIcon(String key) => switch (key) {
-      'taxi' => Icons.local_taxi_rounded,
-      'rental' => Icons.timer_outlined,
-      'outstation' => Icons.alt_route_rounded,
-      'hire_driver' => Icons.person_rounded,
-      'delivery' => Icons.inventory_2_outlined,
-      _ => Icons.directions_car_rounded,
-    };
+IconData serviceIcon(String key) => serviceIconOf(key);
 
 /// Top of Ride preferences: "You're opted in to all rides" (green) when every
 /// service the driver can take is on, else "{on} of {total} services on".
@@ -458,7 +498,12 @@ class ServiceGridCard extends StatelessWidget {
               const Spacer(),
               Icon(icon ?? Icons.directions_car_rounded, size: 34, color: ink),
               const SizedBox(height: 6),
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.body(size: 16, weight: FontWeight.w600, color: ink)),
+              // "Taxi · Prime Sedan" shrinks to fit rather than cut off.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(title, maxLines: 1, style: Cap.body(size: 16, weight: FontWeight.w600, color: ink)),
+              ),
               if (!allowed)
                 Text('Not enabled by admin'.tr,
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: Cap.caption(size: 11.5, color: AppColors.red)),

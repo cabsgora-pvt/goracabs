@@ -123,6 +123,17 @@ void main() {
   });
 
   group('rules', () {
+    test('taxiDefFor: the vehicle in the title, its photo; the plain Taxi card without one', () {
+      expect(taxiDefFor('').title, 'Taxi');
+      expect(taxiDefFor('Prime Sedan').title, 'Taxi · Prime Sedan');
+      expect(taxiDefFor('Bike').image, 'assets/images/vehicles/bike.webp');
+      expect(taxiDefFor('Auto').image, 'assets/images/vehicles/auto.webp');
+      expect(serviceIconFor('taxi', 'Auto'), Icons.electric_rickshaw);
+      expect(serviceIconFor('taxi', ''), Icons.local_taxi_rounded);
+      expect(serviceIconFor('rental', 'Bike'), Icons.timer_outlined);
+      expect(serviceDefsFor('Bike', kAllServiceDefs).map((s) => s.key), kAllServiceDefs.map((s) => s.key));
+    });
+
     test('toggle: on / off freely, never the last one', () {
       expect(toggleService({'taxi'}, 'rental'), {'taxi', 'rental'});
       expect(toggleService({'taxi', 'rental'}, 'taxi'), {'rental'});
@@ -155,7 +166,7 @@ void main() {
     });
 
     test('home card summary, in English and Hindi', () {
-      expect(servicesSummaryOf({'activeServices': ['taxi', 'rental']}), 'Now: Taxi / Cab, Rental');
+      expect(servicesSummaryOf({'activeServices': ['taxi', 'rental']}), 'Now: Taxi, Rental');
       expect(servicesSummaryOf({'activeService': 'delivery'}), 'Now: Parcel Delivery');
       expect(servicesSummaryOf({'allowTaxi': false}), 'Choose your services');
       L10n.debugSet('hi');
@@ -166,6 +177,20 @@ void main() {
   });
 
   group('preferences page', () {
+    testWidgets("the Taxi card is the driver's own vehicle: a Bike captain sees Taxi · Bike and a two-wheeler, never Cab", (tester) async {
+      _size(tester, const Size(420, 1400));
+      final server = _Server({'_id': 'd1', 'selectedVehicleTypeName': 'Bike', 'activeService': 'taxi'});
+      await http.runWithClient(() async {
+        await tester.pumpWidget(_app(const PreferencesPage(), DriverProvider()..setData({'_id': 'd1'})));
+        await _pumpFor(tester);
+        expect(find.descendant(of: _card('taxi'), matching: find.text('Taxi · Bike')), findsOneWidget);
+        expect(find.descendant(of: _card('taxi'), matching: find.byIcon(Icons.two_wheeler)), findsOneWidget);
+        expect(find.textContaining('Cab'), findsNothing);
+        expect(_card('rental'), findsNothing, reason: "a Bike's type offers Taxi and Parcel only");
+        await _pumpFor(tester, 5000);
+      }, server.client);
+    });
+
     testWidgets('the last service on cannot be unchecked: it stays, the message shows, nothing is sent', (tester) async {
       _size(tester, const Size(420, 1400));
       final server = _Server({'_id': 'd1', 'selectedVehicleTypeName': 'Cab', 'activeService': 'rental', 'acceptsRental': true});
@@ -196,7 +221,7 @@ void main() {
         await tester.tap(_card('outstation'));
         await tester.pump();
         expect([for (final k in ['taxi', 'rental', 'outstation', 'hire_driver']) _on(tester, k)], [true, true, true, false]);
-        expect(find.text('On: Taxi / Cab, Rental, Outstation'), findsOneWidget);
+        expect(find.text('On: Taxi, Rental, Outstation'), findsOneWidget);
         await tester.tap(find.text('Save Preferences'));
         await _pumpFor(tester);
         final b = server.posts.single;
@@ -209,7 +234,7 @@ void main() {
         expect(find.text('All changes saved'), findsOneWidget);
         expect(dp.data!['activeServices'], ['taxi', 'rental', 'outstation']);
         expect(dp.data!['activeService'], isNull);
-        expect(servicesSummaryOf(dp.data), 'Now: Taxi / Cab, Rental, Outstation');
+        expect(servicesSummaryOf(dp.data), 'Now: Taxi, Rental, Outstation');
         await _pumpFor(tester, 5000);
       }, server.client);
     });
@@ -227,7 +252,7 @@ void main() {
         expect(server.posts.single['activeServices'], ['rental', 'outstation']);
         expect(_on(tester, 'taxi'), isTrue, reason: 'the server\'s older rule keeps Taxi on');
         expect(find.byKey(const ValueKey('prefs_saved_as')), findsOneWidget);
-        expect(find.text('Saved. You get requests for: Taxi / Cab, Rental, Outstation'), findsOneWidget);
+        expect(find.text('Saved. You get requests for: Taxi, Rental, Outstation'), findsOneWidget);
         await _pumpFor(tester, 5000);
       }, server.client);
     });

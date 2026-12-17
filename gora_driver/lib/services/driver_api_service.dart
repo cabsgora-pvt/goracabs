@@ -602,6 +602,27 @@ class DriverApiService {
   static Future<Map<String, dynamic>> getIncentives() =>
       get('/auth/driver/incentives');
 
+  // Batch D7: the live ride's public tracking token (/track/<token>), so the
+  // captain can share their live location. {shareToken, path}.
+  static Future<Map<String, dynamic>> getRideShareToken(String rideId) =>
+      get('/rides/$rideId/share-token');
+
+  // Batch D15: Captain Help Center — ask captains nearby for help on the road.
+  // GET → {enabled, radiusKm, walletBalance, types, mine, helping, nearby}.
+  static Future<Map<String, dynamic>> getHelp() => get('/auth/driver/help');
+
+  // {type, note, lat, lng} → {success, request, notified}
+  static Future<Map<String, dynamic>> askHelp(Map<String, dynamic> body) =>
+      post('/auth/driver/help', body, auth: true);
+
+  // action: accept | decline | withdraw | cancel | done
+  static Future<Map<String, dynamic>> helpAction(String id, String action) =>
+      post('/auth/driver/help/${Uri.encodeComponent(id)}', {'action': action}, auth: true);
+
+  // Batch D16: admin's "how to use the app" videos, in order.
+  // {videos: [{id, title, description, url, youtubeId, thumbnail}]}
+  static Future<Map<String, dynamic>> getTrainingVideos() => get('/auth/driver/training-videos');
+
   // Emergency contacts: admin-provided control-room numbers + the driver's own.
   static Future<Map<String, dynamic>> getSosContacts() =>
       get('/auth/driver/sos-contacts');

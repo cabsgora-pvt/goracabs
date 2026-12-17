@@ -26,6 +26,8 @@ import '../features/account/pages/profile_page.dart';
 import '../features/account/pages/leaderboard_page.dart';
 import '../features/account/pages/incentive_page.dart';
 import '../features/account/pages/sos_page.dart';
+import '../features/account/pages/help_center_page.dart';
+import '../features/account/pages/training_videos_page.dart';
 import '../features/account/pages/documents_page.dart';
 import '../features/account/pages/settings_page.dart';
 import '../features/account/pages/support_page.dart';
@@ -68,6 +70,8 @@ class AppRoutes {
     LeaderboardPage.route:    (_) => const LeaderboardPage(),
     IncentivePage.route:      (_) => const IncentivePage(),
     SosPage.route:            (_) => const SosPage(),
+    HelpCenterPage.route:     (_) => const HelpCenterPage(),
+    TrainingVideosPage.route: (_) => const TrainingVideosPage(),
     DocumentsPage.route:      (_) => const DocumentsPage(),
     SettingsPage.route:       (_) => const SettingsPage(),
     SupportPage.route:        (_) => const SupportPage(),

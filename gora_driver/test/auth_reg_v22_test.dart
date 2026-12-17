@@ -1051,6 +1051,28 @@ void main() {
       }, () => _client);
     });
 
+    testWidgets("My vehicles → Add for a Cab driver: Cab only, never Bike, and it says why", (tester) async {
+      _size(tester);
+      await http.runWithClient(() async {
+        await tester.pumpWidget(_app(const VehicleSelectionPage(), args: {'mode': VehicleFlowMode.add, 'families': ['cab']}));
+        await _pumpFor(tester);
+        expect(find.byKey(const ValueKey('vehicle_category_cab')), findsOneWidget);
+        expect(find.byKey(const ValueKey('vehicle_category_bike')), findsNothing);
+        expect(find.text('You can add only the kind of vehicle you already drive (Cab).'), findsOneWidget);
+        await _teardown(tester);
+      }, () => _client);
+    });
+
+    test('vehicle families: a scooter is a bike; no families = every category', () {
+      expect(vehicleFamilyOf({'name': 'Scooty', 'category': 'scooter'}), 'bike');
+      expect(vehicleFamilyOf({'name': 'Prime SUV'}), 'cab');
+      final cats = groupVehicleTypes([for (final t in _types) Map<String, dynamic>.from(t)]);
+      expect(categoriesInFamilies(cats, const {}).map((c) => c.key), containsAll(['bike', 'cab']));
+      expect(categoriesInFamilies(cats, {'bike'}).map((c) => c.key), ['bike']);
+      expect(addFamiliesOf({'mode': VehicleFlowMode.add, 'families': ['cab']}), {'cab'});
+      expect(addFamiliesOf({'mode': VehicleFlowMode.add}), isEmpty);
+    });
+
     testWidgets('resumed at the documents step: still only the driver\'s documents', (tester) async {
       _size(tester);
       final nav = GlobalKey<NavigatorState>();
