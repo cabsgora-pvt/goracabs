@@ -17,6 +17,9 @@ const VehicleTypeSchema = new Schema({
   rank: { type: Number, default: null },
   // One line under the name in the rider app ("Top-rated drivers").
   tagline: { type: String, default: '' },
+  // Heaviest parcel (kg) this type carries; 0 = no limit beyond the app-wide
+  // one (lib/quote MAX_PARCEL_WEIGHT_KG). Checked at estimate and booking.
+  parcelMaxKg: { type: Number, default: 0 },
   // What a vehicle must meet for this type (checked at driver registration).
   requirements: {
     minModelYear: { type: Number, default: null },

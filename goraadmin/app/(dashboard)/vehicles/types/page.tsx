@@ -24,6 +24,8 @@ const defaultForm = {
   services: ['taxi'],
   // Tier fields (lib/vehicle-tiers): '' = auto-detect from the name.
   category: '', rank: '', tagline: '',
+  // Parcel: heaviest parcel this type carries ('' / 0 = no limit of its own).
+  parcelMaxKg: '' as any,
   reqYear: '', reqRating: '', reqModels: '', reqNote: '',
 }
 
@@ -82,6 +84,7 @@ export default function VehicleTypesPage() {
       category: t.storedCategory ?? '',
       rank: t.storedRank ?? '',
       tagline: t.tagline || '',
+      parcelMaxKg: Number(t.parcelMaxKg) > 0 ? Number(t.parcelMaxKg) : '',
       reqYear: t.requirements?.minModelYear ?? '',
       reqRating: t.requirements?.minDriverRating ?? '',
       reqModels: (t.requirements?.allowedModels || []).join(', '),
@@ -132,6 +135,7 @@ export default function VehicleTypesPage() {
       category: form.category || '',
       rank: form.rank === '' || form.rank === null ? null : Number(form.rank),
       tagline: String(form.tagline || '').trim().slice(0, 80),
+      parcelMaxKg: form.parcelMaxKg === '' || form.parcelMaxKg === null ? 0 : Number(form.parcelMaxKg),
       requirements: {
         minModelYear: reqYear === '' || reqYear === null ? null : Number(reqYear),
         minDriverRating: reqRating === '' || reqRating === null ? null : Number(reqRating),
@@ -258,6 +262,7 @@ export default function VehicleTypesPage() {
                       {(t.services || ['taxi']).map((s: string) => (
                         <span key={s} className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full text-xs font-medium capitalize">
                           {ALL_SERVICES.find(x => x.key === s)?.label.split(' ')[0] || s}
+                          {s === 'delivery' && Number(t.parcelMaxKg) > 0 ? ` ≤${t.parcelMaxKg} kg` : ''}
                         </span>
                       ))}
                     </div>
@@ -461,6 +466,17 @@ export default function VehicleTypesPage() {
                 ))}
               </div>
             </div>
+
+            {form.services.includes('delivery') && (
+              <div>
+                <label htmlFor="vtParcelKg" className="block text-sm font-medium text-gray-700 mb-1">Parcel max weight (kg)</label>
+                <input id="vtParcelKg" type="number" min={1} max={50} step={1} value={form.parcelMaxKg}
+                  onChange={e => setForm({ ...form, parcelMaxKg: e.target.value === '' ? '' : Math.round(+e.target.value) })}
+                  placeholder="No limit"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <p className="text-xs text-gray-400 mt-1">Heaviest parcel this vehicle takes (1–50 kg). Empty = no limit. Riders can&apos;t book it for a heavier parcel size.</p>
+              </div>
+            )}
 
             <div className="flex items-center gap-3">
               <input id="vtShare" type="checkbox" checked={form.isAcceptShareRide}

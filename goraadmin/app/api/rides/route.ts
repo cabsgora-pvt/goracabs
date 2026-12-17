@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import mongoose from 'mongoose'
+import { rideCodeOf } from '@/lib/ride-code'
 import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import { guardAdmin } from '@/lib/admin-guard'
@@ -80,6 +81,9 @@ function buildQuery(sp: URLSearchParams): { query: any; error?: string } {
       { vehicleType: rx }, { itemType: rx },
       // A pasted ride id (links from the Needs Review page) finds that ride.
       ...(/^[a-f0-9]{24}$/i.test(search) ? [{ _id: new mongoose.Types.ObjectId(search) }] : []),
+      // The ride code the rider and captain see ("#A1B2C3": the id's last
+      // six characters, lib/ride-code) finds its ride.
+      ...(rideCodeOf(search) ? [{ $expr: { $regexMatch: { input: { $toString: '$_id' }, regex: `${rideCodeOf(search)}$`, options: 'i' } } }] : []),
     ]
   }
   return { query }

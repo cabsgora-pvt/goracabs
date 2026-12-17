@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { RidesPager } from '@/components/rides/pager'
 import { fmtISTShort, rideHref } from '@/components/rides/format'
 import { Car, CheckCircle, XCircle, Clock, Search, Download } from 'lucide-react'
+import { rideCode } from '@/lib/ride-code'
 
 const LIMIT = 50
 
@@ -95,7 +96,7 @@ export default function RidesPage() {
               onSubmit={e => { e.preventDefault(); setApplied(search.trim()); setPage(1) }}>
               <Search className="w-4 h-4 text-gray-400" />
               <input value={search} onChange={e => setSearch(e.target.value)} onBlur={() => { if (search.trim() !== applied) { setApplied(search.trim()); setPage(1) } }}
-                placeholder="Name, phone, city or ride id — Enter to search" aria-label="Search rides" className="bg-transparent text-sm outline-none w-full" />
+                placeholder="Name, phone, city, ride code (#A1B2C3) or ride id — Enter to search" aria-label="Search rides" className="bg-transparent text-sm outline-none w-full" />
             </form>
             <select aria-label="Filter by status" value={statusFilter} onChange={e => setF(setStatusFilter)(e.target.value)}
               className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -157,7 +158,7 @@ export default function RidesPage() {
                 <tbody className="divide-y divide-gray-50">
                   {rides.map(r => (
                     <tr key={r._id} className="hover:bg-gray-50 cursor-pointer" onClick={() => router.push(rideHref(r._id))}>
-                      <td className="px-4 py-3"><Link href={rideHref(r._id)} onClick={e => e.stopPropagation()} className="text-blue-600 hover:underline font-mono text-xs">{String(r._id).slice(-8)}</Link>
+                      <td className="px-4 py-3"><Link href={rideHref(r._id)} onClick={e => e.stopPropagation()} className="text-blue-600 hover:underline font-mono text-xs">#{rideCode(r._id)}</Link>
                         {r.needsReview && <span className="ml-1 text-[10px] font-bold text-red-600">REVIEW</span>}</td>
                       <td className="px-4 py-3 text-gray-800">{r.riderName || '—'}</td>
                       <td className="px-4 py-3 text-gray-600">{r.driverName || '—'}</td>

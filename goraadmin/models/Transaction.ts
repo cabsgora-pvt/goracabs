@@ -10,7 +10,9 @@ const TransactionSchema = new Schema({
   // wallet drops then); withdrawal_released: that hold given back on reject.
   // 'withdrawal' remains for legacy requests that had no hold (debited at
   // approval). admin_credit / admin_debit: manual adjustments by an admin.
-  type: { type: String, enum: ['ride_earning', 'commission', 'recharge', 'withdrawal', 'subscription', 'cod_remittance', 'withdrawal_hold', 'withdrawal_released', 'admin_credit', 'admin_debit', 'split_reversal', 'cancellation_fee', 'incentive', 'fleet_share', 'forfeit_on_deletion'], required: true },
+  // help_fee: the Captain Help Center fee (batch D15) — paid by the captain
+  // who asked (−) to the one who helped (+), never revenue.
+  type: { type: String, enum: ['ride_earning', 'commission', 'recharge', 'withdrawal', 'subscription', 'cod_remittance', 'withdrawal_hold', 'withdrawal_released', 'admin_credit', 'admin_debit', 'split_reversal', 'cancellation_fee', 'incentive', 'fleet_share', 'forfeit_on_deletion', 'help_fee'], required: true },
   amount: { type: Number, required: true },        // +credit / -debit on driver wallet
   description: String,
   paymentMode: { type: String, enum: ['cash', 'online', 'wallet'], default: 'cash' },

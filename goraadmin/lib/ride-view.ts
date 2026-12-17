@@ -47,7 +47,7 @@ const RIDER_HIDDEN = [
   'actualPickupMin', 'etaErrorMin', 'observedMinPerKm',
   'faceVerifyDueAt', 'faceVerifyTriggered', 'faceCheckFlag', 'endedAwayFromDrop', 'endedAwayKm', 'cashDispute',
   'arrivedFarKm', 'arrivedUnverified', 'unreachableCancelAt', 'noDriverFlaggedAt',
-  'reviewResolvedBy', 'reviewNote', 'adminNote',
+  'reviewResolvedBy', 'reviewNote', 'adminNote', 'afterRideId',
 ] as const
 
 /** A ride as its rider may see it (C13). Keeps everything the rider app reads. */
@@ -55,6 +55,9 @@ export function riderSafeRide<T extends Record<string, any>>(ride: T): T {
   if (!ride) return ride
   const out: any = { ...ride }
   for (const k of RIDER_HIDDEN) delete out[k]
+  // Batch D11: the captain took this ride while finishing another trip nearby
+  // (not which trip). Only until they reach the pickup.
+  if (ride.afterRideId && ride.status === 'accepted') out.afterCurrentTrip = true
   if (out.fareBreakdown && typeof out.fareBreakdown === 'object' && 'commission' in out.fareBreakdown) {
     const { commission: _c, ...fb } = out.fareBreakdown
     out.fareBreakdown = fb

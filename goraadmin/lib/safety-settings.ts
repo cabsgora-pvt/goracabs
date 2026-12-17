@@ -9,9 +9,15 @@
 //                                      /start (old driver apps keep working)
 //   dispatch.redispatchOnDriverCancel  true = a driver cancel before the trip
 //                                      finds the rider another driver (C5)
+//   dispatch.backToBack                false = off; true = a captain near the
+//                                      end of a taxi trip is offered the next
+//                                      ride near its drop (batch D11)
 //   drivers.blockMockLocation          true = fake-GPS fixes are refused (C7)
 //   drivers.blockOnExpiredDocs         true = expired documents keep a driver
 //                                      offline and out of dispatch (C8)
+//   drivers.maxCancelsPerDay           0 = off; N = a driver with N cancels
+//                                      today (IST) is offline until tomorrow
+//                                      (lib/cancel-limit, batch D8)
 //   fraud.deviceChecks                 true = one referral / once-per-rider
 //                                      coupon per phone (x-device-id, C11)
 //
@@ -21,19 +27,27 @@ import { getSettingsAsync } from './settings'
 
 export const SAFETY_DEFAULTS = {
   faceCheck: { minGapMinutes: 0, enforceAtStart: false },
-  dispatch: { redispatchOnDriverCancel: true },
-  drivers: { blockMockLocation: true, blockOnExpiredDocs: true },
+  dispatch: { redispatchOnDriverCancel: true, backToBack: false },
+  drivers: { blockMockLocation: true, blockOnExpiredDocs: true, maxCancelsPerDay: 0 },
   fraud: { deviceChecks: true },
 }
 
 /** The most minutes a face check may be skipped for (one day). */
 export const FACE_GAP_MAX_MIN = 1440
+/** The highest daily driver-cancel limit the admin may set. */
+export const MAX_CANCELS_PER_DAY_MAX = 50
 
 export type SafetySettings = {
   faceCheck: { minGapMinutes: number; enforceAtStart: boolean }
-  dispatch: { redispatchOnDriverCancel: boolean }
-  drivers: { blockMockLocation: boolean; blockOnExpiredDocs: boolean }
+  dispatch: { redispatchOnDriverCancel: boolean; backToBack: boolean }
+  drivers: { blockMockLocation: boolean; blockOnExpiredDocs: boolean; maxCancelsPerDay: number }
   fraud: { deviceChecks: boolean }
+}
+
+/** A stored daily cancel limit → 0 (off) or 1–MAX_CANCELS_PER_DAY_MAX. */
+export function cancelLimitFrom(v: any): number {
+  const n = Number(v)
+  return Number.isFinite(n) && n >= 1 ? Math.min(MAX_CANCELS_PER_DAY_MAX, Math.floor(n)) : 0
 }
 
 /** The switches from a settings object, defaults filled in. */
@@ -44,10 +58,14 @@ export function safetyFrom(s: any): SafetySettings {
       minGapMinutes: Number.isFinite(gap) && gap > 0 ? Math.min(FACE_GAP_MAX_MIN, Math.floor(gap)) : 0,
       enforceAtStart: s?.faceCheck?.enforceAtStart === true,
     },
-    dispatch: { redispatchOnDriverCancel: s?.dispatch?.redispatchOnDriverCancel !== false },
+    dispatch: {
+      redispatchOnDriverCancel: s?.dispatch?.redispatchOnDriverCancel !== false,
+      backToBack: s?.dispatch?.backToBack === true,
+    },
     drivers: {
       blockMockLocation: s?.drivers?.blockMockLocation !== false,
       blockOnExpiredDocs: s?.drivers?.blockOnExpiredDocs !== false,
+      maxCancelsPerDay: cancelLimitFrom(s?.drivers?.maxCancelsPerDay),
     },
     fraud: { deviceChecks: s?.fraud?.deviceChecks !== false },
   }
@@ -86,8 +104,16 @@ export function cleanSafetySections(rest: any): string | null {
     const e = bool(fc, 'enforceAtStart', 'Face check before start'); if (e) return e
   }
   const e1 = bool(rest.dispatch, 'redispatchOnDriverCancel', 'Find another driver'); if (e1) return e1
+  const e1b = bool(rest.dispatch, 'backToBack', 'Next ride during a trip'); if (e1b) return e1b
   const e2 = bool(rest.drivers, 'blockMockLocation', 'Block fake GPS'); if (e2) return e2
   const e3 = bool(rest.drivers, 'blockOnExpiredDocs', 'Block expired documents'); if (e3) return e3
+  const dr = rest.drivers
+  if (dr && 'maxCancelsPerDay' in dr) {
+    if (dr.maxCancelsPerDay === '' || dr.maxCancelsPerDay === null) dr.maxCancelsPerDay = 0
+    const n = Number(dr.maxCancelsPerDay)
+    if (!Number.isInteger(n) || n < 0 || n > MAX_CANCELS_PER_DAY_MAX) return `Daily cancel limit must be a whole number from 0 to ${MAX_CANCELS_PER_DAY_MAX}`
+    dr.maxCancelsPerDay = n
+  }
   const e4 = bool(rest.fraud, 'deviceChecks', 'Device checks'); if (e4) return e4
   return null
 }

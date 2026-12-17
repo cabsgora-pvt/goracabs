@@ -5,7 +5,7 @@ import Driver from '@/models/Driver'
 import { requireDriverAuth } from '@/lib/auth'
 import RidePreference from '@/models/RidePreference'
 import { withCors, corsOptions } from '@/lib/cors'
-import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
+import { warmVehicleTiers, lowerTiersOf, cleanLowerTiers, acceptedLowerTiers } from '@/lib/vehicle-tiers'
 import VehicleType from '@/models/VehicleType'
 import { ACTIVE_SERVICES } from '@/lib/dispatch'
 import { driverTakes } from '@/lib/driver-gates'
@@ -27,7 +27,7 @@ function vehicleOffers(services: any, svc: string): boolean {
 
 // Body: { activeServices? (several of 'taxi' | 'rental' | 'outstation' |
 // 'hire_driver' | 'delivery', at least one — app 1.6.5+), activeService? (one,
-// app 1.5.3+), acceptsRental? … (older apps), acceptLowerTiers?, ridePreferences? }
+// app 1.5.3+), acceptsRental? … (older apps), acceptLowerTiers?, lowerTiersAccepted? (batch D13), ridePreferences? }
 // Both POST and PATCH supported so CORS allow-method differences don't matter
 async function handle(req: NextRequest) {
   try {
@@ -117,6 +117,12 @@ async function handle(req: NextRequest) {
     await warmVehicleTiers()
     const lower = lowerTiersOf(driver.selectedVehicleTypeName)
     if (typeof body.acceptLowerTiers === 'boolean') driver.acceptLowerTiers = body.acceptLowerTiers && lower.length > 0
+    // Batch D13: per tier (app 1.7.2+) — the list wins over the old switch.
+    const picked = cleanLowerTiers(driver.selectedVehicleTypeName, body.lowerTiersAccepted)
+    if (picked) {
+      driver.lowerTiersAccepted = picked
+      driver.acceptLowerTiers = picked.length > 0
+    }
     // Admin-defined ride preferences (pet friendly …): only active keys stick.
     if (Array.isArray(body.ridePreferences)) {
       const keys = body.ridePreferences.map((k: any) => String(k)).slice(0, 20)
@@ -137,6 +143,7 @@ async function handle(req: NextRequest) {
       ridePreferences: driver.ridePreferences || [],
       acceptLowerTiers: driver.acceptLowerTiers === true,
       lowerTiers: lower,
+      lowerTiersAccepted: acceptedLowerTiers(driver),
     } })
   } catch (e: any) {
     console.error('[api/auth/driver/preferences]', e)

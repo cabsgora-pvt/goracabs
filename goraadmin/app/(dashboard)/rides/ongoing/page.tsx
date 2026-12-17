@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { LiveRidesMap, STATUS_COLOR, STUCK_COLOR, isStuck } from '@/components/rides/live-rides-map'
 import { fmtIST, elapsed, rideHref, label } from '@/components/rides/format'
 import { RefreshCw, Clock, Maximize2, AlertTriangle } from 'lucide-react'
+import { rideCode } from '@/lib/ride-code'
 
 const POLL_MS = 12_000
 
@@ -92,7 +93,7 @@ export default function OngoingRidesPage() {
               return (
                 <Link key={r._id} href={rideHref(r._id)} className={`block bg-white rounded-xl border shadow-sm p-5 hover:shadow-md transition ${stuck ? 'border-red-300 ring-1 ring-red-200' : 'border-blue-100'}`}>
                   <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-mono text-blue-600 font-bold">{String(r._id).slice(-8)}</span>
+                    <span className="text-xs font-mono text-blue-600 font-bold">#{rideCode(r._id)}</span>
                     <span className="flex items-center gap-1 text-xs px-2 py-1 rounded-full capitalize" style={{ color: stuck ? STUCK_COLOR : STATUS_COLOR[r.status], background: '#f8fafc' }}>
                       <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: stuck ? STUCK_COLOR : STATUS_COLOR[r.status] }} />
                       {label(r.status)}

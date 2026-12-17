@@ -11,6 +11,7 @@ import { onlinePlanProblem, onlineWalletProblem } from '@/lib/driver-gates'
 import { withCors, corsOptions } from '@/lib/cors'
 import { mockLocationRefusal } from '@/lib/mock-location'
 import { expiredDocsRefusal } from '@/lib/doc-expiry'
+import { cancelLimitRefusal } from '@/lib/cancel-limit'
 import { busyRideFilter } from '@/lib/dispatch'
 import Ride from '@/models/Ride'
 
@@ -81,6 +82,9 @@ export async function POST(req: NextRequest) {
       // C8: an expired document keeps the driver offline (drivers.blockOnExpiredDocs).
       const ex = await expiredDocsRefusal(payload.id)
       if (ex) return withCors(ex, 409)
+      // Batch D8: today's driver-cancel limit (drivers.maxCancelsPerDay).
+      const cl = await cancelLimitRefusal(payload.id)
+      if (cl) return withCors(cl, 409)
     }
 
     const update: any = { isOnline: !!isOnline }

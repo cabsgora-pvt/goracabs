@@ -15,7 +15,8 @@ import { onLiveRide, liveRideRefusal, unblockTarget } from '@/lib/driver-block'
 import Zone from '@/models/Zone'
 import mongoose from 'mongoose'
 import { loadVehicleTypeLookup, vehicleCheckOf } from '@/lib/vehicle-check'
-import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
+import { warmVehicleTiers, lowerTiersOf, cleanLowerTiers } from '@/lib/vehicle-tiers'
+import RidePreference from '@/models/RidePreference'
 import FleetOwner from '@/models/FleetOwner'
 import { ensureVehicles, vehiclesView, syncActiveFromFlat } from '@/lib/driver-vehicles'
 import { driverTakes } from '@/lib/driver-gates'
@@ -80,7 +81,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const bankKeys = Object.keys(body).filter(k => k.startsWith('bankDetails.'))
     if (bankKeys.length) { const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd }
     const prev: any = mongoose.isValidObjectId(params.id)
-      ? await Driver.findById(params.id).select('status statusBeforeBlock registrationStep documents selectedVehicleTypeName vehicleType name acceptLowerTiers driverOnly').lean() : null
+      ? await Driver.findById(params.id).select('status statusBeforeBlock registrationStep documents selectedVehicleTypeName vehicleType name acceptLowerTiers lowerTiersAccepted ridePreferences driverOnly').lean() : null
     if (!prev) return NextResponse.json({ error: 'Driver not found' }, { status: 404 })
     // A deleted account stays deleted: no status (e.g. 'approved') or other edit.
     if (prev.status === 'deleted') return NextResponse.json({ error: 'This driver account was deleted', code: 'DRIVER_DELETED' }, { status: 409 })
@@ -92,6 +93,22 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       if (!lowerTiersOf(typeName).length) {
         return NextResponse.json({ error: `${typeName || 'This vehicle type'} has no lower tiers to take`, code: 'NO_LOWER_TIERS' }, { status: 400 })
       }
+    }
+    // Batch D13/D14: which lower tiers (names) the driver takes — the admin's
+    // per-tier choice; none left = lower-tier rides off.
+    if ('lowerTiersAccepted' in body) {
+      if (!Array.isArray(body.lowerTiersAccepted)) return NextResponse.json({ error: 'lowerTiersAccepted must be a list of vehicle types' }, { status: 400 })
+      const typeName = typeof body.selectedVehicleTypeName === 'string' ? body.selectedVehicleTypeName : prev.selectedVehicleTypeName
+      await warmVehicleTiers(true)
+      body.lowerTiersAccepted = cleanLowerTiers(typeName, body.lowerTiersAccepted) || []
+      body.acceptLowerTiers = body.lowerTiersAccepted.length > 0
+    }
+    // Ride preferences the driver offers (pet friendly …): known keys only.
+    if ('ridePreferences' in body) {
+      if (!Array.isArray(body.ridePreferences)) return NextResponse.json({ error: 'ridePreferences must be a list' }, { status: 400 })
+      const keys = body.ridePreferences.map((k: any) => String(k)).slice(0, 20)
+      const ok: any[] = keys.length ? await RidePreference.find({ key: { $in: keys } }).select('key').lean() : []
+      body.ridePreferences = keys.filter((k: string) => ok.some(r => r.key === k))
     }
     // { unblock: true } puts back the status the driver had before the block
     // (lib/driver-block): approved only if they still pass the approval checks.
@@ -171,14 +188,17 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     // Blocking ends the driver's open sessions (tokenVersion).
     if (body.status === 'blocked' && prev.status !== 'blocked') await bumpTokenVersion('driver', params.id)
     // Lower-tier rides switched on/off changes which rides the driver is offered.
-    const tiersChanged = 'acceptLowerTiers' in body && body.acceptLowerTiers !== (prev.acceptLowerTiers === true)
-    if (bankKeys.length || (body.status && body.status !== prev.status) || tiersChanged) {
-      await auditAdmin(req, (await requireAdmin(req)), bankKeys.length ? 'driver.bank.update' : body.status && body.status !== prev.status ? 'driver.status' : 'driver.lower_tiers', {
+    const tiersChanged = ('acceptLowerTiers' in body && body.acceptLowerTiers !== (prev.acceptLowerTiers === true))
+      || ('lowerTiersAccepted' in body && JSON.stringify(body.lowerTiersAccepted) !== JSON.stringify(prev.lowerTiersAccepted ?? null))
+    const prefsChanged = 'ridePreferences' in body && JSON.stringify(body.ridePreferences) !== JSON.stringify(prev.ridePreferences || [])
+    if (bankKeys.length || (body.status && body.status !== prev.status) || tiersChanged || prefsChanged) {
+      await auditAdmin(req, (await requireAdmin(req)), bankKeys.length ? 'driver.bank.update' : body.status && body.status !== prev.status ? 'driver.status' : tiersChanged ? 'driver.lower_tiers' : 'driver.preferences', {
         target: `driver:${params.id}`,
         summary: [
           body.status && body.status !== prev.status ? `status ${prev.status} -> ${body.status}` : '',
           bankKeys.length ? `bank fields: ${bankKeys.map(k => k.slice(12)).join(', ')}` : '',
-          tiersChanged ? `lower-tier rides ${body.acceptLowerTiers ? 'on' : 'off'}` : '',
+          tiersChanged ? `lower-tier rides ${body.acceptLowerTiers ? `on${Array.isArray(body.lowerTiersAccepted) ? ` (${body.lowerTiersAccepted.join(', ')})` : ''}` : 'off'}` : '',
+          prefsChanged ? `ride preferences: ${(body.ridePreferences || []).join(', ') || 'none'}` : '',
           unblockNotice,
         ].filter(Boolean).join('; '),
       })

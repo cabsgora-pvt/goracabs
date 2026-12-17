@@ -9,6 +9,7 @@ import { RidesPager } from '@/components/rides/pager'
 import { SearchBox } from '@/components/rides/search-box'
 import { fmtISTShort, rideHref } from '@/components/rides/format'
 import { XCircle } from 'lucide-react'
+import { rideCode } from '@/lib/ride-code'
 
 const LIMIT = 50
 
@@ -89,7 +90,7 @@ export default function CancelledRidesPage() {
                 <tbody className="divide-y divide-gray-50">
                   {rides.map(r => (
                     <tr key={r._id} className="hover:bg-gray-50 cursor-pointer" onClick={() => router.push(rideHref(r._id))}>
-                      <td className="px-4 py-3"><Link href={rideHref(r._id)} onClick={e => e.stopPropagation()} className="text-blue-600 hover:underline font-mono text-xs">{String(r._id).slice(-8)}</Link></td>
+                      <td className="px-4 py-3"><Link href={rideHref(r._id)} onClick={e => e.stopPropagation()} className="text-blue-600 hover:underline font-mono text-xs">#{rideCode(r._id)}</Link></td>
                       <td className="px-4 py-3 text-gray-800">{r.riderName || '—'}</td>
                       <td className="px-4 py-3 text-gray-600">{r.driverName || '—'}</td>
                       <td className="px-4 py-3 text-gray-500 text-xs">{r.pickupAddress} → {r.dropAddress}</td>

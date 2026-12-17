@@ -7,6 +7,7 @@ import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
 import { guardRideActor, guardAdmin } from '@/lib/admin-guard'
 import { cancelRide } from '@/lib/refunds'
 import { redispatchRide } from '@/lib/redispatch'
+import { enforceCancelLimit } from '@/lib/cancel-limit'
 import { requireRider, requireDriverAuth, requireAdmin, requireRiderSession } from '@/lib/auth'
 
 export async function OPTIONS() { return corsOptions() }
@@ -64,7 +65,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // → the normal cancel below.
     if (by === 'driver' && ['accepted', 'arrived'].includes(_r.status)) {
       const rd = await redispatchRide(params.id, asDriver.id, { by: 'driver', reason: String(reason || '').trim() || 'driver_cancelled' })
-      if (rd.reassigned) return withCors({ success: true, reassigned: true, cancellationFee: 0, refundedAmount: 0 })
+      if (rd.reassigned) {
+        const cl = await cancelLimitAfter(asDriver.id)
+        return withCors({ success: true, reassigned: true, cancellationFee: 0, refundedAmount: 0, ...cl })
+      }
     }
 
     const out = await cancelRide(params.id, by, reason)
@@ -93,9 +97,31 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       })
     }
 
-    return withCors({ success: true, cancellationFee, refundedAmount, ...(ride.cancellationFeeUncollected ? { cancellationFeeUncollected: ride.cancellationFeeUncollected } : {}), ...(review ? { refundReview: review } : {}) })
+    const cl = by === 'driver' && ride.driverId ? await cancelLimitAfter(ride.driverId) : {}
+    return withCors({ success: true, cancellationFee, refundedAmount, ...cl, ...(ride.cancellationFeeUncollected ? { cancellationFeeUncollected: ride.cancellationFeeUncollected } : {}), ...(review ? { refundReview: review } : {}) })
   } catch (e: any) {
     console.error('[api/rides/[id]/cancel]', e)
     return withCors({ error: e.message || 'Server error' }, 500)
+  }
+}
+
+/**
+ * Batch D8: after a driver cancel, a driver at today's cancel limit goes
+ * offline for the rest of the day (lib/cancel-limit). Never fails the cancel.
+ */
+async function cancelLimitAfter(driverId: any): Promise<Record<string, any>> {
+  try {
+    const r = await enforceCancelLimit(driverId)
+    if (!r) return {}
+    pushToDriverAsync(driverId, {
+      title: 'Daily cancel limit reached',
+      body: r.error,
+      channelId: 'ride_updates',
+      data: { type: 'cancel_limit', cancelsToday: String(r.cancelsToday), limit: String(r.limit) },
+    })
+    return { cancelLimitReached: true, wentOffline: true, cancelLimitMessage: r.error }
+  } catch (e) {
+    console.error('[cancel] cancel limit check failed', e)
+    return {}
   }
 }

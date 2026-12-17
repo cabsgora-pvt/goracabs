@@ -140,13 +140,18 @@ function VehicleCheckCard({ driver, check, types, onSaved, onToast }: {
   const [busy, setBusy] = useState(false)
   const typeName = driver.selectedVehicleTypeName || driver.vehicleType || ''
   const lower = lowerTierNames(types, driver.selectedVehicleTypeName || driver.vehicleType)
-  const setLowerTiers = async (on: boolean) => {
+  // Batch D13/D14: which lower tiers the driver takes, one by one. A driver
+  // who switched lower tiers on before the per-tier choice takes all of them.
+  const takenTiers: string[] = driver.acceptLowerTiers !== true ? []
+    : Array.isArray(driver.lowerTiersAccepted) ? lower.filter((t: string) => driver.lowerTiersAccepted.includes(t)) : lower
+  const setTier = async (tier: string, on: boolean) => {
+    const next = on ? Array.from(new Set([...takenTiers, tier])) : takenTiers.filter(t => t !== tier)
     setBusy(true)
     try {
-      const res = await fetch(`/api/drivers/${driver._id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acceptLowerTiers: on }) })
+      const res = await fetch(`/api/drivers/${driver._id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lowerTiersAccepted: lower.filter((t: string) => next.includes(t)) }) })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) onToast({ msg: d.error || 'Could not save', type: 'error' })
-      else { onSaved(d); onToast({ msg: on ? 'Lower-tier rides on' : 'Lower-tier rides off', type: 'success' }) }
+      else { onSaved(d); onToast({ msg: next.length ? `Takes ${next.join(', ')} rides too` : 'Lower-tier rides off', type: 'success' }) }
     } catch { onToast({ msg: 'Could not save', type: 'error' }) }
     setBusy(false)
   }
@@ -176,15 +181,20 @@ function VehicleCheckCard({ driver, check, types, onSaved, onToast }: {
         </>
       )}
       {lower.length > 0 && (
-        <label className="flex items-center justify-between gap-2 mt-3 text-sm text-gray-700">
-          <span>
-            Also takes lower-tier rides ({lower.join(', ')})
-            <span className="block text-xs text-gray-400">The rider pays the fare of the tier they booked; the driver earns from that fare.</span>
-          </span>
-          <input type="checkbox" checked={driver.acceptLowerTiers === true} disabled={busy}
-            aria-label="Also takes lower-tier rides"
-            onChange={e => setLowerTiers(e.target.checked)} />
-        </label>
+        <div className="mt-3 text-sm text-gray-700" data-lower-tiers>
+          <p>Also takes lower-tier rides</p>
+          <p className="text-xs text-gray-400 mb-1.5">The rider pays the fare of the tier they booked; the driver earns from that fare. The driver can change this in the app (Preferences).</p>
+          <div className="flex flex-wrap gap-3">
+            {lower.map((t: string) => (
+              <label key={t} className="flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" checked={takenTiers.includes(t)} disabled={busy}
+                  aria-label={`Also takes ${t} rides`} title={`Also takes ${t} rides`}
+                  onChange={e => setTier(t, e.target.checked)} />
+                {t}
+              </label>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   )
@@ -763,13 +773,33 @@ export default function DriverDetailPage() {
                   onChanged={(r) => { setVehicles(r.vehicles); fetchDriver() /* the active vehicle may have changed */ }} />
               </>
             )}
-            {(driver.ridePreferences || []).length > 0 && (
-              <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
-                <p className="text-sm font-semibold text-gray-800 mb-2">Ride preferences offered</p>
+            {/* Batch D14: the ride preferences the driver offers (pet
+                friendly, extra luggage …) — the admin can change them too. */}
+            {Object.keys(prefNames).length > 0 && (
+              <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4" data-ride-prefs>
+                <p className="text-sm font-semibold text-gray-800">Ride preferences offered</p>
+                <p className="text-xs text-gray-400 mb-2">Click to switch one on or off. Riders who ask for one are matched to drivers who offer it first.</p>
                 <div className="flex flex-wrap gap-2">
-                  {driver.ridePreferences.map((k: string) => (
-                    <span key={k} className="text-xs bg-primary/10 text-primary px-2.5 py-1 rounded-full font-medium">{prefNames[k] || k}</span>
-                  ))}
+                  {Object.entries(prefNames).map(([k, name]) => {
+                    const on = (driver.ridePreferences || []).includes(k)
+                    return (
+                      <button key={k} type="button" disabled={prefsBusy} aria-pressed={on} title={on ? `Offers ${name}` : `Does not offer ${name}`}
+                        onClick={async () => {
+                          const next = on ? (driver.ridePreferences || []).filter((x: string) => x !== k) : [...(driver.ridePreferences || []), k]
+                          setPrefsBusy(true)
+                          try {
+                            const res = await fetch(`/api/drivers/${driver._id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ridePreferences: next }) })
+                            const d = await res.json().catch(() => ({}))
+                            if (!res.ok) setToast({ msg: d.error || 'Could not save', type: 'error' })
+                            else { setDriver((old: any) => ({ ...old, ridePreferences: d.ridePreferences ?? next })); setToast({ msg: 'Ride preferences saved', type: 'success' }) }
+                          } catch { setToast({ msg: 'Could not save', type: 'error' }) }
+                          setPrefsBusy(false)
+                        }}
+                        className={`text-xs px-2.5 py-1 rounded-full font-medium border disabled:opacity-50 ${on ? 'bg-primary/10 text-primary border-primary/30' : 'bg-gray-50 text-gray-400 border-gray-200'}`}>
+                        {on ? '✓ ' : ''}{name}
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             )}
@@ -865,13 +895,16 @@ export default function DriverDetailPage() {
               <div className="mb-4">
                 <p className="text-xs text-gray-500 mb-2">Currently accepting:</p>
                 <div className="flex flex-wrap gap-2">
+                  {/* Batch D14: what the driver really takes — one service at a
+                      time when they picked one (app 1.5.3+), else taxi (unless
+                      switched off) plus every opted-in service. */}
                   {[
-                    { label: 'Taxi', accepted: true },
-                    { label: 'Rental', accepted: !!driver.acceptsRental },
-                    { label: 'Outstation', accepted: !!driver.acceptsOutstation },
-                    { label: 'Hire Driver', accepted: !!driver.acceptsHireDriver },
-                    { label: 'Delivery', accepted: !!driver.acceptsDelivery },
-                  ].map(s => (
+                    { key: 'taxi', label: 'Taxi', on: driver.acceptsTaxi !== false },
+                    { key: 'rental', label: 'Rental', on: !!driver.acceptsRental },
+                    { key: 'outstation', label: 'Outstation', on: !!driver.acceptsOutstation },
+                    { key: 'hire_driver', label: 'Hire Driver', on: !!driver.acceptsHireDriver },
+                    { key: 'delivery', label: 'Delivery', on: !!driver.acceptsDelivery },
+                  ].map(x => ({ label: x.label, accepted: driver.activeService ? driver.activeService === x.key : x.on })).map(s => (
                     <span
                       key={s.label}
                       className={`inline-block px-2.5 py-1 rounded-full text-xs font-medium ${

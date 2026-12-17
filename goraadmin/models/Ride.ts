@@ -510,6 +510,10 @@ const RideSchema = new Schema({
     default: undefined,
   },
   reassignCount: { type: Number, default: undefined },
+  // Batch D11: accepted as the captain's next ride while this trip was still
+  // under way (back-to-back) — the id of that trip. The rider is told their
+  // captain is finishing a nearby trip first.
+  afterRideId: { type: String, default: undefined },
   // When the ride went back to dispatch (the feed and the no-driver timer
   // count from here instead of createdAt).
   redispatchedAt: Date,

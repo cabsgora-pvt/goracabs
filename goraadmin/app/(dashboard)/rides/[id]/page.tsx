@@ -8,6 +8,7 @@ import { Toast } from '@/components/ui/toast'
 import { RideActions } from '@/components/rides/ride-actions'
 import { fmtIST, rupees, label, elapsed } from '@/components/rides/format'
 import { ArrowLeft, User, Car, MapPin, AlertTriangle, MessageSquare, Wallet, Clock, Package, RotateCcw } from 'lucide-react'
+import { rideCode } from '@/lib/ride-code'
 
 // Admin ride detail: everything about one ride (GET /api/rides/{id}/admin),
 // plus the admin actions (components/rides/ride-actions) and "Refund this
@@ -169,6 +170,8 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-bold text-gray-900 capitalize">{label(r.service || 'taxi')}{r.vehicleType ? ` · ${r.vehicleType}` : ''}{r.tripType && r.service === 'outstation' ? ` · ${label(r.tripType)}` : ''}</h2>
                 <Badge status={r.status} />
+                {/* The ride code the rider and captain see (lib/ride-code). */}
+                <span className="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-mono text-xs font-semibold" title="Ride code — the rider and captain apps show this">#{rideCode(r._id)}</span>
                 {r.needsReview && <Flag>Needs review: {label(r.reviewReason)}</Flag>}
                 {r.stuckSince && <Flag tone="amber">Stuck since {fmtIST(r.stuckSince)}</Flag>}
                 {r.kmAnomaly && <Flag>km anomaly</Flag>}

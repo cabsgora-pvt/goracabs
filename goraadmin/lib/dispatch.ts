@@ -16,6 +16,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { takersFilter, driverMayTakeRide, warmVehicleTiers } from '@/lib/vehicle-tiers'
 import { demoSide } from '@/lib/review-access'
+import mongoose from 'mongoose'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import SupportTicket from '@/models/SupportTicket'
@@ -26,6 +27,7 @@ import {
 } from './eta'
 import { sendPushAsync, pushToUserAsync } from './push'
 import { cachedSafety, safetySettings } from './safety-settings'
+import { istYmd } from './cancel-limit'
 import { sweepRedispatchCancels } from './redispatch'
 import { settleCancelRefunds, REFUND_LEASE_MS } from './refunds'
 import { releasePromoForRide } from './promo'
@@ -204,6 +206,50 @@ export function withoutBusyDrivers<T extends { _id?: any }>(drivers: T[], busy: 
   return drivers.filter(d => !busy.has(String(d._id)))
 }
 
+// ── Back-to-back rides (batch D11) ──────────────────────────────────────────
+// With settings.dispatch.backToBack on, a captain whose ONLY busy ride is an
+// ongoing taxi trip, within B2B.FINISH_KM of its drop, may be offered (and may
+// accept) ONE more instant taxi ride whose pickup is within
+// B2B.DROP_TO_PICKUP_KM of that drop. Once it is accepted they are busy again
+// (two rides), so a captain never holds more than one ride queued. The app
+// opens the queued ride when the trip ends (GET /rides/driver/active returns
+// the ongoing trip first). Off: nothing changes.
+export const B2B = { FINISH_KM: 3, DROP_TO_PICKUP_KM: 3 }
+
+export type B2bTrip = { rideId: string; dropLat: number; dropLng: number; finishKm: number }
+
+/** A ride that may be queued behind a trip: an instant taxi ride. */
+export function b2bRideKind(ride: any): boolean {
+  return serviceKeyOf(ride?.service) === 'taxi' && !isScheduledRide(ride) && ride?.tripType !== 'round_trip'
+}
+
+/**
+ * The trip a captain may take a next ride behind, or null: back-to-back on,
+ * the captain's only busy ride (ignoring `exceptRideId`) is an ongoing taxi
+ * trip with a drop point, and their last position is within B2B.FINISH_KM of it.
+ */
+export async function backToBackTrip(driver: any, exceptRideId?: string, now: Date = new Date()): Promise<B2bTrip | null> {
+  if (!driver?._id || !(await safetySettings()).dispatch.backToBack) return null
+  const q: Record<string, any> = { driverId: driver._id, ...busyRideFilter(now) }
+  if (exceptRideId) q._id = { $ne: exceptRideId }
+  const rows: any[] = await Ride.find(q).select('status service scheduledAt departureAt hireStartAt tripType dropLat dropLng').limit(3).lean()
+  if (rows.length !== 1) return null
+  const t = rows[0]
+  if (t.status !== 'ongoing' || !b2bRideKind(t)) return null
+  if (typeof t.dropLat !== 'number' || typeof t.dropLng !== 'number') return null
+  if (driver.currentLat == null || driver.currentLng == null) return null
+  const finishKm = crowKm({ lat: driver.currentLat, lng: driver.currentLng }, { lat: t.dropLat, lng: t.dropLng })
+  if (finishKm > B2B.FINISH_KM) return null
+  return { rideId: String(t._id), dropLat: t.dropLat, dropLng: t.dropLng, finishKm }
+}
+
+/** Whether `ride` may be queued behind `trip`. */
+export function backToBackFits(trip: B2bTrip | null, ride: any): boolean {
+  if (!trip || !b2bRideKind(ride)) return false
+  if (typeof ride?.pickupLat !== 'number' || typeof ride?.pickupLng !== 'number') return false
+  return crowKm({ lat: trip.dropLat, lng: trip.dropLng }, { lat: ride.pickupLat, lng: ride.pickupLng }) <= B2B.DROP_TO_PICKUP_KM
+}
+
 /** True when this driver is busy, ignoring the ride `exceptRideId`. */
 export async function driverIsBusy(driverId: string, exceptRideId?: string, now: Date = new Date()): Promise<boolean> {
   const q: Record<string, any> = { driverId, ...busyRideFilter(now) }
@@ -270,6 +316,8 @@ export function driverFilterFor(ride: any): Record<string, any> {
   // Fix s2 C8: a driver with an expired document is skipped while
   // drivers.blockOnExpiredDocs is on (callers await safetySettings() first).
   if (cachedSafety().drivers.blockOnExpiredDocs) filter['docsExpired.0'] = { $exists: false }
+  // Batch D8: a driver who reached today's cancel limit (lib/cancel-limit).
+  if (cachedSafety().drivers.maxCancelsPerDay > 0) filter.cancelBlockedDay = { $ne: istYmd() }
   if (ride.zoneId) filter.zoneId = String(ride.zoneId)
   // Cash rides need a non-negative wallet; a service may also need a minimum
   // (lib/driver-gates — warmServiceWalletMins() first).
@@ -567,7 +615,7 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
     const [factor, drivers] = await Promise.all([
       getEtaFactor(pickup),
       Driver.find(availableDriverFilter(f))
-        .select('selectedVehicleTypeName acceptLowerTiers currentLat currentLng fcmToken')
+        .select('selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted currentLat currentLng fcmToken')
         .lean() as Promise<any[]>,
     ])
 
@@ -578,6 +626,26 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
     // candidate.
     const busy = await busyDriverIds(eligible.map(d => String(d._id)))
     let ranked = rankCandidates(withoutBusyDrivers(eligible, busy), pickup, factor, new Map(), bounds)
+
+    // Batch D11 (dispatch.backToBack): a busy captain near the end of a taxi
+    // trip whose drop is close to this pickup joins the ranking, ranked from
+    // the drop point plus the minutes left on the trip (waitMin, which the
+    // traffic pass below keeps adding).
+    if (busy.size && b2bRideKind(ride) && (await safetySettings()).dispatch.backToBack) {
+      const maxMin = bounds.maxEtaMin ?? ETA_CONFIG.MAX_ETA_MIN
+      const chained: DriverCandidate[] = []
+      for (const d of eligible) {
+        if (!busy.has(String(d._id))) continue
+        const trip = await backToBackTrip(d, undefined, now)
+        if (!trip || !backToBackFits(trip, ride)) continue
+        const [c] = rankCandidates([{ ...d, currentLat: trip.dropLat, currentLng: trip.dropLng }], pickup, factor, new Map(), bounds)
+        if (!c) continue
+        const finishMin = Math.max(1, Math.round(trip.finishKm * factor.minPerKm))
+        if (c.etaMin + finishMin > maxMin) continue
+        chained.push({ ...c, etaMin: c.etaMin + finishMin, waitMin: finishMin })
+      }
+      if (chained.length) ranked = [...ranked, ...chained].sort((a, b) => a.etaMin - b.etaMin || a.km - b.km)
+    }
 
     // This is the ranking that decides who is actually offered the ride, so it is
     // where a traffic-aware estimate is worth paying for: one batched call per
@@ -1097,9 +1165,12 @@ export function bookingWindow(ride: any): { from: number; to: number } {
 }
 
 /** The driver's other accepted / arrived / ongoing ride whose window overlaps `ride`'s, if any. */
-export async function overlappingBooking(driverId: string, ride: any): Promise<any | null> {
+export async function overlappingBooking(driverId: string, ride: any, exceptIds: string[] = []): Promise<any | null> {
   const mine = bookingWindow(ride)
-  const others: any[] = await Ride.find({ driverId, status: { $in: ACTIVE_RIDE_STATUSES }, _id: { $ne: ride._id } })
+  // exceptIds: the trip a back-to-back ride follows (batch D11) — that one is
+  // meant to end just before this starts.
+  const skip = [ride._id, ...exceptIds.filter(id => mongoose.isValidObjectId(id)).map(id => new mongoose.Types.ObjectId(id))]
+  const others: any[] = await Ride.find({ driverId, status: { $in: ACTIVE_RIDE_STATUSES }, _id: { $nin: skip } })
     .select(WINDOW_FIELDS).limit(50).lean()
   for (const o of others) {
     const w = bookingWindow(o)

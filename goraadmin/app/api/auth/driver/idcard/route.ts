@@ -5,6 +5,7 @@ import Driver from '@/models/Driver'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { expiryDay } from '@/lib/doc-expiry'
+import { captainIdOf } from '@/lib/captain-id'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -27,12 +28,11 @@ export async function GET(req: NextRequest) {
     }
 
     const vehicleNo = (driver.vehicleRegistrationNumber || driver.vehicleNumber || '').toString()
-    // A Hire-a-Driver account has no plate: 'HIRE' instead of 'XXXX'.
-    const prefix = vehicleNo.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || (driver.driverOnly ? 'HIRE' : 'XXXX')
     const city = (driver.zoneName || driver.state || '').toString()
-    const zoneCode = city.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'GEN'
-    const serial = String(driver.serialNo).padStart(4, '0')
-    const goraId = `GC-${prefix}-${zoneCode}-${serial}`
+    // Simple Captain ID (client ask, Dec 2026): GC- and the driver's serial,
+    // six digits — "GC-000123". It was GC-<plate>-<zone>-<serial>, which
+    // changed with the vehicle and the zone.
+    const goraId = captainIdOf(driver.serialNo)
 
     // The card holds while the driver's papers do: valid till the earliest
     // expiry date among their documents (licence, insurance, permit …).

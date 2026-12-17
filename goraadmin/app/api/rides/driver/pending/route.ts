@@ -7,9 +7,10 @@ import User from '@/models/User'
 import { requireActiveDriver } from '@/lib/auth'
 import { getEtaFactor, crowKm, predictEtaMin, displayRoadKm } from '@/lib/eta'
 import { demoSide } from '@/lib/review-access'
-import { driverIsBusy, driverEligibleFor, cachedGlobalSettings, kickDispatchSweeps, rideDueAt, rideIsOpenForDispatch, isAdvanceService, NO_DRIVER, activeServiceAllows } from '@/lib/dispatch'
+import { driverIsBusy, backToBackTrip, backToBackFits, type B2bTrip, driverEligibleFor, cachedGlobalSettings, kickDispatchSweeps, rideDueAt, rideIsOpenForDispatch, isAdvanceService, NO_DRIVER, activeServiceAllows } from '@/lib/dispatch'
 import { holdOf } from '@/lib/account-hold'
 import { warmVehicleTiers, rideTypesFor } from '@/lib/vehicle-tiers'
+import { istYmd } from '@/lib/cancel-limit'
 import { withCors, corsOptions } from '@/lib/cors'
 import { sweepDueNotifications } from '@/lib/notifications'
 import { commissionPercentFor } from '@/lib/commission'
@@ -44,7 +45,7 @@ export async function GET(req: NextRequest) {
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
     const driver: any = await Driver.findById(payload.id)
-      .select('isDemo status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt docsExpired')
+      .select('isDemo status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt docsExpired cancelBlockedDay')
       .lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
 
@@ -54,7 +55,8 @@ export async function GET(req: NextRequest) {
     if (holdOf(driver).held) return withCors({ rides: [], hold: true })
     // autoOffline: set offline for sending no location (lib/dispatch STALE_ONLINE);
     // the next location ping brings them back.
-    if (!driver.isOnline) return withCors({ rides: [], offline: true, ...(driver.autoOfflineAt ? { autoOffline: true } : {}) })
+    // cancelLimit: taken offline for reaching today's cancel limit (lib/cancel-limit).
+    if (!driver.isOnline) return withCors({ rides: [], offline: true, ...(driver.autoOfflineAt ? { autoOffline: true } : {}), ...(driver.cancelBlockedDay && driver.cancelBlockedDay === istYmd() ? { cancelLimit: true } : {}) })
 
     // Ola-style block: if the driver's wallet is too far negative (unpaid cash
     // commission), stop sending ride requests until they recharge.
@@ -79,7 +81,13 @@ export async function GET(req: NextRequest) {
 
     // A busy driver (on a trip, or with an accepted ride due within the hour —
     // see BUSY in lib/dispatch.ts) is shown no new requests, offered or open-pool.
-    if (await driverIsBusy(driverId)) return withCors({ rides: [], busy: true })
+    // Batch D11: near the end of a taxi trip, with back-to-back on, the next
+    // instant taxi request near the drop is shown (marked afterCurrentTrip).
+    let b2b: B2bTrip | null = null
+    if (await driverIsBusy(driverId)) {
+      b2b = await backToBackTrip(driver)
+      if (!b2b) return withCors({ rides: [], busy: true })
+    }
 
     // Candidate query (cheap, indexed): this vehicle type, the services this
     // driver may take, this zone (or zone-less). driverEligibleFor below is the
@@ -137,6 +145,7 @@ export async function GET(req: NextRequest) {
       const fresh = isAdvanceService(r.service) ? Math.max(15, NO_DRIVER.ADVANCE_GRACE_MIN) : r.service === 'delivery' ? 15 : Math.max(2, NO_DRIVER.TIMEOUT_SEC / 60)
       return due >= now.getTime() - fresh * 60_000 && rideIsOpenForDispatch(r, now)
     })
+    if (b2b) rides = rides.filter((r: any) => backToBackFits(b2b, r))
 
     // The ONE eligibility rule (same as accept): offered-to-someone-else,
     // zone, opt-in, cash on a negative wallet, female preference, ...
@@ -236,6 +245,8 @@ export async function GET(req: NextRequest) {
         // to a client-side straight-line Geolocator.distanceBetween because the
         // server never sent this.
         pickupDistance: pickupKm.get(String(r._id)) ?? null,
+        // Batch D11: taken now, it is driven after the trip under way.
+        ...(b2b ? { afterCurrentTrip: true, afterRideId: b2b.rideId } : {}),
         vehicleType: r.vehicleType,
         paymentMode: r.paymentMode,
         createdAt: r.createdAt,
@@ -273,7 +284,8 @@ export async function GET(req: NextRequest) {
 
     // Offers are paused after too many rejects (lib/dispatch REJECT_COOLDOWN); the open pool is still listed.
     const cooldown = driver.offerCooldownUntil && new Date(driver.offerCooldownUntil).getTime() > now.getTime() ? driver.offerCooldownUntil : null
-    return withCors({ rides: result, ...(cooldown ? { offerCooldownUntil: cooldown } : {}) })
+    // b2b: still on a trip (busy — the app keeps its trip-rate location pings).
+    return withCors({ rides: result, ...(b2b ? { busy: true, backToBack: true } : {}), ...(cooldown ? { offerCooldownUntil: cooldown } : {}) })
   } catch (e: any) {
     console.error('[api/rides/driver/pending]', e)
     return withCors({ error: e.message || 'Server error' }, 500)

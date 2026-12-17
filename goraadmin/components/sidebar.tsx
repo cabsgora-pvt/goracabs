@@ -9,7 +9,7 @@ import {
   MessageSquare, Bell, Image, Gift, ChevronRight,
   Truck, FileText, HelpCircle, AlertCircle,
   CheckCircle, XCircle, Clock, DollarSign, Wallet, TrendingUp,
-  Package, Zap, UserCheck, MapPin, Smartphone, Building2, BadgeIndianRupee, Inbox, Sparkles, FileCheck, ScrollText, Trophy
+  Package, Zap, UserCheck, MapPin, Smartphone, Building2, BadgeIndianRupee, Inbox, Sparkles, FileCheck, ScrollText, Trophy, LifeBuoy, PlayCircle
 } from 'lucide-react'
 
 interface NavItem {
@@ -34,6 +34,7 @@ const navSections: { title: string; items: NavItem[] }[] = [
           { label: 'All Drivers', href: '/drivers', icon: Car },
           { label: 'Pending Approval', href: '/drivers/pending', icon: Clock },
           { label: 'Incentives', href: '/incentives', icon: Trophy },
+          { label: 'Training Videos', href: '/drivers/training', icon: PlayCircle },
         ]
       },
       { label: 'Fleet Owners', href: '/fleet', icon: Truck },
@@ -127,6 +128,7 @@ const navSections: { title: string; items: NavItem[] }[] = [
           { label: 'Support Chat', href: '/support/chats', icon: MessageSquare },
           { label: 'FAQ', href: '/support/faq', icon: HelpCircle },
           { label: 'SOS Alerts & Contacts', href: '/support/sos', icon: AlertCircle },
+          { label: 'Captain Help Center', href: '/support/captain-help', icon: LifeBuoy },
         ]
       },
       {

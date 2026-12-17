@@ -8,7 +8,7 @@ import { crowKm, getEtaFactor, predictEtaMin, ETA_CONFIG } from '@/lib/eta'
 import { rideTypesFor } from '@/lib/vehicle-tiers'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
-import { driverIsBusy, driverEligibleFor, cachedGlobalSettings, acquireAcceptLease, releaseAcceptLease, recordDriverEvent, overlappingBooking, rideDueAt } from '@/lib/dispatch'
+import { driverIsBusy, backToBackTrip, backToBackFits, driverEligibleFor, cachedGlobalSettings, acquireAcceptLease, releaseAcceptLease, recordDriverEvent, overlappingBooking, rideDueAt } from '@/lib/dispatch'
 import { driverSafeRide, newShareToken } from '@/lib/ride-view'
 
 export async function OPTIONS() { return corsOptions() }
@@ -55,12 +55,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     try {
       // A busy driver (see BUSY in lib/dispatch.ts) takes no other ride. The feed hides requests from
       // a busy driver; this stops one accepted from a stale screen or by id.
+      // Batch D11: one next ride may be queued behind a taxi trip near its end
+      // (dispatch.backToBack, lib/dispatch backToBackTrip).
+      let after: string | null = null
       if (await driverIsBusy(String(driver._id), params.id)) {
-        return withCors({ error: 'Finish your current ride before accepting another', code: 'DRIVER_BUSY' }, 409)
+        const trip = await backToBackTrip(driver, params.id)
+        if (!backToBackFits(trip, pre)) {
+          return withCors({ error: 'Finish your current ride before accepting another', code: 'DRIVER_BUSY' }, 409)
+        }
+        after = trip!.rideId
       }
       // Nor one whose time overlaps a booking they already hold (due → expected
       // end + 30 min, lib/dispatch overlappingBooking).
-      const clash = await overlappingBooking(String(driver._id), pre)
+      const clash = await overlappingBooking(String(driver._id), pre, after ? [after] : [])
       if (clash) {
         const at = rideDueAt(clash).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
         const message = `This trip overlaps your ${clash.service || 'taxi'} booking at ${at}. You cannot take both.`
@@ -103,12 +110,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       // Backstop for the double-acceptance race (e.g. a lease that expired
       // mid-request): with this claim in, the driver must have no OTHER active
       // ride due now. If they do, this claim is undone.
-      if (await driverIsBusy(String(driver._id), String(ride._id))) {
+      if (await driverIsBusy(String(driver._id), String(ride._id))
+          && !(after && backToBackFits(await backToBackTrip(driver, String(ride._id)), ride))) {
         await Ride.updateOne(
           { _id: ride._id, driverId: driver._id, status: 'accepted' },
           { $set: { status: 'pending', driverId: null, driverName: null, driverPhone: null }, $unset: { acceptedAt: 1 } },
         )
         return withCors({ error: 'Finish your current ride before accepting another', code: 'DRIVER_BUSY' }, 409)
+      }
+      if (after) {
+        await Ride.updateOne({ _id: ride._id }, { $set: { afterRideId: after } }).catch(() => {})
+        ride.afterRideId = after
       }
     } finally {
       await releaseAcceptLease(String(driver._id), lease)

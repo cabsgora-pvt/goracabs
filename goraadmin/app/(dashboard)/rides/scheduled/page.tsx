@@ -9,6 +9,7 @@ import { RidesPager } from '@/components/rides/pager'
 import { SearchBox } from '@/components/rides/search-box'
 import { RideActions } from '@/components/rides/ride-actions'
 import { fmtIST, rideHref } from '@/components/rides/format'
+import { rideCode } from '@/lib/ride-code'
 
 const LIMIT = 50
 const SOON_MS = 30 * 60_000
@@ -103,7 +104,7 @@ export default function ScheduledRidesPage() {
                     const u = urgencyOf(r, now)
                     return (
                       <tr key={r._id} data-urgency={u || ''} className={u === 'red' ? 'bg-red-50 hover:bg-red-100' : u === 'amber' ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-gray-50'}>
-                        <td className="px-4 py-3"><Link href={rideHref(r._id)} className="text-blue-600 hover:underline font-mono text-xs">{String(r._id).slice(-8)}</Link></td>
+                        <td className="px-4 py-3"><Link href={rideHref(r._id)} className="text-blue-600 hover:underline font-mono text-xs">#{rideCode(r._id)}</Link></td>
                         <td className="px-4 py-3 text-gray-800">{r.riderName || '—'}<div className="text-xs text-gray-500">{r.riderPhone}</div></td>
                         <td className="px-4 py-3 text-gray-600">{r.driverName || <span className={u ? 'font-semibold text-red-600' : 'text-gray-400'}>No driver yet</span>}</td>
                         <td className="px-4 py-3 text-gray-600 text-xs">{r.pickupAddress}</td>

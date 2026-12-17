@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { Toast } from '@/components/ui/toast'
 import { RideActions } from '@/components/rides/ride-actions'
+import { rideCode } from '@/lib/ride-code'
 
 // Everything that waits for an admin, in one place (GET /api/review):
 // flagged rides, COD a driver still owes, refunds that could not run on their
@@ -29,7 +30,7 @@ const th = 'text-left text-xs font-semibold text-gray-500 uppercase tracking-wid
 const td = 'px-4 py-3 align-top'
 
 function RideLink({ id }: { id: string }) {
-  return <Link href={`/rides/${id}`} className="text-blue-600 hover:underline font-mono text-xs">{String(id).slice(-8)}</Link>
+  return <Link href={`/rides/${id}`} className="text-blue-600 hover:underline font-mono text-xs">#{rideCode(id)}</Link>
 }
 
 function Prepaid({ r }: { r: any }) {

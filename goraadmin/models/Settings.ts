@@ -29,6 +29,11 @@ const SettingsSchema = new Schema({
   parking: { type: Schema.Types.Mixed, default: {} },
   // Account deletion: { autoDays (1–30, default 7) } — lib/account-deletion.
   accountDeletion: { type: Schema.Types.Mixed, default: {} },
+  // Captain Help Center (batch D15): { enabled, radiusKm, fees: { puncture, … } }
+  // (lib/driver-help; saved only through /api/driver-help/settings).
+  driverHelp: { type: Schema.Types.Mixed, default: undefined },
+  // Batch D16: captain training videos [{ id, title, description, url, active }].
+  driverTraining: { type: Schema.Types.Mixed, default: undefined },
   // Trip-safety switches (lib/safety-settings, defaults there):
   // faceCheck { minGapMinutes, enforceAtStart }, dispatch { redispatchOnDriverCancel },
   // drivers { blockMockLocation, blockOnExpiredDocs }, fraud { deviceChecks }.

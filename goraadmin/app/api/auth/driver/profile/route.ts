@@ -5,7 +5,7 @@ import Driver from '@/models/Driver'
 import { requireDriverAuth, refreshAfterOf } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { holdOf, holdMessage } from '@/lib/account-hold'
-import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
+import { warmVehicleTiers, lowerTiersOf, acceptedLowerTiers } from '@/lib/vehicle-tiers'
 import { planRules, warmServiceWalletMins, driverTakes } from '@/lib/driver-gates'
 import { DRIVER_PRIVATE_SELECT, publicDriver } from '@/lib/driver-public'
 
@@ -40,6 +40,9 @@ export async function GET(req: NextRequest) {
     // Sedan); the app shows the "also take …" switch only when there are some.
     await warmVehicleTiers()
     driver.lowerTiers = lowerTiersOf(driver.selectedVehicleTypeName)
+    // Batch D13: the ones this driver takes (all of them for a driver who
+    // switched lower tiers on before the per-tier choice).
+    driver.lowerTiersAccepted = acceptedLowerTiers(driver)
     // The admin's Captain Pass / commission modes and the services' minimum
     // wallets (lib/driver-gates), for the app's notices.
     const planRulesNow = await planRules()

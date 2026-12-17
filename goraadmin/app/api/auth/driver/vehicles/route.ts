@@ -7,7 +7,7 @@ import VehicleType from '@/models/VehicleType'
 import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
-import { eligibilityProblems } from '@/lib/vehicle-tiers'
+import { eligibilityProblems, vehicleFamilyOf, CATEGORY_LABELS } from '@/lib/vehicle-tiers'
 import { checkVehicleDocs } from '@/lib/vehicle-docs'
 import {
   VEHICLE_SELECT, MAX_VEHICLES, ensureVehicles, vehiclesView, normalisePlate, plateLooksValid,
@@ -107,6 +107,25 @@ export async function POST(req: NextRequest) {
         || await VehicleType.findOne({ name: ov.vehicleTypeName }).select('name services category rank requirements isActive').lean()
       if (!ownerVt || ownerVt.isActive === false) return withCors({ error: "This vehicle's type is not offered right now.", code: 'TYPE_UNAVAILABLE' }, 409)
       useVt = ownerVt; useModel = ov.model || model; useYear = Number.isInteger(ov.year) ? ov.year : year
+    }
+
+    // Same family as the vehicles already on the account (a car driver adds
+    // cars, a bike driver bikes — scooters count as bikes). Older accounts
+    // with mixed vehicles may add any of the families they already have.
+    if (list.length) {
+      const ids = list.map(v => String(v.vehicleTypeId || '')).filter(id => mongoose.isValidObjectId(id))
+      const names = list.map(v => String(v.vehicleTypeName || '')).filter(Boolean)
+      const have: any[] = await VehicleType.find({ $or: [{ _id: { $in: ids } }, { name: { $in: names } }] }).select('name category').lean()
+      const families = new Set<string>(have.length ? have.map(vehicleFamilyOf) : names.map(n => vehicleFamilyOf({ name: n })))
+      const fam = vehicleFamilyOf(useVt)
+      if (families.size && !families.has(fam)) {
+        const label = (k: string) => CATEGORY_LABELS[k] || (k.charAt(0).toUpperCase() + k.slice(1))
+        const mine = Array.from(families).map(label).join(' / ')
+        return withCors({
+          error: `You drive a ${mine}. You can add another ${mine} only, not a ${label(fam)}.`,
+          code: 'VEHICLE_CATEGORY_MISMATCH', allowed: Array.from(families),
+        }, 409)
+      }
     }
 
     const problems = eligibilityProblems(useVt, { vehicleModel: useModel, vehicleYear: useYear, rating: d.rating })

@@ -33,7 +33,7 @@
 import { distanceKm, type LatLng } from './geo'
 import EtaProfile from '@/models/EtaProfile'
 import Ride from '@/models/Ride'
-import { warmVehicleTiers, lowerTiersOf } from '@/lib/vehicle-tiers'
+import { warmVehicleTiers, acceptedLowerTiers } from '@/lib/vehicle-tiers'
 
 export const ETA_CONFIG = {
   // ── The prediction ──
@@ -581,7 +581,7 @@ export async function etaByVehicleType(
   const [factor, drivers] = await Promise.all([
     getEtaFactor(pickup, when),
     DriverModel.find(availableDriverFilter(extraFilter, ETA_CONFIG.LOCATION_FRESH_QUOTE_MS))
-      .select('selectedVehicleTypeName acceptLowerTiers currentLat currentLng driverOnly')
+      .select('selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted currentLat currentLng driverOnly')
       .lean() as Promise<any[]>,
     warmVehicleTiers(),
   ])
@@ -613,13 +613,17 @@ export async function etaByVehicleType(
  * towards that tier's ETA and "drivers available". Keeps the ranked order.
  */
 export function withUpgradeCandidates(ranked: DriverCandidate[], drivers: any[]): DriverCandidate[] {
-  const optedIn = new Set(drivers.filter((d: any) => d.acceptLowerTiers === true).map((d: any) => String(d._id)))
-  if (!optedIn.size) return ranked
+  // Batch D13: only the lower tiers each driver chose (acceptedLowerTiers).
+  const takes = new Map<string, string[]>()
+  for (const d of drivers) {
+    const t = acceptedLowerTiers(d)
+    if (t.length) takes.set(String(d._id), t)
+  }
+  if (!takes.size) return ranked
   const out: DriverCandidate[] = []
   for (const c of ranked) {
     out.push(c)
-    if (!optedIn.has(c.id)) continue
-    for (const lower of lowerTiersOf(c.vehicleTypeName)) out.push({ ...c, vehicleTypeName: lower })
+    for (const lower of takes.get(c.id) || []) out.push({ ...c, vehicleTypeName: lower })
   }
   return out
 }

@@ -40,6 +40,16 @@ export function categoryOf(vt: any): string {
   const c = String(vt?.category || '').trim().toLowerCase()
   return c || inferCategory(vt?.name)
 }
+/**
+ * The family a vehicle belongs to for "add another vehicle" (client ask, Dec
+ * 2026: a car driver adds cars, a bike driver bikes): its category, with a
+ * scooter counted as a bike.
+ */
+export function vehicleFamilyOf(vt: any): string {
+  const c = categoryOf(vt)
+  return c === 'scooter' ? 'bike' : c
+}
+
 export function rankOf(vt: any): number {
   const r = Number(vt?.rank)
   return Number.isFinite(r) && r >= 1 ? Math.round(r) : inferRank(vt?.name)
@@ -135,18 +145,41 @@ export function lowerTiersOf(name: any): string[] {
   return cache!.tiers.filter(x => x.category === t.category && x.rank < t.rank).map(x => x.name)
 }
 
-/** Ride vehicle types this driver may take: their own, plus lower tiers when opted in. */
+/**
+ * The lower tiers this driver takes (batch D13: per tier — a Prime SUV driver
+ * may take Prime Sedan rides but not Cab ones). Off → none; on with no list
+ * (apps before 1.7.2, one switch) → every lower tier of their category.
+ */
+export function acceptedLowerTiers(driver: any): string[] {
+  if (driver?.acceptLowerTiers !== true) return []
+  const lower = lowerTiersOf(driver?.selectedVehicleTypeName)
+  const pick = driver?.lowerTiersAccepted
+  return Array.isArray(pick) ? lower.filter(t => pick.includes(t)) : lower
+}
+
+/** Ride vehicle types this driver may take: their own, plus the lower tiers opted in to. */
 export function rideTypesFor(driver: any): string[] {
   const own = String(driver?.selectedVehicleTypeName || '')
   if (!own) return []
-  return driver?.acceptLowerTiers === true ? [own, ...lowerTiersOf(own)] : [own]
+  return [own, ...acceptedLowerTiers(driver)]
 }
 
 /** Mongo filter for drivers who may take a ride booked for `vehicleType`. */
 export function takersFilter(vehicleType: any): Record<string, any> {
   const higher = higherTiersOf(vehicleType)
   if (!higher.length) return { selectedVehicleTypeName: vehicleType }
-  return { $or: [{ selectedVehicleTypeName: vehicleType }, { selectedVehicleTypeName: { $in: higher }, acceptLowerTiers: true }] }
+  return { $or: [
+    { selectedVehicleTypeName: vehicleType },
+    // lowerTiersAccepted unset = all lower tiers; set = only the ones listed.
+    { selectedVehicleTypeName: { $in: higher }, acceptLowerTiers: true, $or: [{ lowerTiersAccepted: null }, { lowerTiersAccepted: String(vehicleType) }] },
+  ] }
+}
+
+/** A list of lower-tier names as the driver / admin sent it → the valid ones for `own`. */
+export function cleanLowerTiers(own: any, list: any): string[] | null {
+  if (!Array.isArray(list)) return null
+  const lower = lowerTiersOf(own)
+  return lower.filter(t => list.map((x: any) => String(x)).includes(t))
 }
 
 /** One driver and one ride: a driver-only account (Hire a Driver, no
@@ -163,6 +196,16 @@ export function driverMayTakeType(driver: any, vehicleType: any): boolean {
 }
 
 /** Normalises the tier fields an admin sends (create / update a vehicle type). */
+/**
+ * A vehicle type's parcel weight limit as stored: a whole number of kg from
+ * 1 to 50 (lib/quote MAX_PARCEL_WEIGHT_KG), or 0 for no limit of its own.
+ */
+export function parcelMaxKgOf(v: any): number {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  return Math.min(50, Math.max(1, Math.round(n)))
+}
+
 export function cleanTierFields(body: any): any {
   if (!body || typeof body !== 'object') return body
   const out = { ...body }
@@ -172,6 +215,7 @@ export function cleanTierFields(body: any): any {
     out.rank = Number.isFinite(r) && r >= 1 ? Math.min(9, Math.round(r)) : null
   }
   if ('tagline' in out) out.tagline = String(out.tagline || '').trim().slice(0, 80)
+  if ('parcelMaxKg' in out) out.parcelMaxKg = parcelMaxKgOf(out.parcelMaxKg)
   if ('requirements' in out) {
     const q = out.requirements || {}
     const y = Number(q.minModelYear), r = Number(q.minDriverRating)

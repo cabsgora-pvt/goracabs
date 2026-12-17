@@ -24,6 +24,8 @@ const GUARDED: [RegExp, string[]][] = [
     'incentives(/[^/]+)?', 'finance/withdrawals/[^/]+',
     'zone-admins/[^/]+/(payouts|subscription)', 'rides/[^/]+/(force-complete|otp-unlock)', 'rides/[^/]+/admin',
     'document-types(/[^/]+)?', 'ride-preferences(/[^/]+)?', 'review', 'parking-spots(/[^/]+)?',
+    // Captain Help Center fees move money between captains (batch D15).
+    'driver-help/settings',
   ].map(p => [new RegExp(`^/api/(${p})/?$`), ALL] as [RegExp, string[]]),
   [/^\/api\/notifications\/?$/, ['POST']],
   // Deleting an account. A driver PUT that changes bank details is guarded

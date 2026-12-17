@@ -5,6 +5,8 @@ import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import User from '@/models/User'
 import Zone from '@/models/Zone'
+import VehicleType from '@/models/VehicleType'
+import { parcelMaxKgOf } from '@/lib/vehicle-tiers'
 import { distanceKm, pointInPolygon } from '@/lib/geo'
 // NB: local `roadDistanceKm` below is the trip distance — do not import the
 // eta.ts helper of the same name into this file.
@@ -194,6 +196,15 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
       const pw = parcelWeight(b.weightKg)
       if ('status' in pw) return withCors({ error: pw.error, code: pw.code, maxKg: pw.maxKg }, pw.status)
       parcelKg = pw.kg
+      // The chosen vehicle type's own parcel limit (Admin → Vehicle types →
+      // Parcel max kg; 0 = none), as /fare/estimate shows it.
+      if (parcelKg > 0 && b.vehicleType) {
+        const vt: any = await VehicleType.findOne({ name: String(b.vehicleType) }).select('parcelMaxKg').lean()
+        const vtMax = parcelMaxKgOf(vt?.parcelMaxKg)
+        if (vtMax > 0 && parcelKg > vtMax) {
+          return withCors({ error: `${b.vehicleType} carries parcels up to ${vtMax} kg. Pick a bigger vehicle or a smaller size.`, code: 'VEHICLE_WEIGHT_LIMIT', maxKg: vtMax }, 400)
+        }
+      }
     }
 
     // ── Money fields the rider may set: bounded here ──

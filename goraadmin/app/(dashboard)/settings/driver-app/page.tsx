@@ -346,6 +346,7 @@ export default function DriverAppSettings() {
               {([
                 ['faceCheck', 'enforceAtStart', false, 'Face check before every trip start', 'On: no trip starts without a passed pickup face check, also from old driver apps. Off: only apps that run the pickup check need it.'],
                 ['dispatch', 'redispatchOnDriverCancel', true, 'Find another driver when a driver cancels', 'A driver cancelling before the trip sends the ride back to dispatch instead of cancelling the rider’s booking (at most 3 times).'],
+                ['dispatch', 'backToBack', false, 'Next ride during a trip (back-to-back)', 'A captain within 3 km of the drop of a taxi trip can get ONE more taxi request whose pickup is within 3 km of that drop. They drive it after the trip ends; the rider is told their captain is finishing a nearby trip.'],
                 ['drivers', 'blockMockLocation', true, 'Block fake GPS', 'Location from a mock-location app is refused (it is always counted on the driver’s page).'],
                 ['drivers', 'blockOnExpiredDocs', true, 'Block drivers with expired documents', 'A driver whose insurance or other dated document has expired cannot go online or get rides.'],
                 ['fraud', 'deviceChecks', true, 'One referral / one-time coupon per phone', 'Refuses a referral or a once-per-rider coupon already used by another account on the same phone.'],
@@ -370,6 +371,12 @@ export default function DriverAppSettings() {
                 <input className={inp} type="number" min={0} max={1440} title="Face check gap" placeholder="0"
                   value={settings?.faceCheck?.minGapMinutes ?? 0} onChange={e => setSafety('faceCheck', 'minGapMinutes', e.target.value === '' ? 0 : +e.target.value)} />
                 <p className="text-xs text-gray-500 mt-1">A driver who passed a face check this recently is not asked again. 0 = ask at every pickup.</p>
+              </div>
+              <div data-cancel-limit>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Daily ride-cancel limit per driver</label>
+                <input className={inp} type="number" min={0} max={50} title="Daily cancel limit" placeholder="0"
+                  value={settings?.drivers?.maxCancelsPerDay ?? 0} onChange={e => setSafety('drivers', 'maxCancelsPerDay', e.target.value === '' ? 0 : +e.target.value)} />
+                <p className="text-xs text-gray-500 mt-1">A driver who cancels this many rides in one day (IST) goes offline, gets no rides and cannot go online again until the next day. Raising the limit lifts the block. 1–50; 0 = no limit.</p>
               </div>
               <div className="flex justify-end pt-2 border-t">
                 <button type="button" onClick={saveSafety} disabled={busy}

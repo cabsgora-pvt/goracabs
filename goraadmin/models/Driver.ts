@@ -156,6 +156,9 @@ const DriverSchema = new Schema({
   // A higher-tier driver (Prime SUV) who also takes lower-tier rides of the
   // same category (Cab). Off by default; see lib/vehicle-tiers.
   acceptLowerTiers: { type: Boolean, default: false },
+  // Batch D13: which lower tiers (names) the driver takes when acceptLowerTiers
+  // is on. Unset = all of them (apps before 1.7.2 had one switch).
+  lowerTiersAccepted: { type: [String], default: undefined },
   vehicleType: String,
   rating: { type: Number, default: 0 },
   totalRides: { type: Number, default: 0 },
@@ -230,6 +233,10 @@ const DriverSchema = new Schema({
     default: undefined,
   },
   docReminders: { type: [String], default: undefined },
+  // D8 (batch 2026-12-16): the IST day ('YYYY-MM-DD') on which this driver
+  // reached the admin's daily cancel limit (lib/cancel-limit) — offline and out
+  // of dispatch until the next IST day.
+  cancelBlockedDay: String,
   fleetOwnerId:{ type: Schema.Types.ObjectId, ref: 'FleetOwner' },
   // Registration fields
   state: String,

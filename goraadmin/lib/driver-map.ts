@@ -124,13 +124,20 @@ export async function zoneMapFor(driver: { zoneId?: any; zoneName?: string }, he
 
 // ── Peak areas ──────────────────────────────────────────────────────────────
 
-/** Grid cell edge (m). */
+/**
+ * Grid cell edge (m) of the answer (kept for the app: `cellM`). Batch D10:
+ * points are bucketed on a finer [PEAK_FINE_M] grid and neighbouring fine
+ * cells are joined, so one busy spot split across a cell border is one peak.
+ */
 export const PEAK_CELL_M = 500
+/** The fine grid (m); a peak gathers its 3 × 3 fine cells (~750 m across). */
+export const PEAK_FINE_M = 250
 /** At most this many cells are returned, busiest first. */
 export const PEAK_TOP_N = 12
 /**
- * A cell needs at least this many requests. One booking is not a "peak", and
- * a single pickup's cell would point at one rider's doorstep.
+ * A peak needs at least this many different riders. One booking — or one
+ * rider booking again and again — is not a "peak", and could point at one
+ * rider's doorstep.
  */
 export const PEAK_MIN_COUNT = 2
 /** The live window (min). */
@@ -141,45 +148,84 @@ export const PEAK_CACHE_MS = 2 * 60_000
 const PEAK_MAX_POINTS = 20_000
 
 export type PeakCell = { lat: number; lng: number; count: number; intensity: number; radiusM: number }
+/** A ride request's pickup; [who] (the rider) counts them once per peak. */
+export type PeakPoint = LatLng & { who?: string | null }
 
 /**
- * Buckets [points] into ~[cellM] m square cells (the longitude step widened by
- * cos(latitude) at [refLat]) and returns the [topN] busiest cells with at
- * least [minCount] points, each at its cell's centre — never at a pickup —
- * with intensity = count / busiest count (0..1).
+ * Where ride requests cluster (batch D10 — "popular locations should be
+ * accurate"). Before, each point fell in a fixed ~500 m square and the circle
+ * sat at that square's centre: up to ~350 m from where riders actually stood,
+ * a busy station split by a square's edge showed as two weak peaks, and one
+ * rider rebooking five times made a "peak" alone.
+ *
+ * Now: points go into ~[fineM] m cells (the longitude step widened by
+ * cos(latitude) at [refLat]); each cell's score is the number of DIFFERENT
+ * riders in it and its 8 neighbours; the best cells are taken greedily, each
+ * claiming its 3 × 3 block so a peak is never counted twice. A peak sits at
+ * the mean of its own points (rounded to ~100 m — never one pickup: it needs
+ * [minCount] different riders) with a radius from how spread they are.
+ * At most [topN], busiest first, intensity = count / busiest count (0..1).
  */
-export function peakCells(points: LatLng[], opts: { cellM?: number; topN?: number; minCount?: number; refLat?: number } = {}): PeakCell[] {
-  const cellM = opts.cellM ?? PEAK_CELL_M
+export function peakCells(points: PeakPoint[], opts: { fineM?: number; topN?: number; minCount?: number; refLat?: number; cellM?: number } = {}): PeakCell[] {
+  const fineM = opts.fineM ?? (opts.cellM ? opts.cellM / 2 : PEAK_FINE_M)
   const topN = opts.topN ?? PEAK_TOP_N
   const minCount = opts.minCount ?? PEAK_MIN_COUNT
   const valid = points.filter(p => validPoint(p?.lat, p?.lng))
   if (!valid.length) return []
   const refLat = opts.refLat ?? valid[0].lat
-  const latStep = cellM / 111_320
-  const lngStep = cellM / (111_320 * Math.max(0.05, Math.cos((refLat * Math.PI) / 180)))
-  const cells = new Map<string, { i: number; j: number; count: number }>()
-  for (const p of valid) {
+  const latStep = fineM / 111_320
+  const lngStep = fineM / (111_320 * Math.max(0.05, Math.cos((refLat * Math.PI) / 180)))
+  type Cell = { i: number; j: number; pts: PeakPoint[] }
+  const cells = new Map<string, Cell>()
+  valid.forEach(p => {
     const i = Math.floor(p.lat / latStep), j = Math.floor(p.lng / lngStep)
     const k = `${i}:${j}`
     const c = cells.get(k)
-    if (c) c.count++
-    else cells.set(k, { i, j, count: 1 })
+    if (c) c.pts.push(p)
+    else cells.set(k, { i, j, pts: [p] })
+  })
+  // The points of a cell and its 8 neighbours, and how many riders they are.
+  let anon = 0
+  const whoOf = new Map<PeakPoint, string>()
+  for (const p of valid) whoOf.set(p, p.who ? `r:${p.who}` : `a:${anon++}`)
+  const block = (c: Cell) => {
+    const pts: PeakPoint[] = []
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      const n = cells.get(`${c.i + di}:${c.j + dj}`)
+      if (n) pts.push(...n.pts)
+    }
+    return pts
   }
-  const top = [...cells.values()]
-    .filter(c => c.count >= minCount)
-    .sort((a, b) => b.count - a.count || a.i - b.i || a.j - b.j)
-    .slice(0, topN)
-  if (!top.length) return []
-  const max = top[0].count
-  const r6 = (v: number) => Math.round(v * 1e6) / 1e6
-  return top.map(c => {
-    const intensity = Math.round((c.count / max) * 100) / 100
+  const riders = (pts: PeakPoint[]) => new Set(pts.map(p => whoOf.get(p)!)).size
+  const scored = [...cells.values()].map(c => ({ c, score: riders(block(c)) }))
+    .filter(x => x.score >= minCount)
+    .sort((a, b) => b.score - a.score || a.c.i - b.c.i || a.c.j - b.c.j)
+  const used = new Set<PeakPoint>()
+  const picked: { pts: PeakPoint[]; count: number }[] = []
+  for (const { c } of scored) {
+    if (picked.length >= topN) break
+    // Only points no earlier peak took: neighbouring peaks never share a rider's request.
+    const pts = block(c).filter(p => !used.has(p))
+    const count = riders(pts)
+    if (count < minCount) continue
+    pts.forEach(p => used.add(p))
+    picked.push({ pts, count })
+  }
+  if (!picked.length) return []
+  picked.sort((a, b) => b.count - a.count)
+  const max = picked[0].count
+  const r3 = (v: number) => Math.round(v * 1e3) / 1e3   // ~110 m
+  return picked.map(({ pts, count }) => {
+    const lat = pts.reduce((t, p) => t + p.lat, 0) / pts.length
+    const lng = pts.reduce((t, p) => t + p.lng, 0) / pts.length
+    const spreadM = pts.reduce((t, p) => t + distanceKm({ lat, lng }, p) * 1000, 0) / pts.length
+    const intensity = Math.round((count / max) * 100) / 100
     return {
-      lat: r6((c.i + 0.5) * latStep),
-      lng: r6((c.j + 0.5) * lngStep),
-      count: c.count,
+      lat: r3(lat),
+      lng: r3(lng),
+      count,
       intensity,
-      radiusM: Math.round(cellM * (0.35 + 0.25 * intensity)),
+      radiusM: Math.round(Math.min(450, Math.max(150, spreadM * 1.5 + 60))),
     }
   })
 }
@@ -210,20 +256,22 @@ export async function peakAreasFor(zoneId: string, now = new Date()) {
   const refLat = Number(zone?.centerLat) || undefined
   const hasPickup = { pickupLat: { $type: 'number' }, pickupLng: { $type: 'number' } }
 
-  const live: any[] = await Ride.find({ zoneId: zid, createdAt: { $gte: new Date(now.getTime() - PEAK_LIVE_MIN * 60_000) }, ...hasPickup })
-    .select('pickupLat pickupLng').limit(PEAK_MAX_POINTS).lean()
+  // Play-review demo rides are not demand.
+  const real = { isDemo: { $ne: true } }
+  const live: any[] = await Ride.find({ zoneId: zid, createdAt: { $gte: new Date(now.getTime() - PEAK_LIVE_MIN * 60_000) }, ...hasPickup, ...real })
+    .select('pickupLat pickupLng riderId').limit(PEAK_MAX_POINTS).lean()
   let window = 'live'
-  let points: LatLng[] = live.map(r => ({ lat: r.pickupLat, lng: r.pickupLng }))
+  let points: PeakPoint[] = live.map(r => ({ lat: r.pickupLat, lng: r.pickupLng, who: r.riderId ? String(r.riderId) : null }))
   let cells = peakCells(points, { refLat })
   if (!cells.length) {
     const hour = istHour(now)
     const week: any[] = await Ride.aggregate([
-      { $match: { zoneId: zid, createdAt: { $gte: new Date(now.getTime() - 7 * 24 * 3600_000), $lte: now }, ...hasPickup } },
-      { $project: { pickupLat: 1, pickupLng: 1, h: { $hour: { date: '$createdAt', timezone: 'Asia/Kolkata' } } } },
+      { $match: { zoneId: zid, createdAt: { $gte: new Date(now.getTime() - 7 * 24 * 3600_000), $lte: now }, ...hasPickup, ...real } },
+      { $project: { pickupLat: 1, pickupLng: 1, riderId: 1, h: { $hour: { date: '$createdAt', timezone: 'Asia/Kolkata' } } } },
       { $match: { h: hour } },
       { $limit: PEAK_MAX_POINTS },
     ])
-    points = week.map(r => ({ lat: r.pickupLat, lng: r.pickupLng }))
+    points = week.map(r => ({ lat: r.pickupLat, lng: r.pickupLng, who: r.riderId ? String(r.riderId) : null }))
     cells = peakCells(points, { refLat })
     window = cells.length ? 'week' : 'none'
   }

@@ -7,7 +7,7 @@ import VehicleType from '@/models/VehicleType'
 import { pointInPolygon, distanceKm } from '@/lib/geo'
 import { etaByVehicleType, getEtaFactor, displayRoadKm, DRIVER_ONLY_ETA } from '@/lib/eta'
 import { serviceOptInFilter } from '@/lib/dispatch'
-import { tierView } from '@/lib/vehicle-tiers'
+import { tierView, parcelMaxKgOf } from '@/lib/vehicle-tiers'
 import { withCors, corsOptions } from '@/lib/cors'
 import { getSettingsAsync } from '@/lib/settings'
 import { signQuote, quoteCell, stopsKey, weightKey, hireHours, parcelWeight } from '@/lib/quote'
@@ -395,7 +395,7 @@ export async function POST(req: NextRequest) {
     )
 
     // Vehicle images by type name (for delivery/taxi vehicle cards)
-    const vtsAll: any[] = await VehicleType.find({ isActive: true }).select('name imageUrl capacity category rank tagline requirements').lean()
+    const vtsAll: any[] = await VehicleType.find({ isActive: true }).select('name imageUrl capacity category rank tagline requirements parcelMaxKg').lean()
     const vtImg = new Map<string, any>(vtsAll.map(v => [v.name, v]))
 
     // Surge (Zones → Surge, only while settings.fares.surgeEnabled): taxi and
@@ -431,6 +431,13 @@ export async function POST(req: NextRequest) {
           name: p.vehicleTypeName,
           imageUrl: vt?.imageUrl || '', capacity: vt?.capacity || 4,
           ...tierBits(vt || { name: p.vehicleTypeName }),
+          // Parcel: the heaviest parcel this type carries (0 = no own limit)
+          // and whether this parcel is over it — the app greys the card out
+          // and /rides/book refuses it (code VEHICLE_WEIGHT_LIMIT).
+          ...(service === 'delivery' ? {
+            parcelMaxKg: parcelMaxKgOf(vt?.parcelMaxKg),
+            overWeight: parcelMaxKgOf(vt?.parcelMaxKg) > 0 && parcelKg > parcelMaxKgOf(vt?.parcelMaxKg),
+          } : {}),
           fare,
           baseFare: p.baseFare,
           perKm: p.perKm,
