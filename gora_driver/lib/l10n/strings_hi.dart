@@ -3,12 +3,13 @@ import 'hi_ride.dart';
 import 'hi_account.dart';
 import 'hi_reg.dart';
 import 'hi_misc.dart';
+import 'hi_go_home.dart';
 
 /// Hindi for the driver app's English strings (see l10n.dart), keyed by the
 /// exact English text; placeholders like {n} stay as they are. Split by area
 /// so several people can add strings without clashing. A test checks that a
 /// key present in two maps has the same Hindi in both.
-final Map<String, String> hiStrings = {...hiCore, ...hiHome, ...hiRide, ...hiAccount, ...hiReg, ...hiMisc};
+final Map<String, String> hiStrings = {...hiCore, ...hiHome, ...hiRide, ...hiAccount, ...hiReg, ...hiMisc, ...hiGoHome};
 
 /// Shared strings (language, theme, common words).
 const Map<String, String> hiCore = {

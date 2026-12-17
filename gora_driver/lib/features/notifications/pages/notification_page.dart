@@ -8,6 +8,7 @@ import '../bloc/notification_bloc.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../l10n/l10n.dart';
 import '../../../widgets/status_banners.dart' show LoadFailedView;
+import '../../history/lost_item.dart' show LostItemPage;
 
 class NotificationPage extends StatelessWidget {
   static const route = '/notifications';
@@ -51,7 +52,11 @@ class _NotifCard extends StatelessWidget {
   final NotificationModel notif;
   const _NotifCard({required this.notif});
 
+  /// A rider's lost item report: opens the report to answer it.
+  bool get _lostItem => notif.source == 'lost_item' && notif.rideId.isNotEmpty;
+
   Color get _typeColor {
+    if (_lostItem) return AppColors.orange;
     switch (notif.type) {
       case 'ride': return Cap.accent;
       case 'payment': return AppColors.green;
@@ -64,6 +69,7 @@ class _NotifCard extends StatelessWidget {
   }
 
   IconData get _typeIcon {
+    if (_lostItem) return Icons.luggage_rounded;
     switch (notif.type) {
       case 'ride': return Icons.directions_car;
       case 'payment': return Icons.payment;
@@ -75,7 +81,18 @@ class _NotifCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final card = _card();
+    if (!_lostItem) return card;
+    return GestureDetector(
+      key: ValueKey('notif_lost_item_${notif.id}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.of(context).push(LostItemPage.route(notif.rideId)),
+      child: card,
+    );
+  }
+
+  Widget _card() => Container(
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
       color: notif.isRead ? AppColors.white : Cap.accent.withValues(alpha: AppColors.dark ? 0.12 : 0.04),
@@ -100,6 +117,7 @@ class _NotifCard extends StatelessWidget {
       ])),
       if (!notif.isRead)
         Container(width: 8, height: 8, decoration: BoxDecoration(color: Cap.accent, shape: BoxShape.circle)),
+      if (_lostItem) Icon(Icons.chevron_right_rounded, color: AppColors.textGrey),
     ]),
   );
 }

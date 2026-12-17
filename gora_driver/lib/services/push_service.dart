@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import 'driver_api_service.dart';
+import 'push_open.dart';
 import 'session.dart';
 
 /// Batch D15: the screen a tapped push should open, by its `type`. Null: just
@@ -56,10 +57,11 @@ class PushService {
       await Firebase.initializeApp();
       FirebaseMessaging.onBackgroundMessage(_onBackgroundMessage);
       FirebaseMessaging.instance.onTokenRefresh.listen((t) => _send(t));
-      // A tap on a Help Center push opens the Help Center (D15).
-      FirebaseMessaging.onMessageOpenedApp.listen((m) => _openRoute(m.data));
+      // A tap on a Help Center push opens the Help Center (D15), on a lost
+      // item report its page, on a ride reminder the ride (push_open.dart).
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => PushOpen.open(m.data));
       // In the foreground Android shows nothing: a captain on the home screen
-      // still hears that someone nearby needs help.
+      // still hears that someone nearby needs help, or what a rider lost.
       FirebaseMessaging.onMessage.listen(_onForeground);
       _ready = true;
     } catch (e) {
@@ -85,7 +87,7 @@ class PushService {
       if (!_initialHandled) {
         _initialHandled = true;
         final m = await FirebaseMessaging.instance.getInitialMessage();
-        if (m != null) _openRoute(m.data);
+        if (m != null) PushOpen.open(m.data);
       }
     } catch (e) {
       debugPrint('[push] register failed: $e');
@@ -94,19 +96,8 @@ class PushService {
 
   static bool _initialHandled = false;
 
-  static void _openRoute(Map<String, dynamic> data) {
-    final route = routeForPush(data);
-    if (route == null) return;
-    final nav = Session.navigatorKey.currentState;
-    if (nav == null) return;
-    // Already there: its 10-second refresh picks the change up.
-    var here = false;
-    nav.popUntil((r) { here = r.settings.name == route; return true; });
-    if (!here) nav.pushNamed(route);
-  }
-
   static void _onForeground(RemoteMessage m) {
-    if (routeForPush(m.data) == null) return;
+    if (pushTargetFor(m.data) == null) return;
     final ctx = Session.navigatorKey.currentContext;
     final title = m.notification?.title ?? '';
     final body = m.notification?.body ?? '';
@@ -115,7 +106,7 @@ class PushService {
       key: const ValueKey('push_help_snack'),
       content: Text([title, body].where((x) => x.isNotEmpty).join('\n')),
       duration: const Duration(seconds: 8),
-      action: SnackBarAction(label: 'View'.tr, onPressed: () => _openRoute(m.data)),
+      action: SnackBarAction(label: 'View'.tr, onPressed: () => PushOpen.open(m.data)),
     ));
   }
 

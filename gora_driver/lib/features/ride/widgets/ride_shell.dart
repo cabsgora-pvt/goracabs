@@ -21,6 +21,7 @@ import '../pages/emergency_actions_page.dart';
 import '../pages/ride_chat_page.dart';
 import 'lower_tier_chip.dart';
 import 'ride_details_sheet.dart' show paymentModeLabel;
+import 'safety_check_prompt.dart';
 import 'nav_engine.dart';
 import 'nav_map.dart';
 
@@ -265,6 +266,13 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
 
   int get _unread => (_riderMessages - (_seenByRide[widget.rideId] ?? 0)).clamp(0, 999);
 
+  /// The ride's open safety check ("Are you OK?"), from the status read.
+  Map<String, String>? _safetyCheck;
+  bool _safetyBusy = false;
+  /// Checks answered here: hidden even while the server still lists them
+  /// (a poll in flight), and across the shells of one ride.
+  static final Set<String> _safetyAnswered = {};
+
   // A first guess until the sheet has been measured, close to its usual height
   // so the map controls do not visibly jump on the first frame.
   double _sheetHeight = 300;
@@ -310,6 +318,8 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
         await _rideCancelled(res);
         return;
       }
+      final check = openSafetyCheckOf(res);
+      if (check?['id'] != _safetyCheck?['id']) setState(() => _safetyCheck = check);
       widget.onRideUpdate?.call(res);
     } catch (_) {
       // A network blip: the next check tries again.
@@ -442,6 +452,53 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
   void _openSos() => Navigator.push(context, MaterialPageRoute(
       builder: (_) => EmergencyActionsPage(rideId: widget.rideId)));
 
+  /// The driver's answer to "Are you OK?". "SOS" opens SOS at once — the
+  /// answer goes out alongside, and SOS never waits on it.
+  Future<void> _answerSafetyCheck(String checkId, String answer) async {
+    if (_safetyBusy) return;
+    if (answer == 'help') {
+      setState(() => _safetyAnswered.add(checkId));
+      unawaited(DriverApiService.answerRideCheck(widget.rideId, checkId, 'help')
+          .catchError((_) => <String, dynamic>{}));
+      _openSos();
+      return;
+    }
+    setState(() => _safetyBusy = true);
+    Map<String, dynamic> res;
+    try {
+      res = await DriverApiService.answerRideCheck(widget.rideId, checkId, answer);
+    } catch (_) {
+      res = {'error': 'offline'};
+    }
+    if (!mounted) return;
+    final ok = res['error'] == null || res['code'] == 'CHECK_NOT_FOUND';
+    setState(() {
+      _safetyBusy = false;
+      if (ok) _safetyAnswered.add(checkId);
+    });
+    if (!ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Could not send. Check your connection.'.tr)));
+    }
+  }
+
+  /// "Are you OK?" under the top row, while the driver has one to answer.
+  Widget? _safetyPrompt() {
+    final c = _safetyCheck;
+    if (c == null || _safetyAnswered.contains(c['id'])) return null;
+    final id = c['id']!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      child: SafetyCheckPrompt(
+        kind: c['kind'] ?? '',
+        busy: _safetyBusy,
+        onOk: () => _answerSafetyCheck(id, 'ok'),
+        onSos: () => _answerSafetyCheck(id, 'help'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
@@ -489,6 +546,8 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
             // under the top row, over the map.
             const NoInternetBanner(padding: EdgeInsets.fromLTRB(14, 0, 14, 8)),
             const MockLocationBanner(padding: EdgeInsets.fromLTRB(14, 0, 14, 8)),
+            // The server's safety check: a long stop or off the route.
+            if (_safetyPrompt() case final prompt?) prompt,
           ]),
         ),
       ]),

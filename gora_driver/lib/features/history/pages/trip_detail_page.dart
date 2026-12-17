@@ -8,6 +8,7 @@ import '../../../providers/driver_provider.dart';
 import '../../../utils/format_minutes.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../ride/widgets/cash_not_paid_button.dart';
+import '../lost_item.dart';
 import '../ride_fare_lines.dart';
 import '../ride_invoice.dart';
 import '../ride_record.dart';
@@ -74,6 +75,9 @@ class TripDetailPage extends StatelessWidget {
             const SizedBox(height: 6),
             CashNotPaidButton(rideId: r.id, alreadyReported: cashAlreadyReported(r.raw)),
           ],
+          // A rider's lost item report on this ride, and the driver's answer.
+          if (r.id.isNotEmpty && lostItemLookup(completed: r.isCompleted, service: r.service, completedAt: r.completedAt))
+            LostItemCard(key: ValueKey('lost_item_${r.id}'), rideId: r.id),
           if (r.isCancelled) ...[
             const SizedBox(height: 10),
             _section('Cancellation'.tr, Column(children: [

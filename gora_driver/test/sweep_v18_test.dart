@@ -21,6 +21,7 @@ import 'package:gora_driver/features/wallet/pages/withdraw_page.dart';
 import 'package:gora_driver/l10n/hi_account.dart';
 import 'package:gora_driver/l10n/hi_home.dart';
 import 'package:gora_driver/l10n/hi_misc.dart';
+import 'package:gora_driver/l10n/hi_go_home.dart';
 import 'package:gora_driver/l10n/hi_reg.dart';
 import 'package:gora_driver/l10n/hi_ride.dart';
 import 'package:gora_driver/l10n/l10n.dart';
@@ -420,7 +421,7 @@ void main() {
   test('no user-visible English literal in lib/** says "trip"', () {
     expect(_tripLiterals(), isEmpty);
     // The Hindi says राइड too.
-    for (final m in [hiCore, hiHome, hiRide, hiAccount, hiReg, hiMisc]) {
+    for (final m in [hiCore, hiHome, hiRide, hiAccount, hiReg, hiMisc, hiGoHome]) {
       for (final e in m.entries) {
         expect(e.value.contains('ट्रिप') || e.value.contains('यात्रा'), isFalse, reason: '${e.key} → ${e.value}');
       }
@@ -429,7 +430,7 @@ void main() {
 
   // ══ (c) the Hindi maps agree ════════════════════════════════════════════
   group('Hindi maps', () {
-    final maps = {'hiCore': hiCore, 'hiHome': hiHome, 'hiRide': hiRide, 'hiAccount': hiAccount, 'hiReg': hiReg, 'hiMisc': hiMisc};
+    final maps = {'hiCore': hiCore, 'hiHome': hiHome, 'hiRide': hiRide, 'hiAccount': hiAccount, 'hiReg': hiReg, 'hiMisc': hiMisc, 'hiGoHome': hiGoHome};
 
     test('a key in two maps has the same Hindi in both (hiMisc included)', () {
       final names = maps.keys.toList();

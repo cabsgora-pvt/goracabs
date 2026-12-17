@@ -361,6 +361,7 @@ const Map<String, String> hiRide = {
   'Package fare': 'पैकेज किराया',
   'Extra hours': 'ज़्यादा घंटे',
   'Extra km': 'ज़्यादा km',
+  'Extra km ({km} km × ₹{rate})': 'ज़्यादा km ({km} km × ₹{rate})',
   'Night charge': 'रात का चार्ज',
   'Food allowance': 'खाने का भत्ता',
   'Overnight stay': 'रात रुकने का चार्ज',
@@ -608,4 +609,9 @@ const Map<String, String> hiRide = {
   'Accept': 'स्वीकार करें',
   'Next ride booked: {pickup}. It opens when this ride ends.': 'अगली राइड बुक: {pickup}। यह राइड खत्म होते ही खुलेगी।',
   'Could not accept the next ride: {error}': 'अगली राइड स्वीकार नहीं हो सकी: {error}',
+  // ── Safety check on the live ride ("Are you OK?") ──
+  'Are you OK?': 'क्या आप ठीक हैं?',
+  'You have been stopped for a while on this ride.': 'आप इस राइड में काफ़ी देर से रुके हुए हैं।',
+  'You seem to be off the route of this ride.': 'लगता है आप इस राइड के रास्ते से हट गए हैं।',
+  "I'm OK": 'मैं ठीक हूँ',
 };

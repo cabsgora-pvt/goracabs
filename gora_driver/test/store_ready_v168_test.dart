@@ -1111,9 +1111,9 @@ void main() {
   });
 
   // ── 17: version ──────────────────────────────────────────────────────────
-  test('the version: 1.6.8+21, then 1.7.0+22 (fix round s2), 1.7.1+23, now 1.7.2+24', () {
-    expect(appVersion, '1.7.2');
-    expect(RegExp(r'^version:\s*1\.7\.2\+24\s*$', multiLine: true).hasMatch(_read('pubspec.yaml')), isTrue);
+  test('the version: 1.6.8+21, then 1.7.0+22 (fix round s2), 1.7.1+23, 1.7.2+24, now 1.7.3+25', () {
+    expect(appVersion, '1.7.3');
+    expect(RegExp(r'^version:\s*1\.7\.3\+25\s*$', multiLine: true).hasMatch(_read('pubspec.yaml')), isTrue);
   });
 }
 

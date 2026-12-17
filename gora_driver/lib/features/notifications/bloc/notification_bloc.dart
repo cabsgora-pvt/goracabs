@@ -46,6 +46,8 @@ class NotifBloc extends Bloc<NotifEvent, NotifState> {
           time: _ago(m['sentAt']),
           type: (m['type'] ?? 'broadcast').toString(),
           imageUrl: (m['imageUrl'] ?? '').toString(),
+          source: (m['source'] ?? '').toString(),
+          rideId: (m['rideId'] ?? '').toString(),
           // The backend does not track per-driver read state yet, so nothing
           // is claimed to be read rather than inventing a flag.
           isRead: false,

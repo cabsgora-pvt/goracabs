@@ -11,6 +11,7 @@ import '../../history/pages/trip_detail_page.dart';
 import '../../history/ride_invoice.dart';
 import '../../history/ride_record.dart';
 import '../bloc/earnings_bloc.dart';
+import '../statement.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
 
 // Earnings: Today / Week / Month, or a picked day / custom range (calendar
@@ -113,6 +114,13 @@ class _EarningsPageState extends State<EarningsPage> {
             tooltip: 'Pick dates'.tr,
             icon: const Icon(Icons.calendar_month_rounded),
             onPressed: _pickDate,
+          ),
+          // The monthly earnings statement (PDF) — features/earnings/statement.
+          IconButton(
+            key: const ValueKey('earn_statement'),
+            tooltip: 'Download statement'.tr,
+            icon: const Icon(Icons.receipt_long_rounded),
+            onPressed: () => showStatementSheet(context),
           ),
         ]),
         backgroundColor: Cap.bg,

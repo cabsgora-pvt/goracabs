@@ -73,6 +73,11 @@ class RideRecord {
   num get fare => _n('fare');
   num get tip => _n('tip');
   num get waitingCharge => _n('waitingChargeTotal');
+  /// Batch C3: an outstation round trip's km above what its fare covered,
+  /// billed at the end (server: lib/round-trip roundTripExtra).
+  num get rtExtraKmCharge => _n('rtExtraKmCharge');
+  num get rtExtraKm => _n('rtExtraKm');
+  num get rtExtraKmRate => _n('rtExtraKmRate');
   num get tolls => _n('tollCharge');
   /// Toll per km the admin set (server lib/toll): part of the total, no
   /// commission on it, all of it the driver's.
@@ -96,7 +101,7 @@ class RideRecord {
   /// What the ride is billed at before waiting and tip.
   num get billable => serviceFinal > 0 ? serviceFinal : fare;
   /// The whole fare: the server's totalFare, else billable + waiting + tip.
-  num get totalFare => _n('totalFare') > 0 ? _n('totalFare') : billable + waitingCharge + tip + autoToll + parking;
+  num get totalFare => _n('totalFare') > 0 ? _n('totalFare') : billable + waitingCharge + rtExtraKmCharge + tip + autoToll + parking;
   bool get earningPending =>
       isCompleted && paymentMode == 'online' && paymentStatus.isNotEmpty && paymentStatus != 'paid';
   bool get switchedToCash => raw['paymentSwitchedToCash'] == true;

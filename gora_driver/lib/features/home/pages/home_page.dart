@@ -14,6 +14,7 @@ import '../../../services/driver_api_service.dart';
 import '../../../services/location_guard.dart';
 import '../../../services/location_service.dart';
 import '../../../services/online_seen.dart';
+import '../../../services/push_open.dart';
 import '../../../services/ride_alert_service.dart';
 import '../../../services/device_channel.dart';
 import '../../../widgets/status_banners.dart';
@@ -34,6 +35,7 @@ import '../../wallet/widgets/add_balance_sheet.dart';
 import '../../wallet/online_gate.dart';
 import '../widgets/alert_permission_dialogs.dart';
 import '../widgets/driver_island.dart';
+import '../widgets/go_home_tile.dart';
 import '../widgets/home_overlays.dart';
 import '../widgets/home_popup.dart';
 import '../widgets/ride_check_sheet.dart';
@@ -90,6 +92,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _awakeTimer = Timer.periodic(const Duration(seconds: 5), (_) => _syncAwake());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<DriverProvider>().loadProfile();
+      // A push tapped while the app was closed (a lost item report) opens now.
+      if (mounted) PushOpen.homeReady(this);
     });
   }
 
@@ -100,6 +104,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _feed.dispose();
     _follow.dispose();
     _bloc.close();
+    PushOpen.homeGone(this);
     // Signed out / replaced: the screen may sleep.
     ScreenAwake.set(false);
     super.dispose();
@@ -955,6 +960,8 @@ class _StatusSheet extends StatelessWidget {
             Icon(Icons.chevron_right_rounded, color: Cap.muted),
           ]),
         ),
+        // Go Home / destination mode: only rides towards the driver's place.
+        GoHomeTile(online: online),
       ]),
     );
   }

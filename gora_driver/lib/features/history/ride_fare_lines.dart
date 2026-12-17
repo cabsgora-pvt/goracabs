@@ -69,6 +69,14 @@ List<FareLine> fareLinesOf(RideRecord r, {bool english = false}) {
       out.add(FareLine(_t('Ride fare', en), r.billable, FareLineKind.charge));
   }
   if (r.waitingCharge > 0) out.add(FareLine(_t('Waiting charge', en), r.waitingCharge, FareLineKind.charge));
+  if (r.rtExtraKmCharge > 0) {
+    out.add(FareLine(
+        r.rtExtraKm > 0 && r.rtExtraKmRate > 0
+            ? _tf('Extra km ({km} km × ₹{rate})', {'km': _n(r.rtExtraKm), 'rate': _n(r.rtExtraKmRate)}, en)
+            : _t('Extra km', en),
+        r.rtExtraKmCharge,
+        FareLineKind.charge));
+  }
   if (r.tip > 0) out.add(FareLine(_t('Tip', en), r.tip, FareLineKind.charge));
   if (r.autoToll > 0) out.add(FareLine(_t('Toll charges (all yours, no commission)', en), r.autoToll, FareLineKind.charge));
   if (r.parking > 0) out.add(FareLine(_t('Parking charges (all yours, no commission)', en), r.parking, FareLineKind.charge));

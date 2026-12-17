@@ -585,6 +585,17 @@ class DriverApiService {
   static Future<Map<String, dynamic>> reportCashNotPaid(String id) =>
       post('/rides/$id/cash-not-paid', {}, auth: true);
 
+  /// The rider's lost item report on one of this driver's rides:
+  /// {lostItem: {ticketId, rideId, status reported|found|not_found, open,
+  /// description, riderName, reportedAt, answer, note, answeredAt} | null}.
+  static Future<Map<String, dynamic>> getLostItem(String rideId) => get('/rides/$rideId/lost-item');
+
+  /// The driver's answer: [answer] 'found' | 'not_found', [note] optional
+  /// (≤ 300). → {success, changed, lostItem}; refusals carry a `code`
+  /// (LOST_NOT_FOUND, LOST_REPORT_CLOSED, LOST_NOTE_TOO_LONG, RATE_LIMITED).
+  static Future<Map<String, dynamic>> answerLostItem(String rideId, String answer, String note) =>
+      post('/rides/$rideId/lost-item/answer', {'answer': answer, if (note.isNotEmpty) 'note': note}, auth: true);
+
   /// Online ride: prompts the rider to pay → {success, awaitingPayment, amountDue}.
   static Future<Map<String, dynamic>> requestPayment(String id) =>
       post('/rides/$id/request-payment', {}, auth: true);
@@ -705,6 +716,11 @@ class DriverApiService {
   /// The ride without its chat (?lite=1) — the open trip screen's 5 s status
   /// check: {status, cancelledBy, cancellationDriverCredit, paymentMode, …}.
   static Future<Map<String, dynamic>> getRideLite(String id) => get('/rides/$id?lite=1');
+
+  /// The driver's answer to the ride's safety check ("Are you OK?"):
+  /// answer 'ok' | 'help'. 404 CHECK_NOT_FOUND once it is gone.
+  static Future<Map<String, dynamic>> answerRideCheck(String rideId, String checkId, String answer) =>
+      post('/rides/$rideId/ride-check', {'checkId': checkId, 'answer': answer}, auth: true);
 
   static Future<Map<String, dynamic>> rateRide(String id, int rating, String review) =>
       // Who rates is taken from the token. Completed rides only, once

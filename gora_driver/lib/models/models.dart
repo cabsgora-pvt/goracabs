@@ -626,7 +626,10 @@ class NotificationModel {
   final bool isRead;
   /// '' or an /uploads/... path or a full https URL.
   final String imageUrl;
-  const NotificationModel({required this.id, required this.title, required this.body, required this.time, required this.type, required this.isRead, this.imageUrl = ''});
+  /// 'lost_item' (a rider's lost item report on [rideId]) or ''.
+  final String source;
+  final String rideId;
+  const NotificationModel({required this.id, required this.title, required this.body, required this.time, required this.type, required this.isRead, this.imageUrl = '', this.source = '', this.rideId = ''});
 }
 
 class LeaderboardEntry {
