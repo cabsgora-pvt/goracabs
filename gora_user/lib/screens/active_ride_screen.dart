@@ -26,7 +26,7 @@ import '../utils/ride_payable.dart';
 import '../utils/active_ride.dart';
 import '../utils/geo.dart' show haversineMeters;
 import '../utils/driver_distance.dart';
-import '../widgets/booking_for.dart' show passengerLine, riderPhoneOf;
+import '../widgets/booking_for.dart' show passengerLine;
 import '../widgets/rental_stops_panel.dart';
 import '../widgets/cancel_reasons_sheet.dart';
 import '../widgets/no_driver_found.dart';
@@ -1743,116 +1743,6 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     Share.share(msg, subject: 'Track my Gora ride'.tr, sharePositionOrigin: origin);
   }
 
-  /// Lets the rider add up to 3 co-riders to split this ride's fare with.
-  /// Each one pays their own share from their own Gora wallet — see
-  /// /rides/{id}/split and the server's settlement for how the primary rider's own
-  /// charge shrinks as shares get paid. Once set up it can't be edited from
-  /// here (the server refuses once anyone has paid), so this just shows
-  /// status when a split already exists.
-  bool _splitBusy = false;
-
-  Future<void> _splitFareDialog(Map<String, dynamic> r) async {
-    if (_splitBusy) return;
-    _splitBusy = true;
-    try {
-      await _splitFare(r);
-    } finally {
-      _splitBusy = false;
-    }
-  }
-
-  /// No answer from Gora, with "Retry" running [retry].
-  void _offlineSnack(String key, VoidCallback retry) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      key: ValueKey(key),
-      content: Text(ApiService.offlineMessage.tr),
-      backgroundColor: Colors.red,
-      duration: const Duration(seconds: 8),
-      persist: false,
-      action: SnackBarAction(label: 'Retry'.tr, textColor: Colors.white, onPressed: retry),
-    ));
-  }
-
-  Future<void> _splitFare(Map<String, dynamic> r) async {
-    final Map<String, dynamic> res;
-    try {
-      res = await ApiService.getSplit(widget.rideId);
-    } catch (_) {
-      // It used to fail silently: the button did nothing at all.
-      _offlineSnack('split-offline', () => _splitFareDialog(r));
-      return;
-    }
-    if (!mounted) return;
-    final existing = ((res['splitRequests'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    final fare = (res['fare'] as num?) ?? (r['fare'] as num?) ?? 0;
-
-    if (existing.isNotEmpty) {
-      await showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: Theme.of(context).cardColor,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-        builder: (_) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _sheetHandle(),
-            _splitHeader('Split fare'.tr, 'Total fare {amount}'.trf({'amount': '₹${fare.toStringAsFixed(0)}'})),
-            const SizedBox(height: 18),
-            ...existing.map((c) => _splitPersonCard(name: '${c['name']}', share: (c['share'] as num?) ?? 0, paid: c['status'] == 'paid')),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  side: BorderSide(color: RideUi.divider(context)),
-                ),
-                child: Text('Close'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
-              ),
-            ),
-          ]),
-        ),
-      );
-      return;
-    }
-
-    final contacts = await showModalBottomSheet<List<Map<String, String>>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).cardColor,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => _SplitFareSheet(
-        fare: fare,
-        ownPhone: riderPhoneOf(context),
-        handle: _sheetHandle,
-        header: _splitHeader,
-        field: _splitFieldDecoration,
-      ),
-    );
-    if (contacts == null || contacts.isEmpty || !mounted) return;
-    await _sendSplit(contacts);
-  }
-
-  /// POST /rides/{id}/split. The server replaces the split with what is sent,
-  /// so sending the same people again after a dropped answer is safe.
-  Future<void> _sendSplit(List<Map<String, String>> contacts) async {
-    final Map<String, dynamic> res2;
-    try {
-      res2 = await ApiService.createSplit(widget.rideId, contacts);
-    } catch (_) {
-      _offlineSnack('split-send-offline', () => _sendSplit(contacts));
-      return;
-    }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
-      res2['success'] == true
-          ? 'Split! Each pays {amount} from their Gora wallet.'.trf({'amount': '₹${((res2['share'] as num?) ?? 0).toStringAsFixed(0)}'})
-          : (res2['error'] ?? 'Could not split the fare.'.tr).toString(),
-    )));
-  }
-
   Widget _sheetHandle() => Center(
     child: Container(
       width: 40, height: 4,
@@ -1860,60 +1750,6 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       decoration: BoxDecoration(color: RideUi.divider(context), borderRadius: BorderRadius.circular(2)),
     ),
   );
-
-  Widget _splitHeader(String title, String subtitle) => Row(children: [
-    Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: RideUi.accent(context).withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-      child: Icon(Icons.call_split, color: RideUi.accent(context)),
-    ),
-    const SizedBox(width: 12),
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: RideUi.ink(context))),
-      const SizedBox(height: 2),
-      Text(subtitle, style: TextStyle(fontSize: 12.5, color: RideUi.muted(context), height: 1.3)),
-    ])),
-  ]);
-
-  InputDecoration _splitFieldDecoration(String label, IconData icon) => InputDecoration(
-    labelText: label,
-    prefixIcon: Icon(icon, size: 19, color: RideUi.muted(context)),
-    isDense: true,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: RideUi.divider(context))),
-    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: RideUi.divider(context))),
-    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: RideUi.accent(context), width: 1.5)),
-  );
-
-  Widget _splitPersonCard({required String name, required num share, required bool paid}) {
-    final color = paid ? Colors.green : Colors.orange;
-    final initial = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : '?';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.06),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withOpacity(0.25)),
-      ),
-      child: Row(children: [
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: RideUi.accent(context).withOpacity(0.12),
-          child: Text(initial, style: TextStyle(color: RideUi.accent(context), fontWeight: FontWeight.w700)),
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: Text(name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: RideUi.ink(context)))),
-        Text('₹${share.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: RideUi.ink(context))),
-        const SizedBox(width: 10),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
-          child: Text(paid ? 'Paid'.tr : 'Pending'.tr, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-        ),
-      ]),
-    );
-  }
 
   /// SOS opens the real emergency screen.
   ///
@@ -2150,11 +1986,6 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                   if (excess != null && kids.isNotEmpty) kids.insert(1, _excessRefundNote(excess));
                   return kids;
                 })(),
-                // Appended after every phase's own content rather than woven into
-                // the phase switch above — the safest way to add one more thing
-                // to the sheet without touching its per-phase layouts.
-                if ((r['service'] ?? '') == 'taxi' && status != 'completed' && status != 'cancelled')
-                  _splitFareRow(r),
               ],
             ),
           ),
@@ -2200,21 +2031,6 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     ),
     );
   }
-
-  /// A tappable row offering to split this ride's fare, shown at the end of
-  /// the sheet for every phase of a taxi ride that isn't over yet.
-  Widget _splitFareRow(Map<String, dynamic> r) => Padding(
-    padding: const EdgeInsets.only(top: 14),
-    child: RideTile(
-      onTap: () => _splitFareDialog(r),
-      child: Row(children: [
-        Icon(Icons.call_split, size: 19, color: RideUi.ink(context)),
-        const SizedBox(width: 10),
-        Expanded(child: Text('Split this fare with friends'.tr, style: RideUi.body(context, size: 13.5, weight: FontWeight.w700))),
-        Icon(Icons.chevron_right_rounded, size: 20, color: RideUi.muted(context)),
-      ]),
-    ),
-  );
 
   /// A 48pt circular control floating over the map. The elevation shadow is what
   /// keeps it readable over both a busy daytime map and the dark night map.
@@ -2406,7 +2222,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       Text(label ?? 'SHARE THIS PIN WITH YOUR DRIVER'.tr,
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
-          letterSpacing: L10n.isHindi ? 0 : 1.1, color: Colors.white70)),
+          letterSpacing: !L10n.isEnglish ? 0 : 1.1, color: Colors.white70)),
       const SizedBox(height: 8),
       Text(otp, style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900,
         letterSpacing: 12, color: Colors.white)),
@@ -2883,7 +2699,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
               borderRadius: BorderRadius.circular(RideUi.radius)),
             child: Column(children: [
               Text(shortfall ? 'STILL DUE'.tr : (prepaid ? 'PAID AT BOOKING'.tr : 'AMOUNT DUE'.tr), style: RideUi.caption(context, size: 11).copyWith(
-                fontWeight: FontWeight.w800, letterSpacing: L10n.isHindi ? 0 : 1.1)),
+                fontWeight: FontWeight.w800, letterSpacing: !L10n.isEnglish ? 0 : 1.1)),
               const SizedBox(height: 6),
               Text('${String.fromCharCode(0x20B9)}${due.round()}',
                 style: TextStyle(fontSize: 38,
@@ -2976,6 +2792,18 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             _title(heading, trailing: _etaTrailing(), subtitle: 'Meet at the pickup point'.tr),
           if (status == 'accepted')
             if (_awayLine(r, toPickup: true) case final w?) w,
+          // Batch D11: the captain took this ride while finishing a nearby trip.
+          if (status == 'accepted' && r['afterCurrentTrip'] == true)
+            Padding(
+              key: const ValueKey('after-current-trip'),
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                const Icon(Icons.timelapse_rounded, size: 16, color: Colors.black54),
+                const SizedBox(width: 6),
+                Expanded(child: Text('Your captain is finishing a trip nearby and will come to you next.'.tr,
+                    style: const TextStyle(fontSize: 12.5, color: Colors.black54))),
+              ]),
+            ),
           const SizedBox(height: 14),
           if (r['otpLocked'] == true) _otpLocked()
           else if (otp.isNotEmpty) parcel
@@ -3192,151 +3020,6 @@ class _ReportIssueSheetState extends State<_ReportIssueSheet> {
       ),
     ])),
   );
-}
-
-/// Up to three friends to split the fare with. Pops the people to send
-/// ({name, phone}), or null when the rider backs out. Owns its text
-/// controllers, and disposes them — the old sheet never did.
-class _SplitFareSheet extends StatefulWidget {
-  final num fare;
-  // The rider's own number: a split is with other people.
-  final String? ownPhone;
-  final Widget Function() handle;
-  final Widget Function(String title, String subtitle) header;
-  final InputDecoration Function(String label, IconData icon) field;
-  const _SplitFareSheet({required this.fare, this.ownPhone, required this.handle, required this.header, required this.field});
-  @override
-  State<_SplitFareSheet> createState() => _SplitFareSheetState();
-}
-
-class _SplitFareSheetState extends State<_SplitFareSheet> {
-  final _fields = <({TextEditingController name, TextEditingController phone})>[
-    (name: TextEditingController(), phone: TextEditingController()),
-  ];
-
-  @override
-  void dispose() {
-    for (final f in _fields) {
-      f.name.dispose();
-      f.phone.dispose();
-    }
-    super.dispose();
-  }
-
-  void _remove(int i) {
-    final f = _fields[i];
-    setState(() => _fields.removeAt(i));
-    // Disposed once the row's text fields have let go of them.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      f.name.dispose();
-      f.phone.dispose();
-    });
-  }
-
-  // Why the list cannot be sent as it is, or null.
-  String? _error;
-
-  void _submit() {
-    final contacts = _fields
-        .where((f) => f.phone.text.trim().isNotEmpty)
-        .map((f) => {'name': f.name.text.trim().isEmpty ? 'Friend' : f.name.text.trim(), 'phone': f.phone.text.trim()})
-        .toList();
-    // What the server refuses (400 OWN_NUMBER / DUPLICATE_NUMBER) is said
-    // here, before anything is sent.
-    final problem = splitContactsProblem(contacts.map((c) => c['phone']!).toList(), ownPhone: widget.ownPhone);
-    if (problem != null) {
-      setState(() => _error = problem);
-      return;
-    }
-    Navigator.pop(context, contacts);
-  }
-
-  @override
-  Widget build(BuildContext ctx) {
-    final fare = widget.fare;
-    final people = _fields.length + 1;
-    final each = fare / people;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          widget.handle(),
-          widget.header('Split this fare'.tr,
-              "{fare} split {n} ways — {each} each, from each person's own Gora wallet.".trf({
-                'fare': '₹${fare.toStringAsFixed(0)}',
-                'n': people,
-                'each': '₹${each.toStringAsFixed(0)}',
-              })),
-          const SizedBox(height: 20),
-          for (int i = 0; i < _fields.length; i++) ...[
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: Column(children: [
-                TextField(controller: _fields[i].name, decoration: widget.field('Name'.tr, Icons.person_outline)),
-                const SizedBox(height: 10),
-                TextField(controller: _fields[i].phone, keyboardType: TextInputType.phone,
-                    decoration: widget.field('Phone number'.tr, Icons.phone_outlined)),
-              ])),
-              if (_fields.length > 1)
-                IconButton(
-                  icon: Icon(Icons.close_rounded, color: RideUi.muted(ctx), size: 20),
-                  onPressed: () => _remove(i),
-                ),
-            ]),
-            const SizedBox(height: 14),
-          ],
-          if (_fields.length < 3)
-            TextButton.icon(
-              onPressed: () => setState(
-                  () => _fields.add((name: TextEditingController(), phone: TextEditingController()))),
-              icon: const Icon(Icons.add_circle_outline, size: 18),
-              label: Text('Add another friend'.tr),
-              style: TextButton.styleFrom(foregroundColor: RideUi.accent(ctx)),
-            ),
-          if (_error != null) ...[
-            Text(_error!, key: const ValueKey('split-error'),
-                style: const TextStyle(color: Color(0xFFD32F2F), fontSize: 13, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-          ],
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _submit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryBlue,
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: Text('Split fare'.tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15.5)),
-            ),
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Cancel'.tr)),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-/// The last 10 digits of [phone], as the server compares numbers.
-String _last10(String phone) {
-  final d = phone.replaceAll(RegExp(r'\D'), '');
-  return d.length <= 10 ? d : d.substring(d.length - 10);
-}
-
-/// Why a split with [phones] would be refused, in the app's language, or
-/// null: the rider's own number ([ownPhone]) or one number twice — the
-/// server's OWN_NUMBER / DUPLICATE_NUMBER, compared on the last 10 digits.
-@visibleForTesting
-String? splitContactsProblem(List<String> phones, {String? ownPhone}) {
-  final nums = phones.map(_last10).toList();
-  final mine = ownPhone == null ? '' : _last10(ownPhone);
-  if (mine.isNotEmpty && nums.contains(mine)) return "You can't split a ride with your own number.".tr;
-  if (nums.toSet().length != nums.length) return 'The same number is added more than once.'.tr;
-  return null;
 }
 
 /// Closer than this, two points are framed at a fixed street-level zoom

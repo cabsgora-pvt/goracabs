@@ -19,9 +19,8 @@ class PrimaryRideButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The screen's one strong action is the logo orange; blue stays for
-    // selection and links, so both brand colours show on every screen.
-    final bg = color ?? RideUi.cta;
+    // The screen's one strong action: black (blue in dark mode).
+    final bg = color ?? RideUi.ctaOf(context);
     final enabled = onPressed != null;
     return SizedBox(
       width: double.infinity,

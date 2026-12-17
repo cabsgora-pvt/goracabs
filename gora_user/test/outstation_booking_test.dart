@@ -114,14 +114,14 @@ void main() {
       await tester.tap(find.text('Confirm Location'));
       await wait(tester, 1500);
 
-      await tester.drag(find.text('Trip Details'), const Offset(0, -520), warnIfMissed: false);
+      await tester.drag(find.byKey(const ValueKey('booking-for-row')), const Offset(0, -520), warnIfMissed: false);
       await wait(tester, 600);
       await tester.ensureVisible(find.text('Select Vehicle'));
       // The vehicle list is open by default now (it used to start collapsed).
       await wait(tester, 500);
       // The vehicles are further down the sheet's list, not built until reached.
       await tester.scrollUntilVisible(find.text('₹5400'), 150,
-          scrollable: find.ancestor(of: find.text('Trip Details'), matching: find.byType(Scrollable)).first);
+          scrollable: find.ancestor(of: find.byKey(const ValueKey('booking-for-row')), matching: find.byType(Scrollable)).first);
       await wait(tester, 300);
       await tester.tap(find.text('₹5400').first);
       await wait(tester, 500);

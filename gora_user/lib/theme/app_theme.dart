@@ -12,6 +12,9 @@ class AppTheme {
   /// The logo orange a touch deeper, for filled buttons with white text.
   static const Color ctaOrange = Color(0xFFF26A00);
   static const Color orangeSoft = Color(0xFFFFF1E6);
+  /// Filled buttons in the light theme: near-black with white text (2026-12:
+  /// every orange button became black; orange stays for offers and badges).
+  static const Color ctaBlack = Color(0xFF111111);
   static const Color blueSoft = Color(0xFFEAF0FF);
   // Kept for existing references; now the logo orange rather than teal.
   static const Color accentTeal = brandOrange;
@@ -143,14 +146,14 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: ctaOrange,
+          backgroundColor: ctaBlack,
           foregroundColor: Colors.white,
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 32),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
           elevation: 4,
-          shadowColor: ctaOrange.withOpacity(0.3),
+          shadowColor: ctaBlack.withOpacity(0.3),
           textStyle: const TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,

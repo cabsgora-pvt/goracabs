@@ -70,7 +70,7 @@ class Premium {
   static TextStyle overline(BuildContext c, {Color? color}) => TextStyle(
         fontSize: 11, fontWeight: FontWeight.w800,
         // Tracking breaks Devanagari's joined letters apart, so none in Hindi.
-        letterSpacing: L10n.isHindi ? 0 : 1.4, color: color ?? muted(c));
+        letterSpacing: !L10n.isEnglish ? 0 : 1.4, color: color ?? muted(c));
 }
 
 /// A rounded card with a soft shadow.

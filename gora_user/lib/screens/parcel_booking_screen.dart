@@ -309,11 +309,16 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         _tripMin = res['duration'] is num ? res['duration'] as num : null;
         // Rapido style: a vehicle is always chosen — the rider's, while it is
         // still offered, else the first — so the price is on show at once.
-        if (!_vehicles.any((v) => v['name'] == _selectedVehicle)) {
-          _selectedVehicle = _vehicles.isEmpty ? null : _vehicles.first['name']?.toString();
+        // A vehicle too small for this size (Admin → Vehicle types → Parcel
+        // max kg) is shown greyed out and never chosen.
+        final fits = _vehicles.where((v) => parcelVehicleFits(v, size.maxKg)).toList();
+        if (!fits.any((v) => v['name'] == _selectedVehicle)) {
+          _selectedVehicle = fits.isEmpty ? null : fits.first['name']?.toString();
         }
         _loading = false;
-        _error = _vehicles.isEmpty ? 'No delivery pricing configured for this zone'.tr : null;
+        _error = _vehicles.isEmpty
+            ? 'No delivery pricing configured for this zone'.tr
+            : fits.isEmpty ? 'No vehicle here carries {kg} kg. Pick a smaller size.'.trf({'kg': size.maxKg}) : null;
       });
       // The station / airport border is part of the view now.
       _fitRoute();
@@ -336,7 +341,8 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
 
   /// Everything the booking needs, priced for the size on show.
   bool get _ready => _pLat != null && _dLat != null && !_loading && _error == null
-      && _quotedSize != null && _quotedSize == _size && _vehicle?['fare'] is num;
+      && _quotedSize != null && _quotedSize == _size && _vehicle?['fare'] is num
+      && parcelVehicleFits(_vehicle!, _size.maxKg);
 
   /// Books once, from the button, then tracks the parcel on the live ride
   /// screen. The server validates the coupon and keeps its discount on the
@@ -885,10 +891,12 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   // "Pickup in ~4 min", plus "incl. ₹9 toll" / "incl. ₹50 parking" when the
   // admin's toll per km or airport / station parking is inside the fare.
   String? _vehicleSubtitle(Map<String, dynamic> v) {
+    final limit = parcelLimitLine(v, _size.maxKg);
+    if (limit != null && !parcelVehicleFits(v, _size.maxKg)) return limit;
     final eta = v['etaMin'] != null ? 'Pickup in ~{n} min'.trf({'n': v['etaMin']}) : null;
     final tollText = includedExtrasNote(v['toll'] is num ? v['toll'] as num : 0, v['parking'] is num ? v['parking'] as num : 0);
-    if (eta != null && tollText != null) return '$eta · $tollText';
-    return eta ?? tollText;
+    final parts = [?limit, ?eta, ?tollText];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   /// The chosen vehicle's parking lines (the note's ₹ figure).
@@ -902,9 +910,11 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   Widget _vehicleCard(Map<String, dynamic> v) {
     final raw = (v['imageUrl'] as String?) ?? '';
     final img = raw.isEmpty ? '' : AppConfig.imageUrl(raw);
-    return VehicleOptionRow(
-      selected: _selectedVehicle == v['name'],
-      onTap: () => setState(() => _selectedVehicle = v['name']?.toString()),
+    final fits = parcelVehicleFits(v, _size.maxKg);
+    final row = VehicleOptionRow(
+      selected: fits && _selectedVehicle == v['name'],
+      unavailable: !fits,
+      onTap: fits ? () => setState(() => _selectedVehicle = v['name']?.toString()) : null,
       leading: VehicleThumb(networkUrl: img, asset: vehicleArtAsset(v['name']?.toString()), fallbackIcon: Icons.local_shipping),
       name: v['name']?.toString() ?? '',
       subtitle: _vehicleSubtitle(v),
@@ -912,7 +922,29 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       surgeMultiplier: v['surgeMultiplier'] is num ? v['surgeMultiplier'] as num : null,
       surgeReason: v['surgeReason'] as String?,
     );
+    return fits ? row : Opacity(opacity: 0.5, child: row);
   }
+}
+
+/// The heaviest parcel this vehicle takes (the estimate's `parcelMaxKg`,
+/// Admin → Vehicle types; 0 / missing = no limit of its own).
+num parcelMaxKgOf(Map v) => v['parcelMaxKg'] is num ? v['parcelMaxKg'] as num : 0;
+
+/// Whether the vehicle takes a parcel of [kg]: the server's `overWeight`
+/// flag, or the limit itself when an older server sent only that.
+bool parcelVehicleFits(Map v, num kg) {
+  if (v['overWeight'] == true) return false;
+  final max = parcelMaxKgOf(v);
+  return max <= 0 || kg <= max;
+}
+
+/// "Up to 20 kg", or "Up to 5 kg · too small for this parcel" when [kg] is
+/// over it; null when the vehicle has no limit of its own.
+String? parcelLimitLine(Map v, num kg) {
+  final max = parcelMaxKgOf(v);
+  if (max <= 0) return null;
+  final up = 'Up to {n} kg'.trf({'n': kgText(max)});
+  return parcelVehicleFits(v, kg) ? up : '$up · ${'too small for this parcel'.tr}';
 }
 
 /// A numbered step heading: a navy disc with the number, then the title.

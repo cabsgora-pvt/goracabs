@@ -13,12 +13,16 @@ class RideUi {
   static const Color navy = AppTheme.primaryBlue;
   /// The logo's orange — offers, badges, highlights.
   static const Color orange = AppTheme.brandOrange;
-  /// Filled call-to-action colour — the logo orange, as the driver app's GO.
-  static const Color cta = AppTheme.ctaOrange;
+  /// Filled call-to-action colour in the light theme: near-black.
+  static const Color cta = AppTheme.ctaBlack;
   static const double radius = 16;
   static const double gutter = 16;
 
   static bool _dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+
+  /// A filled button's colour: black in light, the lighter logo blue in dark
+  /// (a black button would vanish on the dark sheet).
+  static Color ctaOf(BuildContext c) => _dark(c) ? AppTheme.darkPrimary : cta;
 
   /// Headings and primary text.
   static Color ink(BuildContext c) => _dark(c) ? Colors.white : const Color(0xFF111111);

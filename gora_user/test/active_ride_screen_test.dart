@@ -371,6 +371,19 @@ void main() {
         });
       });
 
+      // Batch D11: the captain took this ride while finishing a nearby trip.
+      testWidgets('back-to-back: "finishing a trip nearby" while assigned only', (tester) async {
+        final queued = Map<String, dynamic>.from(phases['assigned']!)..['afterCurrentTrip'] = true;
+        final overflows = await pumpRide(tester, queued, size);
+        expect(overflows, isEmpty);
+        expect(find.byKey(const ValueKey('after-current-trip')), findsOneWidget);
+        expect(find.text('Your captain is finishing a trip nearby and will come to you next.'), findsOneWidget);
+        await teardown(tester);
+        await pumpRide(tester, phases['assigned']!, size);
+        expect(find.byKey(const ValueKey('after-current-trip')), findsNothing);
+        await teardown(tester);
+      });
+
       // #4 — the opaque AppBar is gone and the controls float over the map.
       testWidgets('floating controls present, no AppBar', (tester) async {
         await pumpRide(tester, phases['assigned']!, size);
@@ -1482,6 +1495,9 @@ void main() {
       await act(() async {
         gate = Completer<void>();
         await tester.pump(const Duration(milliseconds: 3100)); // a poll is now held open
+        // The poll's rebuild grows the sheet above the button (C9 removed the
+        // split-fare row that used to sit below it): back to the end first.
+        await scrollSheetToEnd(tester);
         await tester.tap(find.text('Cancel Ride'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));

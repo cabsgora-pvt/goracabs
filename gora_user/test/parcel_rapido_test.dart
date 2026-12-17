@@ -404,6 +404,59 @@ void main() {
       await _teardown(tester);
     });
 
+    testWidgets("a vehicle's parcel limit: shown on its row; a heavier size greys it out and picks one that fits", (tester) async {
+      _size(tester, const Size(412, 1400));
+      final server = _Server()..bikeExtras = const {'parcelMaxKg': 5};
+      await http.runWithClient(() async {
+        await tester.pumpWidget(_app(const ParcelBookingScreen()));
+        await _wait(tester, 1200);
+        await _setDrop(tester);
+        expect(find.text('Up to 5 kg · Pickup in ~4 min'), findsOneWidget, reason: 'Small (5 kg) fits the Bike');
+        expect(_cta(tester, 'Book Bike').onPressed, isNotNull);
+
+        await _tapVisible(tester, _size$('medium'));
+        expect(server.estimates.last['weightKg'], 10);
+        expect(find.text('Up to 5 kg · too small for this parcel'), findsOneWidget);
+        expect(_cta(tester, 'Book Tempo').onPressed, isNotNull, reason: 'the first vehicle that fits is chosen');
+        expect(_fare(tester), '₹300');
+
+        await _tapVisible(tester, find.text('Bike'));
+        expect(_cta(tester, 'Book Tempo').onPressed, isNotNull, reason: 'a vehicle too small cannot be chosen');
+
+        // Back up to the sizes (the list scrolled down to the Bike row).
+        if (_size$('small').evaluate().isEmpty) {
+          await tester.scrollUntilVisible(_size$('small'), -150, scrollable: find.byType(Scrollable).first, maxScrolls: 30);
+        }
+        await _tapVisible(tester, _size$('small'));
+        expect(server.estimates.last['weightKg'], 5);
+        expect(_cta(tester, 'Book Tempo').onPressed, isNotNull, reason: "the rider's choice stays while it fits");
+      }, () => server.client);
+      await _teardown(tester);
+    });
+
+    testWidgets('no vehicle takes the size: said so, nothing to book', (tester) async {
+      _size(tester, const Size(412, 1400));
+      final server = _Server()..bikeExtras = const {'overWeight': true};
+      await http.runWithClient(() async {
+        await tester.pumpWidget(_app(const ParcelBookingScreen()));
+        await _wait(tester, 1200);
+        await _setDrop(tester);
+        expect(find.text('Tempo'), findsOneWidget);
+      }, () => server.client);
+      await _teardown(tester);
+    });
+
+    test('parcelVehicleFits / parcelLimitLine', () {
+      expect(parcelVehicleFits({'name': 'Bike'}, 50), isTrue, reason: 'no limit of its own');
+      expect(parcelVehicleFits({'parcelMaxKg': 0}, 50), isTrue);
+      expect(parcelVehicleFits({'parcelMaxKg': 10}, 10), isTrue);
+      expect(parcelVehicleFits({'parcelMaxKg': 10}, 11), isFalse);
+      expect(parcelVehicleFits({'parcelMaxKg': 0, 'overWeight': true}, 1), isFalse, reason: "the server's word wins");
+      expect(parcelLimitLine({'name': 'Bike'}, 5), isNull);
+      expect(parcelLimitLine({'parcelMaxKg': 20}, 5), 'Up to 20 kg');
+      expect(parcelLimitLine({'parcelMaxKg': 5}, 10), 'Up to 5 kg · too small for this parcel');
+    });
+
     testWidgets('the button waits for the price of the size on show', (tester) async {
       _size(tester, const Size(412, 1400));
       final server = _Server();
@@ -823,7 +876,7 @@ void main() {
       await _teardown(tester);
     });
 
-    testWidgets('the big button is near-black on the light theme, the brand orange on the dark', (tester) async {
+    testWidgets('the big button is near-black on the light theme, the light logo blue on the dark', (tester) async {
       for (final dark in [false, true]) {
         _size(tester, const Size(412, 900));
         final server = _Server();
@@ -833,7 +886,7 @@ void main() {
           await _setDrop(tester);
         }, () => server.client);
         final bg = _cta(tester, 'Book Bike').style!.backgroundColor!.resolve(<WidgetState>{});
-        expect(bg, dark ? RideUi.cta : kParcelCtaColor, reason: dark ? 'dark' : 'light');
+        expect(bg, dark ? AppTheme.darkPrimary : kParcelCtaColor, reason: dark ? 'dark' : 'light');
         await _teardown(tester);
       }
     });

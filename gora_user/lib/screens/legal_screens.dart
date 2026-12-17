@@ -58,6 +58,39 @@ String shareAppText([Map? cfg]) =>
 Future<void> shareRiderApp(BuildContext context) =>
     Share.share(shareAppText(), subject: 'Gora Cabs', sharePositionOrigin: shareOriginOf(context));
 
+/// The invite a rider shares: with Refer & Earn on (admin) and their own
+/// code, the code and what both get; otherwise the plain "Share App" text.
+String inviteText(Map? cfg, Map? referral) {
+  final code = referral?['code'];
+  if (!referralEnabledOf(cfg) || referral?['enabled'] == false || code is! String || code.isEmpty) {
+    return shareAppText(cfg);
+  }
+  final mine = referral?['rewardAmount'];
+  final fromCfg = ((cfg?['referral'] as Map?)?['rewardAmount']);
+  final reward = mine is num ? mine : fromCfg is num ? fromCfg : 0;
+  return 'Ride with Gora Cabs! Sign up with my code {code} and after your first ride we both get {reward} in our Gora wallets. Download: {url}'
+      .trf({'code': code, 'reward': rupees(reward), 'url': StoreLinks.shareUrlOf(cfg)});
+}
+
+/// Home menu "Share & Invite": the rider's referral invite when Refer & Earn
+/// is on (their code is asked for, 5 s at most), else the app link. Never
+/// fails: no code (offline, logged out) shares the app link.
+Future<void> shareInvite(BuildContext context) async {
+  final origin = shareOriginOf(context);
+  final cfg = ApiService.cachedAppConfig;
+  Map<String, dynamic>? referral;
+  if (referralEnabledOf(cfg)) {
+    try {
+      referral = await ApiService.getReferral().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      referral = null;
+    }
+  }
+  final text = inviteText(cfg, referral);
+  await Share.share(text,
+      subject: text == shareAppText(cfg) ? 'Gora Cabs' : 'Join me on Gora Cabs'.tr, sharePositionOrigin: origin);
+}
+
 /// The support address in the About box is the admin's (app config, already
 /// fetched by home), else the default one.
 void showAboutGora(BuildContext context) => showAboutDialog(

@@ -180,10 +180,10 @@ void main() {
       await wait(tester, 1500);
     }
 
-    Finder sheetList() => find.ancestor(of: find.text('Trip Details'), matching: find.byType(Scrollable)).first;
+    Finder sheetList() => find.ancestor(of: find.byKey(const ValueKey('booking-for-row')), matching: find.byType(Scrollable)).first;
 
     Future<void> openVehicles(WidgetTester tester) async {
-      await tester.drag(find.text('Trip Details'), const Offset(0, -520), warnIfMissed: false);
+      await tester.drag(find.byKey(const ValueKey('booking-for-row')), const Offset(0, -520), warnIfMissed: false);
       await wait(tester, 600);
       await tester.ensureVisible(find.text('Select Vehicle'));
       await wait(tester, 300);

@@ -337,6 +337,9 @@ const Map<String, String> hiRide = {
   'Total fare {amount}': 'कुल किराया {amount}',
   'Close': 'बंद करें',
   'Split this fare': 'यह किराया बाँटें',
+  // ── Round trip km limit (2026-12) ──
+  '{km} km/day included · extra ₹{n}/km': '{km} किमी/दिन शामिल · अतिरिक्त ₹{n}/किमी',
+  '{km} km/day included': '{km} किमी/दिन शामिल',
   "{fare} split {n} ways — {each} each, from each person's own Gora wallet.": '{fare} को {n} हिस्सों में बाँटा — हर व्यक्ति {each}, अपने-अपने गोरा वॉलेट से।',
   'Name': 'नाम',
   'Phone number': 'फ़ोन नंबर',
@@ -1198,6 +1201,8 @@ const Map<String, String> hiRide = {
   'You pay your part at the end of the ride.': 'अपना हिस्सा आप राइड के अंत में चुकाते हैं।',
   'The parcel weight is not valid. Choose a parcel size.': 'पार्सल का वज़न सही नहीं है। पार्सल का साइज़ चुनें।',
   'This parcel is too heavy to send.': 'यह पार्सल भेजने के लिए बहुत भारी है।',
+  'too small for this parcel': 'इस पार्सल के लिए छोटा',
+  'No vehicle here carries {kg} kg. Pick a smaller size.': 'यहाँ कोई वाहन {kg} किलो नहीं ले जाता। छोटा साइज़ चुनें।',
   'A parcel can weigh at most {maxKg} kg.': 'पार्सल का वज़न ज़्यादा से ज़्यादा {maxKg} किलो हो सकता है।',
   'You can book up to {limit} rides in {windowMin} minutes. Please wait a few minutes and try again.':
       'आप {windowMin} मिनट में ज़्यादा से ज़्यादा {limit} राइड बुक कर सकते हैं। कृपया कुछ मिनट रुककर फिर से कोशिश करें।',
@@ -1276,4 +1281,6 @@ const Map<String, String> hiRide = {
       'अभी भुगतान करें',
   'This offer has already been used on this phone.':
       'यह ऑफ़र इस फ़ोन पर पहले ही इस्तेमाल हो चुका है।',
+  // ── Batch D11: captain finishing a nearby trip first ──
+  'Your captain is finishing a trip nearby and will come to you next.': 'आपका कैप्टन पास की एक ट्रिप पूरी कर रहा है, उसके बाद आपके पास आएगा।',
 };

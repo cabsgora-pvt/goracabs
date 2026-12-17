@@ -49,6 +49,7 @@ import '../widgets/account_hold.dart';
 import '../widgets/app_open_popup.dart';
 import '../utils/map_styles.dart';
 import '../utils/map_start.dart';
+import 'legal_screens.dart' show shareInvite;
 
 // FavouritePlace moved to utils/saved_places.dart (with the server sync); it
 // is still reachable from here.
@@ -946,7 +947,7 @@ class _HomeScreenState extends State<HomeScreen>
             child: Row(children: [
               Container(
                 width: 36, height: 36,
-                decoration: const BoxDecoration(color: AppTheme.ctaOrange, shape: BoxShape.circle),
+                decoration: BoxDecoration(color: RideUi.ctaOf(context), shape: BoxShape.circle),
                 child: const Icon(Icons.search_rounded, color: Colors.white, size: 22),
               ),
               const SizedBox(width: 12),
@@ -1797,6 +1798,9 @@ class _HomeScreenState extends State<HomeScreen>
               _buildProfileMenuItem(Icons.card_giftcard_outlined, 'Offers & Promos'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const OffersScreen()));
               }),
+              // Share & Invite (client ask, Dec 2026): the rider's referral
+              // invite when Refer & Earn is on, else the app link.
+              _buildProfileMenuItem(Icons.ios_share_rounded, 'Share & Invite'.tr, () => shareInvite(context)),
               _buildProfileMenuItem(Icons.notifications_none_rounded, 'Notifications'.tr, () {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
               }),

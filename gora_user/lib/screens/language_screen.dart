@@ -4,7 +4,7 @@ import '../widgets/premium.dart';
 import '../widgets/ride_ui/ride_ui.dart';
 import 'home_screen.dart';
 
-/// Settings → Language: English or हिंदी. Picking one saves it and reopens
+/// Settings → Language: every language in L10n.supported. Picking one saves it and reopens
 /// the home screen so every screen is read again in the new language.
 class LanguageScreen extends StatelessWidget {
   const LanguageScreen({super.key});
@@ -46,7 +46,7 @@ class LanguageScreen extends StatelessWidget {
                   height: 48,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: RideUi.tile(context), borderRadius: BorderRadius.circular(14)),
-                  child: Text(code == 'hi' ? 'अ' : 'A', style: RideUi.title(context, size: 22)),
+                  child: Text(L10n.glyphs[code] ?? 'A', style: RideUi.title(context, size: 22)),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -80,8 +80,7 @@ class LanguageScreen extends StatelessWidget {
           const SizedBox(height: 4),
           Text('The app will show text in the language you pick.'.tr, style: RideUi.caption(context, size: 13)),
           const SizedBox(height: 18),
-          option('en', 'English', 'English'),
-          option('hi', 'हिंदी', 'Hindi'),
+          for (final e in L10n.supported.entries) option(e.key, e.value, L10n.englishNames[e.key] ?? e.value),
         ],
       ),
     );

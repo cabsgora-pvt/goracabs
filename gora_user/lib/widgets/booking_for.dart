@@ -279,7 +279,7 @@ class _BookingForSheetState extends State<_BookingForSheet> {
           if (_other) ...[
             if (_recent.isNotEmpty) ...[
               const SizedBox(height: 14),
-              Text('RECENT'.tr, style: RideUi.caption(context, size: 11).copyWith(letterSpacing: L10n.isHindi ? 0 : 1.2, fontWeight: FontWeight.w800)),
+              Text('RECENT'.tr, style: RideUi.caption(context, size: 11).copyWith(letterSpacing: !L10n.isEnglish ? 0 : 1.2, fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final r in _recent)

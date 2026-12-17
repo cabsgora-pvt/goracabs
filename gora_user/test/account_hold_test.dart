@@ -234,7 +234,7 @@ void main() {
       await wait(tester, 400);
       await tester.tap(find.text('Confirm Location'));
       await wait(tester, 1500);
-      await tester.drag(find.text('Trip Details'), const Offset(0, -520), warnIfMissed: false);
+      await tester.drag(find.byKey(const ValueKey('booking-for-row')), const Offset(0, -520), warnIfMissed: false);
       await wait(tester, 600);
       final list = find.descendant(of: find.byType(DraggableScrollableSheet), matching: find.byType(Scrollable)).first;
       await tester.ensureVisible(find.text('Select Vehicle'));

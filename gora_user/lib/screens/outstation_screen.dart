@@ -59,7 +59,6 @@ class _OutstationScreenState extends State<OutstationScreen>
   // The airport / station parking areas the trip starts or ends in, outlined
   // on the route map (the fare's inclusions name the charge).
   List<ParkingArea> _parkingAreas = const [];
-  bool _showTripDetails = false;
   // Open by default: the vehicles are cards the rider sees straight away (it
   // used to start collapsed, so Intercity looked like a dropdown).
   bool _showVehicleSelection = true;
@@ -93,7 +92,6 @@ class _OutstationScreenState extends State<OutstationScreen>
   int _numPassengers = 2;
   final List<Map<String, dynamic>> _stops = []; // {address, lat, lng}
   // Ola-style category filter for the cab list
-  String _vehCategory = 'All'; // All | Mini | Sedan | SUV
   // Ola-style: payment mode + coupon
   String _paymentMode = 'cash'; // cash | wallet | online
   bool _walletPayEnabled = true;
@@ -601,7 +599,6 @@ class _OutstationScreenState extends State<OutstationScreen>
             // One signed quote per trip type — booking replays the matching one.
             'owQuoteToken': ow['quoteToken'],
             'rtQuoteToken': rt?['quoteToken'],
-            'cat': cap >= 6 ? 'SUV' : (cap >= 4 ? 'Sedan' : 'Mini'),
           };
         }).toList();
         _loadingFares = false;
@@ -854,10 +851,12 @@ class _OutstationScreenState extends State<OutstationScreen>
                                   onChanged: _selectTripType,
                                 ),
                                 const SizedBox(height: 4),
-                                _sectionHeader('Trip Details'.tr, _showTripDetails, () => setState(() => _showTripDetails = !_showTripDetails)),
-                                // "Booking for … SELECT" — opens the schedule drawer (Ola-style)
-                                if (_showTripDetails)
-                                  PickerPill(
+                                // Rapido-style: no collapsible "Trip Details" — the one
+                                // "Booking for … SELECT" row (opens the schedule drawer),
+                                // and the vehicles right under it (2026-12).
+                                const SizedBox(height: 10),
+                                PickerPill(
+                                    key: const ValueKey('booking-for-row'),
                                     icon: Icons.event_outlined,
                                     label: 'Booking for'.tr,
                                     value: _departureDateTime != null
@@ -866,39 +865,26 @@ class _OutstationScreenState extends State<OutstationScreen>
                                     trailingText: 'SELECT'.tr,
                                     onTap: _showScheduleDrawer,
                                   ),
-                                if (_showTripDetails && _departureDateTime != null && _durationMin > 0)
+                                if (_departureDateTime != null && _durationMin > 0)
                                   Padding(padding: const EdgeInsets.only(top: 10), child: NoticeRow(
                                     'Arriving by {time}'.trf({'time': _formatDateTime(_departureDateTime!.add(Duration(minutes: _durationMin)))}),
                                     icon: Icons.flag_outlined,
                                     tone: NoticeTone.success,
                                   )),
-                                if (_showTripDetails)
-                                  const SizedBox(height: 8),
-                                _sectionHeader('Select Vehicle'.tr, _showVehicleSelection, () => setState(() => _showVehicleSelection = !_showVehicleSelection)),
-                                // Ola-style horizontal category chips
-                                if (_showVehicleSelection && _vehicles.isNotEmpty)
-                                  SizedBox(
-                                    height: 40,
-                                    child: ListView(
-                                      scrollDirection: Axis.horizontal,
-                                      children: () {
-                                        final cats = ['All', ...{for (final v in _vehicles) v['cat'] as String}];
-                                        return cats.map((c) => Padding(
-                                          padding: const EdgeInsets.only(right: 8),
-                                          child: ServiceChip(label: c.tr, selected: _vehCategory == c, onTap: () => setState(() => _vehCategory = c)),
-                                        )).toList();
-                                      }(),
-                                    ),
-                                  ),
-                                if (_showVehicleSelection && _vehicles.isNotEmpty)
-                                  const SizedBox(height: 12),
+                                const SizedBox(height: 4),
+                                // A plain heading: the list is always open, and every
+                                // vehicle shows (no All / Mini / Sedan / SUV filter, 2026-12).
+                                Padding(
+                                  key: const ValueKey('select-vehicle-heading'),
+                                  padding: const EdgeInsets.only(top: 14, bottom: 12),
+                                  child: Text('Select Vehicle'.tr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      style: RideUi.title(context, size: 18)),
+                                ),
                                 if (_showVehicleSelection && _loadingFares && _vehicles.isEmpty)
                                   const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
                                 if (_showVehicleSelection)
                                   Column(
-                                    children: _vehicles
-                                        .where((v) => _vehCategory == 'All' || v['cat'] == _vehCategory)
-                                        .map((v) => _buildVehicleCard(v)).toList(),
+                                    children: _vehicles.map((v) => _buildVehicleCard(v)).toList(),
                                   ),
                                 if (_showVehicleSelection)
                                   const SizedBox(height: 12),
@@ -936,24 +922,6 @@ class _OutstationScreenState extends State<OutstationScreen>
     );
   }
 
-  /// A one-tap section header: the whole row is the target, not just the
-  /// title text and the chevron.
-  Widget _sectionHeader(String title, bool open, VoidCallback onTap) => GestureDetector(
-    // Opaque: a tap on the empty middle of the row used to fall through
-    // (deferToChild), so it took a second, better-aimed tap to open.
-    behavior: HitTestBehavior.opaque,
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      child: Row(
-        children: [
-          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: RideUi.title(context, size: 18))),
-          Icon(open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, color: RideUi.muted(context)),
-        ],
-      ),
-    ),
-  );
-
   void _selectTripType(String type) {
     setState(() {
       _tripType = type;
@@ -987,7 +955,6 @@ class _OutstationScreenState extends State<OutstationScreen>
     if (!mounted) return;
     setState(() {
       _locationConfirmed = true;
-      _showTripDetails = true;
     });
     _loadOutstationFares();
   }
@@ -1151,6 +1118,11 @@ class _OutstationScreenState extends State<OutstationScreen>
 
     final img = (v['networkImage'] as String?) ?? '';
     final tagline = vehicleTagline(v['name'] as String? ?? '', v['tagline'] as String?);
+    // Round trip: the day's km limit and the extra-km rate under the name
+    // (Rapido-style "300 km/day included · extra ₹10/km"), else the tagline.
+    final rtLimit = _tripType == 'Round Trip'
+        ? roundTripLimitLine(bk['kmLimit'] as num?, bk['days'] as num?, bk['extraKmRate'] as num?)
+        : null;
     // Round trip → show the per-km rate; one-way → show the total fare (Ola behaviour)
     final priceLabel = _tripType == 'Round Trip' ? '₹${perKm.toStringAsFixed(0)}/km' : currentPrice.toString();
 
@@ -1164,7 +1136,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       ),
       name: v['name'] as String,
       seats: v['capacity'] != null ? '${v['capacity']}' : null,
-      subtitle: tagline.tr,
+      subtitle: rtLimit ?? tagline.tr,
       // ⓘ details (fleet, features, fare breakdown, inclusions)
       badge: InkWell(
         onTap: () => _showCabDetailSheet(v, bk),
@@ -1956,4 +1928,18 @@ class KeptPrepayment {
   final String clientRequestId;
 
   const KeptPrepayment({required this.method, required this.amount, required this.proof, required this.clientRequestId});
+}
+
+/// A round trip's included km per day and the extra-km rate, from the quote's
+/// breakdown: [kmLimit] is the whole trip's limit (km per day × [days]).
+/// "300 km/day included · extra ₹10/km"; null when the zone sets no limit.
+String? roundTripLimitLine(num? kmLimit, num? days, num? extraKmRate) {
+  final limit = kmLimit ?? 0;
+  if (limit <= 0) return null;
+  final d = (days ?? 1) > 0 ? days! : 1;
+  final perDay = (limit / d).round();
+  final extra = extraKmRate ?? 0;
+  return extra > 0
+      ? '{km} km/day included · extra ₹{n}/km'.trf({'km': perDay, 'n': extra.toStringAsFixed(0)})
+      : '{km} km/day included'.trf({'km': perDay});
 }

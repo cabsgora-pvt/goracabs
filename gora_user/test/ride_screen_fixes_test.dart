@@ -36,10 +36,10 @@ import 'active_ride_screen_test.dart' as base;
 //  2  Closing the ride closes the ride screen only: never an SOS screen on
 //     top (the ride screen goes from under it), and the dialog / bill /
 //     rating wait until the rider leaves SOS.
-//  3  Cancel Ride and Split fare with no connection: an error with Retry, not
+//  3  Cancel Ride with no connection: an error with Retry, not
 //     a silent nothing.
 //  6  No required-update screen over a live ride.
-// 14  The split-fare and report sheets dispose their text controllers.
+// 14  The report sheet disposes its text controller.
 // 15  "I can't reach my driver": the server cancels free only for a late /
 //     frozen driver; a driver on the way gets "Call driver" instead.
 // 16  "Driver location may be outdated" when the last fix is over 60 s old.
@@ -334,63 +334,6 @@ void main() {
       await base.teardown(tester);
     });
 
-    Future<void> openSplit(WidgetTester tester) => base.act(() async {
-          await tester.ensureVisible(find.text('Split this fare with friends'));
-          await tester.pump(const Duration(milliseconds: 300));
-          await tester.tap(find.text('Split this fare with friends'));
-          await _settle(tester, 3);
-        });
-
-    testWidgets('Split fare offline: an error with Retry; Retry opens the sheet', (tester) async {
-      var reads = 0;
-      await base.pumpRide(tester, _assigned(), base.kCommon, pushed: true, scrollSheet: true,
-          override: (req) async {
-            if (req.method == 'GET' && req.url.path.endsWith('/split')) {
-              if (++reads == 1) throw http.ClientException('offline');
-              return http.Response(jsonEncode({'splitRequests': [], 'fare': 300}), 200);
-            }
-            return null;
-          });
-      await openSplit(tester);
-      expect(find.byKey(const ValueKey('split-offline')), findsOneWidget);
-      expect(find.text('Split this fare'), findsNothing);
-      await base.act(() async {
-        await tester.tap(find.text('Retry'));
-        await _settle(tester, 3);
-      });
-      expect(reads, 2);
-      expect(find.text('Split this fare'), findsOneWidget);
-      await base.teardown(tester);
-    });
-
-    testWidgets('sending the split offline: Retry sends the same people again', (tester) async {
-      final posts = <String>[];
-      await base.pumpRide(tester, _assigned(), base.kCommon, pushed: true, scrollSheet: true,
-          override: (req) async {
-            if (!req.url.path.endsWith('/split')) return null;
-            if (req.method == 'GET') return http.Response(jsonEncode({'splitRequests': [], 'fare': 300}), 200);
-            posts.add(req.body);
-            if (posts.length == 1) throw http.ClientException('offline');
-            return http.Response(jsonEncode({'success': true, 'share': 150}), 200);
-          });
-      await openSplit(tester);
-      await base.act(() async {
-        await tester.enterText(find.widgetWithText(TextField, 'Phone number'), '9876543210');
-        await tester.pump();
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Split fare'));
-        await _settle(tester, 3);
-      });
-      expect(find.byKey(const ValueKey('split-send-offline')), findsOneWidget);
-      await base.act(() async {
-        await tester.tap(find.text('Retry'));
-        await _settle(tester, 3);
-      });
-      expect(posts, hasLength(2));
-      expect(posts[1], posts[0]);
-      expect(jsonDecode(posts[1])['contacts'], [{'name': 'Friend', 'phone': '9876543210'}]);
-      expect(find.text('Split! Each pays ₹150 from their Gora wallet.'), findsOneWidget);
-      await base.teardown(tester);
-    });
   });
 
   // ── 14 ─────────────────────────────────────────────────────────────────────
@@ -405,31 +348,6 @@ void main() {
     setUp(() {
       created = {};
       disposed = {};
-    });
-
-    testWidgets('split-fare sheet: every name / phone controller, removed rows too', (tester) async {
-      await base.pumpRide(tester, _assigned(), base.kCommon, pushed: true, scrollSheet: true,
-          override: (req) async => req.method == 'GET' && req.url.path.endsWith('/split')
-              ? http.Response(jsonEncode({'splitRequests': [], 'fare': 300}), 200)
-              : null);
-      FlutterMemoryAllocations.instance.addListener(track);
-      addTearDown(() => FlutterMemoryAllocations.instance.removeListener(track));
-      await base.act(() async {
-        await tester.ensureVisible(find.text('Split this fare with friends'));
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.text('Split this fare with friends'));
-        await _settle(tester, 3);
-        await tester.tap(find.text('Add another friend'));
-        await tester.pump();
-        await tester.tap(find.byIcon(Icons.close_rounded).first);
-        await tester.pump();
-        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-        await _settle(tester, 4);
-      });
-      expect(find.text('Split this fare'), findsNothing);
-      expect(created, hasLength(greaterThanOrEqualTo(4)));
-      expect(created.difference(disposed), isEmpty);
-      await base.teardown(tester);
     });
 
     testWidgets('report-issue sheet: the note controller', (tester) async {

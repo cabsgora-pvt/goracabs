@@ -30,9 +30,8 @@ import 'active_ride_screen_test.dart' as base;
 //  * report-issue driver_unreachable: a late driver is cancelled with no fee;
 //    a driver on time (DRIVER_ON_THE_WAY) carries `lateAt`, the time a free
 //    cancel opens.
-//  * Split: the rider's own number and a repeated number are caught in the
-//    sheet before sending (the server's OWN_NUMBER / DUPLICATE_NUMBER); paying
-//    a share of your own ride (OWN_RIDE) reads in the app's language.
+//  * Split requests: paying a share of your own ride (OWN_RIDE) reads in the
+//    app's language. (Starting a split from the ride was removed 2026-12.)
 //  * Parcel weight: sizes over 500 kg are never offered; a refused weight
 //    (INVALID_WEIGHT / WEIGHT_TOO_HIGH) is said as such.
 // (Booking limits — 429 BOOKING_LIMIT, 409 SCHEDULED_LIMIT — and the weight
@@ -186,69 +185,8 @@ void main() {
     });
   });
 
-  // ── Split ──────────────────────────────────────────────────────────────────
-  group('split: own number and repeats', () {
-    test('compared on the last 10 digits, as the server does', () {
-      expect(splitContactsProblem(['98765 43210'], ownPhone: '+919876543210'),
-          "You can't split a ride with your own number.");
-      expect(splitContactsProblem(['9876543210', '+91-98765-43210']), 'The same number is added more than once.');
-      expect(splitContactsProblem(['9876543210', '9123456780'], ownPhone: '9000000001'), isNull);
-      expect(splitContactsProblem(['9876543210'], ownPhone: null), isNull);
-      L10n.debugSet('hi');
-      expect(splitContactsProblem(['9000000001'], ownPhone: '9000000001'), 'आप अपने ही नंबर के साथ किराया नहीं बाँट सकते।');
-    });
-
-    testWidgets('the sheet says why and sends nothing until the list is right', (tester) async {
-      final posts = <Map<String, dynamic>>[];
-      await base.pumpRide(tester, _assigned(), base.kCommon, pushed: true, scrollSheet: true,
-          override: (req) async {
-            if (!req.url.path.endsWith('/split')) return null;
-            if (req.method == 'GET') return _json({'splitRequests': [], 'fare': 300});
-            posts.add(jsonDecode(req.body) as Map<String, dynamic>);
-            return _json({'success': true, 'share': 100});
-          });
-      Provider.of<UserProvider>(tester.element(find.byType(ActiveRideScreen)), listen: false)
-          .setUser({'name': 'Asha', 'phone': '+91 90000 00001'});
-      final phone = find.widgetWithText(TextField, 'Phone number');
-      Future<void> send() => base.act(() async {
-            await tester.tap(find.widgetWithText(ElevatedButton, 'Split fare'));
-            await _settle(tester, 3);
-          });
-
-      await base.act(() async {
-        await tester.ensureVisible(find.text('Split this fare with friends'));
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.text('Split this fare with friends'));
-        await _settle(tester, 3);
-        await tester.enterText(phone, '9000000001');
-        await tester.pump();
-      });
-      await send();
-      expect(find.text("You can't split a ride with your own number."), findsOneWidget);
-      expect(find.text('Split this fare'), findsOneWidget, reason: 'the sheet stays, with what was typed');
-      expect(posts, isEmpty);
-
-      await base.act(() async {
-        await tester.enterText(phone, '9876543210');
-        await tester.tap(find.text('Add another friend'));
-        await tester.pump();
-        await tester.enterText(phone.at(1), '+91 98765 43210');
-        await tester.pump();
-      });
-      await send();
-      expect(find.text('The same number is added more than once.'), findsOneWidget);
-      expect(posts, isEmpty);
-
-      await base.act(() async {
-        await tester.enterText(phone.at(1), '9123456780');
-        await tester.pump();
-      });
-      await send();
-      expect(posts, hasLength(1));
-      expect((posts.single['contacts'] as List).map((c) => c['phone']), ['9876543210', '9123456780']);
-      await base.teardown(tester);
-    });
-
+  // ── Split requests (a friend's share; starting a split was removed 2026-12) ──
+  group('split requests', () {
     testWidgets('paying a share of your own ride (OWN_RIDE): the reason, in Hindi too', (tester) async {
       SharedPreferences.setMockInitialValues({'user_token': 't'});
       tester.view.physicalSize = const Size(420, 900);

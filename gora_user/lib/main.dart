@@ -92,8 +92,8 @@ class _GoraCabsAppState extends State<GoraCabsApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       // English or Hindi (Settings → Language): app texts come from L10n;
       // these make the Material ones (date / time pickers, OK/Cancel) match.
-      locale: Locale(L10n.code),
-      supportedLocales: const [Locale('en'), Locale('hi')],
+      locale: L10n.materialLocale,
+      supportedLocales: L10n.materialLocales,
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,

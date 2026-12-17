@@ -106,6 +106,7 @@ const Map<String, String> hiAccount = {
   'Rate Us': 'रेटिंग दें',
   'Rate us on Play Store': 'Play Store पर हमें रेटिंग दें',
   'Share App': 'ऐप शेयर करें',
+  'Share & Invite': 'शेयर और इनवाइट करें',
   'Invite friends to Gora Cabs': 'दोस्तों को गोरा कैब्स पर बुलाएँ',
   'Delete Account': 'अकाउंट डिलीट करें',
   'Ask us to close your account': 'अपना अकाउंट बंद करने का अनुरोध करें',

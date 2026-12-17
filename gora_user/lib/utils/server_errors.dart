@@ -73,7 +73,7 @@ String? serverErrorText(Map res) {
 /// server's words in `serverError`. Changes nothing in English, or for a code
 /// the app does not know.
 void localizeServerError(Map<String, dynamic> res) {
-  if (!L10n.isHindi) return;
+  if (L10n.isEnglish) return;
   final hi = serverErrorText(res);
   if (hi == null) return;
   if (res['error'] is String) {
