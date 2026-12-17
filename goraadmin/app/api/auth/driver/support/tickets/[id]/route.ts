@@ -13,7 +13,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
-    const ticket: any = await SupportTicket.findOne({ _id: params.id, driverId: payload.id }).lean()
+    // The driver's own tickets only, not a rider's lost-item report naming them.
+    const ticket: any = await SupportTicket.findOne({ _id: params.id, driverId: payload.id, role: { $ne: 'user' } }).lean()
     if (!ticket) return withCors({ error: 'Ticket not found' }, 404)
     return withCors({ ticket })
   } catch (e: any) {
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!message) return withCors({ error: 'Message required' }, 400)
 
     await connectDB()
-    const ticket: any = await SupportTicket.findOne({ _id: params.id, driverId: payload.id })
+    const ticket: any = await SupportTicket.findOne({ _id: params.id, driverId: payload.id, role: { $ne: 'user' } })
     if (!ticket) return withCors({ error: 'Ticket not found' }, 404)
     ticket.messages.push({ sender: 'driver', message, sentAt: new Date() })
     if (ticket.status === 'resolved' || ticket.status === 'closed') ticket.status = 'in_progress'

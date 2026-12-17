@@ -122,6 +122,8 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
     ['Pending extension', r.pendingExtension && `${r.pendingExtension.hours} h · ${rupees(r.pendingExtension.amount)} (asked ${fmtIST(r.pendingExtension.requestedAt)})`],
     ['Waiting charge', has(r.waitingChargeTotal) && rupees(r.waitingChargeTotal)],
     ['Night halt / empty return', (r.nightHaltCharge || r.emptyReturnCharge) && `${rupees(r.nightHaltCharge)} / ${rupees(r.emptyReturnCharge)}`],
+    ['Round trip km (GPS)', Number(r.rtIncludedKm) > 0 && `${(Number(r.rtGpsKm) || 0).toFixed(1)} km driven · ${r.rtIncludedKm} km included · extra ${rupees(r.rtExtraKmRate)}/km`],
+    ['Round trip extra km', has(r.rtExtraKmCharge) && `${rupees(r.rtExtraKmCharge)} (${r.rtExtraKm || 0} km × ${rupees(r.rtExtraKmRate)})`],
     ['Tip', has(r.tip) && rupees(r.tip)],
     ['Total fare', has(r.totalFare) && rupees(r.totalFare), 'font-semibold'],
     ['Toll charges (per km)', has(r.autoToll) && `${rupees(r.autoToll)} · in the rider's bill, all to the driver`],
@@ -181,6 +183,8 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                 {r.faceCheckFlag && <Flag>Face check: {label(r.faceCheckFlag.reason)}</Flag>}
                 {r.endedAwayFromDrop && <Flag tone="amber">Ended {r.endedAwayFromDrop.distanceM} m from drop</Flag>}
                 {r.cashDispute && <Flag>Cash not paid ({r.cashDispute.status || 'open'})</Flag>}
+                {(r.rideChecks || []).some((c: any) => c.riderAnswer === 'help' || c.driverAnswer === 'help') && <Flag>RideCheck: help asked</Flag>}
+                {(r.rideChecks || []).length > 0 && !(r.rideChecks || []).some((c: any) => c.riderAnswer === 'help' || c.driverAnswer === 'help') && <Flag tone="amber">RideCheck ×{r.rideChecks.length}</Flag>}
                 {Number(r.reassignCount) > 0 && <Flag tone="blue">Driver changed ×{r.reassignCount}</Flag>}
               </div>
               <p className="text-xs text-gray-500 font-mono">Ride {r._id}</p>
@@ -396,6 +400,45 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                     </li>
                   ))}
                 </ul>
+              )}
+              {/* RideCheck (lib/ride-check): each long stop / route deviation and the answers. */}
+              {(r.rideChecks || []).length > 0 && (
+                <ul className="mt-3 space-y-2" data-ride-checks>
+                  {r.rideChecks.map((c: any, i: number) => {
+                    const ans = (a?: string, at?: any) => a ? `${a === 'help' ? 'GET HELP' : 'OK'} · ${fmtIST(at)}` : 'no answer'
+                    const help = c.riderAnswer === 'help' || c.driverAnswer === 'help'
+                    return (
+                      <li key={c._id || i} className={`text-sm border rounded-lg px-3 py-2 ${help ? 'border-red-200 bg-red-50/60' : 'border-amber-100 bg-amber-50/50'}`}>
+                        <span className="font-medium">RideCheck: {c.kind === 'deviation' ? 'route deviation' : 'long stop'}</span>{' '}
+                        <span className="text-xs text-gray-500">{fmtIST(c.at)}</span>
+                        <p className="text-xs text-gray-700">
+                          {c.kind === 'deviation'
+                            ? `${c.extraKm ?? '?'} km farther from the drop than the closest point`
+                            : `${c.stoppedMin ?? '?'} min within 150 m`}
+                          {c.distM != null ? ` · ${(c.distM / 1000).toFixed(1)} km from where the car was heading` : ''}
+                          {typeof c.lat === 'number' && typeof c.lng === 'number' && (
+                            <> · <a className="text-blue-600 hover:underline" target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${c.lat},${c.lng}`}>map</a></>
+                          )}
+                        </p>
+                        <p className="text-xs">
+                          <span className={c.riderAnswer === 'help' ? 'text-red-700 font-semibold' : 'text-gray-700'}>Rider: {ans(c.riderAnswer, c.riderAnsweredAt)}</span>
+                          {' · '}
+                          <span className={c.driverAnswer === 'help' ? 'text-red-700 font-semibold' : 'text-gray-700'}>Driver: {ans(c.driverAnswer, c.driverAnsweredAt)}</span>
+                          {c.reviewAt && <span className="text-red-600"> · sent to review {fmtIST(c.reviewAt)} (rider did not answer)</span>}
+                        </p>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+              {/* Auto-share with the rider's trusted contacts (lib/trip-share). */}
+              {r.autoShare && (
+                <p className="mt-3 text-xs text-gray-600" data-auto-share>
+                  Shared with the rider&apos;s contacts ({r.autoShare.mode === 'night' ? 'night rides' : 'every ride'}) at {fmtIST(r.autoShare.at)}:{' '}
+                  {r.autoShare.skipped === 'no_contacts' ? 'no contacts saved'
+                    : r.autoShare.skipped === 'demo' ? 'demo account, not sent'
+                    : `${r.autoShare.contacts ?? 0} contact(s) · SMS ${r.autoShare.sms ?? 0} · push ${r.autoShare.push ?? 0}${r.autoShare.manual ? ' · no SMS went out, the rider was offered a one-tap share' : ''}`}
+                </p>
               )}
               {(r.issueReports || []).length > 0 && (
                 <ul className="mt-3 space-y-2">

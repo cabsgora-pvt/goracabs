@@ -12,6 +12,7 @@ import { driverSafeRide, riderSafeRide, withoutPhones, ACTIVE_STATUSES } from '@
 import mongoose from 'mongoose'
 import { getSettingsAsync } from '@/lib/settings'
 import { rideInvoiceCompany } from '@/lib/ride-invoice'
+import { pendingCheckFor } from '@/lib/ride-safety-rules'
 
 // GET ride by id — also returns hydrated driver + rider sub-objects
 // (driver photo, plate, model, rating; rider photo) so both apps can render rich cards.
@@ -58,6 +59,10 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       ride = await Ride.findById(params.id).select(lite ? '-messages' : '').lean()
       if (!ride) return NextResponse.json({ error: 'Ride not found' }, { status: 404 })
     }
+
+    // RideCheck (lib/ride-check): the rider and the assigned driver each see
+    // only their own pending question — never the other side's answers.
+    const rideCheck = isAdmin ? null : isRider ? pendingCheckFor(ride, 'rider') : isAssigned ? pendingCheckFor(ride, 'driver') : null
 
     // The driver's live position, and the rider's / driver's phone numbers,
     // are only shared while the trip is live.
@@ -152,6 +157,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (ride.status === 'pending' && Number(ride.reassignCount) > 0) ride.reassigned = true
     // C13: the rider never sees commission, driver pay or dispatch internals.
     if (isRider && !isAdmin) ride = riderSafeRide(ride)
+    if (rideCheck) ride.rideCheck = rideCheck
 
     return NextResponse.json(ride)
   } catch (error: any) {

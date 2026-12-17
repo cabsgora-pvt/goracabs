@@ -61,6 +61,9 @@ const UserSchema = new Schema({
   // Reviewer demo account (settings.reviewAccess, lib/review-access): isolated
   // from real drivers, payments, payouts, SOS SMS, dashboards and finance.
   isDemo: { type: Boolean, default: undefined },
+  // "Share my rides automatically" (lib/trip-share): 'always' | 'night'
+  // (10 PM–6 AM IST); unset = off. Set through /api/user/auto-share.
+  autoShareRides: { type: String, enum: ['off', 'always', 'night'], default: undefined },
   // The Terms / Privacy versions accepted at the last successful OTP sign-in
   // (lib/legal recordConsent).
   consent: { termsVersion: String, privacyVersion: String, at: Date, ip: String },

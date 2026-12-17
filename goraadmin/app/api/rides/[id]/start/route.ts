@@ -11,6 +11,7 @@ import { mockLocationRefusal } from '@/lib/mock-location'
 import { pickupFacePass, FACE_CHECK_REQUIRED } from '@/lib/face-pickup'
 import { safetySettings } from '@/lib/safety-settings'
 import { pushToUserAsync } from '@/lib/push'
+import { autoShareRideAsync } from '@/lib/trip-share'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -135,6 +136,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       channelId: 'ride_updates',
       data: { type: 'ride_started', rideId: String(ride._id) },
     })
+    // The rider's "Share my rides automatically" (lib/trip-share): the live
+    // link to their trusted contacts, in the background.
+    autoShareRideAsync(ride._id)
     return withCors({ success: true })
   } catch (e: any) {
     console.error('[api/rides/[id]/start]', e)

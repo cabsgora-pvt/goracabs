@@ -67,6 +67,7 @@ import WalletTransaction from '@/models/WalletTransaction'
 import { commissionPercentFor, franchiseShareFor } from './commission'
 import { chargedAtBooking } from './prepay'
 import { distanceKm } from './geo'
+import { roundTripExtra } from './round-trip'
 import { rewardReferralAfterRide } from './referral'
 import { payIncentivesAfterRide } from './incentives'
 import { payFleetShare } from './fleet'
@@ -120,7 +121,7 @@ export function couponOffOf(ride: any): number {
 
 export type Figures = {
   fare: number            // full amount for records (base + tip + toll)
-  baseFare: number        // commissionable amount (billable + waiting)
+  baseFare: number        // commissionable amount (billable + waiting + round trip extra km)
   tip: number
   toll: number            // toll per km (ride.autoToll): no commission, all to the driver
   parking: number         // airport / station parking (ride.parkingCharge, lib/parking): the same
@@ -139,10 +140,14 @@ export function figuresFor(ride: any, commissionPercent: number): Figures {
   const sf = serviceFinalOf(ride)
   const billable = sf > 0 ? sf : money(ride.fare)
   const waiting = money(ride.waitingChargeTotal)
+  // Batch C3: an outstation round trip's km above what its fare covered,
+  // billed at the end (completeRide sets it) — part of the fare, so the
+  // commission, a prepayment shortfall and the invoice all include it.
+  const rtExtra = money(ride.rtExtraKmCharge)
   const tip = money(ride.tip)
   const toll = money(ride.autoToll)
   const parking = money(ride.parkingCharge)
-  const baseFare = billable + waiting
+  const baseFare = billable + waiting + rtExtra
   const fare = baseFare + tip + toll + parking
   const splitCollected = Math.min(money(ride.splitCollected), baseFare)
   const splitCommission = money(ride.splitCommission)
@@ -491,6 +496,13 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0, op
 
   const driver: any = await Driver.findById(ride.driverId).lean()
   const commissionPercent = await commissionPercentFor(driver, ride)
+  // Batch C3: a round trip booked with an included km bills each whole km the
+  // server counted above it (lib/round-trip, lib/trip-km) — decided here, once,
+  // and stored on the ride so every later settlement step sees the same fare.
+  const rtExtra = ride.service === 'outstation' && ride.tripType === 'round_trip' && Number(ride.rtIncludedKm) > 0
+    ? roundTripExtra(Number(ride.rtGpsKm) || 0, Number(ride.rtIncludedKm), Number(ride.rtExtraKmRate) || 0)
+    : null
+  if (rtExtra) ride.rtExtraKmCharge = rtExtra.charge
   const f = figuresFor(ride, commissionPercent)
   const mode0: string = ride.paymentMode || 'cash'
 
@@ -502,6 +514,13 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0, op
     pendingCommission: f.commission, pendingDriverEarning: f.driverEarning, pendingCoupon: f.coupon,
     amountDue: f.amountDue,
     paymentStatus: 'pending',
+  }
+  if (rtExtra) {
+    set.rtExtraKm = rtExtra.extraKm
+    set.rtExtraKmCharge = rtExtra.charge
+    // The invoice's distance for an outstation trip: the counted km when the
+    // driver did not record one.
+    if (!(Number(ride.actualDistance) > 0) && Number(ride.rtGpsKm) > 0) set.actualDistance = Math.round(Number(ride.rtGpsKm) * 10) / 10
   }
   if (ride.service === 'outstation') {
     set.outstationPhase = 'completed'

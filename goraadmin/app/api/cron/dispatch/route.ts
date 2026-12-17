@@ -10,6 +10,8 @@ import { sweepUnfinishedSettlements } from '@/lib/settlement'
 import { sweepDueDeletions } from '@/lib/account-deletion'
 import { sweepDocExpiry } from '@/lib/doc-expiry'
 import { recordCronBeat } from '@/lib/cron-beat'
+import { sweepRideChecks } from '@/lib/ride-check'
+import { sweepRideReminders } from '@/lib/ride-reminders'
 
 // C8: the expired-documents sweep runs at most once an hour per process
 // (forced by ?only=docsExpired).
@@ -27,6 +29,9 @@ let lastDocSweep = 0
 //   • stuck active rides (no driver location for 20 min, or 3 h past their
 //     expected end) are flagged needsReview for an admin (`stuck`)
 //   • driver cancels are counted, mid-trip ones flagged (`driverCancels`)
+//   • RideCheck: an ongoing ride's long stop / route deviation asks the rider
+//     "Is everything OK?"; unanswered after 5 min → needsReview (`rideChecks`,
+//     lib/ride-check)
 //   • online drivers with no location for 15 min are set offline until their
 //     next ping (`staleOffline`, lib/dispatch STALE_ONLINE)
 //   • ride settlements a crash left half-done are finished (`settlementsResumed`,
@@ -36,6 +41,8 @@ let lastDocSweep = 0
 //     lib/account-deletion — the balance is forfeited only with the ack)
 //   • hourly: drivers' expired documents stored, expiry reminders sent
 //     15 / 7 / 1 days ahead (`docsExpired`, lib/doc-expiry)
+//   • rides booked for later: the rider and the assigned captain are reminded
+//     ~30 min before pickup, once each (`rideReminders`, lib/ride-reminders)
 // scripts/cron-ping.js calls this 4x a minute (every 15 s).
 // The same sweeps also run opportunistically (throttled) from the driver feed.
 export async function POST(req: NextRequest) {
@@ -64,10 +71,14 @@ export async function POST(req: NextRequest) {
   await run('faceLocked', () => sweepAllOverdueFaceVerification(100))
   await run('stuck', () => sweepStuckRides(300))
   await run('driverCancels', () => sweepDriverCancels(50))
+  // RideCheck: long stop / route deviation on ongoing rides, and checks the
+  // rider left unanswered sent to review (lib/ride-check).
+  await run('rideChecks', () => sweepRideChecks(300))
   // Prepayments captured but never tied to a ride (lib/prepay).
   await run('orphanPrepayments', async () => { const o = await sweepOrphanPrepayments(50); return (o.walletRefunded || 0) + (o.onlineRefunded || 0) + (o.linked || 0) })
   await run('staleOffline', () => sweepStaleOnlineDrivers(200))
   await run('settlementsResumed', () => sweepUnfinishedSettlements(25))
+  await run('rideReminders', () => sweepRideReminders())
   const reqIds = sp.get('requestIds')
   await run('deletionsApproved', () => sweepDueDeletions(20, new Date(), reqIds !== null ? { ids: reqIds.split(',').map(x => x.trim()) } : {}))
   if (only.size ? only.has('docsExpired') : Date.now() - lastDocSweep >= DOC_SWEEP_EVERY_MS) {

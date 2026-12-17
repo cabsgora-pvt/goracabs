@@ -629,6 +629,10 @@ async function book(req: NextRequest, b: any, ctx: { rideCreated: boolean; refun
         ? {
             ...(Number(signed.days) > 0 ? { rtDays: Math.round(Number(signed.days)) } : {}),
             ...(Number(signed.mk) > 0 ? { rtMinKm: Math.round(Number(signed.mk)) } : {}),
+            // Batch C3: the km the fare covers + the extra km rate (signed).
+            ...(Number(signed.ik) > 0 && Number(signed.xr) > 0
+              ? { rtIncludedKm: Math.round(Number(signed.ik)), rtExtraKmRate: Number(signed.xr), rtGpsKm: 0 }
+              : {}),
           }
         : {}),
       numPassengers: b.numPassengers || 1,

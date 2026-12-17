@@ -10,6 +10,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
 import { driverIsBusy, backToBackTrip, backToBackFits, driverEligibleFor, cachedGlobalSettings, acquireAcceptLease, releaseAcceptLease, recordDriverEvent, overlappingBooking, rideDueAt } from '@/lib/dispatch'
 import { driverSafeRide, newShareToken } from '@/lib/ride-view'
+import { settleGoHome, goHomeConfigFrom } from '@/lib/go-home'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -40,6 +41,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // allowed + opted in, zone, not declined, not offered exclusively to
     // someone else, scheduled ride open, female-driver preference.
     const settings = await cachedGlobalSettings()
+    // Go Home (lib/go-home): a mode that is over (time up, arrived, a ride
+    // dropped them near it) ends here first, so it no longer holds rides back.
+    if (driver.goHome?.active) await settleGoHome(driver, goHomeConfigFrom(settings)).catch(() => null)
     const no = await driverEligibleFor(driver, pre, { settings })
     if (no) {
       const { status, ...body } = no

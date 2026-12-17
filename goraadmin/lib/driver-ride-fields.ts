@@ -14,6 +14,8 @@ export const DRIVER_RIDE_FIELDS = [
   'fareBreakdown', 'couponDiscount', 'pendingCoupon', 'couponReimbursed', 'amountDue',
   'paymentSwitchedToCash', 'splitCollected',
   'nightHaltCharge', 'emptyReturnCharge', 'endedAwayKm', 'actualDistance', 'outstationPhase',
+  // Batch C3: round trip km counted so far, the km the fare covers, the extra.
+  'rtDays', 'rtIncludedKm', 'rtExtraKmRate', 'rtGpsKm', 'rtExtraKm', 'rtExtraKmCharge',
   'packageHours', 'packageKm', 'extraHourRate', 'extraKmRate', 'nightChargeRental', 'actualHours', 'actualKm',
   'extraHoursCharge', 'extraKmCharge', 'rentalStartedAt', 'rentalEndedAt', 'extensions',
   'hireStartAt', 'hireEndAt', 'hireTotalHours', 'hirePerHour', 'hireStartedAt', 'hireActualHours', 'hireExtraHours', 'hireExtraCharge', 'transmission',

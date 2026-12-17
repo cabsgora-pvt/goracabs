@@ -41,6 +41,18 @@ const RideSchema = new Schema({
   // the minimum km charged (days × the zone's km per day) when one applies.
   rtDays: Number,
   rtMinKm: Number,
+  // Round trip extra km (batch C3, like Ola / Rapido): the km the booked fare
+  // covers (max of the chargeable km and days × the zone's km per day) and the
+  // rate for each km above it — both from the signed quote, so a later price
+  // change never alters this ride. rtGpsKm is counted by the server from the
+  // driver's stored location fixes while the trip is ongoing (lib/round-trip
+  // trackRoundTripKm); the extra is billed at the end (rtExtraKm × rate).
+  rtIncludedKm: Number,
+  rtExtraKmRate: Number,
+  rtGpsKm: { type: Number, default: undefined },
+  rtGpsAt: Date,
+  rtExtraKm: Number,
+  rtExtraKmCharge: Number,
   numPassengers: { type: Number, default: 1 },
   multiStops: [{ address: String, lat: Number, lng: Number }],
   nightHaltCharge: Number,     // computed at booking
@@ -453,6 +465,39 @@ const RideSchema = new Schema({
   // Public live-tracking link token (GET /rides/track/{shareToken}); random
   // 128-bit+, made at accept or on the rider's first share request.
   shareToken: String,
+  // ── RideCheck (lib/ride-check, rules in lib/ride-safety-rules) ──
+  // A long stop / route deviation during an ongoing ride: the rider is asked
+  // "Is everything OK?", the driver "Are you OK?". One entry per check, with
+  // each side's answer ('ok' | 'help'); reviewAt = the rider did not answer in
+  // time and the ride went to admin review. Hidden from both apps — each sees
+  // only its own pending question (GET /rides/{id} → rideCheck).
+  rideChecks: {
+    type: [{
+      kind: { type: String, enum: ['long_stop', 'deviation'] },
+      at: Date,
+      lat: Number, lng: Number,
+      distM: Number,          // from where the car was heading (next stop / drop)
+      stoppedMin: Number,     // long_stop: minutes within 150 m
+      extraKm: Number,        // deviation: km farther than the closest seen
+      riderAnswer: String, riderAnsweredAt: Date,
+      driverAnswer: String, driverAnsweredAt: Date,
+      reviewAt: Date,
+    }],
+    default: undefined,
+  },
+  // The dispatch cron's per-ride state (closest distance to the target, where
+  // and since when the car stood …) — lib/ride-safety-rules RideCheckTrack.
+  rideCheckTrack: { type: Schema.Types.Mixed, default: undefined },
+  // Set while a check waits for the rider's answer (the escalation sweep's index).
+  rideCheckOpenAt: Date,
+  // ── Auto-share with trusted contacts (lib/trip-share) ──
+  // Done once when the ride started: the rider's mode, how many contacts, SMS
+  // and pushes handed over, and manual = no SMS went out (the rider app then
+  // offers a one-tap share). skipped: why nothing was sent ('no_contacts', 'demo').
+  autoShare: {
+    type: new Schema({ at: Date, mode: String, contacts: Number, sms: Number, push: Number, manual: Boolean, skipped: String }, { _id: false }),
+    default: undefined,
+  },
   // Drivers this ride has been offered to (offer ladder), so a driver who let
   // an offer time out is not offered it again and not counted as "available".
   offeredHistory: { type: [String], default: undefined },
@@ -517,6 +562,13 @@ const RideSchema = new Schema({
   // When the ride went back to dispatch (the feed and the no-driver timer
   // count from here instead of createdAt).
   redispatchedAt: Date,
+  // Booked-for-later reminders (lib/ride-reminders): when the "your ride is
+  // at 7:30 PM" push went to the rider, and the "pickup at 7:30 PM" push to the
+  // assigned captain (and which captain). Each is claimed atomically, so it is
+  // sent at most once per ride per party.
+  reminderRiderAt: Date,
+  reminderDriverAt: Date,
+  reminderDriverId: String,
   // Refund retry fairness (lib/dispatch expireUnmatchedRides).
   refundAttempts: { type: Number, default: 0 },
   refundNextAt: Date,
@@ -606,6 +658,8 @@ RideSchema.index({ 'driverCancels.by': 1, updatedAt: -1 })
 RideSchema.index({ deliveryProofPhoto: 1 }, { sparse: true })
 RideSchema.index({ deliveryFailPhoto: 1 }, { sparse: true })
 RideSchema.index({ deliverySignature: 1 }, { sparse: true })
+// RideCheck: checks still waiting for the rider (lib/ride-check escalation sweep).
+RideSchema.index({ rideCheckOpenAt: 1 }, { partialFilterExpression: { rideCheckOpenAt: { $type: 'date' } } })
 
 // Dev only: mongoose.models survives hot reloads (mongoose is an external
 // package), so a field added here would be silently stripped by the stale

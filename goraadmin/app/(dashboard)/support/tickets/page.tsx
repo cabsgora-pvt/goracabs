@@ -16,6 +16,31 @@ const STATUS_OPTS = [
   { v: 'resolved', label: 'Resolved' }, { v: 'closed', label: 'Closed' },
 ]
 const LIMIT = 50
+// Stored category keys → what the admin reads.
+const CATEGORY_LABELS: Record<string, string> = {
+  lost_item: 'Lost item', toll: 'Toll complaint', cash_not_paid: 'Cash not paid', ride_review: 'Ride review',
+  ride: 'Ride', payment: 'Payment', driver: 'Driver', app: 'App', safety: 'Safety', account: 'Account', general: 'General',
+}
+const categoryLabel = (c?: string) => (c ? CATEGORY_LABELS[c] || c : '')
+const SENDER_LABELS: Record<string, string> = { user: 'Rider', driver: 'Driver', admin: 'Admin', system: 'System' }
+
+// A rider's lost-item report (lib/lost-item): what was lost and what the
+// ride's captain answered in the driver app.
+function LostItemPanel({ t }: { t: any }) {
+  const li = t.lostItem || {}
+  const answer = li.answer === 'found' ? 'Found it in the vehicle'
+    : li.answer === 'not_found' ? 'Not in the vehicle' : 'Waiting for the captain'
+  const tone = li.answer === 'found' ? 'text-green-700' : li.answer === 'not_found' ? 'text-red-700' : 'text-amber-700'
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm space-y-1" data-testid="lost-item-panel">
+      <p className="text-xs font-semibold text-amber-800 uppercase">Lost item</p>
+      <p className="text-gray-800 whitespace-pre-wrap break-words">{li.description || '—'}</p>
+      <p className={`font-medium ${tone}`}>Captain: {answer}{li.answeredAt ? ` · ${fmt(li.answeredAt)}` : ''}</p>
+      {li.note && <p className="text-gray-700 whitespace-pre-wrap break-words">Captain's note: {li.note}</p>}
+      <p className="text-xs text-gray-500">Rider and captain do not see each other's phone number. Contact them from their profiles to arrange the return.</p>
+    </div>
+  )
+}
 const fmt = (d?: string) => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '—'
 
 function Linked({ t }: { t: any }) {
@@ -34,7 +59,7 @@ export default function TicketsPage() {
   const [total, setTotal] = useState(0)
   const [counts, setCounts] = useState<Record<string, number>>({})
   const [page, setPage] = useState(1)
-  const [f, setF] = useState({ status: 'unresolved', priority: '', role: '', q: '', sort: 'oldest_open' })
+  const [f, setF] = useState({ status: 'unresolved', priority: '', role: '', category: '', q: '', sort: 'oldest_open' })
   const [loading, setLoading] = useState(true)
   const [viewTicket, setViewTicket] = useState<any>(null)
   const [reply, setReply] = useState('')
@@ -110,6 +135,13 @@ export default function TicketsPage() {
             </select>
           </div>
           <div>
+            <label className="block text-xs text-gray-500 mb-1">Category</label>
+            <select className={inp} value={f.category} onChange={e => set('category', e.target.value)} aria-label="Category">
+              <option value="">Any</option>
+              {Object.entries(CATEGORY_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
+          </div>
+          <div>
             <label className="block text-xs text-gray-500 mb-1">Sort</label>
             <select className={inp} value={f.sort} onChange={e => set('sort', e.target.value)} aria-label="Sort">
               <option value="oldest_open">Oldest open first (queue)</option>
@@ -146,7 +178,9 @@ export default function TicketsPage() {
                     </td>
                     <td className="px-4 py-3 text-gray-700">
                       {t.subject}
-                      {t.category && <p className="text-xs text-gray-400">{t.category}</p>}
+                      {t.category === 'lost_item'
+                        ? <p><span className="text-xs font-medium text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">Lost item{t.lostItem?.answer === 'found' ? ' · found' : t.lostItem?.answer === 'not_found' ? ' · not found' : ''}</span></p>
+                        : t.category && <p className="text-xs text-gray-400">{categoryLabel(t.category)}</p>}
                     </td>
                     <td className="px-4 py-3"><Linked t={t} /></td>
                     <td className="px-4 py-3"><Badge status={t.priority} /></td>
@@ -179,11 +213,12 @@ export default function TicketsPage() {
               <Badge status={viewTicket.status} />
               <Badge status={viewTicket.priority} />
               {viewTicket.category && (
-                <span className="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">{viewTicket.category}</span>
+                <span className="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">{categoryLabel(viewTicket.category)}</span>
               )}
               <span className="text-xs text-gray-500">Created {fmt(viewTicket.createdAt)}</span>
             </div>
             <Linked t={viewTicket} />
+            {viewTicket.category === 'lost_item' && <LostItemPanel t={viewTicket} />}
             {Array.isArray(viewTicket.attachments) && viewTicket.attachments.length > 0 && (
               <div>
                 <p className="text-xs font-semibold text-gray-500 mb-1.5">Screenshots</p>
@@ -201,7 +236,7 @@ export default function TicketsPage() {
               {(viewTicket.messages || []).map((msg: any, i: number) => (
                 <div key={msg._id || i} className={`flex ${msg.sender === 'admin' ? 'justify-end' : 'justify-start'}`}>
                   <div className={`max-w-xs rounded-xl p-3 ${msg.sender === 'admin' ? 'bg-blue-50 text-blue-900' : 'bg-gray-100 text-gray-800'}`}>
-                    <p className="text-xs font-semibold mb-1 capitalize">{msg.sender}</p>
+                    <p className="text-xs font-semibold mb-1 capitalize">{SENDER_LABELS[msg.sender] || msg.sender}</p>
                     <p className="text-sm whitespace-pre-wrap break-words">{msg.message}</p>
                     <p className="text-xs text-gray-400 mt-1">{msg.sentAt ? fmt(msg.sentAt) : ''}</p>
                   </div>

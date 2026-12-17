@@ -10,7 +10,8 @@ import { parsePaging, escapeRegex } from '@/lib/list-params'
 const TICKET_STATUSES = ['open', 'in_progress', 'resolved', 'closed']
 
 // GET ?status=open|in_progress|resolved|closed|unresolved|all &priority=low|medium|high
-//     &role=user|driver &q=<subject / name / phone> &sort=newest|oldest|oldest_open &page&limit
+//     &role=user|driver &category=<key, e.g. lost_item> &q=<subject / name / phone>
+//     &sort=newest|oldest|oldest_open &page&limit
 // oldest_open: open, then in progress, oldest first in each (the queue), then
 // the rest newest first. Each ticket carries its linked rider / driver / ride
 // (name, phone, ride number) for links. `counts` is per status over the whole
@@ -32,6 +33,9 @@ export async function GET(req: NextRequest) {
     else if (TICKET_STATUSES.includes(status)) query.status = status
     if (['low', 'medium', 'high'].includes(priority)) query.priority = priority
     if (role === 'user' || role === 'driver') query.role = role
+    // &category=lost_item etc. (a stored category key).
+    const category = (sp.get('category') || '').trim()
+    if (/^[a-z_]{1,40}$/.test(category)) query.category = category
     if (q) query.$or = [{ subject: { $regex: q, $options: 'i' } }, { userName: { $regex: q, $options: 'i' } }, { driverPhone: { $regex: q, $options: 'i' } }]
 
     let tickets: any[]

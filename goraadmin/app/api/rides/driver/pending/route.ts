@@ -16,6 +16,7 @@ import { sweepDueNotifications } from '@/lib/notifications'
 import { commissionPercentFor } from '@/lib/commission'
 import { figuresFor } from '@/lib/settlement'
 import { roundTripDays } from '@/lib/round-trip'
+import { settleGoHome, goHomeConfigFrom } from '@/lib/go-home'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
     await connectDB()
     sweepDueNotifications()   // scheduled admin notifications that are due
     const driver: any = await Driver.findById(payload.id)
-      .select('isDemo status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt docsExpired cancelBlockedDay')
+      .select('isDemo status isOnline accountHold faceVerificationRequired faceVerificationReason walletBalance selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted zoneId gender currentLat currentLng allowTaxi allowRental allowOutstation allowHireDriver allowDelivery acceptsTaxi acceptsRental acceptsOutstation acceptsHireDriver acceptsDelivery activeService offerCooldownUntil subscriptionActive subscriptionExpiresAt subscriptionStartedAt subscriptionCommissionPercent subscriptionServices subscriptionZoneId driverOnly autoOfflineAt locationUpdatedAt docsExpired cancelBlockedDay goHome')
       .lean()
     if (!driver) return withCors({ error: 'Driver not found' }, 404)
 
@@ -73,6 +74,11 @@ export async function GET(req: NextRequest) {
     }
 
     const driverId = String(driver._id)
+
+    // Go Home (lib/go-home): end the driver's mode here once it is over (time
+    // up, arrived, a ride dropped them near it) — before the busy check, so it
+    // also ends while they finish that ride. driverEligibleFor applies it.
+    if (driver.goHome?.active) await settleGoHome(driver, goHomeConfigFrom(settings), new Date()).catch(() => null)
 
     // Move on lapsed offers / start scheduled rides due soon — throttled per
     // process, so 1 000 drivers polling every 4 s do not run it 250×/s.

@@ -80,6 +80,29 @@ export default function SMSSettingsPage() {
   const provider = settings?.sms?.provider || 'smsindori'
   const inputCls = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
+  // Auto-share with trusted contacts (lib/trip-share): its own DLT template.
+  const tripShareFields = (p: 'smsindori' | 'msg91') => (
+    <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 space-y-3" data-trip-share-template={p}>
+      <p className="text-sm font-semibold text-gray-800">Ride sharing SMS (separate DLT template)</p>
+      <p className="text-xs text-gray-600">Riders who turn on “Share my rides automatically” have the live ride link texted to their emergency contacts with this template when a ride starts — never with the OTP or SOS template. Without it no such SMS is sent, and the rider app offers a one-tap share instead.</p>
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">Ride-share DLT Template ID</label>
+        <input value={settings?.sms?.[p]?.tripShareTemplateId || ''}
+          onChange={e => update(['sms', p, 'tripShareTemplateId'], e.target.value)}
+          placeholder="Register a separate ride-share template on DLT" title="Ride-share DLT Template ID" className={`${inputCls} font-mono`} />
+      </div>
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">Ride-share Template Text (must match DLT)</label>
+        <textarea value={settings?.sms?.[p]?.tripShareTemplateText || ''}
+          onChange={e => update(['sms', p, 'tripShareTemplateText'], e.target.value)}
+          rows={2} title="Ride-share DLT Template Text"
+          placeholder="GORA: {#var#} is on a Gora ride. Follow it live: {#var#} - Gora Cabs"
+          className={inputCls} />
+        <p className="text-xs text-gray-500 mt-1">The two <code className="bg-gray-100 px-1 rounded">{'{#var#}'}</code> are filled in order: the rider&apos;s first name, then the live link (about 60 characters; <code className="bg-gray-100 px-1 rounded">{'{#url#}'}</code> also takes the link). Blank uses the text shown.</p>
+      </div>
+    </div>
+  )
+
   return (
     <div>
       <Header title="SMS Settings" />
@@ -162,6 +185,7 @@ export default function SMSSettingsPage() {
                     <p className="text-xs text-gray-500 mt-1">The four <code className="bg-gray-100 px-1 rounded">{'{#var#}'}</code> are filled in order: rider/driver, name and phone, ride id, map link or address. Blank uses the text shown.</p>
                   </div>
                 </div>
+                {tripShareFields('smsindori')}
               </>
             )}
 
@@ -227,6 +251,7 @@ export default function SMSSettingsPage() {
                     <p className="text-xs text-gray-500 mt-1">The four <code className="bg-gray-100 px-1 rounded">{'{#var#}'}</code> are filled in order: rider/driver, name and phone, ride id, map link or address. Blank uses the text shown.</p>
                   </div>
                 </div>
+                {tripShareFields('msg91')}
               </>
             )}
 

@@ -54,8 +54,9 @@ export async function GET(req: NextRequest) {
     // Anything already due goes out before the list is shown.
     await sendDueNotifications().catch(() => 0)
     // Support replies (source 'support_reply') and document-expiry reminders
-    // ('doc_expiry', lib/doc-expiry) are personal, not broadcasts.
-    const notifications = await PushNotification.find({ source: { $ne: 'support_reply' } }).and([{ source: { $ne: 'doc_expiry' } }]).select('-targetUserIds').sort({ createdAt: -1 }).limit(100).lean()
+    // ('doc_expiry', lib/doc-expiry) are personal, not broadcasts; so are
+    // lost-item reports and answers ('lost_item', lib/lost-item).
+    const notifications = await PushNotification.find({ source: { $ne: 'support_reply' } }).and([{ source: { $ne: 'doc_expiry' } }, { source: { $ne: 'lost_item' } }]).select('-targetUserIds').sort({ createdAt: -1 }).limit(100).lean()
     return NextResponse.json({ notifications })
   } catch (error: any) {
     console.error('[api/notifications]', error)

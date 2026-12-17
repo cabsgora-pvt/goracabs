@@ -10,6 +10,7 @@ import { cleanFreeCancelSeconds, cleanStopWaitMaxMinutes } from '@/lib/fares-pol
 import { cleanGrievanceOfficer, cleanLegalVersion } from '@/lib/legal'
 import { SMS_CAP_MAX } from '@/lib/otp'
 import { cleanSafetySections } from '@/lib/safety-settings'
+import { cleanGoHomeSettings } from '@/lib/go-home'
 
 // Secrets are masked (bullets + last 4) on the way out; a masked value posted
 // back is replaced with the stored one (lib/settings-secrets).
@@ -19,7 +20,7 @@ import { cleanSafetySections } from '@/lib/safety-settings'
 // their own routes (confirmations, audit, driver notices).
 const SECTIONS = ['general', 'payment', 'maps', 'sms', 'mail', 'firebase', 'services', 'driverApp', 'support', 'fares', 'accountDeletion',
   // Trip-safety switches (lib/safety-settings).
-  'faceCheck', 'dispatch', 'drivers', 'fraud'] as const
+  'faceCheck', 'dispatch', 'drivers', 'fraud', 'rideCheck'] as const
 
 // Never sent to the panel from here (the reviewer card has its own route and
 // never sees the OTP hash).
@@ -68,6 +69,14 @@ function cleanReleaseFields(rest: any): string | null {
         if (o.sosTemplateId && o.templateId && o.sosTemplateId === String(o.templateId).trim()) return 'The SOS template id must not be the OTP template id'
       }
       if ('sosTemplateText' in o) o.sosTemplateText = trimTo(o.sosTemplateText, 500)
+      // Auto-share with trusted contacts (lib/trip-share): its own DLT template.
+      if ('tripShareTemplateId' in o) {
+        o.tripShareTemplateId = trimTo(o.tripShareTemplateId, 40)
+        if (o.tripShareTemplateId && !/^[A-Za-z0-9_-]+$/.test(o.tripShareTemplateId)) return 'The ride-share DLT template id may only have letters and digits'
+        if (o.tripShareTemplateId && o.templateId && o.tripShareTemplateId === String(o.templateId).trim()) return 'The ride-share template id must not be the OTP template id'
+        if (o.tripShareTemplateId && o.sosTemplateId && o.tripShareTemplateId === String(o.sosTemplateId).trim()) return 'The ride-share template id must not be the SOS template id'
+      }
+      if ('tripShareTemplateText' in o) o.tripShareTemplateText = trimTo(o.tripShareTemplateText, 500)
     }
   }
   const sup = rest.support
@@ -174,7 +183,7 @@ export async function POST(req: NextRequest) {
     unmaskSettings(rest, current || {})
 
     for (const s of Object.keys(rest)) rest[s] = { ...(isPlain(current?.[s]) ? current[s] : {}), ...rest[s] }
-    const relErr = cleanReleaseFields(rest) || cleanSafetySections(rest)
+    const relErr = cleanReleaseFields(rest) || cleanSafetySections(rest) || cleanGoHomeSettings(rest)
     if (relErr) return NextResponse.json({ error: relErr }, { status: 400 })
 
     // GST % printed on ride invoices (breakdown only, never a fare): 0–28, or

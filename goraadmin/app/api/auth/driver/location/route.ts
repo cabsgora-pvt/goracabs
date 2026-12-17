@@ -11,6 +11,7 @@ import { sweepDueNotifications } from '@/lib/notifications'
 import { sweepOverdueFaceVerification } from '@/lib/face-sweep'
 import { isTeleport, tooSoonToStore, GEO_GUARD } from '@/lib/geo-guard'
 import { mockLocationRefusal } from '@/lib/mock-location'
+import { trackRoundTripKm } from '@/lib/trip-km'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -66,6 +67,9 @@ export async function POST(req: NextRequest) {
     // Drivers on automatic zone follow their position (see lib/zone-auto):
     // switched only after fixes inside the new zone spanning >= 5 min (lib/zone-auto).
     await maybeAutoSwitchZone(String(payload.id), la, ln, prev).catch(() => null)
+    // An ongoing outstation round trip counts its km from these stored fixes
+    // (lib/trip-km; billed above the included km at the end, batch C3).
+    await trackRoundTripKm(String(payload.id), prev, la, ln).catch(e => console.error('[location] round trip km', e?.message || e))
     // Everyone else: a long stay in another zone → the app asks "Switch?"
     // (lib/zone-switch; the admin's wait, driverApp.zoneSwitchAskMin).
     const asked = await trackZoneDwell(String(payload.id), la, ln, prev, zoneAskMinutes(await cachedGlobalSettings())).catch(() => null)

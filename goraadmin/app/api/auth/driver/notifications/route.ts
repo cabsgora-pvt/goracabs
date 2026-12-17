@@ -48,6 +48,9 @@ export async function GET(req: NextRequest) {
         imageUrl: n.imageUrl || '',
         sentAt: n.sentAt || n.createdAt || null,
         type: n.target === 'specific' ? 'personal' : 'broadcast',
+        // 'lost_item': a rider's lost-item report — the app opens its card
+        // for rideId (lib/lost-item).
+        ...(n.source === 'lost_item' && n.rideId ? { source: 'lost_item', rideId: String(n.rideId) } : {}),
       })),
     })
   } catch (e: any) {

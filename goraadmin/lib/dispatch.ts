@@ -35,6 +35,7 @@ import { chargedAtBooking } from './prepay'
 import { holdOf, holdMessage } from './account-hold'
 import Settings from '@/models/Settings'
 import { onlinePlanProblem, rideWalletProblem, serviceWalletMin, warmServiceWalletMins } from './driver-gates'
+import { goHomeAllows, goHomeConfigFrom } from './go-home'
 
 export const DISPATCH = {
   /** How long one captain has to accept before the offer moves on. */
@@ -376,12 +377,16 @@ export async function femalePoolExists(ride: any): Promise<boolean> {
     await warmServiceWalletMins()
     await safetySettings()
     const drivers: any[] = await Driver.find(availableDriverFilter({ ...driverFilterFor(ride), gender: 'female' }))
-      .select('currentLat currentLng').limit(50).lean()
+      .select('currentLat currentLng goHome').limit(50).lean()
     const rejected = new Set((ride.rejectedBy || []).map(String))
     const lapsed = lapsedOfferees(ride)
     const pickup = { lat: ride.pickupLat, lng: ride.pickupLng }
+    // A female captain on Go Home whose way this ride is not cannot take it.
+    const gh = goHomeConfigFrom(await cachedGlobalSettings())
+    const scheduled = isScheduledRide(ride)
     const near = drivers.filter(d => !rejected.has(String(d._id)) && !lapsed.has(String(d._id))
-      && crowKm(pickup, { lat: d.currentLat, lng: d.currentLng }) <= ETA_CONFIG.MAX_PICKUP_RADIUS_KM)
+      && crowKm(pickup, { lat: d.currentLat, lng: d.currentLng }) <= ETA_CONFIG.MAX_PICKUP_RADIUS_KM
+      && goHomeAllows(d, ride, gh, scheduled))
     if (!near.length) return false
     const busy = await busyDriverIds(near.map(d => String(d._id)))
     return near.some(d => !busy.has(String(d._id)))
@@ -520,6 +525,14 @@ export async function driverEligibleFor(
     const lead = isAdvanceService(ride.service) ? `${DISPATCH.ADVANCE_VISIBLE_HOURS} h` : `${DISPATCH.SCHEDULE_LEAD_MIN} min`
     return { status: 409, code: 'NOT_OPEN_YET', error: `This scheduled ride opens ${lead} before pickup` }
   }
+  // Go Home (lib/go-home): while the driver's mode is on, only an instant
+  // taxi / parcel ride whose drop takes them towards their place.
+  if (driver.goHome?.active) {
+    const gh = goHomeConfigFrom(ctx.settings ?? await cachedGlobalSettings())
+    if (!goHomeAllows(driver, ride, gh, isScheduledRide(ride), now)) {
+      return { status: 403, code: 'GO_HOME_MISMATCH', error: 'Go Home is on: this ride does not take you towards your destination. Turn Go Home off to take it.', goHome: true }
+    }
+  }
   if (ride.preferFemaleDriver === true && driver.gender !== 'female' && femaleGateActive(ride, now)) {
     const key = String(ride._id)
     let pool = ctx.femalePool?.get(key)
@@ -609,18 +622,23 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
   const filter = { ...driverFilterFor(ride), offerCooldownUntil: { $not: { $gt: now } } }
 
   // Instant rides: the same pickup-ETA cap accept applies (driverEligibleFor).
-  const bounds = dispatchBoundsFor(ride, await cachedGlobalSettings())
+  const globalSettings = await cachedGlobalSettings()
+  const bounds = dispatchBoundsFor(ride, globalSettings)
+  // Go Home (lib/go-home): a driver whose mode is on is offered this ride only
+  // when its drop takes them towards their place (same rule as accept).
+  const goHome = goHomeConfigFrom(globalSettings)
+  const scheduled = isScheduledRide(ride)
 
   const rank = async (f: Record<string, any>): Promise<DriverCandidate[]> => {
     const [factor, drivers] = await Promise.all([
       getEtaFactor(pickup),
       Driver.find(availableDriverFilter(f))
-        .select('selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted currentLat currentLng fcmToken')
+        .select('selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted currentLat currentLng fcmToken goHome')
         .lean() as Promise<any[]>,
     ])
 
     const skip = new Set<string>([...(ride.rejectedBy || []).map(String), ...lapsedOfferees(ride, now)])
-    const eligible = (drivers as any[]).filter(d => !skip.has(String(d._id)))
+    const eligible = (drivers as any[]).filter(d => !skip.has(String(d._id)) && goHomeAllows(d, ride, goHome, scheduled, now))
     // Busy drivers (see BUSY) are removed outright rather than handed to
     // rankCandidates, which would keep one finishing a trip nearby as a chained
     // candidate.

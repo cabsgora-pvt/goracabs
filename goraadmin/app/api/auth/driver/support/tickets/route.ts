@@ -9,13 +9,15 @@ import { cleanTicketAttachments } from '@/lib/support-attachments'
 
 export async function OPTIONS() { return corsOptions() }
 
-// GET → driver's own tickets
+// GET → driver's own tickets. Not tickets a RIDER raised that name this
+// driver (a lost-item report, lib/lost-item: role 'user' with driverId) — those
+// are answered on the ride (/rides/:id/lost-item) and stay the rider's.
 export async function GET(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
-    const tickets = await SupportTicket.find({ driverId: payload.id }).sort({ updatedAt: -1 }).limit(50).lean()
+    const tickets = await SupportTicket.find({ driverId: payload.id, role: { $ne: 'user' } }).sort({ updatedAt: -1 }).limit(50).lean()
     return withCors({ tickets })
   } catch (e: any) {
     console.error('[api/auth/driver/support/tickets]', e)

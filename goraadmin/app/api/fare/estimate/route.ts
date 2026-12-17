@@ -17,7 +17,7 @@ import { isServiceOff, SERVICE_OFF_MESSAGE } from '@/lib/service-switch'
 import { hireRates } from '@/lib/ride-extras'
 import { tollFor, tollRateOf } from '@/lib/toll'
 import { parkingFrom, parkingKey, parkingSpotsNow, parkingAreasFrom } from '@/lib/parking'
-import { roundTripDays, chargeableRoundTripKm } from '@/lib/round-trip'
+import { roundTripDays, chargeableRoundTripKm, includedRoundTripKm } from '@/lib/round-trip'
 import { requestDemoSide } from '@/lib/review-access'
 
 // Category / tier / admin tagline per vehicle, for the rider's vehicle list.
@@ -234,6 +234,10 @@ export async function POST(req: NextRequest) {
         // days × rtMinKmPerDay km.
         const rtMinKmPerDay = isRT ? Math.max(0, Math.round(Number(p?.rtMinKmPerDay) || 0)) : 0
         const chargeKm = rtMinKmPerDay > 0 ? chargeableRoundTripKm(totalKm, days, rtMinKmPerDay) : totalKm
+        // Round trip extra km (batch C3): the km this fare covers, signed with
+        // the extra km rate so the end of the trip bills each km above it.
+        // Only where the zone sets both a km limit per day and an extra km rate.
+        const includedKm = isRT && kmLimitPerDay > 0 && extraKmRate > 0 ? includedRoundTripKm(chargeKm, kmLimitPerDay, days) : 0
 
         const kmCharge = Math.round(chargeKm * perKm)
         const hourCharge = Math.round(totalHrs * perHour)
@@ -244,6 +248,7 @@ export async function POST(req: NextRequest) {
           totalKm, totalHrs, base, perKm, perHour, kmCharge, hourCharge, tripType,
           kmLimit: kmLimitPerDay * days, extraKmRate, days,
         }
+        if (includedKm > 0) breakdown.includedKm = includedKm
         if (rtMinKmPerDay > 0) {
           breakdown.minKmPerDay = rtMinKmPerDay
           breakdown.chargeableKm = chargeKm
@@ -292,6 +297,7 @@ export async function POST(req: NextRequest) {
               tripType: isRT ? 'round_trip' : 'one_way', stops: stopsKey(stopPts), days,
               ...(datedDays != null ? { dd: datedDays } : {}),
               ...(rtMinKmPerDay > 0 ? { ck: chargeKm, mk: rtMinKmPerDay * days } : {}),
+              ...(includedKm > 0 ? { ik: includedKm, xr: extraKmRate } : {}),
               nh: breakdown.nightHalt || 0, er: breakdown.emptyReturn || 0,
               ...(toll > 0 ? { toll } : {}),
               ...(pk.amount > 0 ? { parking: pk.amount, pk: parkingKey(pk.lines) } : {}),

@@ -64,8 +64,30 @@ function DispatchCard({ driver }: { driver: any }) {
         <p className={Number(driver.reassignedCancels) > 0 ? 'text-amber-700' : 'text-gray-500'}>
           Rides dropped before the trip (sent to another driver): {Number(driver.reassignedCancels || 0)}
         </p>
+        <GoHomeLine driver={driver} />
       </div>
     </div>
+  )
+}
+
+const GO_HOME_END: Record<string, string> = {
+  driver: 'turned off by the driver', arrived: 'reached the place', completed_near: 'a ride dropped them near it',
+  expired: 'time limit reached', disabled: 'feature turned off',
+}
+
+/** Go Home / destination mode (lib/go-home): on now (towards where, until when), else how it last ended. */
+function GoHomeLine({ driver }: { driver: any }) {
+  const g = driver.goHome
+  const istDay = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)
+  const usesToday = driver.goHomeUses?.day === istDay ? Number(driver.goHomeUses.count || 0) : 0
+  const on = !!g?.active && !!g.expiresAt && new Date(g.expiresAt).getTime() > Date.now()
+  return (
+    <p className={on ? 'text-blue-700 font-medium' : 'text-gray-500'} data-go-home>
+      Go Home: {on
+        ? `on — towards ${g.address || `${Number(g.lat).toFixed(4)}, ${Number(g.lng).toFixed(4)}`} until ${fmtIst(g.expiresAt)}`
+        : g?.endReason ? `off (last use ${GO_HOME_END[g.endReason] || g.endReason}${g.endedAt ? `, ${fmtIst(g.endedAt)}` : ''})` : 'never used'}
+      {` · ${usesToday} use${usesToday === 1 ? '' : 's'} today`}
+    </p>
   )
 }
 

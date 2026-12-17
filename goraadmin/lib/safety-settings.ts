@@ -20,16 +20,23 @@
 //                                      (lib/cancel-limit, batch D8)
 //   fraud.deviceChecks                 true = one referral / once-per-rider
 //                                      coupon per phone (x-device-id, C11)
+//   rideCheck.enabled                  true = RideCheck: a long stop / route
+//                                      deviation on an ongoing ride asks the
+//                                      rider "Is everything OK?" (lib/ride-check)
+//   rideCheck.stopMinutes              3–30 (default 8): minutes without moving
+//                                      150 m that count as a long stop
 //
 // Read through lib/settings getSettingsAsync (cached 30 s, dropped on save).
 // ─────────────────────────────────────────────────────────────────────────────
 import { getSettingsAsync } from './settings'
+import { RIDE_CHECK, stopMinutesFrom } from './ride-safety-rules'
 
 export const SAFETY_DEFAULTS = {
   faceCheck: { minGapMinutes: 0, enforceAtStart: false },
   dispatch: { redispatchOnDriverCancel: true, backToBack: false },
   drivers: { blockMockLocation: true, blockOnExpiredDocs: true, maxCancelsPerDay: 0 },
   fraud: { deviceChecks: true },
+  rideCheck: { enabled: true, stopMinutes: RIDE_CHECK.STOP_MIN_DEFAULT },
 }
 
 /** The most minutes a face check may be skipped for (one day). */
@@ -42,6 +49,7 @@ export type SafetySettings = {
   dispatch: { redispatchOnDriverCancel: boolean; backToBack: boolean }
   drivers: { blockMockLocation: boolean; blockOnExpiredDocs: boolean; maxCancelsPerDay: number }
   fraud: { deviceChecks: boolean }
+  rideCheck: { enabled: boolean; stopMinutes: number }
 }
 
 /** A stored daily cancel limit → 0 (off) or 1–MAX_CANCELS_PER_DAY_MAX. */
@@ -68,6 +76,10 @@ export function safetyFrom(s: any): SafetySettings {
       maxCancelsPerDay: cancelLimitFrom(s?.drivers?.maxCancelsPerDay),
     },
     fraud: { deviceChecks: s?.fraud?.deviceChecks !== false },
+    rideCheck: {
+      enabled: s?.rideCheck?.enabled !== false,
+      stopMinutes: stopMinutesFrom(s?.rideCheck?.stopMinutes),
+    },
   }
 }
 
@@ -115,5 +127,15 @@ export function cleanSafetySections(rest: any): string | null {
     dr.maxCancelsPerDay = n
   }
   const e4 = bool(rest.fraud, 'deviceChecks', 'Device checks'); if (e4) return e4
+  const e5 = bool(rest.rideCheck, 'enabled', 'RideCheck'); if (e5) return e5
+  const rc = rest.rideCheck
+  if (rc && 'stopMinutes' in rc) {
+    if (rc.stopMinutes === '' || rc.stopMinutes === null) rc.stopMinutes = RIDE_CHECK.STOP_MIN_DEFAULT
+    const n = Number(rc.stopMinutes)
+    if (!Number.isInteger(n) || n < RIDE_CHECK.STOP_MIN_MIN || n > RIDE_CHECK.STOP_MIN_MAX) {
+      return `RideCheck long stop must be a whole number of minutes from ${RIDE_CHECK.STOP_MIN_MIN} to ${RIDE_CHECK.STOP_MIN_MAX}`
+    }
+    rc.stopMinutes = n
+  }
   return null
 }

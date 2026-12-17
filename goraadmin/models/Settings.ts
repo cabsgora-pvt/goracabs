@@ -41,6 +41,8 @@ const SettingsSchema = new Schema({
   dispatch: { type: Schema.Types.Mixed, default: undefined },
   drivers: { type: Schema.Types.Mixed, default: undefined },
   fraud: { type: Schema.Types.Mixed, default: undefined },
+  // RideCheck { enabled (default on), stopMinutes 3–30 (default 8) } — lib/safety-settings.
+  rideCheck: { type: Schema.Types.Mixed, default: undefined },
   // Store reviewer demo login: { enabled, expiresAt, riderPhones[], driverPhones[],
   // otpHash, updatedAt, updatedBy } (lib/review-access; saved only through
   // /api/settings/review-access, never returned by /api/settings).

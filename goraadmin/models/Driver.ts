@@ -237,6 +237,26 @@ const DriverSchema = new Schema({
   // reached the admin's daily cancel limit (lib/cancel-limit) — offline and out
   // of dispatch until the next IST day.
   cancelBlockedDay: String,
+  // ── Go Home / destination mode (lib/go-home) ──
+  // While active, dispatch offers this driver only instant taxi / parcel rides
+  // whose drop brings them meaningfully closer to (lat, lng). Ends by itself at
+  // expiresAt, within GO_HOME.ARRIVE_KM of the place, or after a ride completed
+  // near it (endReason). Uses are counted per IST day in goHomeUses.
+  goHome: {
+    type: new Schema({
+      active: { type: Boolean, default: false },
+      lat: Number, lng: Number, address: String,
+      startedAt: Date, expiresAt: Date,
+      startLat: Number, startLng: Number,
+      endedAt: Date,
+      // 'driver' | 'arrived' | 'completed_near' | 'expired' | 'disabled'
+      endReason: String,
+    }, { _id: false }),
+    default: undefined,
+  },
+  goHomeUses: { type: new Schema({ day: String, count: Number }, { _id: false }), default: undefined },
+  // The driver's saved Home for Go Home (PUT /api/auth/driver/go-home).
+  goHomePlace: { type: new Schema({ lat: Number, lng: Number, address: String }, { _id: false }), default: undefined },
   fleetOwnerId:{ type: Schema.Types.ObjectId, ref: 'FleetOwner' },
   // Registration fields
   state: String,

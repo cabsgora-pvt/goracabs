@@ -111,6 +111,7 @@ export default function DriverAppSettings() {
         dispatch: { ...(settings?.dispatch || {}) },
         drivers: { ...(settings?.drivers || {}) },
         fraud: { ...(settings?.fraud || {}) },
+        rideCheck: { ...(settings?.rideCheck || {}) },
       })
       flash('Trip safety saved ✓')
     } catch (e: any) { flash(e?.message || 'Failed', true) }
@@ -335,6 +336,34 @@ export default function DriverAppSettings() {
                   value={da.zoneSwitchAskMin ?? 30} onChange={e => setDriverApp('zoneSwitchAskMin', +e.target.value)} />
                 <p className="text-xs text-gray-500 mt-1">A driver who stays this long in another zone is asked “You are now in &lt;zone&gt;. Switch?”. Yes changes their city (an active Captain Pass ends — it works only in the city it was bought in). 10–240; 0 turns the question off. Drivers on automatic zone are moved without asking.</p>
               </div>
+              {/* Go Home / destination mode (lib/go-home): settings.driverApp.goHome. */}
+              <div className="pt-4 border-t space-y-3" data-go-home>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="font-medium text-gray-800">Go Home mode</p>
+                    <p className="text-xs text-gray-500">An online captain picks a place (their home, a searched place or a pin). While it is on they are offered only instant Taxi and Parcel rides whose drop takes them closer to it — at least 1.5 km and a quarter of the way closer. Rides booked for later, outstation, rental and hire are held back. It turns off by itself within 1 km of the place, after a ride that drops them within 2 km of it, or when the time limit is up.</p>
+                  </div>
+                  <button type="button" title="Go Home mode" aria-label="Go Home mode" data-switch="driverApp.goHome.enabled"
+                    onClick={() => setDriverApp('goHome', { ...(da.goHome || {}), enabled: !(da.goHome?.enabled !== false) })}
+                    className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${da.goHome?.enabled !== false ? 'bg-[#405189]' : 'bg-gray-200'}`}>
+                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${da.goHome?.enabled !== false ? 'translate-x-6' : 'translate-x-1'}`} />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Uses per day</label>
+                    <input className={inp} type="number" min={0} max={10} title="Go Home uses per day" placeholder="2"
+                      value={da.goHome?.usesPerDay ?? 2} onChange={e => setDriverApp('goHome', { ...(da.goHome || {}), usesPerDay: e.target.value === '' ? '' : +e.target.value })} />
+                    <p className="text-xs text-gray-500 mt-1">Per captain, per day (IST). 0–10; 0 turns it off.</p>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Time limit (hours)</label>
+                    <input className={inp} type="number" min={0.5} max={12} step={0.5} title="Go Home time limit" placeholder="2"
+                      value={da.goHome?.maxHours ?? 2} onChange={e => setDriverApp('goHome', { ...(da.goHome || {}), maxHours: e.target.value === '' ? '' : +e.target.value })} />
+                    <p className="text-xs text-gray-500 mt-1">One use lasts at most this long. 0.5–12.</p>
+                  </div>
+                </div>
+              </div>
               <div className="flex justify-end pt-2 border-t">
                 <button type="button" onClick={() => saveDriverApp('Dispatch rules saved ✓')} disabled={busy}
                   className="bg-[#405189] text-white px-6 py-2 rounded-lg text-sm font-semibold disabled:opacity-50">Save</button>
@@ -350,6 +379,7 @@ export default function DriverAppSettings() {
                 ['drivers', 'blockMockLocation', true, 'Block fake GPS', 'Location from a mock-location app is refused (it is always counted on the driver’s page).'],
                 ['drivers', 'blockOnExpiredDocs', true, 'Block drivers with expired documents', 'A driver whose insurance or other dated document has expired cannot go online or get rides.'],
                 ['fraud', 'deviceChecks', true, 'One referral / one-time coupon per phone', 'Refuses a referral or a once-per-rider coupon already used by another account on the same phone.'],
+                ['rideCheck', 'enabled', true, 'RideCheck', 'During a taxi ride (and a one-way outstation trip), a long stop or the car going well away from the drop asks the rider “Is everything OK?” and the driver “Are you OK?”. A rider who does not answer in 5 minutes puts the ride in Needs review. It only asks — nothing is cancelled and no one is called.'],
               ] as [string, string, boolean, string, string][]).map(([sec, key, def, label, help]) => {
                 const on = def ? settings?.[sec]?.[key] !== false : settings?.[sec]?.[key] === true
                 return (
@@ -371,6 +401,12 @@ export default function DriverAppSettings() {
                 <input className={inp} type="number" min={0} max={1440} title="Face check gap" placeholder="0"
                   value={settings?.faceCheck?.minGapMinutes ?? 0} onChange={e => setSafety('faceCheck', 'minGapMinutes', e.target.value === '' ? 0 : +e.target.value)} />
                 <p className="text-xs text-gray-500 mt-1">A driver who passed a face check this recently is not asked again. 0 = ask at every pickup.</p>
+              </div>
+              <div data-ridecheck-minutes>
+                <label className="block text-sm font-medium text-gray-700 mb-1">RideCheck: long stop after (minutes)</label>
+                <input className={inp} type="number" min={3} max={30} title="RideCheck long stop minutes" placeholder="8"
+                  value={settings?.rideCheck?.stopMinutes ?? 8} onChange={e => setSafety('rideCheck', 'stopMinutes', e.target.value === '' ? '' : +e.target.value)} />
+                <p className="text-xs text-gray-500 mt-1">The car has not moved 150 m for this long while still more than 500 m from the drop (not while waiting at a booked stop). 3–30.</p>
               </div>
               <div data-cancel-limit>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Daily ride-cancel limit per driver</label>
