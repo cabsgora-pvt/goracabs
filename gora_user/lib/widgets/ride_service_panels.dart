@@ -459,6 +459,12 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
     final prepaid = mode != 'cash' && mode != 'cod';
     rows = [
       _billRow(prepaid ? 'Fare (paid at booking)'.tr : 'Fare'.tr, _money(base)),
+      // A round trip's km above what its fare covered (server lib/round-trip),
+      // billed at the end — also on a trip paid at booking, where it is paid
+      // after the trip.
+      if (receipt.extraKmCharge > 0)
+        _billRow(receipt.extraKmLabel(), _money(receipt.extraKmCharge), color: Colors.orange[800]),
+      if (receipt.tip > 0) _billRow('Tip'.tr, _money(receipt.tip)),
       if (receipt.autoToll > 0) _billRow('Toll charges'.tr, _money(receipt.autoToll)),
       if (receipt.parking > 0) _billRow(receipt.parkingLabel(), _money(receipt.parking)),
     ];
@@ -517,12 +523,16 @@ Future<void> showRideBill(BuildContext context, Map<String, dynamic> ride) {
   // appears where one was applied on top of the bill.
   final mode = '${ride['paymentMode'] ?? 'cash'}';
   final paidAtBooking = isOutstation && mode != 'cash' && mode != 'cod';
-  // A trip paid at booking owes nothing more (amountDue 0): its bill totals
-  // what was paid, plus the tolls handed to the driver.
-  final num prepaid = _n(ride['prepaidAmount']) > 0
-      ? _n(ride['prepaidAmount'])
+  // A trip paid at booking: its bill totals everything the rider paid — at
+  // booking, and after the trip for any round trip extra km (the server's
+  // amountDue then is only that shortfall) — plus the tolls handed to the
+  // driver: the whole trip less the coupon, as the invoice (TripReceipt)
+  // works it out. It used to be the prepaid amount alone, which left the
+  // extra km out of the total.
+  final num paidInTotal = receipt.gross > 0
+      ? receipt.gross - receipt.couponOff
       : (base - couponDiscount).clamp(0, base) + inFare;
-  final total = (paidAtBooking ? prepaid : rideAmountDue(ride)) + tolls;
+  final total = (paidAtBooking ? paidInTotal : rideAmountDue(ride)) + tolls;
   final showCoupon = !isRental && couponDiscount > 0;
 
   return showModalBottomSheet<void>(

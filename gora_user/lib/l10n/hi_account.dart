@@ -8,6 +8,8 @@ const Map<String, String> hiAccount = {
   "Can't reach Gora right now. Check your internet and try again.":
       'अभी गोरा से कनेक्ट नहीं हो पा रहा। अपना इंटरनेट देखें और फिर से कोशिश करें।',
   'Referral code (optional)': 'रेफ़रल कोड (वैकल्पिक)',
+  // The sign-up form's back arrow (tooltip); the same word as hiRide's.
+  'Back': 'वापस',
   "Friend's code": 'दोस्त का कोड',
   'Read the full version online': 'पूरा संस्करण ऑनलाइन पढ़ें',
   'Could not open the page': 'पेज नहीं खुल सका',

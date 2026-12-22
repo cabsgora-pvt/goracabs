@@ -13,6 +13,7 @@ import '../utils/place_names.dart';
 import '../services/payment_service.dart';
 import '../utils/polyline_utils.dart';
 import '../utils/fare_lines.dart';
+import '../utils/outstation_prepay.dart';
 import '../utils/parking_areas.dart';
 import '../utils/ride_booking.dart';
 import '../utils/service_fleet.dart';
@@ -291,10 +292,11 @@ class _OutstationScreenState extends State<OutstationScreen>
           style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0A3CC8)),
           onPressed: () async {
             final code = ctrl.text.trim().toUpperCase();
-            final f = (_tripType == 'One Way' ? selectedVehicleData['oneWayFare'] : selectedVehicleData['roundTripFare']) as num? ?? 0;
             // The server's own verdict on this code for this trip — the rules
-            // /rides/book applies. The app no longer works a discount out.
-            final p = await _previewCoupon(code, f);
+            // /rides/book applies, on the fare it books (the quote less its
+            // toll per km and parking). The app no longer works a discount out.
+            final booking = _bookingOf(selectedVehicleData);
+            final p = await _previewCoupon(code, booking.fare);
             if (dctx.mounted) Navigator.pop(dctx);
             if (!mounted) return;
             final String msg;
@@ -305,7 +307,9 @@ class _OutstationScreenState extends State<OutstationScreen>
             } else if (p['valid'] == true) {
               _couponCode = code;
               _couponDiscount = ((p['discount'] as num?) ?? 0).round();
-              msg = 'Coupon applied: −₹{d} · you pay ₹{p}'.trf({'d': _couponDiscount, 'p': ((p['payable'] as num?) ?? 0).round()});
+              // The preview's `payable` leaves out the toll and parking in the
+              // quote: what the rider pays is the booking's own figure.
+              msg = 'Coupon applied: −₹{d} · you pay ₹{p}'.trf({'d': _couponDiscount, 'p': booking.prepay(couponDiscount: _couponDiscount)});
             } else {
               _couponCode = '';
               _couponDiscount = 0;
@@ -323,7 +327,9 @@ class _OutstationScreenState extends State<OutstationScreen>
 
   /// POST /promos/preview for [code] on [fare] from this pickup:
   /// {valid, discount, reason?, payable}, or null when the server could not be
-  /// asked. Nothing is redeemed.
+  /// asked. Nothing is redeemed. [fare] is the fare /rides/book checks the
+  /// coupon on ([OutstationBooking.fare]), so `payable` holds no toll per km
+  /// or parking: [OutstationBooking.prepay] adds them back.
   Future<Map<String, dynamic>?> _previewCoupon(String code, num fare) async {
     if (code.isEmpty || fare <= 0) return null;
     try {
@@ -336,6 +342,16 @@ class _OutstationScreenState extends State<OutstationScreen>
     } catch (_) {
       return null;
     }
+  }
+
+  /// The chosen trip type's quote on [v] as /rides/book books it: the fare
+  /// the coupon is checked on, and the toll per km and parking kept apart.
+  OutstationBooking _bookingOf(Map v) {
+    final rt = _tripType == 'Round Trip';
+    final quoted = ((rt ? v['roundTripFare'] : v['oneWayFare']) as num?) ?? 0;
+    return OutstationBooking.of(quoted,
+        toll: ((rt ? v['rtToll'] : v['owToll']) as num?) ?? 0,
+        parking: ((rt ? v['rtParking'] : v['owParking']) as num?) ?? 0);
   }
 
   String _fmtDateShort(DateTime d) {
@@ -599,6 +615,12 @@ class _OutstationScreenState extends State<OutstationScreen>
             // One signed quote per trip type — booking replays the matching one.
             'owQuoteToken': ow['quoteToken'],
             'rtQuoteToken': rt?['quoteToken'],
+            // The toll per km and parking inside each quote: booking takes
+            // them out of the fare before the coupon (see _bookingOf).
+            'owToll': quoteTollOf(ow),
+            'rtToll': quoteTollOf(rt ?? ow),
+            'owParking': quoteParkingOf(ow),
+            'rtParking': quoteParkingOf(rt ?? ow),
           };
         }).toList();
         _loadingFares = false;
@@ -663,6 +685,8 @@ class _OutstationScreenState extends State<OutstationScreen>
         selVehicle[isRoundTrip ? 'rtQuoteToken' : 'owQuoteToken'] = q['quoteToken'];
         if (q['fare'] != null) selVehicle[isRoundTrip ? 'roundTripFare' : 'oneWayFare'] = q['fare'];
         if (q['breakdown'] is Map) selVehicle['breakdown'] = q['breakdown'];
+        selVehicle[isRoundTrip ? 'rtToll' : 'owToll'] = quoteTollOf(q);
+        selVehicle[isRoundTrip ? 'rtParking' : 'owParking'] = quoteParkingOf(q);
       }
     }
     // The quoted fare in full: the server validates the coupon (only its code
@@ -1450,7 +1474,6 @@ class _OutstationScreenState extends State<OutstationScreen>
     final rt = _tripType == 'Round Trip';
     // Fare breakdown for the chosen trip type → drives the breakdown + notes
     final Map cbk = (rt ? selectedVehicleData['rtBreakdown'] : selectedVehicleData['owBreakdown']) as Map? ?? {};
-    final num fare = ((rt ? selectedVehicleData['roundTripFare'] : selectedVehicleData['oneWayFare']) as num?) ?? 0;
     final num cPerHour = (cbk['perHour'] as num?) ?? 0;
     // Per day / per night, as the notes word them (the breakdown holds the
     // trip's totals) — the same terms as the trip conditions.
@@ -1486,8 +1509,10 @@ class _OutstationScreenState extends State<OutstationScreen>
             // Rebuilt when the payment, coupon or rider changes: the price
             // breakdown shows the coupon taken off.
             child: StatefulBuilder(builder: (context, setSheet) {
-              // What the rider pays: the fare less the coupon, as _confirmOutstation works it out.
-              final total = (fare - _couponDiscount).clamp(0, fare);
+              // What the rider pays: the booking's own figure (the coupon off
+              // the fare without its toll and parking), as _confirmOutstation
+              // works it out.
+              final total = _bookingOf(selectedVehicleData).prepay(couponDiscount: _couponDiscount);
               final payLabel = _paymentMode == 'online' ? 'Online'.tr : (_paymentMode == 'wallet' ? 'Wallet'.tr : 'Cash'.tr);
               final payIcon = _paymentMode == 'online' ? Icons.credit_card : (_paymentMode == 'wallet' ? Icons.account_balance_wallet_outlined : Icons.payments_outlined);
               final green = dark ? Colors.green[300] : Colors.green[700];
@@ -1722,20 +1747,24 @@ class _OutstationScreenState extends State<OutstationScreen>
     num? payable;
     if (kept == null && _selectedVehicle != null) {
       final selV = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle, orElse: () => <String, dynamic>{});
-      final rawFare = ((_tripType == 'Round Trip' ? selV['roundTripFare'] : selV['oneWayFare']) as num?) ?? 0;
-      payable = rawFare;
+      // What is paid now must be exactly what the booking will require
+      // (utils/outstation_prepay.dart: the quote less its toll per km and
+      // parking is the fare; fare + tip − the SERVER's coupon on that fare,
+      // with the toll and parking added back).
+      final booking = _bookingOf(selV);
+      payable = booking.prepay();
       if (_paymentMode != 'cash' && _couponCode.isNotEmpty) {
-        // What is paid now must be exactly what the booking will require
-        // (fare + tip − the SERVER's coupon), so ask the server first.
-        final p = await _previewCoupon(_couponCode, rawFare);
+        // The coupon is the server's, on the fare it books: ask it first.
+        final p = await _previewCoupon(_couponCode, booking.fare);
         if (!mounted) return;
         if (p == null) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text('Could not check your coupon. Try again, or remove the coupon.'.tr)));
           return;
         }
-        final serverPayable = (p['payable'] as num).round();
-        final shown = (rawFare - _couponDiscount).clamp(0, rawFare).round();
+        final serverPayable = booking.prepay(
+            couponDiscount: p['valid'] == true ? ((p['discount'] as num?) ?? 0).round() : 0);
+        final shown = booking.prepay(couponDiscount: _couponDiscount);
         if (serverPayable != shown) {
           // The coupon's value changed since it was applied: show the server's
           // figure and let the rider confirm again — never charge a price

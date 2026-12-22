@@ -209,6 +209,13 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
             'nightHaltCharge': _numOf(r['nightHaltCharge'])?.toInt() ?? 0,
             'emptyReturnCharge': _numOf(r['emptyReturnCharge'])?.toInt() ?? 0,
             'tollCharge': _numOf(r['tollCharge'])?.toInt() ?? 0,
+            // A round trip's km above what its fare covered, billed at the end
+            // (server lib/round-trip): inside totalFare, its own "Extra km"
+            // line in Trip details and its shared text (utils/receipt.dart).
+            'rtExtraKmCharge': _numOf(r['rtExtraKmCharge'])?.round() ?? 0,
+            'rtExtraKm': _numOf(r['rtExtraKm'])?.round() ?? 0,
+            'rtExtraKmRate': _numOf(r['rtExtraKmRate']) ?? 0,
+            'rtIncludedKm': _numOf(r['rtIncludedKm'])?.round() ?? 0,
             // Admin's toll per km and airport / station parking: inside the
             // total, each its own line on the bill (utils/receipt.dart).
             'autoToll': _numOf(r['autoToll'])?.toInt() ?? 0,

@@ -342,7 +342,9 @@ void main() {
         await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'flat400');
         await tester.tap(find.text('Apply'));
         await wait(tester, 800);
-        expect(previews.single['fare'], 5400);
+        // The coupon is checked on the fare /rides/book books: the quote less
+        // its toll per km (450) and parking (30). The total adds them back.
+        expect(previews.single['fare'], 4920);
         expect(_text(tester, find.byKey(const ValueKey('price-coupon'))), 'Coupon | −₹400');
         expect(_text(tester, find.byKey(const ValueKey('price-total'))), 'Total price | ₹5000');
 
