@@ -1361,4 +1361,9 @@ const Map<String, String> hiRide = {
   // ── A fare quote older than 15 minutes is asked again before paying / booking ──
   'Could not get the latest fare. Check your connection and try again.':
       'ताज़ा किराया नहीं मिल सका। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
+  // ── A Razorpay success that came after the payment had ended as "not confirmed" ──
+  'Your payment went through after all and has been confirmed. Please do not pay again.':
+      'आपका भुगतान आख़िरकार हो गया है और उसकी पुष्टि हो गई है। कृपया दोबारा भुगतान न करें।',
+  'Your payment went through after all, but the trip was not booked. The money will be returned to your Gora wallet within about 30 minutes.':
+      'आपका भुगतान आख़िरकार हो गया, लेकिन ट्रिप बुक नहीं हुई। पैसे लगभग 30 मिनट में आपके गोरा वॉलेट में वापस आ जाएँगे।',
 };

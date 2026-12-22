@@ -421,11 +421,14 @@ void main() {
   });
 
   group('tapped pushes', () {
-    test('ride reminder → the ride; lost-item answer → the ticket; others → nothing', () {
+    test('ride reminder → the ride; lost-item answer / support reply → the ticket; others → nothing', () {
       expect(pushTargetFor({'type': 'ride_reminder', 'rideId': 'r7'}), const PushTarget('ride', 'r7'));
       expect(pushTargetFor({'type': 'lost_item', 'rideId': 'r7', 'ticketId': 't3'}), const PushTarget('ticket', 't3'));
       expect(pushTargetFor({'type': 'ride_reminder'}), isNull);
-      expect(pushTargetFor({'type': 'support_reply', 'ticketId': 't3'}), isNull, reason: 'unchanged: just opens the app');
+      // Review 2026-12-22 round 3: a support reply opens its ticket too
+      // (late_pay_fare_freeze_push_sos_test covers every rider push type).
+      expect(pushTargetFor({'type': 'support_reply', 'ticketId': 't3'}), const PushTarget('ticket', 't3'));
+      expect(pushTargetFor({'type': 'broadcast', 'id': 'n1'}), isNull, reason: 'just opens the app');
       expect(pushTargetFor({}), isNull);
     });
 

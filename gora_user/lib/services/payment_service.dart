@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../l10n/l10n.dart';
 import 'api_service.dart';
+import 'session_guard.dart';
 
 /// Razorpay success proofs not yet confirmed by Gora.
 ///
@@ -180,6 +182,10 @@ CheckoutOutcome checkoutFailureOf(int? code, String? message) {
 /// [resyncAfter], the plugin is asked for a lost answer ([resync]); after
 /// [giveUpAfter] with none, the payment ends as [CheckoutFailure.unknown]
 /// ([giveUp]) so the rider can see what happened and try again.
+///
+/// Only where the checkout is its own screen (Android): on iOS it runs inside
+/// Gora's ([checkoutRunsInApp]), so "back" says nothing about it — no
+/// watchdog is armed there.
 class CheckoutWatchdog with WidgetsBindingObserver {
   final VoidCallback resync;
   final VoidCallback giveUp;
@@ -222,6 +228,42 @@ class CheckoutWatchdog with WidgetsBindingObserver {
       _cancel();
     }
   }
+}
+
+/// Whether the Razorpay checkout runs inside Gora's own screen on [platform].
+///
+/// iOS: the checkout is a view shown over Gora's, so Gora never leaves for it
+/// — and when the rider switches to a UPI app and back, or pulls down the
+/// notification shade for a card OTP, Gora counts as resumed while the
+/// checkout is still open and verifying. A resume watchdog there gave up
+/// after 15 s and dropped the real success that came after it: never
+/// verified, the trip not booked, the rider likely to pay again. Its answer
+/// always comes back with the checkout itself (the plugin's open call), so
+/// none is armed on iOS.
+///
+/// Android: the checkout is its own activity; Gora resumes once it has closed.
+bool checkoutRunsInApp(TargetPlatform platform) => platform == TargetPlatform.iOS;
+
+/// What the rider reads when a payment that had ended as "not confirmed"
+/// went through after all and Gora has it.
+const kLatePaymentConfirmed = 'Your payment went through after all and has been confirmed. Please do not pay again.';
+
+/// The same for a trip paid before booking (outstation): nothing was booked,
+/// and the payment goes back to the wallet by itself (goraadmin lib/prepay:
+/// a prepayment no booking claims in 30 minutes is refunded to the wallet).
+const kLatePrepayRefund = 'Your payment went through after all, but the trip was not booked. '
+    'The money will be returned to your Gora wallet within about 30 minutes.';
+
+/// What to tell the rider about a late checkout success for [purpose], once
+/// verify answered [v].
+String lateSuccessMessage(String purpose, String? rideId, Map<String, dynamic> v) {
+  final accepted = v['success'] == true || v['alreadyCredited'] == true || v['alreadyProcessed'] == true;
+  final refused = !accepted && PaymentService.verifyIsFinal(v);
+  if (refused) return (v['error']?.toString() ?? 'Payment could not be confirmed').tr;
+  // A prepayment (no ride yet): recorded by verify — or by a later retry of
+  // the saved proof — and then refunded unless a booking claims it.
+  if (purpose == 'outstation_prepay' || (purpose == 'ride' && (rideId ?? '').isEmpty)) return kLatePrepayRefund.tr;
+  return accepted ? kLatePaymentConfirmed.tr : PaymentService.confirmingLater.tr;
 }
 
 /// The outcome of paying an online ride (POST /payment/razorpay/verify with
@@ -271,6 +313,60 @@ class PaymentService {
   /// Opens the Razorpay checkout with [options]. Replaceable in tests, where
   /// the native plugin does not exist.
   static Future<CheckoutOutcome> Function(Map<String, dynamic> options) openCheckout = _razorpayCheckout;
+
+  /// Replaces the phone's own platform in tests; null = the real one
+  /// ([checkoutRunsInApp]).
+  static TargetPlatform? debugPlatform;
+  static TargetPlatform get _platform => debugPlatform ?? defaultTargetPlatform;
+
+  /// Tells the rider about a payment that went through late
+  /// ([lateCheckoutSuccess]). Replaceable in tests.
+  static void Function(String message) tellRider = _snack;
+
+  static void _snack(String message) {
+    final ctx = SessionGuard.navigatorKey.currentContext;
+    final messenger = ctx == null ? null : ScaffoldMessenger.maybeOf(ctx);
+    messenger?.showSnackBar(SnackBar(
+      key: const ValueKey('late-payment'),
+      content: Text(message),
+      duration: const Duration(seconds: 10),
+    ));
+  }
+
+  /// What each order whose checkout has not given its answer pays for, so a
+  /// success that comes after the payment already ended as "unknown" is
+  /// verified for the right thing ([lateCheckoutSuccess]).
+  static final Map<String, ({String purpose, String? rideId})> _awaiting = {};
+
+  /// A success the checkout reported after the payment had already ended as
+  /// [CheckoutFailure.unknown] (the watchdog gave up while the checkout was
+  /// still open). Razorpay has the money: the proof is kept and verified like
+  /// any other — and again at the next start / resume until Gora settles it —
+  /// and the rider is told. Returns what they were told; never throws.
+  @visibleForTesting
+  static Future<String> lateCheckoutSuccess(CheckoutOutcome out, Map<String, dynamic> options) async {
+    var message = confirmingLater.tr;
+    try {
+      final orderId = (out.orderId ?? options['order_id'] ?? '').toString();
+      final what = _awaiting.remove(orderId);
+      final purpose = what?.purpose ?? 'wallet';
+      final proof = <String, dynamic>{
+        'orderId': orderId,
+        'paymentId': out.paymentId ?? '',
+        'signature': out.signature ?? '',
+        'purpose': purpose,
+        'rideId': ?what?.rideId,
+      };
+      await PendingPaymentProofs.add(proof);
+      final v = await _verify(proof);
+      if (verifyIsFinal(v)) await PendingPaymentProofs.remove('${proof['paymentId']}');
+      message = lateSuccessMessage(purpose, what?.rideId, v);
+    } catch (_) {}
+    try {
+      tellRider(message);
+    } catch (_) {}
+    return message;
+  }
 
   /// Whether a verify answer is final for its proof: the payment was accepted
   /// (success / alreadyCredited / alreadyProcessed), or refused in a way a
@@ -335,12 +431,18 @@ class PaymentService {
   static Future<CheckoutOutcome> _razorpayCheckout(Map<String, dynamic> options) {
     final completer = Completer<CheckoutOutcome>();
     final rzp = Razorpay();
-    late final CheckoutWatchdog watchdog;
+    CheckoutWatchdog? watchdog;
+    // The checkout's own answer: it has ended. Before the watchdog gave up it
+    // is the payment's outcome; after, a success is still the rider's money
+    // and is never dropped (lateCheckoutSuccess).
     void finish(CheckoutOutcome o) {
-      if (completer.isCompleted) return;
-      watchdog.stop();
+      watchdog?.stop();
       rzp.clear();
-      completer.complete(o);
+      if (!completer.isCompleted) {
+        completer.complete(o);
+      } else if (o.success) {
+        unawaited(lateCheckoutSuccess(o, options));
+      }
     }
 
     rzp.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse r) {
@@ -350,11 +452,22 @@ class PaymentService {
     // Cancelled, the connection, or refused — said as such (checkoutFailureOf).
     rzp.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) => finish(checkoutFailureOf(r.code, r.message)));
     rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {});
-    watchdog = CheckoutWatchdog(
-      // Registering a listener makes the plugin hand over an answer it kept.
-      resync: () => rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {}),
-      giveUp: () => finish(const CheckoutOutcome.failed(null, failure: CheckoutFailure.unknown)),
-    )..start();
+    // iOS: the checkout is inside Gora, its answer always comes with it — no
+    // watchdog (checkoutRunsInApp).
+    if (!checkoutRunsInApp(_platform)) {
+      watchdog = CheckoutWatchdog(
+        // Registering a listener makes the plugin hand over an answer it kept.
+        resync: () => rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {}),
+        // Ends the wait, not the checkout: the listeners stay, so an answer
+        // that still comes is handled (finish).
+        giveUp: () {
+          watchdog?.stop();
+          if (!completer.isCompleted) {
+            completer.complete(const CheckoutOutcome.failed(null, failure: CheckoutFailure.unknown));
+          }
+        },
+      )..start();
+    }
     // open() is async but returns void: a failure inside it (the plugin's
     // channel) escaped the try and the payment never ended. Caught here too.
     runZonedGuarded(() {
@@ -448,8 +561,13 @@ class PaymentService {
     if (order['orderId'] == null) {
       return (orderError: order['error']?.toString() ?? 'Could not start payment'.tr, checkout: null, verify: null);
     }
+    final orderId = order['orderId'].toString();
+    // Until the checkout answers: what this order pays for, should its success
+    // come only after the payment ended as "unknown" (lateCheckoutSuccess).
+    _awaiting[orderId] = (purpose: purpose, rideId: rideId);
     final out = await openCheckout(checkoutOptions(order,
         contact: contact, email: email, description: description, method: method));
+    if (out.failure != CheckoutFailure.unknown) _awaiting.remove(orderId);
     if (!out.success) return (orderError: null, checkout: out, verify: null);
     // Razorpay has the money now. Kept before verify is even sent, so a
     // verify lost on the way is sent again at the next start / resume.

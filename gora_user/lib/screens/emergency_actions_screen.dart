@@ -16,6 +16,7 @@ import '../utils/call_util.dart';
 import '../utils/emergency_contacts_store.dart';
 import '../utils/share_origin.dart';
 import '../utils/siren.dart';
+import '../widgets/ride_ui/chat_ui.dart' show ChatRecorder;
 import 'active_ride_screen.dart' show trackingLinkFor;
 import 'settings_screen.dart' show EmergencyContactsScreen;
 
@@ -36,8 +37,31 @@ class EmergencyActionsScreen extends StatefulWidget {
   static final ValueNotifier<int> openCount = ValueNotifier<int>(0);
   static bool get isOpen => openCount.value > 0;
 
+  /// The microphone behind "Record Audio". Tests replace it.
+  static ChatRecorder Function() recorder = _SosRecorder.new;
+
+  /// Where a new recording is saved (the app's documents, on the phone only).
+  /// Tests replace it.
+  static Future<String> Function() newRecordingPath = () async =>
+      '${(await getApplicationDocumentsDirectory()).path}/sos_${DateTime.now().millisecondsSinceEpoch}.m4a';
+
   @override
   State<EmergencyActionsScreen> createState() => _EmergencyActionsScreenState();
+}
+
+/// The record plugin with its default settings (AAC in an .m4a).
+class _SosRecorder implements ChatRecorder {
+  final _r = AudioRecorder();
+  @override
+  Future<bool> hasPermission() => _r.hasPermission();
+  @override
+  Future<void> start(String path) => _r.start(const RecordConfig(), path: path);
+  @override
+  Future<String?> stop() => _r.stop();
+  @override
+  Future<void> cancel() => _r.cancel();
+  @override
+  Future<void> dispose() => _r.dispose();
 }
 
 class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
@@ -49,8 +73,12 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
 
   List<Map<String, String>> _contacts = [];
   bool _autoCall = false;
-  final _recorder = AudioRecorder();
+  final ChatRecorder _recorder = EmergencyActionsScreen.recorder();
   bool _recording = false;
+  // A start or stop of the recorder is on its way. A second tap meanwhile
+  // started the recorder twice, with a second 1 s ticker (the time counted
+  // double).
+  bool _recordBusy = false;
   Duration _recordElapsed = Duration.zero;
   Timer? _recordTimer;
   String? _lastRecordingPath;
@@ -83,7 +111,9 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
     EmergencyActionsScreen.openCount.value--;
     _countdownTimer?.cancel();
     _recordTimer?.cancel();
-    _recorder.dispose();
+    // A start / stop still on its way disposes it when it is done
+    // (_toggleRecording): disposed under it, the start could leave it running.
+    if (!_recordBusy) _recorder.dispose();
     super.dispose();
   }
 
@@ -284,22 +314,35 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
 
   // Starts/stops a local audio recording — evidence the rider can keep or
   // share afterwards. Saved on the phone only; there is no upload yet.
+  // One start / stop at a time: a tap while one is on its way does nothing.
   Future<void> _toggleRecording() async {
-    if (_recording) {
-      final path = await _recorder.stop();
-      _recordTimer?.cancel();
-      _lastRecordingPath = path;
-      if (mounted) {
-        setState(() => _recording = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(path != null
-              ? 'Recording saved ({t}) on your phone.'.trf({'t': _fmtDuration(_recordElapsed)})
-              : 'Recording could not be saved.'.tr),
-          duration: const Duration(seconds: 4),
-        ));
-      }
-      return;
+    if (_recordBusy) return;
+    _recordBusy = true;
+    try {
+      await (_recording ? _stopRecording() : _startRecording());
+    } finally {
+      _recordBusy = false;
+      // The screen closed meanwhile (dispose left the recorder to this).
+      if (!mounted) unawaited(_recorder.dispose().catchError((_) {}));
     }
+  }
+
+  Future<void> _stopRecording() async {
+    final path = await _recorder.stop();
+    _recordTimer?.cancel();
+    _lastRecordingPath = path;
+    if (mounted) {
+      setState(() => _recording = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(path != null
+            ? 'Recording saved ({t}) on your phone.'.trf({'t': _fmtDuration(_recordElapsed)})
+            : 'Recording could not be saved.'.tr),
+        duration: const Duration(seconds: 4),
+      ));
+    }
+  }
+
+  Future<void> _startRecording() async {
     if (!await _recorder.hasPermission()) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -308,9 +351,19 @@ class _EmergencyActionsScreenState extends State<EmergencyActionsScreen> {
       }
       return;
     }
-    final dir = await getApplicationDocumentsDirectory();
-    final path = '${dir.path}/sos_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorder.start(const RecordConfig(), path: path);
+    if (!mounted) return;
+    final path = await EmergencyActionsScreen.newRecordingPath();
+    if (!mounted) return;
+    await _recorder.start(path);
+    if (!mounted) {
+      // The rider left SOS while the recorder was starting: nothing on screen
+      // could ever stop it (setState here used to throw, too).
+      try {
+        await _recorder.stop();
+      } catch (_) {}
+      return;
+    }
+    _recordTimer?.cancel();
     setState(() { _recording = true; _recordElapsed = Duration.zero; });
     _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _recordElapsed += const Duration(seconds: 1));

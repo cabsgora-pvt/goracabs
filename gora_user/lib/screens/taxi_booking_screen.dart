@@ -205,6 +205,9 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   final List<LatLng?> _stopLatLng = [];   // resolved coords per stop (parallel to controllers)
 
   Timer? _fareRefreshTimer;
+  // A fare refresh came due (or answered) while a booking was out and was
+  // skipped: it runs once the booking is over without a ride.
+  bool _fareRefreshMissed = false;
 
   // Who the ride is for (the "Booking for" chip by the book button).
   BookingFor _bookingFor = const BookingFor.self();
@@ -837,6 +840,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
 
   // Fetch real fares from admin zone pricing — uses drop coords if available
   Future<void> _loadRealFares() async {
+    if (_fareFrozen()) return;
     // No pickup yet: an estimate from the map's starting point would price a
     // trip that is not the rider's. The list asks them to set one instead.
     if (!_pickupKnown) return;
@@ -855,8 +859,9 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       // Priced with the stops it will be booked with (a stop is only part of
       // a trip with a drop, as /fare/estimate measures it).
       final stops = hasDrop ? await _resolveStops() : const <Map<String, dynamic>>[];
-      if (!mounted || seq != _fareSeq) return;
+      if (!mounted || seq != _fareSeq || _fareFrozen()) return;
       final quotedStops = stopsQuoteKey(stops);
+      final askedAt = quoteNow();
       final res = await ApiService.estimateFare(
         pickupLat: _myLocation.latitude,
         pickupLng: _myLocation.longitude,
@@ -865,7 +870,8 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
         service: 'taxi',
         stops: [for (final s in stops) {'lat': s['lat'], 'lng': s['lng']}],
       );
-      if (seq != _fareSeq) return;
+      // An answer that comes while a booking is out is dropped too.
+      if (seq != _fareSeq || _fareFrozen()) return;
       // Drop is outside the city zone — prompt the user to switch to Outstation
       if (res['outOfZone'] == true && mounted) {
         final zoneName = (res['zone'] as Map?)?['name']?.toString() ?? 'this city'.tr;
@@ -927,6 +933,9 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 // its stop-less price (₹150) and booked, silently, at the
                 // price with its stops (₹230).
                 'quotedStops': quotedStops,
+                // When it was asked: an old quote is asked again before it
+                // is booked with (quoteIsStale).
+                'quotedAt': askedAt,
                 // Above 1: the fare includes surge ("High demand" chip).
                 'surgeMultiplier': a['surgeMultiplier'] is num ? a['surgeMultiplier'] : null,
                 'surgeReason': surgeReason,
@@ -977,6 +986,18 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     } finally {
       if (mounted && _faresLoading && seq == _fareSeq) setState(() => _faresLoading = false);
     }
+  }
+
+  /// True — and the refresh noted as skipped — while a booking is out: its
+  /// spinner, or "Fare updated ₹X → ₹Y, continue?". A refresh then replaced
+  /// the list under the dialog, and Continue booked the refreshed price and
+  /// quote (stops unchanged, so not asked again), not the one the rider
+  /// accepted. The list now stays as it is until the booking is over
+  /// (_startBooking), and the booking goes out with [_bookingQuote].
+  bool _fareFrozen() {
+    if (!_booking) return false;
+    _fareRefreshMissed = true;
+    return true;
   }
 
   /// Retry on the "no fares" card.
@@ -1163,6 +1184,13 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   // A booking request is out: every booking control is locked.
   bool _booking = false;
 
+  /// The ride as the rider accepted it, which the booking goes out with: the
+  /// picked row as it was when Book was tapped (price, signed quote, the stops
+  /// and time it was quoted for) — after a "Fare updated" Continue, the quote
+  /// that dialog showed. A copy: a refresh replacing the list never changes
+  /// it. Kept after a booking for the ride screen's "Try again" ([_bookRide]).
+  Map<String, dynamic>? _bookingQuote;
+
   /// True while a booking request is out. Booking controls are hidden and
   /// inert while it is. Once booked, the ride replaces this screen.
   bool get _bookingLocked => _booking;
@@ -1186,11 +1214,27 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       _saySamePlace();
       return;
     }
+    final picked = _selectedVehicleData;
+    if (picked == null) return;
+    _bookingQuote = Map<String, dynamic>.of(picked);
     setState(() => _booking = true);
+    String? booked;
     try {
-      await bookAndTrack(context, book: _bookRide);
+      booked = await bookAndTrack(context, book: _bookRide);
     } finally {
-      if (mounted) setState(() => _booking = false);
+      if (mounted) {
+        setState(() => _booking = false);
+        if (booked == null) {
+          // Not booked (cancelled, refused): the next Book takes the list as
+          // it is then, and the prices go on refreshing — first the one
+          // skipped while the booking was out.
+          _bookingQuote = null;
+          if (_fareRefreshMissed) {
+            _fareRefreshMissed = false;
+            _loadRealFares();
+          }
+        }
+      }
     }
   }
 
@@ -1215,42 +1259,59 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
 
   /// Books the ride and returns the server's answer.
   ///
-  /// A ride with stops, or a "Try again" ([freshQuote]), is quoted again first
-  /// with exactly the inputs it is booked with. The fare sent is the quoted one
-  /// in full: the server validates the coupon (only the code is sent) and
+  /// It goes out with [_bookingQuote] — what the rider accepted — never with
+  /// whatever a refresh has put in the list since. A ride whose stops changed,
+  /// a quote older than [kQuoteMaxAge] (the rider sat on "Fare updated", say;
+  /// /rides/book refuses one past 20 minutes) or a "Try again" ([freshQuote])
+  /// is quoted again first with exactly the inputs it is booked with: the same
+  /// price books with the new quote, another is put to the rider ("₹X → ₹Y")
+  /// and nothing is booked until they Continue. The fare sent is the quoted
+  /// one in full: the server validates the coupon (only the code is sent) and
   /// takes its discount off what the rider pays.
   Future<Map<String, dynamic>> _bookRide(String clientRequestId, bool freshQuote) async {
     // Never book a drop that is only text: its point would be the pickup's.
     if (_dropController.text.trim().isNotEmpty && !_dropPicked) {
       return {'error': 'Please choose your drop from the list'.tr};
     }
-    final selectedVehicleData = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
+    final quote = _bookingQuote ??= Map<String, dynamic>.of(_vehicles.firstWhere((v) => v['name'] == _selectedVehicle));
+    final vehicle = quote['name'] as String?;
     final stops = await _resolveStops();
     // The list was priced with these stops: its quote is the one to book.
-    // Stops changed since (or a "Try again", whose quote may have expired):
-    // quoted again with exactly what is booked — and a price that is not the
-    // one on screen is put to the rider first, never booked silently.
+    // Stops changed since, an old quote, or a "Try again" (whose quote may
+    // have expired): quoted again with exactly what is booked — and a price
+    // that is not the one accepted is put to the rider first, never booked
+    // silently.
     final stopsKey = stopsQuoteKey(stops);
-    final stopsChanged = stopsKey != (selectedVehicleData['quotedStops'] ?? '');
-    if (freshQuote || stopsChanged) {
-      final shown = selectedVehicleData['price'] as String?;
-      final q = await freshQuoteFor(_estimateBody(stops: stops), _selectedVehicle);
+    final stopsChanged = stopsKey != (quote['quotedStops'] ?? '');
+    final stale = quoteIsStale(quote['quotedAt'] as DateTime?);
+    if (freshQuote || stopsChanged || stale) {
+      final shown = quote['price'] as String?;
+      final askedAt = quoteNow();
+      final q = await freshQuoteFor(_estimateBody(stops: stops), vehicle);
       if (q == null || q['fare'] is! num) {
         // No price for the stops as they are now: the one on screen is not it.
         if (stopsChanged) return {'error': 'Could not get the fare for your stops. Check your connection and try again.'.tr};
       } else {
-        selectedVehicleData['quoteToken'] = q['quoteToken'];
-        selectedVehicleData['price'] = '₹${q['fare']}';
-        if (q['toll'] is num) selectedVehicleData['toll'] = (q['toll'] as num).round();
-        if (q['parking'] is num) selectedVehicleData['parking'] = (q['parking'] as num).round();
-        if (q.containsKey('parkingLines')) selectedVehicleData['parkingLines'] = q['parkingLines'];
-        selectedVehicleData['quotedStops'] = stopsKey;
-        if (fareChanged(shown, selectedVehicleData['price'] as String?)) {
+        final fresh = <String, dynamic>{
+          'quoteToken': q['quoteToken'],
+          'price': '₹${q['fare']}',
+          if (q['toll'] is num) 'toll': (q['toll'] as num).round(),
+          if (q['parking'] is num) 'parking': (q['parking'] as num).round(),
+          if (q.containsKey('parkingLines')) 'parkingLines': q['parkingLines'],
+          'quotedStops': stopsKey,
+          'quotedAt': askedAt,
+        };
+        // What Continue on "Fare updated" books — and what the row shows.
+        quote.addAll(fresh);
+        for (final v in _vehicles) {
+          if (v['name'] == vehicle) v.addAll(fresh);
+        }
+        if (fareChanged(shown, quote['price'] as String?)) {
           return fareChangedAnswer(from: shown, to: q['fare'] as num);
         }
       }
     }
-    final basePrice = int.tryParse((selectedVehicleData['price'] as String).replaceAll('₹', '')) ?? 0;
+    final basePrice = int.tryParse((quote['price'] as String).replaceAll('₹', '')) ?? 0;
     final tip = (_selectedTip ?? 0).clamp(0, kMaxTip);
     return ApiService.bookRide({
       'clientRequestId': clientRequestId,
@@ -1262,7 +1323,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       'dropLat': _selectedMapLocation.latitude,
       'dropLng': _selectedMapLocation.longitude,
       'service': 'taxi',
-      'vehicleType': _selectedVehicle,
+      'vehicleType': vehicle,
       'fare': basePrice,
       'tip': tip,
       'distance': _rideDistance,
@@ -1270,7 +1331,7 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       'stops': stops,
       'paymentMode': _paymentMode,
       if (_couponCode.isNotEmpty) 'couponCode': _couponCode,
-      'quoteToken': selectedVehicleData['quoteToken'],
+      'quoteToken': quote['quoteToken'],
       'preferFemaleDriver': _preferFemaleDriver,
       ..._bookingFor.toBody(),
       // Only keys still on offer: the list may have changed since the pick.

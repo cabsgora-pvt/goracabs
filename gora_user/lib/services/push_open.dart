@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../screens/active_ride_screen.dart';
+import '../screens/ride_chat_screen.dart';
 import '../screens/support_screen.dart';
 import 'session_guard.dart';
 
-/// What a tapped push opens: a ride's screen or a support ticket.
+/// What a tapped push opens: a ride's screen, its RideCheck question, its
+/// chat, or a support ticket.
 class PushTarget {
-  final String kind; // 'ride' | 'ticket'
+  final String kind; // 'ride' | 'ride_check' | 'chat' | 'ticket'
   final String id;
   const PushTarget(this.kind, this.id);
 
@@ -18,22 +20,44 @@ class PushTarget {
   String toString() => 'PushTarget($kind, $id)';
 }
 
-/// The screen a push's data asks for (goraadmin lib/ride-reminders and
-/// lib/lost-item), or null to just open the app:
-///   • ride_reminder {rideId} — "Your ride is at 7:30 PM": the ride's screen
-///     (the same one the home's "Upcoming trip" card opens);
-///   • lost_item {ticketId} — the captain answered a lost-item report: the
-///     ticket.
+/// The pushes about a ride the rider is on (or has booked), each `{rideId}`,
+/// that open the ride's screen: ride_reminder (goraadmin lib/ride-reminders —
+/// "Your ride is at 7:30 PM", the same screen home's "Upcoming trip" card
+/// opens) and the ride's progress (app/api/rides/[id]: accept, arrived, start,
+/// request-payment, toll; lib/redispatch: a new captain is being found).
+const kRidePushTypes = {
+  'ride_reminder',
+  'ride_accepted',
+  'driver_arrived',
+  'ride_started',
+  'ride_reassigned',
+  'payment_requested',
+  'toll_added',
+};
+
+/// The screen a push's data asks for, or null to just open the app:
+///   • a ride push ([kRidePushTypes]) {rideId} — the ride's screen;
+///   • ride_check {rideId, checkId, kind} — RideCheck's "Is everything OK?
+///     Tap to tell us you are OK" (goraadmin lib/ride-check riderCheckPush):
+///     the ride's screen, brought to the front, where the question is
+///     answered (RideCheckCard);
+///   • ride_message {rideId, sender: 'driver'} — a message from the driver
+///     (lib/ride-chat notifyChat): that ride's chat;
+///   • lost_item {ticketId} (lib/lost-item) and support_reply {ticketId}
+///     (app/api/support/tickets/[id]) — the ticket.
+/// Anything else (a broadcast, a ride that ended or was cancelled, a wallet
+/// refund) opens nothing more than the app.
 PushTarget? pushTargetFor(Map<String, dynamic> data) {
   final type = '${data['type'] ?? ''}';
-  if (type == 'ride_reminder') {
-    final id = '${data['rideId'] ?? ''}'.trim();
-    return id.isEmpty ? null : PushTarget('ride', id);
+  PushTarget? to(String kind, String key) {
+    final id = '${data[key] ?? ''}'.trim();
+    return id.isEmpty ? null : PushTarget(kind, id);
   }
-  if (type == 'lost_item') {
-    final id = '${data['ticketId'] ?? ''}'.trim();
-    return id.isEmpty ? null : PushTarget('ticket', id);
-  }
+
+  if (kRidePushTypes.contains(type)) return to('ride', 'rideId');
+  if (type == 'ride_check') return to('ride_check', 'rideId');
+  if (type == 'ride_message') return to('chat', 'rideId');
+  if (type == 'lost_item' || type == 'support_reply') return to('ticket', 'ticketId');
   return null;
 }
 
@@ -84,12 +108,25 @@ class PushOpen {
   static void _go(PushTarget t) {
     final nav = SessionGuard.navigatorKey.currentState;
     if (nav == null) return;
-    if (t.kind == 'ride') {
-      // Already showing that ride: nothing to open.
-      if (ActiveRideScreen.open.contains(t.id)) return;
-      nav.push(MaterialPageRoute(builder: (_) => ActiveRideScreen(rideId: t.id)));
-    } else {
-      nav.push(MaterialPageRoute(builder: (_) => TicketDetailScreen(ticketId: t.id)));
+    switch (t.kind) {
+      case 'ride':
+        // Already showing that ride: nothing to open.
+        if (ActiveRideScreen.open.contains(t.id)) return;
+        nav.push(MaterialPageRoute(builder: (_) => ActiveRideScreen(rideId: t.id)));
+      case 'ride_check':
+        // The ride's screen open: to the front, the ride read at once — the
+        // question is on it. Otherwise opened; its first read shows it.
+        if (ActiveRideScreen.showFromPush(t.id)) return;
+        nav.push(MaterialPageRoute(builder: (_) => ActiveRideScreen(rideId: t.id)));
+      case 'chat':
+        // The chat already on screen: nothing to open.
+        if (RideChatScreen.open.contains(t.id)) return;
+        // The ride's screen opens the chat — with the driver's name and call
+        // button — and back from the chat is the ride.
+        if (ActiveRideScreen.showFromPush(t.id, chat: true)) return;
+        nav.push(MaterialPageRoute(builder: (_) => ActiveRideScreen(rideId: t.id, openChat: true)));
+      case 'ticket':
+        nav.push(MaterialPageRoute(builder: (_) => TicketDetailScreen(ticketId: t.id)));
     }
   }
 }

@@ -49,7 +49,10 @@ class ActiveRideScreen extends StatefulWidget {
   /// Books the same trip again, for "Try again" when no driver is found.
   /// Null for a ride reopened from home, or one paid for before booking.
   final RideBooker? rebook;
-  const ActiveRideScreen({super.key, required this.rideId, this.rebook});
+  /// Opened from a tapped chat push: the ride's chat opens over it once the
+  /// ride is read (PushOpen).
+  final bool openChat;
+  const ActiveRideScreen({super.key, required this.rideId, this.rebook, this.openChat = false});
 
   /// Rides with a tracking screen on the stack right now. Home's auto-resume
   /// checks it: it used to push a second screen over the one the booking flow
@@ -60,6 +63,23 @@ class ActiveRideScreen extends StatefulWidget {
   /// Rides whose "your captain cancelled, finding another" was already said,
   /// so reopening one that is still being re-dispatched does not say it again.
   static final Set<String> reassignNoted = {};
+
+  /// The open ride screens, by ride ([showFromPush]).
+  static final Map<String, _ActiveRideScreenState> _shown = {};
+
+  /// A tapped push for [rideId] (PushOpen), when its screen is open. [chat]:
+  /// the ride's chat opens over whatever is on screen, with the driver's name
+  /// and call button (once the ride is read, if it is not yet). Otherwise the
+  /// ride screen comes to the front — the chat or a page over it closes, never
+  /// an SOS screen — and the ride is read at once, so a RideCheck question
+  /// ("Is everything OK?") is there to answer. False when no screen for the
+  /// ride is open.
+  static bool showFromPush(String rideId, {bool chat = false}) {
+    final s = _shown[rideId];
+    if (s == null || !s.mounted) return false;
+    s._showFromPush(chat: chat);
+    return true;
+  }
 
   @override
   State<ActiveRideScreen> createState() => _ActiveRideScreenState();
@@ -230,6 +250,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   // way, and the checks answered here — a poll already out may still carry one.
   bool _rideCheckBusy = false;
   final Set<String> _rideChecksAnswered = {};
+  // A tapped chat push: the chat opens once the ride (the driver's name and
+  // phone) has been read.
+  late bool _chatFromPush = widget.openChat;
   // Auto-share fallback: the one-tap banner was used or closed, and the
   // contacts it names (the cached SOS list).
   bool _tripShareDone = false;
@@ -265,6 +288,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   void initState() {
     super.initState();
     ActiveRideScreen.open.add(widget.rideId);
+    ActiveRideScreen._shown[widget.rideId] = this;
     // No required-update screen over a live ride (it shows once this closes).
     UpdateGate.setRideLive(_liveKey, true);
     // Keep the map's bottom padding and the recenter button riding on top of
@@ -379,6 +403,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
   @override
   void dispose() {
     ActiveRideScreen.open.remove(widget.rideId);
+    if (identical(ActiveRideScreen._shown[widget.rideId], this)) ActiveRideScreen._shown.remove(widget.rideId);
     UpdateGate.setRideLive(_liveKey, false);
     WidgetsBinding.instance.removeObserver(this);
     _statusPoll?.cancel(); _locPoll?.cancel(); _etaPoll?.cancel(); _vehicle.dispose(); _sheet.dispose();
@@ -573,7 +598,43 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       _syncNearby();
       _maybeAskExtension(Map<String, dynamic>.from(r));
       if (reassigned) _noteReassigned();
+      if (_chatFromPush) {
+        _chatFromPush = false;
+        if (_chatOpen(r) && !RideChatScreen.open.contains(widget.rideId)) _openChatOf(_ride!);
+      }
     } catch (_) {}
+  }
+
+  /// A tapped push for this ride ([ActiveRideScreen.showFromPush]).
+  void _showFromPush({required bool chat}) {
+    if (!mounted || _finishing || _closing || _ended) return;
+    if (chat) {
+      if (RideChatScreen.open.contains(widget.rideId)) return;
+      final r = _ride;
+      if (r == null) {
+        _chatFromPush = true; // opened by the first read
+      } else if (_chatOpen(r)) {
+        _openChatOf(r);
+      } else {
+        _clearAbove();
+      }
+      return;
+    }
+    _clearAbove();
+    _refreshRide();
+  }
+
+  /// The chat with the ride's driver, over whatever is on screen.
+  void _openChatOf(Map<String, dynamic> r) {
+    final dr = r['driver'] is Map ? r['driver'] as Map : const {};
+    _openChat((dr['name'] ?? r['driverName'] ?? 'Driver'.tr).toString(), (dr['phone'] ?? r['driverPhone'] ?? '').toString());
+  }
+
+  void _openChat(String name, String phone) {
+    _markChatRead();
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => RideChatScreen(rideId: widget.rideId, otherName: name, phone: phone),
+    ));
   }
 
   /// Forgets the driver who cancelled: their car on the map, the route to
@@ -2424,12 +2485,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
     // Chat was not reachable from this screen at all — RideChatScreen was
     // linked from five booking screens but not from the one a rider actually
     // sits on during the ride, so "I'm at gate 2" had nowhere to go.
-    void chat() {
-      _markChatRead();
-      Navigator.push(context, MaterialPageRoute(
-        builder: (_) => RideChatScreen(rideId: widget.rideId, otherName: name, phone: phone),
-      ));
-    }
+    void chat() => _openChat(name, phone);
     // Every detail of the driver, in full, in every phase of the ride (the
     // client asked for it on booking, on the way to pickup and on the trip):
     // the card shows them all, and a tap opens the big photo + vehicle sheet.
