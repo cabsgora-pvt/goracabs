@@ -25,7 +25,8 @@ import {
   refineCandidatesWithTraffic, MATRIX_REFINE, crowKm, ETA_CONFIG,
   type DriverCandidate, type EtaBounds,
 } from './eta'
-import { sendPushAsync, pushToUserAsync } from './push'
+import { sendPushAsync, pushToUserAsync, pushToDriverAsync } from './push'
+import { dt, driverMsg } from './driver-i18n'
 import { cachedSafety, safetySettings } from './safety-settings'
 import { istYmd } from './cancel-limit'
 import { sweepRedispatchCancels } from './redispatch'
@@ -35,7 +36,7 @@ import { chargedAtBooking } from './prepay'
 import { holdOf, holdMessage } from './account-hold'
 import Settings from '@/models/Settings'
 import { onlinePlanProblem, rideWalletProblem, serviceWalletMin, warmServiceWalletMins } from './driver-gates'
-import { goHomeAllows, goHomeConfigFrom } from './go-home'
+import { goHomeAllows, goHomeConfigFrom, GO_HOME_SERVICE_FIELDS } from './go-home'
 
 export const DISPATCH = {
   /** How long one captain has to accept before the offer moves on. */
@@ -377,7 +378,7 @@ export async function femalePoolExists(ride: any): Promise<boolean> {
     await warmServiceWalletMins()
     await safetySettings()
     const drivers: any[] = await Driver.find(availableDriverFilter({ ...driverFilterFor(ride), gender: 'female' }))
-      .select('currentLat currentLng goHome').limit(50).lean()
+      .select(`currentLat currentLng goHome ${GO_HOME_SERVICE_FIELDS}`).limit(50).lean()
     const rejected = new Set((ride.rejectedBy || []).map(String))
     const lapsed = lapsedOfferees(ride)
     const pickup = { lat: ride.pickupLat, lng: ride.pickupLng }
@@ -633,7 +634,7 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
     const [factor, drivers] = await Promise.all([
       getEtaFactor(pickup),
       Driver.find(availableDriverFilter(f))
-        .select('selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted currentLat currentLng fcmToken goHome')
+        .select(`selectedVehicleTypeName acceptLowerTiers lowerTiersAccepted currentLat currentLng fcmToken goHome appLanguage ${GO_HOME_SERVICE_FIELDS}`)
         .lean() as Promise<any[]>,
     ])
 
@@ -674,7 +675,7 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
 
     // Carry the token through so offering does not need a second lookup.
     const byId = new Map<string, any>(eligible.map(d => [String(d._id), d]))
-    return ranked.map(c => ({ ...c, fcmToken: byId.get(c.id)?.fcmToken } as any))
+    return ranked.map(c => ({ ...c, fcmToken: byId.get(c.id)?.fcmToken, appLanguage: byId.get(c.id)?.appLanguage } as any))
   }
 
   // Female-only first, while the female gate lasts (femaleGateActive); then
@@ -758,9 +759,11 @@ export async function offerNext(rideId: string, expect?: { offeredTo: any }): Pr
   if (!claimed.modifiedCount) return null   // someone else moved this rung
 
   recordDriverEvent(next.id, 'offers').catch(() => {})
+  // In the captain's app language (lib/driver-i18n); the address as stored.
+  const lang = (next as any).appLanguage
   sendPushAsync((next as any).fcmToken, {
-    title: 'New ride request',
-    body: `${next.etaMin} min away · ${ride.pickupAddress || 'Pickup nearby'}`,
+    title: dt(lang, 'offer.title'),
+    body: dt(lang, 'offer.body', { min: next.etaMin, pickup: ride.pickupAddress || dt(lang, 'offer.pickupNearby') }),
     channelId: 'ride_requests',
     // The app's online service rings for it already (see PushMessage.dataOnly).
     dataOnly: true,
@@ -1140,7 +1143,13 @@ export function expectedEndAt(ride: any): Date {
 // A driver marked online whose app has sent no location for
 // STALE_ONLINE.NO_LOCATION_MIN (phone off, app killed, no signal) is set
 // offline (isOnline false, autoOfflineAt) so they stop counting as online and
-// stop being offered rides. Not while they are at a pickup / on a trip. Their
+// stop being offered rides, and gets ONE push saying so (data.type
+// 'auto_offline', channel 'general', in their language): only the sweep that
+// actually sets them offline sends it, so a captain already offline gets no
+// more. Not while they are busy (busyRideFilter): at a pickup / on a trip, or
+// with an accepted ride booked for now or due within
+// BUSY.ACCEPTED_DUE_WITHIN_MIN — they are driving to the pickup. A booking
+// due later (tomorrow's outstation trip) does not keep them online. Their
 // next location ping (POST /api/auth/driver/location) puts them back online
 // by itself — only an AUTO-offline, and only within RESTORE_WITHIN_MIN of it
 // (a driver whose app comes back hours later, e.g. the next morning, goes
@@ -1154,12 +1163,20 @@ export async function sweepStaleOnlineDrivers(limit = 200, now: Date = new Date(
   const rows: any[] = await Driver.find(stale).select('_id').limit(limit).lean()
   if (!rows.length) return 0
   const ids = rows.map(r => r._id)
-  const onTrip: any[] = await Ride.find({ driverId: { $in: ids }, status: { $in: ['arrived', 'ongoing'] } }).select('driverId').lean()
+  const onTrip: any[] = await Ride.find({ driverId: { $in: ids }, ...busyRideFilter(now) }).select('driverId').lean()
   const busy = new Set(onTrip.map(t => String(t.driverId)))
   const off = ids.filter(id => !busy.has(String(id)))
-  if (!off.length) return 0
-  const res = await Driver.updateMany({ _id: { $in: off }, ...stale }, { $set: { isOnline: false, autoOfflineAt: now } })
-  return res.modifiedCount || 0
+  let n = 0
+  for (const id of off) {
+    // One captain at a time, so the push goes only to a captain this update
+    // set offline (an earlier or a concurrent sweep that got there first
+    // leaves modifiedCount 0 here).
+    const res = await Driver.updateOne({ _id: id, ...stale }, { $set: { isOnline: false, autoOfflineAt: now } })
+    if (!res.modifiedCount) continue
+    n++
+    pushToDriverAsync(id, driverMsg({ key: 'offline.title' }, { key: 'offline.body' }, { channelId: 'general', data: { type: 'auto_offline' } }))
+  }
+  return n
 }
 
 /** A location ping from an auto-offlined driver: back online (see STALE_ONLINE). */

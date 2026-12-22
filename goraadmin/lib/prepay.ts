@@ -299,16 +299,74 @@ async function unlinkedRideNear(userId: any, at: Date): Promise<boolean> {
 }
 
 /**
- * Records an outstation prepayment Razorpay reported as captured (webhook), so
- * the orphan sweep can refund it if no booking ever links it. Idempotent.
+ * Records an outstation prepayment Razorpay reported as captured (webhook) or
+ * the rider app verified (verify route), so the orphan sweep can refund it if
+ * no booking ever links it. Idempotent per paymentId: the webhook and the
+ * verify route may both call it, in any order. amount 0 = not confirmed with
+ * Razorpay yet (the verify route could not read the order): the sweep
+ * confirms it before anything is credited.
  */
-export async function notePrepayCaptured(p: { paymentId: string; orderId: string; userId: string; amount: number }): Promise<void> {
-  if (!p.paymentId || !p.userId || !(p.amount > 0)) return
+export async function notePrepayCaptured(p: { paymentId: string; orderId: string; userId: string; amount: number; source?: 'webhook' | 'verify' }): Promise<void> {
+  if (!p.paymentId || !p.userId) return
+  const amount = Number(p.amount) > 0 ? Math.round(Number(p.amount) * 100) / 100 : 0
+  if (!amount && p.source !== 'verify') return
   await RazorpayPrepay.updateOne(
     { paymentId: p.paymentId },
-    { $setOnInsert: { paymentId: p.paymentId, orderId: p.orderId, userId: p.userId, amount: p.amount, state: 'open' } },
+    { $setOnInsert: { paymentId: p.paymentId, orderId: p.orderId, userId: p.userId, amount, state: 'open', ...(p.source ? { source: p.source } : {}) } },
     { upsert: true },
   ).catch((e: any) => { if (e?.code !== 11000) throw e })
+  // A record made before the amount was known gets it now.
+  if (amount > 0) {
+    await RazorpayPrepay.updateOne({ paymentId: p.paymentId, state: 'open', $or: [{ amount: { $in: [0, null] } }, { amount: { $exists: false } }] }, { $set: { amount } })
+  }
+}
+
+/**
+ * The verify route's part (POST /payment/razorpay/verify, purpose
+ * 'outstation_prepay' or a legacy 'ride' without a rideId): the signature
+ * already checked, the payment is recorded from Razorpay's own order — this
+ * rider's, a prepay order, paid — so it is linked to a booking or refunded by
+ * the orphan sweep even when the booking call never arrives and no webhook is
+ * configured. When the order cannot be read now, it is recorded unconfirmed
+ * (amount 0) and the sweep confirms it later. Never throws.
+ * Returns 'recorded' | 'unconfirmed' | 'not_prepay'.
+ */
+export async function recordVerifiedPrepayment(riderId: string, orderId: string, paymentId: string): Promise<'recorded' | 'unconfirmed' | 'not_prepay'> {
+  try {
+    const res = await fetchRazorpayOrder(orderId)
+    if (!res.ok || !res.order) {
+      await notePrepayCaptured({ paymentId, orderId, userId: riderId, amount: 0, source: 'verify' })
+      return 'unconfirmed'
+    }
+    const o = res.order
+    if (String(o.notes?.userId || '') !== String(riderId) || !isPrepayOrder(o)) return 'not_prepay'
+    const amount = Math.round(Number(o.amount_paid) || 0) / 100
+    if (!(amount > 0)) {
+      await notePrepayCaptured({ paymentId, orderId, userId: riderId, amount: 0, source: 'verify' })
+      return 'unconfirmed'
+    }
+    await notePrepayCaptured({ paymentId, orderId, userId: riderId, amount, source: 'verify' })
+    return 'recorded'
+  } catch (e) {
+    console.error('[prepay] verify record failed', e)
+    return 'unconfirmed'
+  }
+}
+
+/**
+ * An unconfirmed record (amount 0, from the verify route) checked with
+ * Razorpay: the order must be this record's rider's PREPAY order, paid. A
+ * legacy 'ride' order counts when it was created at most LEGACY_PREPAY_ORDER_MS
+ * before the record. null = Razorpay could not be asked now (try again later).
+ */
+async function confirmPrepayRecord(doc: any): Promise<{ amount: number } | 'no' | null> {
+  const res = await fetchRazorpayOrder(String(doc.orderId || ''))
+  if (!res.ok || !res.order) return null
+  const o = res.order
+  if (String(o.notes?.userId || '') !== String(doc.userId)) return 'no'
+  if (!isPrepayOrder(o, new Date(doc.createdAt).getTime())) return 'no'
+  const amount = Math.round(Number(o.amount_paid) || 0) / 100
+  return amount > 0 ? { amount } : null
 }
 
 /** Orphan refs an admin may still refund by hand (see refundOrphanWalletDebit). */
@@ -412,19 +470,39 @@ export async function sweepOrphanPrepayments(limit = 50, nowMs = Date.now()): Pr
           out.linked++
           continue
         }
+        let amount = Math.round((Number(doc.amount) || 0) * 100) / 100
+        if (!(amount > 0)) {
+          // Recorded by the verify route before Razorpay could be read.
+          const c = await confirmPrepayRecord(doc)
+          if (c === null) {
+            // Ask again on a later sweep (the lease lapses) — for at most
+            // ORPHAN_HORIZON_MS: an order never paid is not a payment.
+            if (new Date(doc.createdAt).getTime() < nowMs - ORPHAN_HORIZON_MS) await RazorpayPrepay.updateOne({ _id: doc._id }, { $set: { state: 'skipped' } })
+            continue
+          }
+          if (c === 'no') { await RazorpayPrepay.updateOne({ _id: doc._id }, { $set: { state: 'skipped' } }); continue }
+          amount = c.amount
+          await RazorpayPrepay.updateOne({ _id: doc._id }, { $set: { amount } })
+        }
         if (await unlinkedRideNear(doc.userId, doc.createdAt)) {
           await RazorpayPrepay.updateOne({ _id: doc._id }, { $set: { state: 'skipped' } })
           continue
         }
-        const c = await credit(String(doc.userId), Number(doc.amount) || 0, prepayToken(doc.paymentId), `refund:orphan:${doc.paymentId}`, 'online',
+        const c = await credit(String(doc.userId), amount, prepayToken(doc.paymentId), `refund:orphan:${doc.paymentId}`, 'online',
           'Refund: an outstation payment that was not used for a booking')
         if (c) {
           await RazorpayPrepay.updateOne({ _id: doc._id }, { $set: { state: 'refunded', refundedAt: new Date() } })
           out.onlineRefunded++; out.amount += c.amount
         } else {
           // The token was already claimed: linked to a booking (possibly one
-          // being created right now) or refunded by a refused booking.
-          await RazorpayPrepay.updateOne({ _id: doc._id }, { $set: { state: 'skipped' } })
+          // created right now) or refunded by a refused booking. Neither on
+          // record = a claim whose booking never finished: an admin looks
+          // (state 'review'); nothing is credited automatically.
+          const linkedNow: any = await Ride.findOne({ prepaidRef: doc.paymentId }).select('_id').lean()
+          const refunded = await WalletTransaction.exists({ userId: doc.userId, type: 'credit', source: 'refund', ref: { $in: [`refund:refused:${doc.paymentId}`, `refund:orphan:${doc.paymentId}`] } })
+          const state = linkedNow ? 'linked' : refunded ? 'skipped' : 'review'
+          if (state === 'review') console.error('[prepay] online prepayment claimed but neither linked nor refunded — admin review', doc.paymentId)
+          await RazorpayPrepay.updateOne({ _id: doc._id }, { $set: { state, ...(linkedNow ? { rideId: linkedNow._id } : {}) } })
         }
       } catch (e) { console.error('[prepay] orphan online refund failed', e) }
     }

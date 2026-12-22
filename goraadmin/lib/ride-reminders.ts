@@ -30,6 +30,7 @@ import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import { rideDueAt } from '@/lib/dispatch'
 import { pushToDriverAsync, pushToUserAsync } from '@/lib/push'
+import { driverMsg, type DriverTextKey } from '@/lib/driver-i18n'
 
 export const RIDE_REMINDER = {
   /** Minutes before pickup the reminders go out. */
@@ -111,16 +112,22 @@ export function riderReminderText(ride: any, driver: any | null): { title: strin
 }
 
 /** The assigned captain's reminder ("ride", never "trip", in driver English). */
-export function driverReminderText(ride: any, now: Date = new Date()): { title: string; body: string } {
+// English title / body as before; pushToDriver sends them in the captain's
+// app language (lib/driver-i18n). Area and rider name as stored.
+export function driverReminderText(ride: any, now: Date = new Date()) {
   const due = rideDueAt(ride)
   const area = pickupArea(ride?.pickupAddress)
   const mins = Math.max(1, Math.round((due.getTime() - now.getTime()) / MIN))
   const rider = String(ride?.riderName || '').trim().split(/\s+/)[0]
-  const what = String(ride?.service) === 'delivery' ? 'parcel pickup' : 'ride'
-  return {
-    title: `Pickup at ${reminderTime(due)}${area ? ` — ${area}` : ''}`,
-    body: `${rider ? `${rider}'s` : 'Your'} booked ${what} starts in ${mins} min. Tap to open it.`,
-  }
+  const parcel = String(ride?.service) === 'delivery'
+  const time = reminderTime(due)
+  const body: DriverTextKey = parcel
+    ? (rider ? 'reminder.bodyParcel' : 'reminder.bodyParcelNoName')
+    : (rider ? 'reminder.bodyRide' : 'reminder.bodyRideNoName')
+  return driverMsg(
+    area ? { key: 'reminder.titleArea', params: { time, area } } : { key: 'reminder.title', params: { time } },
+    { key: body, params: { rider, min: mins } },
+  )
 }
 
 const FIELDS = 'riderId riderName driverId driverName status service isDemo pickupAddress createdAt acceptedAt scheduledAt departureAt hireStartAt reminderRiderAt reminderDriverAt'

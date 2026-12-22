@@ -10,6 +10,7 @@ import { limitHit } from '@/lib/rate-limit'
 import { cancelRide } from '@/lib/refunds'
 import { openReviewTicket } from '@/lib/dispatch'
 import { pushToDriverAsync } from '@/lib/push'
+import { driverMsg } from '@/lib/driver-i18n'
 import { withCors, corsOptions } from '@/lib/cors'
 import { driverLateness, LATENESS_FIELDS } from '@/lib/driver-late'
 
@@ -156,12 +157,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         // Not cancelled (e.g. the driver arrived in between): the trip may go on.
         if (!cancelled) await Ride.updateOne({ _id: ride._id, status: { $ne: 'cancelled' }, unreachableCancelAt: now }, { $unset: { unreachableCancelAt: 1 } })
         if (cancelled && ride.driverId) {
-          pushToDriverAsync(ride.driverId, {
-            title: 'Ride cancelled',
-            body: 'The rider could not reach you, so this ride was cancelled.',
-            channelId: 'ride_updates',
-            data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'system', reason: 'driver_unreachable' },
-          })
+          pushToDriverAsync(ride.driverId, driverMsg(
+            { key: 'cancel.title' }, { key: 'cancel.unreachable' },
+            { channelId: 'ride_updates', data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'system', reason: 'driver_unreachable' } },
+          ))
         }
       }
     }

@@ -55,6 +55,7 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
   const [err, setErr] = useState('')
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
   const [refundOpen, setRefundOpen] = useState(false)
+  const [waiveOpen, setWaiveOpen] = useState(false)
 
   const load = useCallback(() => {
     fetch(`/api/rides/${params.id}/admin`).then(async r => {
@@ -123,7 +124,7 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
     ['Waiting charge', has(r.waitingChargeTotal) && rupees(r.waitingChargeTotal)],
     ['Night halt / empty return', (r.nightHaltCharge || r.emptyReturnCharge) && `${rupees(r.nightHaltCharge)} / ${rupees(r.emptyReturnCharge)}`],
     ['Round trip km (GPS)', Number(r.rtIncludedKm) > 0 && `${(Number(r.rtGpsKm) || 0).toFixed(1)} km driven · ${r.rtIncludedKm} km included · extra ${rupees(r.rtExtraKmRate)}/km`],
-    ['Round trip extra km', has(r.rtExtraKmCharge) && `${rupees(r.rtExtraKmCharge)} (${r.rtExtraKm || 0} km × ${rupees(r.rtExtraKmRate)})`],
+    ['Round trip extra km', has(r.rtExtraKmCharge) && `${rupees(r.rtExtraKmCharge)} (${r.rtExtraKm || 0} km × ${rupees(r.rtExtraKmRate)})${has(r.rtExtraKmWaived) ? ` · ${rupees(r.rtExtraKmWaived)} waived (refunded to the rider)` : ''}`],
     ['Tip', has(r.tip) && rupees(r.tip)],
     ['Total fare', has(r.totalFare) && rupees(r.totalFare), 'font-semibold'],
     ['Toll charges (per km)', has(r.autoToll) && `${rupees(r.autoToll)} · in the rider's bill, all to the driver`],
@@ -251,6 +252,17 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
             <Section title="Money" icon={Wallet}>
               <KV rows={money} />
             </Section>
+
+            {(d.tripKm || Number(r.rtIncludedKm) > 0) && (
+              <Section title="Round trip km record" icon={MapPin}
+                right={has(r.rtExtraKmCharge) && (
+                  <button type="button" onClick={() => setWaiveOpen(true)} disabled={!!refund.blocked || !(d.extraKmWaivable > 0) || !(refund.refundable > 0)}
+                    title={refund.blocked || (!(d.extraKmWaivable > 0) ? 'Nothing left to waive' : !(refund.refundable > 0) ? 'Nothing left to refund' : '')}
+                    className="px-3 py-1.5 text-xs rounded-lg font-semibold bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-40">Waive extra km…</button>
+                )}>
+                <TripKmRecord t={d.tripKm} r={r} />
+              </Section>
+            )}
 
             <Section title="Refund" icon={RotateCcw}
               right={<span className="text-sm">Refundable now: <b className={refund.refundable > 0 ? 'text-purple-700' : 'text-gray-500'}>{rupees(refund.refundable)}</b></span>}>
@@ -424,7 +436,8 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
                           <span className={c.riderAnswer === 'help' ? 'text-red-700 font-semibold' : 'text-gray-700'}>Rider: {ans(c.riderAnswer, c.riderAnsweredAt)}</span>
                           {' · '}
                           <span className={c.driverAnswer === 'help' ? 'text-red-700 font-semibold' : 'text-gray-700'}>Driver: {ans(c.driverAnswer, c.driverAnsweredAt)}</span>
-                          {c.reviewAt && <span className="text-red-600"> · sent to review {fmtIST(c.reviewAt)} (rider did not answer)</span>}
+                          {c.reviewAt && !c.reviewSkipped && <span className="text-red-600"> · sent to review {fmtIST(c.reviewAt)} (rider did not answer)</span>}
+                          {c.reviewAt && c.reviewSkipped && <span className="text-gray-500"> · not sent to review {fmtIST(c.reviewAt)}: the rider's app is too old to show the question</span>}
                         </p>
                       </li>
                     )
@@ -467,6 +480,8 @@ export default function RideDetailPage({ params }: { params: { id: string } }) {
 
       {refundOpen && <RefundDialog rideId={r._id} refund={refund} onClose={() => setRefundOpen(false)}
         onDone={m => { setRefundOpen(false); setToast({ msg: m, type: 'success' }); load() }} />}
+      {waiveOpen && <RefundDialog rideId={r._id} refund={refund} waiveMax={Number(d.extraKmWaivable) || 0} onClose={() => setWaiveOpen(false)}
+        onDone={m => { setWaiveOpen(false); setToast({ msg: m, type: 'success' }); load() }} />}
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     </div>
   )
@@ -476,8 +491,50 @@ function newKey() {
   try { return (crypto as any).randomUUID().replace(/-/g, '') } catch { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}` }
 }
 
-function RefundDialog({ rideId, refund, onClose, onDone }: { rideId: string; refund: any; onClose: () => void; onDone: (m: string) => void }) {
-  const [amount, setAmount] = useState(String(refund.refundable || ''))
+const REASON_LABEL: Record<string, string> = {
+  speed: 'Too fast (GPS jump)', accuracy: 'Poor GPS accuracy', jitter: 'Standing still (GPS noise)', spike: 'Single-point spike',
+  parked: 'Parked (5 min+ in one place)', mock: 'Fake GPS', order: 'Out of order', cap: 'Over 120 km/h average',
+}
+
+/** The km record behind the round trip's counted km (lib/trip-km tripKmView). */
+function TripKmRecord({ t, r }: { t: any; r: any }) {
+  if (!t) return <p className="text-sm text-gray-500">No km record on this ride (counted before the record existed, or no location fix arrived during the trip). Counted: {(Number(r.rtGpsKm) || 0).toFixed(1)} km.</p>
+  const km = (v: any) => `${(Number(v) || 0).toFixed(1)} km`
+  const reasons = Object.entries(t.dropped || {}).filter(([, b]: any) => (b?.n || 0) > 0 || (b?.km || 0) > 0) as [string, any][]
+  return (
+    <div className="space-y-3 text-sm">
+      <KV rows={[
+        ['Charged km', km(t.chargedKm), 'font-semibold'],
+        ['Accepted km (filtered)', km(t.acceptedKm)],
+        ['Raw km (every fix, old counter)', km(t.rawKm)],
+        ['Dropped km', km(t.droppedKm)],
+        ['Already counted before the record', t.carriedKm > 0 && km(t.carriedKm)],
+        ['Fixes', `${t.points} received · ${t.acceptedPoints} accepted${t.pendingPoint ? ' · last one not confirmed yet' : ''}`],
+        ['Gaps over 2 min', t.gaps > 0 && `${t.gaps} (straight line × 1.2)`],
+        ['First / last fix', t.firstAt && `${fmtIST(t.firstAt, true)} → ${fmtIST(t.lastAt, true)}`],
+        ['Farthest from pickup', t.maxFromPickupKm > 0 && km(t.maxFromPickupKm)],
+        ['Back near pickup', t.backAt && `${fmtIST(t.backAt, true)} at ${km(t.kmAtBack)} · ${km(t.kmAfterBack)} counted after that${t.kmAfterBack > 2 ? ' — did the captain forget to end the ride?' : ''}`, t.kmAfterBack > 2 ? 'text-red-600 font-semibold' : ''],
+        ['Refused by the server', t.refused && `${t.refused.jump || 0} jumps · ${t.refused.mock || 0} fake GPS`],
+      ]} />
+      {reasons.length > 0 && (
+        <table className="w-full text-sm"><thead className="bg-gray-50"><tr>{['Dropped because', 'Fixes', 'km'].map(h => <th key={h} className={th}>{h}</th>)}</tr></thead>
+          <tbody className="divide-y divide-gray-50">{reasons.map(([k, b]) => (
+            <tr key={k}><td className={td}>{REASON_LABEL[k] || k}</td><td className={td}>{b.n || 0}</td><td className={td}>{(Number(b.km) || 0).toFixed(2)}</td></tr>
+          ))}</tbody></table>
+      )}
+      {(t.bigGaps || []).length > 0 && (
+        <div><p className="text-xs font-semibold text-gray-500 mb-1">No location for 15 min+</p>
+          <ul className="text-xs text-gray-600 space-y-0.5">{t.bigGaps.map((g: any, i: number) => <li key={i}>{fmtIST(g.from, true)} → {fmtIST(g.to, true)} · {Number(g.km).toFixed(1)} km apart</li>)}</ul></div>
+      )}
+      <p className="text-xs text-gray-500">Charged km = the filtered km, never more than the raw km. Jitter is noise around a standing car and is not part of the dropped total. Waiving refunds part or all of the extra km charge to the rider&apos;s wallet; Gora pays it and the driver&apos;s earning is not changed.</p>
+    </div>
+  )
+}
+
+function RefundDialog({ rideId, refund, onClose, onDone, waiveMax }: { rideId: string; refund: any; onClose: () => void; onDone: (m: string) => void; waiveMax?: number }) {
+  const waive = waiveMax != null
+  const max = waive ? Math.min(Number(waiveMax) || 0, Number(refund.refundable) || 0) : (Number(refund.refundable) || 0)
+  const [amount, setAmount] = useState(String(max || ''))
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -485,26 +542,28 @@ function RefundDialog({ rideId, refund, onClose, onDone }: { rideId: string; ref
   // never credit twice. A new dialog is a new refund.
   const [key] = useState(newKey)
   const n = Number(amount)
-  const bad = !(n > 0) || n > (refund.refundable || 0) + 0.001 || reason.trim().length < 5
+  const bad = !(n > 0) || n > max + 0.001 || reason.trim().length < 5
   const run = async () => {
     setBusy(true); setErr('')
     try {
       const res = await fetch(`/api/rides/${rideId}/admin`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'refund', amount: Math.round(n * 100) / 100, reason: reason.trim(), key }),
+        body: JSON.stringify({ action: waive ? 'waive_extra_km' : 'refund', amount: Math.round(n * 100) / 100, reason: reason.trim(), key }),
       })
       const d = await res.json().catch(() => ({}))
-      if (res.ok) onDone(d.duplicate ? 'This refund was already made — nothing more credited' : `Refunded ${rupees(d.amount)} to the rider's wallet`)
+      if (res.ok) onDone(d.duplicate ? 'This refund was already made — nothing more credited' : waive ? `Waived ${rupees(d.amount)} of the extra km charge (refunded to the rider's wallet)` : `Refunded ${rupees(d.amount)} to the rider's wallet`)
       else setErr(d?.error || `Failed (${res.status})`)
     } catch (e: any) { setErr(e?.message || 'Failed') } finally { setBusy(false) }
   }
   return (
-    <Modal title="Refund this ride" onClose={() => !busy && onClose()} size="sm">
+    <Modal title={waive ? 'Waive extra km charge' : 'Refund this ride'} onClose={() => !busy && onClose()} size="sm">
       <div className="space-y-3">
-        <p className="text-sm text-gray-600">Credits the rider&apos;s Gora wallet. At most <b>{rupees(refund.refundable)}</b>: they paid {rupees(refund.paid)} for this ride and {rupees(refund.refunded)} was already refunded. The driver is not charged.</p>
+        {waive
+          ? <p className="text-sm text-gray-600">Gives back part or all of the round trip extra km charge to the rider&apos;s Gora wallet. At most <b>{rupees(max)}</b> (extra km charge not yet waived: {rupees(waiveMax)}, refundable now: {rupees(refund.refundable)}). The driver is not charged.</p>
+          : <p className="text-sm text-gray-600">Credits the rider&apos;s Gora wallet. At most <b>{rupees(refund.refundable)}</b>: they paid {rupees(refund.paid)} for this ride and {rupees(refund.refunded)} was already refunded. The driver is not charged.</p>}
         <label className="block text-sm">
           <span className="text-gray-600">Amount (₹)</span>
-          <input type="number" min={0} step="0.01" max={refund.refundable} value={amount} onChange={e => setAmount(e.target.value)} aria-label="Refund amount"
+          <input type="number" min={0} step="0.01" max={max} value={amount} onChange={e => setAmount(e.target.value)} aria-label="Refund amount"
             className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
         </label>
         <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} maxLength={300} aria-label="Refund reason"
@@ -512,7 +571,7 @@ function RefundDialog({ rideId, refund, onClose, onDone }: { rideId: string; ref
         {err && <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{err}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className="px-4 py-2 border rounded-lg text-sm">Back</button>
-          <button type="button" onClick={run} disabled={busy || bad} className="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50">{busy ? 'Refunding…' : `Refund ${n > 0 ? rupees(n) : ''}`}</button>
+          <button type="button" onClick={run} disabled={busy || bad} className="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50">{busy ? 'Refunding…' : `${waive ? 'Waive' : 'Refund'} ${n > 0 ? rupees(n) : ''}`}</button>
         </div>
       </div>
     </Modal>

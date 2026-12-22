@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
 import SOSContact from '@/models/SOSContact'
 import { requireActiveRider, activeDenied } from '@/lib/auth'
+import { markRideCheckCapable } from '@/lib/ride-check'
 import { withCors, corsOptions } from '@/lib/cors'
 import { autoShareMode, AUTO_SHARE_MODES } from '@/lib/ride-safety-rules'
 import { tripShareSmsReady, TRIP_SHARE_MAX_CONTACTS } from '@/lib/trip-share'
@@ -29,6 +30,8 @@ export async function GET(req: NextRequest) {
   try {
     const a = await requireActiveRider(req); if (!a.ok) return activeDenied(a)
     await connectDB()
+    // Only rider apps 1.8.3+ have this screen, and they show RideCheck (lib/ride-check).
+    await markRideCheckCapable(a.id)
     const u: any = await User.findById(a.id).select('autoShareRides').lean()
     return withCors(await view(a.id, u?.autoShareRides))
   } catch (e: any) {

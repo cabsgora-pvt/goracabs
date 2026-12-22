@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
+import { driverMsg } from '@/lib/driver-i18n'
 import { guardRideActor, guardAdmin } from '@/lib/admin-guard'
 import { cancelRide } from '@/lib/refunds'
 import { redispatchRide } from '@/lib/redispatch'
@@ -81,12 +82,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // ride vanish from a poll, or not at all if the screen is backgrounded.
     if (by === 'rider') {
       if (ride.driverId) {
-        pushToDriverAsync(ride.driverId, {
-          title: 'Ride cancelled',
-          body: reason ? `Rider cancelled: ${reason}` : 'The rider cancelled this ride',
-          channelId: 'ride_updates',
-          data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'rider' },
-        })
+        pushToDriverAsync(ride.driverId, driverMsg(
+          { key: 'cancel.title' },
+          reason ? { key: 'cancel.byRiderReason', params: { reason } } : { key: 'cancel.byRider' },
+          { channelId: 'ride_updates', data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'rider' } },
+        ))
       }
     } else {
       pushToUserAsync(ride.riderId, {
@@ -113,12 +113,12 @@ async function cancelLimitAfter(driverId: any): Promise<Record<string, any>> {
   try {
     const r = await enforceCancelLimit(driverId)
     if (!r) return {}
-    pushToDriverAsync(driverId, {
-      title: 'Daily cancel limit reached',
-      body: r.error,
-      channelId: 'ride_updates',
-      data: { type: 'cancel_limit', cancelsToday: String(r.cancelsToday), limit: String(r.limit) },
-    })
+    pushToDriverAsync(driverId, driverMsg(
+      { key: 'cancelLimit.title' },
+      // Same English as r.error (lib/cancel-limit cancelLimitMessage).
+      r.cancelsToday === 1 ? { key: 'cancelLimit.bodyOne', params: { limit: r.limit } } : { key: 'cancelLimit.body', params: { count: r.cancelsToday, limit: r.limit } },
+      { channelId: 'ride_updates', data: { type: 'cancel_limit', cancelsToday: String(r.cancelsToday), limit: String(r.limit) } },
+    ))
     return { cancelLimitReached: true, wentOffline: true, cancelLimitMessage: r.error }
   } catch (e) {
     console.error('[cancel] cancel limit check failed', e)

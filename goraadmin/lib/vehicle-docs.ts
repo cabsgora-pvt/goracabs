@@ -38,6 +38,8 @@ export async function checkVehicleDocs(raw: any, vehicleTypeName: string, driver
   const posted: any[] = Array.isArray(raw) ? raw.slice(0, 20) : []
   const docs: VehicleDoc[] = []
   const missing: { type: string; name: string }[] = []
+  const expiredNames: string[] = []
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
   for (const t of required) {
     const p = posted.find(x => String(x?.type || '') === t.key)
     const frontUrl = String(p?.frontUrl ?? p?.url ?? '').trim()
@@ -49,17 +51,24 @@ export async function checkVehicleDocs(raw: any, vehicleTypeName: string, driver
     let expiry: Date | null = null
     if (ok && t.needsExpiry) {
       // The app sends dd-MM-yyyy (its date picker); yyyy-MM-dd is read too
-      // (lib/doc-expiry). Valid through that day in IST; a past or unreadable
-      // date is not accepted. Stored as the instant that day ends.
+      // (lib/doc-expiry). It must be after today (IST): a document ending
+      // today would block the captain tomorrow (2026-12-22; was: today
+      // allowed). A past or unreadable date is not accepted. Stored as the
+      // instant that day ends.
       const day = expiryDay(String(p?.expiry ?? p?.expiryDate ?? '').trim())
-      ok = !!day && expiryEnd(day) >= Date.now()
+      ok = !!day && day > today
+      if (!ok && day) expiredNames.push(t.name)
       expiry = ok && day ? new Date(expiryEnd(day)) : null
     }
     if (!ok) { missing.push({ type: t.key, name: t.name }); continue }
     docs.push({ type: t.key, name: t.name, frontUrl, ...(t.needsBack ? { backUrl } : {}), ...(t.needsNumber !== false ? { number } : {}), ...(t.needsExpiry ? { expiry } : {}) })
   }
   if (missing.length) {
-    return { missing, error: `Upload these documents for the vehicle: ${missing.map(m => m.name).join(', ')}` }
+    return {
+      missing,
+      error: `Upload these documents for the vehicle: ${missing.map(m => m.name).join(', ')}`
+        + (expiredNames.length ? `. The expiry date of ${expiredNames.join(', ')} is today or already past — upload the renewed document.` : ''),
+    }
   }
   return { docs }
 }

@@ -7,6 +7,7 @@ import { requireAdmin } from '@/lib/auth'
 import { auditAdmin } from '@/lib/admin-audit'
 import PushNotification from '@/models/PushNotification'
 import { pushToDriverAsync, pushToUserAsync } from '@/lib/push'
+import { driverLangOf, dt } from '@/lib/driver-i18n'
 import { isStaffTicket } from '@/lib/support-ticket-view'
 
 const STATUSES = ['open', 'in_progress', 'resolved', 'closed']
@@ -36,7 +37,9 @@ async function notifyReply(ticket: any, message: string) {
     const isDriver = ticket.role === 'driver'
     const to = isDriver ? ticket.driverId : ticket.userId
     if (!to) return
-    const title = 'Support replied to your ticket'
+    // A captain gets the title in their app language (lib/driver-i18n); the
+    // subject and the reply itself are sent as written.
+    const title = isDriver ? dt(await driverLangOf(to), 'support.reply.title') : 'Support replied to your ticket'
     const subject = String(ticket.subject || '').trim().slice(0, 80)
     const body = `${subject ? `${subject}: ` : ''}${message}`.slice(0, 300)
     await PushNotification.create({

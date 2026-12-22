@@ -8,6 +8,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
 import { normalizePhone } from '@/lib/phone'
 import { pushToDriverAsync } from '@/lib/push'
+import { driverLangOf, dt, renderDriverText } from '@/lib/driver-i18n'
 import { VEHICLE_SELECT, MAX_CO_DRIVERS, ensureVehicles, vehiclesView, onActiveRide } from '@/lib/driver-vehicles'
 
 export async function OPTIONS() { return corsOptions() }
@@ -50,8 +51,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     )
     if (!res.modifiedCount) return withCors({ error: 'Could not share the vehicle. Please try again.', code: 'CONFLICT' }, 409)
 
-    const title = 'Vehicle shared with you'
-    const message = `${d.name || 'A Gora Captain'} shared ${v.registrationNumber} with you. Add it in My vehicles to drive it in your shift.`
+    // In the co-driver's app language (lib/driver-i18n), feed row and push alike.
+    const lang = await driverLangOf(co._id)
+    const title = dt(lang, 'vehicle.shared.title')
+    const message = renderDriverText(lang, { key: 'vehicle.shared.body', params: { name: d.name || { key: 'vehicle.shared.someone' }, plate: v.registrationNumber } })
     await PushNotification.create({ title, message, target: 'specific', targetUserId: String(co._id), sentAt: new Date(), deliveredCount: 1 }).catch(() => {})
     pushToDriverAsync(co._id, { title, body: message, channelId: 'general', data: { type: 'vehicle_shared', plate: v.registrationNumber } })
 

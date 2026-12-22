@@ -8,7 +8,8 @@ import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToDriverAsync } from '@/lib/push'
 import { crowKm } from '@/lib/eta'
-import { helpSettings, completeHelp, helpView, labelOf, notifyNearby } from '@/lib/driver-help'
+import { helpSettings, completeHelp, helpView, notifyNearby } from '@/lib/driver-help'
+import { driverMsg, helpTypeRef } from '@/lib/driver-i18n'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -48,12 +49,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         { returnDocument: 'after' },
       ).lean()
       if (!h) return withCors({ error: 'Another captain is already helping, or the request was closed.', code: 'HELP_TAKEN' }, 409)
-      pushToDriverAsync(h.driverId, {
-        title: 'Help is on the way',
-        body: `Captain ${d.name || ''} is coming to help (${labelOf(h.type)}).`.replace('  ', ' '),
-        channelId: 'ride_updates',
-        data: { type: 'help_accepted', helpId: String(h._id) },
-      })
+      const name = String(d.name || '').trim()
+      pushToDriverAsync(h.driverId, driverMsg(
+        { key: 'help.accepted.title' },
+        name ? { key: 'help.accepted.body', params: { name, type: helpTypeRef(h.type) } } : { key: 'help.accepted.bodyNoName', params: { type: helpTypeRef(h.type) } },
+        { channelId: 'ride_updates', data: { type: 'help_accepted', helpId: String(h._id) } },
+      ))
       return withCors({ success: true, request: helpView(h, me) })
     }
 
@@ -69,12 +70,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         { returnDocument: 'after' },
       ).lean()
       if (!h) return withCors({ error: 'You are not helping on this request', code: 'NOT_HELPER' }, 409)
-      pushToDriverAsync(h.driverId, {
-        title: 'Your helper could not come',
-        body: 'We are asking other captains near you.',
-        channelId: 'ride_updates',
-        data: { type: 'help_withdrawn', helpId: String(h._id) },
-      })
+      pushToDriverAsync(h.driverId, driverMsg(
+        { key: 'help.withdrawn.title' }, { key: 'help.withdrawn.body' },
+        { channelId: 'ride_updates', data: { type: 'help_withdrawn', helpId: String(h._id) } },
+      ))
       // Ask the other captains nearby again (not the one who withdrew).
       notifyNearby(h, (await helpSettings()).radiusKm).catch(() => 0)
       return withCors({ success: true })
@@ -88,12 +87,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       ).lean()
       if (!h) return withCors({ error: 'This request is already closed', code: 'HELP_CLOSED' }, 409)
       if (h.status === 'accepted' && h.helperId) {
-        pushToDriverAsync(h.helperId, {
-          title: 'Help request cancelled',
-          body: `${h.askerName || 'The captain'} does not need help any more.`,
-          channelId: 'ride_updates',
-          data: { type: 'help_cancelled', helpId: String(h._id) },
-        })
+        pushToDriverAsync(h.helperId, driverMsg(
+          { key: 'help.cancelled.title' },
+          { key: 'help.cancelled.body', params: { name: h.askerName || { key: 'help.theCaptain' } } },
+          { channelId: 'ride_updates', data: { type: 'help_cancelled', helpId: String(h._id) } },
+        ))
       }
       return withCors({ success: true })
     }

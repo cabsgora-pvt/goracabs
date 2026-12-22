@@ -1,0 +1,10 @@
+[Unit]
+Description=Gora ETA speed profile rebuild (daily)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/www/goraadmin/goraadmin
+Environment=NODE_ENV=production CRON_TARGET_URL=http://127.0.0.1:3000
+ExecStart=/usr/bin/node scripts/speed-profile-cron.js
+TimeoutStartSec=600

@@ -25,6 +25,7 @@ import {
   type ExpiredDoc,
 } from './doc-expiry'
 import { pushToDriverAsync } from './push'
+import { driverLangOf, dt } from './driver-i18n'
 
 /** A document is "expiring" (renewable) when it ends within this many days. */
 export const RENEW_WINDOW_DAYS = 30
@@ -224,10 +225,13 @@ export async function approveRenewal(driverId: string, type: string, now = new D
   if (!res.modifiedCount) return { status: 409, code: 'RENEWAL_CHANGED', error: 'The renewal changed meanwhile. Reload the page and check it again.' }
 
   const docsExpired = await refreshDocsExpired(d._id)
-  const title = `${name} renewal approved`
+  // In the captain's app language (lib/driver-i18n); document names as set.
+  const lang = await driverLangOf(d._id)
+  const title = dt(lang, 'renewal.approved.title', { name })
+  const others = docsExpired.map(x => x.name).join(', ')
   const message = docsExpired.length
-    ? `Your ${name} renewal is approved. ${docsExpired.map(x => x.name).join(', ')} still ${docsExpired.length === 1 ? 'needs' : 'need'} renewing before you can go online.`
-    : `Your ${name} renewal is approved. You can go online.`
+    ? dt(lang, docsExpired.length === 1 ? 'renewal.approved.bodyStillOne' : 'renewal.approved.bodyStillMany', { name, others })
+    : dt(lang, 'renewal.approved.body', { name })
   await notify(d._id, title, message, type, 'approved')
   return { ok: true, name, docsExpired }
 }
@@ -248,10 +252,11 @@ export async function rejectRenewal(driverId: string, type: string, reason: stri
   }
   const t: any = await DocumentType.findOne({ key: type }).select('name').lean()
   const name = String(t?.name || type)
-  const title = `${name} renewal not accepted`
+  const lang = await driverLangOf(driverId)
+  const title = dt(lang, 'renewal.rejected.title', { name })
   const message = why
-    ? `Your ${name} renewal was not accepted: ${why}. Upload it again.`
-    : `Your ${name} renewal was not accepted. Upload it again.`
+    ? dt(lang, 'renewal.rejected.bodyReason', { name, reason: why })
+    : dt(lang, 'renewal.rejected.body', { name })
   await notify(driverId, title, message, type, 'rejected')
   return { ok: true, name, docsExpired: [] }
 }

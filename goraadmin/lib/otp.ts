@@ -9,7 +9,13 @@ import { sendOtpSms, generateOtp } from '@/lib/sms'
 import { isReviewPhone } from '@/lib/review-access'
 
 const OTP_TTL_MS = 5 * 60 * 1000 // 5 minutes
-const RESEND_COOLDOWN_MS = 30 * 1000 // 30 seconds
+export const RESEND_COOLDOWN_MS = 30 * 1000 // 30 seconds
+// The longest send-otp waits for the SMS gateway (2026-12-22): a slow gateway
+// made the app time out ("server not found") although the SMS arrived, and the
+// retry then hit the cooldown. After this the answer is success with
+// `pending: true` and the send carries on; a late failure clears the cooldown
+// so the next tap sends again.
+export const OTP_GATEWAY_WAIT_MS = 4000
 const MAX_ATTEMPTS = 5
 // Daily send caps (rolling 24h), counted in OtpSendLog. Callers also apply an
 // in-memory per-IP burst limit (lib/rate-limit) before calling issueOtp.
@@ -69,7 +75,17 @@ export interface OtpActionResult {
   status: number
   error?: string
   code?: string
+  /** Seconds until a new OTP can be asked for (cooldown / limits). */
+  retryAfter?: number
+  /** Cooldown: an OTP was sent moments ago and is still valid — open the OTP screen. */
+  otpSent?: boolean
+  /** Success: the SMS gateway had not answered within OTP_GATEWAY_WAIT_MS; still sending. */
+  pending?: boolean
 }
+
+export const OTP_COOLDOWN = 'OTP_COOLDOWN'
+export const OTP_RATE_LIMIT = 'OTP_RATE_LIMIT'
+const secsUntil = (ms: number) => Math.max(1, Math.ceil((ms - Date.now()) / 1000))
 
 // Generate, store (hashed) and SMS an OTP for a phone+role.
 // `phone` must already be normalised (lib/phone normalizePhone).
@@ -81,16 +97,27 @@ export async function issueOtp(phone: string, role: 'user' | 'driver', ip = ''):
     OtpSendLog.countDocuments({ phone, createdAt: { $gt: dayAgo } }),
     ip ? OtpSendLog.countDocuments({ ip, createdAt: { $gt: dayAgo } }) : Promise.resolve(0),
   ])
+  // Rolling 24 h: free again when the oldest send of the window ages out.
+  const freeAt = async (q: Record<string, any>) => {
+    const oldest: any = await OtpSendLog.findOne({ ...q, createdAt: { $gt: dayAgo } }).sort({ createdAt: 1 }).select('createdAt').lean()
+    return secsUntil((oldest ? new Date(oldest.createdAt).getTime() : Date.now()) + 24 * 3600 * 1000)
+  }
   if (byPhone >= MAX_SENDS_PER_PHONE_PER_DAY) {
-    return { ok: false, status: 429, error: 'Too many OTP requests for this number today. Try again tomorrow.' }
+    return { ok: false, status: 429, code: OTP_RATE_LIMIT, retryAfter: await freeAt({ phone }), error: 'Too many OTP requests for this number today. Try again tomorrow.' }
   }
   if (ip && byIp >= MAX_SENDS_PER_IP_PER_DAY) {
-    return { ok: false, status: 429, error: 'Too many OTP requests. Try again later.' }
+    return { ok: false, status: 429, code: OTP_RATE_LIMIT, retryAfter: await freeAt({ ip }), error: 'Too many OTP requests. Try again later.' }
   }
 
   const existing: any = await Otp.findOne({ phone, role })
   if (existing?.lastSentAt && Date.now() - new Date(existing.lastSentAt).getTime() < RESEND_COOLDOWN_MS) {
-    return { ok: false, status: 429, error: 'Please wait a few seconds before requesting another OTP' }
+    // An OTP went out moments ago and is still valid (lastSentAt is cleared
+    // when its SMS failed): the app can open the OTP screen.
+    return {
+      ok: false, status: 429, code: OTP_COOLDOWN, otpSent: true,
+      retryAfter: secsUntil(new Date(existing.lastSentAt).getTime() + RESEND_COOLDOWN_MS),
+      error: 'Please wait a few seconds before requesting another OTP',
+    }
   }
 
   // Reviewer demo number (lib/review-access): the admin's fixed OTP, no SMS,
@@ -135,9 +162,27 @@ export async function issueOtp(phone: string, role: 'user' | 'driver', ip = ''):
     { upsert: true, returnDocument: 'after' }
   )
 
-  const sms = await sendOtpSms(phone, otp)
-  if (!sms.success) {
-    return { ok: false, status: 502, error: sms.message || 'Failed to send OTP' }
+  // The send failed: no cooldown for this OTP (only if it is still the latest).
+  const clearCooldown = () => Otp.updateOne({ phone, role, otpHash }, { $unset: { lastSentAt: 1 } }).catch(() => {})
+  const send = sendOtpSms(phone, otp)
+    .catch((e: any) => ({ success: false, message: e?.message || 'Failed to send OTP' }))
+  let timer: any
+  const timeout = new Promise<'slow'>(r => { timer = setTimeout(() => r('slow'), OTP_GATEWAY_WAIT_MS) })
+  const first = await Promise.race([send, timeout])
+  clearTimeout(timer)
+  if (first === 'slow') {
+    // The gateway is slow: answer now, let the send finish on its own.
+    void send.then(async (sms: any) => {
+      if (!sms?.success) {
+        console.error(`[otp] slow SMS send failed after the reply: ${String(sms?.message || '').slice(0, 200)}`)
+        await clearCooldown()
+      }
+    })
+    return { ok: true, status: 200, pending: true }
+  }
+  if (!(first as any).success) {
+    await clearCooldown()
+    return { ok: false, status: 502, error: (first as any).message || 'Failed to send OTP' }
   }
   return { ok: true, status: 200 }
 }

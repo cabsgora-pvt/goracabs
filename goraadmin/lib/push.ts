@@ -21,6 +21,7 @@
 import crypto from 'crypto'
 import { connectDB } from './mongodb'
 import Settings from '@/models/Settings'
+import { renderDriverText, type DriverPushText } from './driver-i18n'
 
 type PushMessage = {
   title: string
@@ -38,6 +39,11 @@ type PushMessage = {
    * for the same offer would ring twice.
    */
   dataOnly?: boolean
+  /**
+   * Captain texts (lib/driver-i18n): pushToDriver sends title / body in the
+   * driver's app language instead of the English `title` / `body` above.
+   */
+  i18n?: { title: DriverPushText; body: DriverPushText }
 }
 
 type Creds = { projectId: string; clientEmail: string; privateKey: string }
@@ -284,10 +290,10 @@ async function pushToDoc(
   if (!id) return 'skipped'
   try {
     await connectDB()
-    const doc: any = await Model.findById(id).select('fcmToken').lean()
+    const doc: any = await Model.findById(id).select(msg.i18n ? 'fcmToken appLanguage' : 'fcmToken').lean()
     const token = doc?.fcmToken
     if (!token) return 'skipped'
-    const result = await sendPush(token, msg)
+    const result = await sendPush(token, localised(msg, doc?.appLanguage))
     // FCM says this device is gone — drop it so we stop paying for the call and
     // so a future token for the same person is not shadowed by a dead one.
     if (result === 'stale') {
@@ -298,6 +304,13 @@ async function pushToDoc(
     console.error('[push] addressed send failed', e)
     return 'skipped'
   }
+}
+
+/** `msg` with its captain texts rendered in `lang` (English when unset). */
+export function localised(msg: PushMessage, lang: string | null | undefined): PushMessage {
+  if (!msg.i18n) return msg
+  const { i18n, ...rest } = msg
+  return { ...rest, title: renderDriverText(lang, i18n.title), body: renderDriverText(lang, i18n.body) }
 }
 
 /** Push to a driver by id, clearing the token if FCM reports it dead. */

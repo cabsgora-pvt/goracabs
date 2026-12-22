@@ -14,8 +14,10 @@ import { requireAdmin } from '@/lib/auth'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdmin } from '@/lib/admin-audit'
 import { cancelRide } from '@/lib/refunds'
-import { refundSummaryFor, adminRefundRide } from '@/lib/ride-admin-refund'
+import { refundSummaryFor, adminRefundRide, extraKmWaivable } from '@/lib/ride-admin-refund'
+import { tripKmView } from '@/lib/trip-km'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
+import { driverMsg } from '@/lib/driver-i18n'
 import { chatView } from '@/lib/ride-chat'
 
 // Admin ride detail (the /rides/{id} page).
@@ -23,11 +25,16 @@ import { chatView } from '@/lib/ride-chat'
 // GET  → { ride (full document, chat included), rider, driver, zone,
 //          walletTx (the rider's wallet rows for this ride), driverTx (driver
 //          ledger rows for this ride), refund (lib/ride-admin-refund summary),
-//          audit (admin actions on this ride) }
+//          audit (admin actions on this ride), tripKm (lib/trip-km: the round
+//          trip km record — raw / accepted / dropped km and why, fixes, gaps,
+//          back near the pickup — or null), extraKmWaivable }
 //       Read-only: unlike GET /rides/{id} it never closes an overdue request.
 // POST { action: 'cancel', reason }                → lib/refunds cancelRide(id, 'admin', reason)
 //      { action: 'refund', amount, reason, key }   → lib/ride-admin-refund adminRefundRide
-//      Both need the admin password (sudo window) and are audited.
+//      { action: 'waive_extra_km', amount?, reason, key } → the same refund,
+//          capped at the round trip extra km charge not yet waived (amount
+//          left out = all of it); Ride.rtExtraKmWaived grows by it.
+//      All need the admin password (sudo window) and are audited.
 
 const notFound = () => NextResponse.json({ error: 'Ride not found' }, { status: 404 })
 
@@ -55,7 +62,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     ])
     // A live location in the chat says whether it is live now.
     ride.messages = chatView(ride.messages, ride.status)
-    return NextResponse.json({ ride, rider, driver, zone, walletTx, driverTx, refund, audit })
+    return NextResponse.json({ ride, rider, driver, zone, walletTx, driverTx, refund, audit, tripKm: tripKmView(ride), extraKmWaivable: extraKmWaivable(ride) })
   } catch (e: any) {
     console.error('[api/rides/[id]/admin]', e)
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
@@ -68,7 +75,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!mongoose.isValidObjectId(params.id)) return notFound()
     const b: any = await req.json().catch(() => ({}))
     const action = String(b?.action || '')
-    if (!['cancel', 'refund'].includes(action)) return NextResponse.json({ error: "action must be 'cancel' or 'refund'" }, { status: 400 })
+    if (!['cancel', 'refund', 'waive_extra_km'].includes(action)) return NextResponse.json({ error: "action must be 'cancel', 'refund' or 'waive_extra_km'" }, { status: 400 })
     const noPwd = await requireAdminPassword(req); if (noPwd) return noPwd
     const admin: any = (await requireAdmin(req))
     await connectDB()
@@ -91,20 +98,36 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         title: 'Ride cancelled', body: `Your ride was cancelled by Gora support: ${reason}`, channelId: 'ride_updates',
         data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'admin' },
       })
-      if (ride.driverId) pushToDriverAsync(ride.driverId, {
-        title: 'Ride cancelled', body: `This ride was cancelled by Gora support: ${reason}`, channelId: 'ride_updates',
-        data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'admin' },
-      })
+      if (ride.driverId) pushToDriverAsync(ride.driverId, driverMsg(
+        { key: 'cancel.title' }, { key: 'cancel.byAdmin', params: { reason } },
+        { channelId: 'ride_updates', data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'admin' } },
+      ))
       return NextResponse.json({ success: true, refundedAmount: out.refundedAmount, ...(out.review ? { refundReview: out.review } : {}) })
     }
 
-    // refund
-    const out = await adminRefundRide(params.id, { amount: Number(b.amount), reason: String(b.reason || ''), key: String(b.key || '') })
+    // refund / waive_extra_km (the latter: a refund capped at the extra km charge)
+    const waive = action === 'waive_extra_km'
+    let amount = Number(b.amount)
+    let before: any = null
+    if (waive) {
+      before = await Ride.findById(params.id).select('rtExtraKm rtExtraKmCharge rtExtraKmWaived rtGpsKm rtIncludedKm').lean()
+      if (!before) return notFound()
+      if (!(extraKmWaivable(before) > 0)) return NextResponse.json({ error: 'This ride has no extra km charge left to waive', code: 'NO_EXTRA_KM', refundable: 0 }, { status: 409 })
+      if (b.amount == null || b.amount === '') amount = extraKmWaivable(before)
+    }
+    const key = String(b.key || '')
+    const out = await adminRefundRide(params.id, { amount, reason: String(b.reason || ''), key: waive && key ? `xkm-${key}` : key, extraKm: waive })
     if (!out.ok) return NextResponse.json({ error: out.error, code: out.code, ...(out.refundable != null ? { refundable: out.refundable } : {}) }, { status: out.status })
-    await auditAdmin(req, admin, out.duplicate ? 'ride.refund.duplicate' : 'ride.refund', {
+    const what = waive ? 'extra km waive' : 'refund'
+    await auditAdmin(req, admin, waive ? (out.duplicate ? 'ride.extra_km_waive.duplicate' : 'ride.extra_km_waive') : (out.duplicate ? 'ride.refund.duplicate' : 'ride.refund'), {
       target: `ride:${params.id}`,
-      summary: out.duplicate ? `Repeated refund request (nothing credited)` : `Refunded ₹${out.amount} to the rider's wallet: ${String(b.reason || '').trim()}`,
-      details: { amount: out.amount, reason: String(b.reason || '').trim(), paid: out.summary.paid, refundedAfter: out.summary.refunded },
+      summary: out.duplicate ? `Repeated ${what} request (nothing credited)`
+        : waive ? `Waived ₹${out.amount} of the round trip extra km charge (₹${before?.rtExtraKmCharge || 0} for ${before?.rtExtraKm || 0} km) to the rider's wallet: ${String(b.reason || '').trim()}`
+        : `Refunded ₹${out.amount} to the rider's wallet: ${String(b.reason || '').trim()}`,
+      details: {
+        amount: out.amount, reason: String(b.reason || '').trim(), paid: out.summary.paid, refundedAfter: out.summary.refunded,
+        ...(waive ? { extraKm: before?.rtExtraKm, extraKmCharge: before?.rtExtraKmCharge, waivedBefore: before?.rtExtraKmWaived || 0, gpsKm: before?.rtGpsKm, includedKm: before?.rtIncludedKm } : {}),
+      },
     })
     if (!out.duplicate) {
       const ride: any = await Ride.findById(params.id).select('riderId').lean()

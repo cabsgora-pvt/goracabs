@@ -217,6 +217,9 @@ const DriverSchema = new Schema({
   googleEmail: String,
   googleLinkedAt: Date,
   fcmToken: String,
+  // The captain app's language (POST /auth/driver/fcm-token { language }):
+  // pushes to this driver are written in it (lib/driver-i18n). Unset = English.
+  appLanguage: { type: String, enum: ['en', 'hi', 'gu', 'mr', 'pa', 'bn', 'raj'] },
   currentLat: Number,
   currentLng: Number,
   currentHeading: { type: Number, default: 0 },   // 0-360, used to rotate driver marker on map
@@ -271,7 +274,7 @@ const DriverSchema = new Schema({
       startedAt: Date, expiresAt: Date,
       startLat: Number, startLng: Number,
       endedAt: Date,
-      // 'driver' | 'arrived' | 'completed_near' | 'expired' | 'disabled'
+      // 'driver' | 'arrived' | 'completed_near' | 'expired' | 'disabled' | 'service'
       endReason: String,
     }, { _id: false }),
     default: undefined,

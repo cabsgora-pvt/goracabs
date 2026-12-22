@@ -25,8 +25,12 @@
 // and the longest a use lasts (default 2 h). A use is counted when the mode is
 // turned on. It turns itself off when the driver is within ARRIVE_KM of the
 // place, when a ride completed since it started dropped within
-// COMPLETE_NEAR_KM of it, when its time is up, or when the admin turns the
-// feature off. The server is the source of truth: the app only shows it.
+// COMPLETE_NEAR_KM of it, when its time is up, when the admin turns the
+// feature off, or (2026-12-22) when the driver no longer takes any ride the
+// mode can match — services switched to only Rental / Outstation / Hire a
+// Driver: the mode used to stay on and hold back every ride they now take,
+// so they got no rides at all until it timed out (end reason 'service').
+// The server is the source of truth: the app only shows it.
 // ─────────────────────────────────────────────────────────────────────────────
 import Driver from '@/models/Driver'
 import Ride from '@/models/Ride'
@@ -52,7 +56,25 @@ export const GO_HOME = {
 
 export type GoHomeConfig = { enabled: boolean; usesPerDay: number; maxHours: number }
 export type LatLng = { lat: number; lng: number }
-export type GoHomeEnd = 'driver' | 'arrived' | 'completed_near' | 'expired' | 'disabled'
+export type GoHomeEnd = 'driver' | 'arrived' | 'completed_near' | 'expired' | 'disabled' | 'service'
+
+/** The driver fields takesGoHomeRides reads — select them wherever goHome is read for matching. */
+export const GO_HOME_SERVICE_FIELDS = 'driverOnly activeService acceptsTaxi acceptsDelivery allowTaxi allowDelivery'
+
+/**
+ * Whether the driver takes a ride the mode can match now (taxi or parcel):
+ * not a driver-only account, and taxi or parcel switched on (and allowed).
+ * Fields that were not loaded read as the defaults (taxi on), so a caller
+ * that did not select them keeps the mode as it was.
+ */
+export function takesGoHomeRides(d: any): boolean {
+  if (!d || d.driverOnly === true) return false
+  const one = d.activeService
+  const allows = (svc: string) => !one || one === svc
+  const taxi = d.allowTaxi !== false && d.acceptsTaxi !== false && allows('taxi')
+  const parcel = d.allowDelivery !== false && d.acceptsDelivery === true && allows('delivery')
+  return taxi || parcel
+}
 
 const num = (v: any) => (typeof v === 'number' ? v : Number(v))
 
@@ -142,6 +164,7 @@ export function goHomeLive(driver: any, cfg: GoHomeConfig, now: Date = new Date(
   if (!g?.active) return { live: false }
   if (!cfg.enabled) return { live: false, end: 'disabled' }
   if (!validPoint(g.lat, g.lng)) return { live: false, end: 'disabled' }
+  if (!takesGoHomeRides(driver)) return { live: false, end: 'service' }
   const until = g.expiresAt ? new Date(g.expiresAt).getTime() : NaN
   if (!Number.isFinite(until) || now.getTime() >= until) return { live: false, end: 'expired' }
   if (validPoint(driver.currentLat, driver.currentLng)

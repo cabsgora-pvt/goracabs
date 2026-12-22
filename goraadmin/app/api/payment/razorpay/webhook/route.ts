@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
     } else if (purpose === 'ride' && notes.rideId && mongoose.isValidObjectId(userId)) {
       result = await payRideWithPayment(userId, String(notes.rideId), orderId, paymentId, amount)
     } else if (isPrepayOrder({ ...o, notes }) && mongoose.isValidObjectId(userId)) {
-      await notePrepayCaptured({ paymentId, orderId, userId, amount })
+      await notePrepayCaptured({ paymentId, orderId, userId, amount, source: 'webhook' })
       result = { status: 200, body: { recorded: 'prepay' } }
     } else if (purpose === 'driver_wallet' && mongoose.isValidObjectId(driverId)) {
       result = await creditDriverRecharge(driverId, paymentId, amount)

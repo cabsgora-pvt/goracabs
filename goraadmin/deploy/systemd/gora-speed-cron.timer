@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily 03:15 (server time, UTC): Gora ETA speed profile rebuild
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

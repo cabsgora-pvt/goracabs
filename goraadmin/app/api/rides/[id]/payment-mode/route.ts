@@ -9,12 +9,12 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { riderAmountDue } from '@/lib/settlement'
 import { chargedAtBooking } from '@/lib/prepay'
 import { pushToDriver } from '@/lib/push'
+import { driverMsg, type DriverTextKey } from '@/lib/driver-i18n'
 
 export async function OPTIONS() { return corsOptions() }
 
 const MODES = ['cash', 'wallet', 'online'] as const
 const OPEN = ['pending', 'accepted', 'arrived', 'ongoing']
-const LABEL: Record<string, string> = { cash: 'Cash', wallet: 'Gora wallet', online: 'Online (UPI / card)' }
 
 /**
  * POST { paymentMode: 'cash' | 'wallet' | 'online' } — the rider changes how
@@ -73,11 +73,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!res.modifiedCount) return withCors({ error: 'The ride changed meanwhile. Please try again.', code: 'PAYMENT_LOCKED' }, 409)
 
     if (ride.driverId) {
-      pushToDriver(ride.driverId, {
-        title: 'Payment method changed',
-        body: `The rider will now pay by ${LABEL[mode]}.`,
-        data: { type: 'payment_mode', rideId: String(ride._id), paymentMode: mode },
-      }).catch(() => {})
+      pushToDriver(ride.driverId, driverMsg(
+        { key: 'payMode.title' },
+        { key: 'payMode.body', params: { mode: { key: `payMode.${mode}` as DriverTextKey } } },
+        { data: { type: 'payment_mode', rideId: String(ride._id), paymentMode: mode } },
+      )).catch(() => {})
     }
     return withCors({ success: true, paymentMode: mode })
   } catch (e: any) {

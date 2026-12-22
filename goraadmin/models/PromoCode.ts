@@ -6,6 +6,9 @@ const PromoSchema = new Schema({
   minOrderAmount: Number,
   maxDiscount: Number,
   maxUses: Number,
+  // Uses per rider (missing = 1). Above 1 the uses are counted atomically in
+  // CouponUse (lib/promo redeemPromo).
+  perRiderLimit: { type: Number, min: 1 },
   usedCount: { type: Number, default: 0 },
   expiryDate: Date,
   isActive: { type: Boolean, default: true },

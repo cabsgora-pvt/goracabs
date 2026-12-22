@@ -11,7 +11,7 @@ import { sweepDueNotifications } from '@/lib/notifications'
 import { sweepOverdueFaceVerification } from '@/lib/face-sweep'
 import { isTeleport, tooSoonToStore, GEO_GUARD } from '@/lib/geo-guard'
 import { mockLocationRefusal } from '@/lib/mock-location'
-import { trackRoundTripKm } from '@/lib/trip-km'
+import { trackRoundTripKm, noteRoundTripRefused } from '@/lib/trip-km'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -36,7 +36,11 @@ export async function POST(req: NextRequest) {
     // C7: a fix the phone marked as fake GPS is counted and, while
     // drivers.blockMockLocation is on, refused and not stored.
     const mock = await mockLocationRefusal(payload.id, body)
-    if (mock) return withCors(mock, 403)
+    if (mock) {
+      // Counted on an ongoing round trip's km record (lib/trip-km).
+      await noteRoundTripRefused(String(payload.id), 'mock').catch(() => {})
+      return withCors(mock, 403)
+    }
 
     const prev: any = await Driver.findById(payload.id).select('currentLat currentLng locationUpdatedAt zoneAuto zoneId zoneName zoneAutoCandidate zoneDwell zoneSwitchAsk zoneSwitchDeclined').lean()
     if (!prev) return withCors({ error: 'Driver not found' }, 404)
@@ -48,6 +52,7 @@ export async function POST(req: NextRequest) {
     // and NOT stored (spoofed GPS / a bad fix would otherwise move the driver
     // into another city's dispatch pool or zone).
     if (isTeleport(prev, la, ln)) {
+      await noteRoundTripRefused(String(payload.id), 'jump').catch(() => {})
       return withCors({ error: 'Location jump ignored', code: 'LOCATION_JUMP', ignored: true }, 422)
     }
 
@@ -68,8 +73,14 @@ export async function POST(req: NextRequest) {
     // switched only after fixes inside the new zone spanning >= 5 min (lib/zone-auto).
     await maybeAutoSwitchZone(String(payload.id), la, ln, prev).catch(() => null)
     // An ongoing outstation round trip counts its km from these stored fixes
-    // (lib/trip-km; billed above the included km at the end, batch C3).
-    await trackRoundTripKm(String(payload.id), prev, la, ln).catch(e => console.error('[location] round trip km', e?.message || e))
+    // (lib/trip-km; billed above the included km at the end, batch C3). The
+    // fix's accuracy (metres, optional `accuracy` — apps that send it) and the
+    // phone's fake-GPS flag (stored while blockMockLocation is off) filter it.
+    const acc = Number(body?.accuracy)
+    await trackRoundTripKm(String(payload.id), prev, la, ln, new Date(update.locationUpdatedAt), {
+      acc: body?.accuracy != null && Number.isFinite(acc) && acc >= 0 ? acc : null,
+      mocked: body?.mocked === true,
+    }).catch(e => console.error('[location] round trip km', e?.message || e))
     // Everyone else: a long stay in another zone → the app asks "Switch?"
     // (lib/zone-switch; the admin's wait, driverApp.zoneSwitchAskMin).
     const asked = await trackZoneDwell(String(payload.id), la, ln, prev, zoneAskMinutes(await cachedGlobalSettings())).catch(() => null)

@@ -1,9 +1,11 @@
 import mongoose from 'mongoose'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
+import User from '@/models/User'
 import { safetySettings } from '@/lib/safety-settings'
 import { openReviewTicket } from '@/lib/dispatch'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
+import { driverMsg } from '@/lib/driver-i18n'
 import { stepRideCheck, checkNeedsReview, RIDE_CHECK, type RideCheckIncident, type RideCheckTrack } from '@/lib/ride-safety-rules'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -20,6 +22,17 @@ import { stepRideCheck, checkNeedsReview, RIDE_CHECK, type RideCheckIncident, ty
 //      flagged needsReview ('ridecheck_no_answer') with a support ticket —
 //      while it is ongoing, or when it ended away from its drop. Nothing is
 //      cancelled and no one is called automatically.
+//      2026-12-22: only when the rider's app could show the question. Rider
+//      apps before 1.8.3 never show it, so every check of theirs used to open
+//      a staff ticket (a flood). The rider counts as able to answer when the
+//      ride or the account says so (riderCanAnswer): the app sent
+//      x-app-version ≥ RIDE_CHECK_MIN_RIDER_APP (Ride.riderAppVersion), or the
+//      rider has answered a check / opened a 1.8.3-only screen
+//      (User.rideCheckCapableAt, markRideCheckCapable). For any other rider an
+//      unanswered check still goes to review when it is a route deviation the
+//      captain did not answer 'ok' to; the rest are closed with
+//      reviewSkipped 'rider_app_cannot_answer' (kept on the ride for the
+//      admin). Either side's 'help' still opens a ticket at once.
 // Off (settings.rideCheck.enabled false): no new checks; open ones still go
 // to review.
 //
@@ -50,14 +63,12 @@ export function riderCheckPush(kind: string, rideId: string, checkId: string) {
 
 /** The driver's push for a check (the driver app says "ride", never "trip"). */
 export function driverCheckPush(kind: string, rideId: string, checkId: string) {
-  return {
-    title: 'Are you OK?',
-    body: kind === 'deviation'
-      ? 'You seem to be off the route of this ride. Tap to tell us you are OK.'
-      : 'You have been stopped for a while on this ride. Tap to tell us you are OK.',
-    channelId: 'ride_updates',
-    data: { type: 'ride_check', rideId, checkId, kind },
-  }
+  // English title / body; pushToDriver sends the captain's app language (lib/driver-i18n).
+  return driverMsg(
+    { key: 'check.title' },
+    { key: kind === 'deviation' ? 'check.deviation' : 'check.longStop' },
+    { channelId: 'ride_updates', data: { type: 'ride_check', rideId, checkId, kind } },
+  )
 }
 
 export function describeCheck(c: any): string {
@@ -105,24 +116,87 @@ export async function evaluateRideCheck(r: any, driver: any, cfg: { enabled: boo
   return 0
 }
 
+/** The first rider app that shows "Is everything OK?" (gora_user 1.8.3+27). */
+export const RIDE_CHECK_MIN_RIDER_APP = '1.8.3'
+
+/** "1.8.3" / "1.8.3+27" → [1, 8, 3]; null when it is not a version. */
+function versionParts(v: any): number[] | null {
+  const m = /^(\d{1,4})\.(\d{1,4})(?:\.(\d{1,4}))?(?:\+\d{1,6})?$/.exec(String(v ?? '').trim())
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3] || 0)] : null
+}
+
+/** True when version `v` is `min` or newer. */
+export function versionAtLeast(v: any, min: string): boolean {
+  const a = versionParts(v), b = versionParts(min)
+  if (!a || !b) return false
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
+  return true
+}
+
+/** The app's x-app-version header ("1.8.4" or "1.8.4+28"), or null. */
+export function appVersionOf(req: { headers: { get(name: string): string | null } }): string | null {
+  const v = String(req.headers.get('x-app-version') || '').trim()
+  return versionParts(v) ? v.slice(0, 20) : null
+}
+
+/** Stamps User.rideCheckCapableAt once: this rider's app can answer a check. */
+export async function markRideCheckCapable(userId: any, now: Date = new Date()): Promise<void> {
+  if (!userId || !mongoose.isValidObjectId(String(userId))) return
+  await User.updateOne({ _id: userId, rideCheckCapableAt: null }, { $set: { rideCheckCapableAt: now } }).catch(() => {})
+}
+
+/**
+ * A rider request on a 1.8.3+ path: with x-app-version, recorded on the
+ * account (and the ride, when given) — best-effort, never throws.
+ */
+export async function noteRiderApp(req: { headers: { get(name: string): string | null } }, userId: any, ride?: any): Promise<void> {
+  try {
+    const v = appVersionOf(req)
+    if (!v) return
+    if (ride?._id) {
+      // The rider's 3 s poll: once per ride (and per app update).
+      if (ride.riderAppVersion === v) return
+      await Ride.updateOne({ _id: ride._id }, { $set: { riderAppVersion: v } })
+    }
+    if (versionAtLeast(v, RIDE_CHECK_MIN_RIDER_APP)) await markRideCheckCapable(userId)
+  } catch { /* best-effort */ }
+}
+
+/** Could this ride's rider see the RideCheck question? (see the header) */
+export function riderCanAnswer(ride: any, user: any): boolean {
+  return versionAtLeast(ride?.riderAppVersion, RIDE_CHECK_MIN_RIDER_APP) || !!user?.rideCheckCapableAt
+}
+
+/**
+ * An unanswered check goes to review: always when the rider could have
+ * answered; otherwise only a route deviation the captain did not call 'ok'.
+ */
+export function unansweredNeedsTicket(c: any, riderCould: boolean): boolean {
+  if (riderCould) return true
+  return c?.kind === 'deviation' && c?.driverAnswer !== 'ok'
+}
+
 /** Checks the rider left unanswered → admin review. Returns how many. */
 export async function escalateUnansweredChecks(limit = 50, now: Date = new Date()): Promise<number> {
   const due = new Date(now.getTime() - RIDE_CHECK.ANSWER_WAIT_MIN * 60_000)
   const rows: any[] = await Ride.find({ rideCheckOpenAt: { $lte: due } })
-    .select('status riderId riderName driverId needsReview endedAwayFromDrop rideChecks rideCheckOpenAt')
+    .select('status riderId riderName driverId needsReview endedAwayFromDrop rideChecks rideCheckOpenAt riderAppVersion')
     .limit(limit).lean()
   let n = 0
   for (const r of rows) {
     try {
       // Ended normally at the drop before the wait was up: nothing to review.
       const review = r.status === 'ongoing' || (r.status === 'completed' && !!r.endedAwayFromDrop)
+      const u: any = r.riderId ? await User.findById(r.riderId).select('rideCheckCapableAt').lean() : null
+      const riderCould = riderCanAnswer(r, u)
       for (const c of (r.rideChecks || [])) {
         if (!checkNeedsReview(c, now)) continue
+        const ticket = unansweredNeedsTicket(c, riderCould)
         const res = await Ride.updateOne(
           { _id: r._id, rideChecks: { $elemMatch: { _id: c._id, riderAnswer: null, reviewAt: null } } },
-          { $set: { 'rideChecks.$.reviewAt': now } },
+          { $set: { 'rideChecks.$.reviewAt': now, ...(ticket ? {} : { 'rideChecks.$.reviewSkipped': 'rider_app_cannot_answer' }) } },
         )
-        if (!res.modifiedCount || !review) continue
+        if (!res.modifiedCount || !review || !ticket) continue
         await Ride.updateOne({ _id: r._id, needsReview: { $ne: true } },
           { $set: { needsReview: true, needsReviewAt: now, reviewReason: 'ridecheck_no_answer' } })
         await openReviewTicket(r, 'RideCheck: the rider did not answer "Is everything OK?"',
@@ -178,6 +252,8 @@ export async function answerRideCheck(rideId: string, checkId: string, side: 'ri
   const after: any = res || await Ride.findById(rideId).select('rideChecks').lean()
   const c = (after?.rideChecks || []).find((x: any) => String(x._id) === String(checkId))
   if (!c) return { ok: false, status: 404, error: 'This check is not on this ride', code: 'CHECK_NOT_FOUND' }
+  // A rider who answers has an app that shows the question (item 17).
+  if (res && side === 'rider') await markRideCheckCapable(res.riderId, now)
   if (res && answer === 'help') {
     await Ride.updateOne({ _id: res._id }, {
       $set: { needsReview: true, reviewReason: `ridecheck_help_${side}`, ...(res.needsReview ? {} : { needsReviewAt: now }) },

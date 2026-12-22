@@ -9,6 +9,7 @@ import { warmVehicleTiers, lowerTiersOf, cleanLowerTiers, acceptedLowerTiers } f
 import VehicleType from '@/models/VehicleType'
 import { ACTIVE_SERVICES } from '@/lib/dispatch'
 import { driverTakes } from '@/lib/driver-gates'
+import { endGoHome, takesGoHomeRides } from '@/lib/go-home'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -130,8 +131,15 @@ async function handle(req: NextRequest) {
       driver.ridePreferences = ok.map(r => r.key)
     }
     await driver.save()
+    // Go Home matches taxi / parcel rides only: switched to services it can
+    // never match (only Rental / Outstation / Hire), the mode ends now —
+    // otherwise it held back every ride the driver takes (lib/go-home).
+    let goHomeEnded = false
+    if (driver.goHome?.active && !takesGoHomeRides(driver)) {
+      goHomeEnded = await endGoHome(driver._id, 'service', new Date(), driver.goHome.startedAt).catch(() => false)
+    }
 
-    return withCors({ success: true, preferences: {
+    return withCors({ success: true, ...(goHomeEnded ? { goHomeEnded: true } : {}), preferences: {
       acceptsOutstation: driver.acceptsOutstation ?? false,
       acceptsRental: driver.acceptsRental ?? false,
       acceptsHireDriver: driver.acceptsHireDriver ?? false,

@@ -60,7 +60,56 @@ export async function faresPolicy(): Promise<FaresPolicy> {
 }
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-export const SURGE_MAX = 5
+// 2026-12-22: at most 2× — on save (cleanSurgeRule) and when a fare is
+// priced (pickSurge clamps an older, higher rule down to 2×).
+export const SURGE_MAX = 2
+const SURGE_DAYS = ['all', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/**
+ * A surge rule from the admin (POST /api/surge, PUT /api/surge/{id}): only
+ * the known fields, checked. partial: only the fields sent (an update).
+ * zoneId is checked by the caller (it needs the database).
+ */
+export function cleanSurgeRule(b: any, partial = false):
+  { value: Record<string, any> } | { error: string; code: 'BAD_SURGE' | 'SURGE_TOO_HIGH' } {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { error: 'Send the surge rule', code: 'BAD_SURGE' }
+  const v: Record<string, any> = {}
+  const has = (k: string) => b[k] !== undefined
+  if (!partial || has('zoneId')) {
+    if (typeof b.zoneId !== 'string' || !/^[a-f0-9]{24}$/i.test(b.zoneId)) return { error: 'Choose a zone', code: 'BAD_SURGE' }
+    v.zoneId = b.zoneId
+  }
+  if (has('dayOfWeek') || !partial) {
+    const d = b.dayOfWeek === undefined ? 'all' : b.dayOfWeek
+    if (!SURGE_DAYS.includes(d)) return { error: 'Day must be all or a day of the week', code: 'BAD_SURGE' }
+    v.dayOfWeek = d
+  }
+  for (const k of ['startTime', 'endTime'] as const) {
+    if (!partial || has(k)) {
+      if (typeof b[k] !== 'string' || !HHMM.test(b[k].trim())) return { error: `${k === 'startTime' ? 'Start' : 'End'} time must be HH:MM (00:00 to 23:59)`, code: 'BAD_SURGE' }
+      v[k] = b[k].trim()
+    }
+  }
+  if (has('surgeMultiplier') || !partial) {
+    const m = b.surgeMultiplier === undefined ? 1.5 : b.surgeMultiplier
+    if (typeof m !== 'number' || !Number.isFinite(m) || m < 1) return { error: 'Multiplier must be a number from 1 to 2', code: 'BAD_SURGE' }
+    if (m > SURGE_MAX) return { error: `Surge can be at most ${SURGE_MAX}× the fare`, code: 'SURGE_TOO_HIGH' }
+    v.surgeMultiplier = Math.round(m * 100) / 100
+  }
+  if (has('isActive')) {
+    if (typeof b.isActive !== 'boolean') return { error: 'isActive must be true or false', code: 'BAD_SURGE' }
+    v.isActive = b.isActive
+  }
+  if (has('reason')) {
+    if (b.reason !== null && typeof b.reason !== 'string') return { error: 'Reason must be text', code: 'BAD_SURGE' }
+    const r = String(b.reason || '').trim()
+    if (r.length > 100) return { error: 'Reason can be at most 100 characters', code: 'BAD_SURGE' }
+    v.reason = r
+  }
+  if (partial && !Object.keys(v).length) return { error: 'Nothing to change', code: 'BAD_SURGE' }
+  return { value: v }
+}
 
 /** "19:30" → minutes after midnight, or null. */
 function hm(s: any): number | null {

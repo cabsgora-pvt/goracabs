@@ -4,10 +4,10 @@ import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
 import { requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
-import { cachedGlobalSettings, activeServiceAllows } from '@/lib/dispatch'
+import { cachedGlobalSettings } from '@/lib/dispatch'
 import { distanceKm } from '@/lib/geo'
 import {
-  GO_HOME, goHomeConfigFrom, goHomeView, settleGoHome, startGoHome, endGoHome, validPoint,
+  GO_HOME, goHomeConfigFrom, goHomeView, settleGoHome, startGoHome, endGoHome, validPoint, takesGoHomeRides,
 } from '@/lib/go-home'
 
 export async function OPTIONS() { return corsOptions() }
@@ -47,14 +47,6 @@ function placeOf(b: any): { lat: number; lng: number; address: string } | null {
   if (!b || typeof b !== 'object' || !validPoint(b.lat, b.lng)) return null
   const address = (typeof b.address === 'string' ? b.address.trim() : '').slice(0, GO_HOME.ADDRESS_MAX)
   return { lat: Number(b.lat), lng: Number(b.lng), address: address || 'Pinned location' }
-}
-
-/** Whether the driver takes taxi or parcel rides now (the only ones Go Home matches). */
-function takesGoHomeRides(d: any): boolean {
-  if (d.driverOnly) return false
-  const taxi = d.allowTaxi !== false && d.acceptsTaxi !== false && activeServiceAllows(d, 'taxi')
-  const parcel = d.allowDelivery !== false && d.acceptsDelivery === true && activeServiceAllows(d, 'delivery')
-  return taxi || parcel
 }
 
 export async function GET(req: NextRequest) {

@@ -53,6 +53,14 @@ const RideSchema = new Schema({
   rtGpsAt: Date,
   rtExtraKm: Number,
   rtExtraKmCharge: Number,
+  // The km record behind rtGpsKm (lib/trip-km TripKmState: raw / accepted /
+  // dropped km and why, fixes, big gaps, back near the pickup) — admin only.
+  rtKm: { type: Schema.Types.Mixed, default: undefined },
+  // Fixes the location route refused during the trip: { jump, mock } counts.
+  rtKmRefused: { type: Schema.Types.Mixed, default: undefined },
+  // Part of rtExtraKmCharge an admin gave back (POST /rides/{id}/admin
+  // waive_extra_km, a refund to the rider's wallet — lib/ride-admin-refund).
+  rtExtraKmWaived: { type: Number, default: undefined },
   numPassengers: { type: Number, default: 1 },
   multiStops: [{ address: String, lat: Number, lng: Number }],
   nightHaltCharge: Number,     // computed at booking
@@ -487,6 +495,8 @@ const RideSchema = new Schema({
       riderAnswer: String, riderAnsweredAt: Date,
       driverAnswer: String, driverAnsweredAt: Date,
       reviewAt: Date,
+      // Not escalated: the rider's app cannot answer a check (lib/ride-check).
+      reviewSkipped: String,
     }],
     default: undefined,
   },
@@ -495,6 +505,9 @@ const RideSchema = new Schema({
   rideCheckTrack: { type: Schema.Types.Mixed, default: undefined },
   // Set while a check waits for the rider's answer (the escalation sweep's index).
   rideCheckOpenAt: Date,
+  // The rider app's version (x-app-version header on GET /rides/{id}),
+  // when the app sends one — RideCheck needs rider app 1.8.3+.
+  riderAppVersion: String,
   // ── Auto-share with trusted contacts (lib/trip-share) ──
   // Done once when the ride started: the rider's mode, how many contacts, SMS
   // and pushes handed over, and manual = no SMS went out (the rider app then

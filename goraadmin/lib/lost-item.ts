@@ -28,6 +28,7 @@ import SupportTicket from '@/models/SupportTicket'
 import PushNotification from '@/models/PushNotification'
 import { cleanTicketAttachments } from '@/lib/support-attachments'
 import { pushToDriverAsync, pushToUserAsync } from '@/lib/push'
+import { driverLangOf, dt } from '@/lib/driver-i18n'
 
 export const LOST_ITEM = {
   CATEGORY: 'lost_item',
@@ -195,9 +196,11 @@ export async function reportLostItem(
     throw e
   }
 
+  // In the captain's app language (lib/driver-i18n); the rider's words as written.
+  const lang = await driverLangOf(ride.driverId)
   await tell('driver', ride.driverId,
-    'A rider may have left something in your vehicle',
-    `From your ride on ${dayLabel(ride.completedAt)}: "${clip(description.replace(/\s+/g, ' '), 90)}". Please check and answer in the app.`,
+    dt(lang, 'lost.title'),
+    dt(lang, 'lost.body', { date: dayLabel(ride.completedAt), item: clip(description.replace(/\s+/g, ' '), 90) }),
     ticket, push)
   return { ok: true, created: true, ticket }
 }

@@ -22,9 +22,12 @@ import DocumentType from '@/models/DocumentType'
 import PushNotification from '@/models/PushNotification'
 import { appliesTo, isVehicleDoc } from './doc-types'
 import { pushToDriverAsync } from './push'
+import { driverLangOf, dt } from './driver-i18n'
 import { safetySettings } from './safety-settings'
 
 export const DOCS_EXPIRED = 'DOCS_EXPIRED'
+/** Registration refusal: a document's expiry date is today or past (2026-12-22). */
+export const DOC_EXPIRED_DATE = 'DOC_EXPIRED_DATE'
 export const REMINDER_DAYS = [15, 7, 1] as const
 const IST_MS = 330 * 60_000
 const DAY_MS = 86_400_000
@@ -58,6 +61,32 @@ export function expiryDay(v: any): string | null {
 export function expiryEnd(day: string): number {
   const [y, m, d] = day.split('-').map(Number)
   return Date.UTC(y, m - 1, d, 23, 59, 59, 999) - IST_MS
+}
+
+/**
+ * The documents of a registration upload whose expiry date is today or
+ * already past (IST), for the document types that ask for one (active,
+ * needsExpiry — required or not). An unreadable date on such a type counts
+ * too (it could never be checked). Types without an expiry, and documents of
+ * no known type, are not checked.
+ */
+export async function expiredOnArrival(docs: { type?: string; name?: string; expiryDate?: string }[], now = Date.now()):
+  Promise<{ type: string; name: string; expiryDate: string }[]> {
+  const keys = Array.from(new Set(docs.map(d => String(d?.type || '')).filter(Boolean)))
+  if (!keys.length) return []
+  const types: any[] = await DocumentType.find({ key: { $in: keys }, isActive: true, needsExpiry: true }).select('key name').lean()
+  const byKey = new Map(types.map(t => [String(t.key), t]))
+  const today = new Date(now + IST_MS).toISOString().slice(0, 10)
+  const out: { type: string; name: string; expiryDate: string }[] = []
+  for (const d of docs) {
+    const t = byKey.get(String(d?.type || ''))
+    if (!t) continue
+    const raw = String(d.expiryDate || '').trim()
+    if (!raw) continue   // missing: the required-documents check says so
+    const day = expiryDay(raw)
+    if (!day || day <= today) out.push({ type: String(t.key), name: String(t.name || d.name || t.key), expiryDate: raw })
+  }
+  return out
 }
 
 /** The admin's document types that carry an expiry (active, required, needsExpiry). */
@@ -163,8 +192,13 @@ async function remind(driverId: any, doc: ExpiredDoc, days: number, now = Date.n
   // `days` is the reminder step (15 / 7 / 1, part of the key); the title
   // says how many days are really left.
   const left = daysUntil(doc.expiry, now)
-  const title = left <= 0 ? `${doc.name} expires today` : left === 1 ? `${doc.name} expires tomorrow` : `${doc.name} expires in ${left} days`
-  const message = `Your ${doc.name} expires on ${doc.expiry}. Upload the renewed document so you can keep taking rides.`
+  // In the captain's app language (lib/driver-i18n), feed row and push alike;
+  // the document's name is the admin's, as set.
+  const lang = await driverLangOf(driverId)
+  const title = left <= 0 ? dt(lang, 'doc.expiresToday', { name: doc.name })
+    : left === 1 ? dt(lang, 'doc.expiresTomorrow', { name: doc.name })
+    : dt(lang, 'doc.expiresInDays', { name: doc.name, days: left })
+  const message = dt(lang, 'doc.expiresBody', { name: doc.name, date: doc.expiry })
   await PushNotification.create({
     title, message, target: 'specific', targetUserId: String(driverId),
     source: 'doc_expiry', status: 'sent', sentAt: new Date(), deliveredCount: 1,

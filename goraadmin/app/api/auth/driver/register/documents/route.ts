@@ -7,6 +7,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { missingRequiredDocs } from '@/lib/doc-types'
 import { registrationLocked, LOCKED_CODE } from '@/lib/driver-registration'
 import { uploadRef, isPrivateUpload } from '@/lib/ride-view'
+import { expiredOnArrival, DOC_EXPIRED_DATE } from '@/lib/doc-expiry'
 
 export async function OPTIONS() {
   return corsOptions()
@@ -18,9 +19,26 @@ export async function OPTIONS() {
 // photo(s), number and expiry as that document asks — or nothing is saved.
 // It used to accept whatever the app sent.
 //
+// An expiry date that is today or already past (IST) is refused for every
+// document type that asks for one (400 DOC_EXPIRED_DATE {docs: [{type, name,
+// expiryDate}]}): such a captain would be blocked right after approval.
+// Document types without an expiry are not checked.
+//
 // finish: true (current driver app — registration has no bank step any more):
 // the registration is submitted for review right here. Without it (older app
 // builds) the driver goes on to the bank step as before.
+/** 400 DOC_EXPIRED_DATE for the documents about to be stored, or null. */
+async function expiredRefusal(docs: any[]) {
+  const expired = await expiredOnArrival(docs)
+  if (!expired.length) return null
+  return withCors({
+    error: expired.length === 1
+      ? `${expired[0].name}: the expiry date ${expired[0].expiryDate} is today or already past. Upload the renewed document with its new expiry date.`
+      : `These documents have an expiry date that is today or already past: ${expired.map(e => `${e.name} (${e.expiryDate})`).join(', ')}. Upload the renewed documents with their new expiry dates.`,
+    code: DOC_EXPIRED_DATE, docs: expired, missing: expired.map(e => e.type),
+  }, 400)
+}
+
 export async function POST(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
@@ -74,6 +92,8 @@ export async function POST(req: NextRequest) {
       if (!added.length) {
         return withCors({ error: 'Your documents are already submitted. Contact support to change a document.', code: LOCKED_CODE }, 409)
       }
+      const refused = await expiredRefusal(added)
+      if (refused) return refused
       const addedKeys = new Set(added.map(keyOf))
       const merged = [...existing.filter(d => !addedKeys.has(keyOf(d))), ...added]
       const missing = await missingRequiredDocs(merged, current.selectedVehicleTypeName || current.vehicleType, !!current.driverOnly)
@@ -93,6 +113,8 @@ export async function POST(req: NextRequest) {
     if (missing.length) {
       return withCors({ error: `Please upload: ${missing.map(m => m.name).join(', ')}`, missing: missing.map(m => m.key) }, 400)
     }
+    const refused = await expiredRefusal(docsIn)
+    if (refused) return refused
 
     const driver = await Driver.findByIdAndUpdate(
       payload.id,

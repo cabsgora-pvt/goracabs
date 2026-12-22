@@ -26,6 +26,7 @@ import Ride from '@/models/Ride'
 import VehicleType from '@/models/VehicleType'
 import PushNotification from '@/models/PushNotification'
 import { pushToDriverAsync } from '@/lib/push'
+import { driverLangOf, dt } from '@/lib/driver-i18n'
 import { limitHit } from '@/lib/rate-limit'
 import { ACTIVE_STATUSES } from '@/lib/ride-view'
 import { categoryOf, rankOf, CATEGORY_LABELS } from '@/lib/vehicle-tiers'
@@ -225,8 +226,10 @@ function maskPhone(p: any): string {
 export async function notifyClaimAttempt(ownerId: any, plate: string): Promise<boolean> {
   if (!(await limitHit(`vehicle-claim:${ownerId}:${plate}`, 1, CLAIM_NOTIFY_WINDOW_MS))) return false
   const now = new Date()
-  const title = 'Vehicle alert'
-  const message = `Someone tried to add your vehicle ${plate} to another account. If this was not you, please contact support.`
+  // In the owner's app language (lib/driver-i18n), feed row and push alike.
+  const lang = await driverLangOf(ownerId)
+  const title = dt(lang, 'vehicle.claim.title')
+  const message = dt(lang, 'vehicle.claim.body', { plate })
   await Driver.updateOne({ _id: ownerId }, {
     $push: { vehicleClaimAttempts: { $each: [{ registrationNumber: plate, at: now }], $slice: -10 } },
   }).catch(() => {})

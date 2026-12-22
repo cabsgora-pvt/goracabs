@@ -62,6 +62,9 @@ export async function GET(req: NextRequest) {
       // otpLocked: 5 wrong codes were tried; support must unlock the ride.
       status: r.status, otpLocked: !!r.otpLocked, dropOtpLocked: !!r.dropOtpLocked, createdAt: r.createdAt, stops: r.stops,
       service: r.service, tripType: r.tripType, cityFrom: r.cityFrom, cityTo: r.cityTo,
+      // scheduledAt: a ride / parcel booked for later (outstation, rental and
+      // hire use departureAt / hireStartAt). Null when booked for now.
+      scheduledAt: r.scheduledAt ?? null,
       departureAt: r.departureAt, returnAt: r.returnAt, numPassengers: r.numPassengers,
       packageHours: r.packageHours, packageKm: r.packageKm,
       hireTotalHours: r.hireTotalHours, transmission: r.transmission, hireStartAt: r.hireStartAt, hireEndAt: r.hireEndAt,

@@ -18,6 +18,7 @@ import Transaction from '@/models/Transaction'
 import { getSettingsAsync } from './settings'
 import { crowKm } from './eta'
 import { pushToDriverAsync } from './push'
+import { driverMsg, helpTypeRef } from './driver-i18n'
 
 export const HELP_TYPES = [
   { key: 'puncture', label: 'Flat tyre / puncture' },
@@ -118,12 +119,12 @@ export async function notifyNearby(h: any, radiusKm: number): Promise<number> {
     .filter(d => !skip.has(String(d._id)))
   const fee = Number(h.fee) || 0
   for (const d of near) {
-    pushToDriverAsync(d._id, {
-      title: 'A captain near you needs help',
-      body: `${labelOf(h.type)} · ${d.km.toFixed(1)} km away${fee > 0 ? ` · earn ₹${fee}` : ''}`,
-      channelId: 'ride_updates',
-      data: { type: 'help_request', helpId: String(h._id) },
-    })
+    const params = { type: helpTypeRef(h.type), km: d.km.toFixed(1), fee }
+    pushToDriverAsync(d._id, driverMsg(
+      { key: 'help.near.title' },
+      { key: fee > 0 ? 'help.near.bodyFee' : 'help.near.body', params },
+      { channelId: 'ride_updates', data: { type: 'help_request', helpId: String(h._id) } },
+    ))
   }
   return near.length
 }
@@ -155,12 +156,13 @@ export async function completeHelp(id: any, filter: Record<string, any> = {}, no
     }
   }
   if (h.helperId) {
-    pushToDriverAsync(h.helperId, {
-      title: 'Thanks for helping!',
-      body: fee > 0 && h.isDemo !== true ? `₹${fee} was added to your wallet.` : `${h.askerName || 'The captain'} confirmed your help.`,
-      channelId: 'ride_updates',
-      data: { type: 'help_done', helpId: String(h._id) },
-    })
+    pushToDriverAsync(h.helperId, driverMsg(
+      { key: 'help.done.title' },
+      fee > 0 && h.isDemo !== true
+        ? { key: 'help.done.paid', params: { fee } }
+        : { key: 'help.done.confirmed', params: { name: h.askerName || { key: 'help.theCaptain' } } },
+      { channelId: 'ride_updates', data: { type: 'help_done', helpId: String(h._id) } },
+    ))
   }
   return h
 }

@@ -13,6 +13,7 @@ import mongoose from 'mongoose'
 import { getSettingsAsync } from '@/lib/settings'
 import { rideInvoiceCompany } from '@/lib/ride-invoice'
 import { pendingCheckFor } from '@/lib/ride-safety-rules'
+import { noteRiderApp } from '@/lib/ride-check'
 
 // GET ride by id — also returns hydrated driver + rider sub-objects
 // (driver photo, plate, model, rating; rider photo) so both apps can render rich cards.
@@ -63,6 +64,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     // RideCheck (lib/ride-check): the rider and the assigned driver each see
     // only their own pending question — never the other side's answers.
     const rideCheck = isAdmin ? null : isRider ? pendingCheckFor(ride, 'rider') : isAssigned ? pendingCheckFor(ride, 'driver') : null
+    // x-app-version from the rider app → Ride.riderAppVersion, and whether it
+    // can answer a RideCheck (lib/ride-check noteRiderApp; no header: nothing).
+    if (isRider) await noteRiderApp(req, asUser.id, ride)
 
     // The driver's live position, and the rider's / driver's phone numbers,
     // are only shared while the trip is live.

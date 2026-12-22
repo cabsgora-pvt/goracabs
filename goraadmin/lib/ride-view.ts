@@ -16,7 +16,9 @@ const DRIVER_HIDDEN = [
   'driverCancels', 'faceCheckFlag',
   // RideCheck answers (a rider's "Get help" must never reach the driver) and
   // the rider's auto-share with their contacts (lib/ride-check, lib/trip-share).
-  'rideChecks', 'rideCheckTrack', 'rideCheckOpenAt', 'autoShare',
+  'rideChecks', 'rideCheckTrack', 'rideCheckOpenAt', 'autoShare', 'riderAppVersion',
+  // The round trip km record (lib/trip-km) is for the admin.
+  'rtKm', 'rtKmRefused',
 ] as const
 
 /** Phone fields on a ride, shown only while the trip is live (accepted/arrived/ongoing). */
@@ -52,7 +54,9 @@ const RIDER_HIDDEN = [
   'arrivedFarKm', 'arrivedUnverified', 'unreachableCancelAt', 'noDriverFlaggedAt',
   'reviewResolvedBy', 'reviewNote', 'adminNote', 'afterRideId',
   // RideCheck internals (the rider sees only their own pending question: rideCheck).
-  'rideChecks', 'rideCheckTrack', 'rideCheckOpenAt',
+  'rideChecks', 'rideCheckTrack', 'rideCheckOpenAt', 'riderAppVersion',
+  // The round trip km record (lib/trip-km) is for the admin.
+  'rtKm', 'rtKmRefused',
 ] as const
 
 /** A ride as its rider may see it (C13). Keeps everything the rider app reads. */

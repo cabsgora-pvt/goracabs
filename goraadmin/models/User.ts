@@ -36,6 +36,9 @@ const UserSchema = new Schema({
   googleEmail: String,
   googleLinkedAt: Date,
   fcmToken: String,
+  // First seen with a rider app that can answer RideCheck (1.8.3+): an answer,
+  // a 1.8.3-only screen, or an x-app-version header (lib/ride-check).
+  rideCheckCapableAt: Date,
   fcmPlatform: String,   // 'android' | 'ios', with fcmToken (C10)
   // Up to 5 distinct app install ids (x-device-id), the newest last (C11):
   // one referral / one once-per-rider coupon per device.
@@ -69,4 +72,6 @@ const UserSchema = new Schema({
   consent: { termsVersion: String, privacyVersion: String, at: Date, ip: String },
 }, { timestamps: true })
 UserSchema.index({ deviceIds: 1 }, { sparse: true })
+// Dev hot reload: re-register so a changed schema is used (as Driver / Ride do).
+if (process.env.NODE_ENV !== 'production' && mongoose.models.User) mongoose.deleteModel('User')
 export default mongoose.models.User || mongoose.model('User', UserSchema)

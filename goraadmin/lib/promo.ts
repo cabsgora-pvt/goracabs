@@ -12,7 +12,10 @@
 // The discount is computed HERE from the server's own fare; the client's
 // couponDiscount is ignored. Redemption (redeemPromo) is atomic:
 //   • per rider: one use of a code per rider (a claim "coupon:<CODE>" on the
-//     rider, $ne-guarded), unless a PromoCode carries perRiderLimit > 1;
+//     rider, $ne-guarded), unless a PromoCode carries perRiderLimit > 1 —
+//     then a counter per rider and code (CouponUse, n < limit, $inc), seeded
+//     from the rider's rides with the code the first time (2026-12-22: two
+//     bookings at once used to both pass a count of past rides);
 //   • per code: usedCount is incremented only while usedCount < maxUses, so
 //     two riders racing for the last use cannot both get it.
 // A ride cancelled before its trip started gives the use back (releasePromo).
@@ -25,6 +28,7 @@ import PromoCode from '@/models/PromoCode'
 import AppConfig from '@/models/AppConfig'
 import Ride from '@/models/Ride'
 import User from '@/models/User'
+import CouponUse from '@/models/CouponUse'
 import { isFranchiseMode } from '@/lib/franchise'
 import { ZONE_PROMOS_LIVE } from '@/lib/zone-features'
 import ZoneAdmin from '@/models/ZoneAdmin'
@@ -50,6 +54,39 @@ function clampDiscount(d: number, amount: number): number {
 async function usedByRider(riderId: string | undefined, code: string): Promise<number> {
   if (!riderId) return 0
   return Ride.countDocuments({ riderId, couponCode: code, status: { $ne: 'cancelled' } })
+}
+
+const useId = (riderId: any, code: string) => `${String(riderId)}:${code}`
+
+/** Uses held on the rider's counter for a multi-use code (0 when none yet). */
+async function heldByRider(riderId: string | undefined, code: string): Promise<number> {
+  if (!riderId) return 0
+  const u: any = await CouponUse.findById(useId(riderId, code)).select('n').lean()
+  return Math.max(0, Number(u?.n) || 0)
+}
+
+/**
+ * Reserves one use of a multi-use code for this rider: the counter is seeded
+ * from the rider's rides with the code the first time, then $inc'd only
+ * while n < limit — so parallel bookings cannot pass the limit together.
+ */
+async function reserveRiderUse(riderId: string, code: string, limit: number): Promise<boolean> {
+  const _id = useId(riderId, code)
+  if (!(await CouponUse.exists({ _id }))) {
+    const n = await usedByRider(riderId, code)
+    try {
+      await CouponUse.updateOne({ _id }, { $setOnInsert: { riderId, code, n } }, { upsert: true })
+    } catch (e: any) {
+      if (e?.code !== 11000) throw e   // a parallel first booking created it: fine
+    }
+  }
+  const got = await CouponUse.updateOne({ _id, n: { $lt: limit } }, { $inc: { n: 1 } })
+  return got.modifiedCount === 1
+}
+
+/** Gives one reserved use back (never below 0). */
+async function releaseRiderUse(riderId: any, code: string): Promise<void> {
+  await CouponUse.updateOne({ _id: useId(riderId, code), n: { $gt: 0 } }, { $inc: { n: -1 } })
 }
 
 /**
@@ -97,7 +134,8 @@ export async function evaluatePromo(
         return { code, discount: 0, applied: false, reason: `Minimum fare ₹${promo.minOrderAmount}` }
       }
       const perRiderLimit = Math.max(1, Math.floor(Number(promo.perRiderLimit) || 1))
-      if ((await usedByRider(opts.riderId, code)) >= perRiderLimit) {
+      const used = Math.max(await usedByRider(opts.riderId, code), perRiderLimit > 1 ? await heldByRider(opts.riderId, code) : 0)
+      if (used >= perRiderLimit) {
         return { code, discount: 0, applied: false, reason: 'You have already used this code' }
       }
       let discount = promo.type === 'flat'
@@ -149,10 +187,13 @@ export async function evaluatePromo(
 export async function redeemPromo(p: PromoResult, riderId: string): Promise<boolean> {
   if (!p.applied || !p.code || !riderId) return false
   const token = riderToken(p.code)
-  const oncePerRider = (p.perRiderLimit || 1) <= 1
+  const limit = Math.max(1, Math.floor(Number(p.perRiderLimit) || 1))
+  const oncePerRider = limit <= 1
   if (oncePerRider) {
     const got = await User.updateOne({ _id: riderId, walletRechargeRefs: { $ne: token } }, { $push: { walletRechargeRefs: token } })
     if (!got.modifiedCount) return false
+  } else if (!(await reserveRiderUse(riderId, p.code, limit))) {
+    return false
   }
   if (p.source === 'promo') {
     const inc = await PromoCode.updateOne(
@@ -168,6 +209,7 @@ export async function redeemPromo(p: PromoResult, riderId: string): Promise<bool
     )
     if (!inc.modifiedCount) {
       if (oncePerRider) await User.updateOne({ _id: riderId }, { $pull: { walletRechargeRefs: token } })
+      else await releaseRiderUse(riderId, p.code)
       return false
     }
   }
@@ -180,6 +222,8 @@ export async function releasePromo(code: string | undefined | null, source: stri
   if (!c) return
   try {
     if (riderId) await User.updateOne({ _id: riderId }, { $pull: { walletRechargeRefs: riderToken(c) } })
+    // A multi-use code's counter (no-op for a once-per-rider code: no counter).
+    if (riderId) await releaseRiderUse(riderId, c)
     if (source === 'promo') await PromoCode.updateOne({ code: c, usedCount: { $gt: 0 } }, { $inc: { usedCount: -1 } })
   } catch (e) {
     console.error('[promo] release failed', e)

@@ -97,7 +97,21 @@ export type AdminRefundResult =
   | { ok: true; amount: number; balance: number; duplicate?: boolean; summary: RefundSummary }
   | { ok: false; status: number; error: string; code: string; refundable?: number }
 
-export async function adminRefundRide(rideId: string, opts: { amount: number; reason: string; key: string }): Promise<AdminRefundResult> {
+/**
+ * The part of a round trip's extra km charge (lib/trip-km, settlement) an
+ * admin may still give back: rtExtraKmCharge − rtExtraKmWaived.
+ */
+export function extraKmWaivable(ride: any): number {
+  return Math.max(0, r2((Number(ride?.rtExtraKmCharge) || 0) - (Number(ride?.rtExtraKmWaived) || 0)))
+}
+
+/**
+ * opts.extraKm: the refund waives (part of) the round trip extra km charge —
+ * also capped at extraKmWaivable, checked under the same lease, and added to
+ * Ride.rtExtraKmWaived. The ride's bill is not rewritten: the money goes back
+ * to the rider's wallet like any admin refund (Gora pays it).
+ */
+export async function adminRefundRide(rideId: string, opts: { amount: number; reason: string; key: string; extraKm?: boolean }): Promise<AdminRefundResult> {
   const key = String(opts.key || '')
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) return { ok: false, status: 400, error: 'A request key (8–64 letters, digits, - or _) is required', code: 'KEY_REQUIRED' }
   const reason = String(opts.reason || '').trim()
@@ -129,6 +143,13 @@ export async function adminRefundRide(rideId: string, opts: { amount: number; re
     const d1 = await dup(); if (d1) return d1
     const sum = await refundSummaryFor(leased)
     if (sum.blocked) return { ok: false, status: 409, error: sum.blocked, code: 'NOT_REFUNDABLE', refundable: sum.refundable }
+    if (opts.extraKm) {
+      const left = extraKmWaivable(leased)
+      if (!(left > 0)) return { ok: false, status: 409, code: 'NO_EXTRA_KM', refundable: 0, error: 'This ride has no extra km charge left to waive' }
+      if (amount > left + 0.001) {
+        return { ok: false, status: 400, code: 'EXCEEDS_EXTRA_KM', refundable: left, error: `At most ₹${left} of the extra km charge can be waived` }
+      }
+    }
     if (amount > sum.refundable + 0.001) {
       return {
         ok: false, status: 400, code: 'EXCEEDS_PAID', refundable: sum.refundable,
@@ -149,7 +170,7 @@ export async function adminRefundRide(rideId: string, opts: { amount: number; re
       userId: leased.riderId, type: 'credit', amount, balanceAfter: u.walletBalance || 0,
       note: `Refund for your ${leased.service || 'ride'}: ${reason}`.slice(0, 300), source: 'refund', ref,
     })
-    await Ride.updateOne({ _id: leased._id }, { $inc: { adminRefundTotal: amount } })
+    await Ride.updateOne({ _id: leased._id }, { $inc: { adminRefundTotal: amount, ...(opts.extraKm ? { rtExtraKmWaived: amount } : {}) } })
     const after: any = await Ride.findById(rideId).lean()
     return { ok: true, amount, balance: u.walletBalance || 0, summary: await refundSummaryFor(after) }
   } finally {

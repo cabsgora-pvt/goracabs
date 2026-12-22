@@ -3,6 +3,7 @@ import mongoose from 'mongoose'
 import Ride from '@/models/Ride'
 import { withCors } from '@/lib/cors'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
+import { driverMsg } from '@/lib/driver-i18n'
 import { rideActor, RideActor } from '@/lib/ride-view'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -107,12 +108,13 @@ export async function appendChatMessage(rideId: string, msg: Record<string, any>
  */
 export function notifyChat(ride: any, rideId: string, sender: ChatSender, body: string) {
   if (sender === 'user') {
-    pushToDriverAsync(ride.driverId, {
-      title: ride.riderName || 'Rider',
-      body,
-      channelId: 'ride_chat',
-      data: { type: 'ride_message', rideId: String(rideId), sender: 'user' },
-    })
+    // The captain's app language (lib/driver-i18n) for our own words; the
+    // rider's name and message as written.
+    pushToDriverAsync(ride.driverId, driverMsg(
+      ride.riderName ? { key: 'raw', params: { text: ride.riderName } } : { key: 'chat.rider' },
+      body === VOICE_TEXT ? { key: 'chat.voice' } : body === LOCATION_PUSH ? { key: 'chat.location' } : { key: 'raw', params: { text: body } },
+      { channelId: 'ride_chat', data: { type: 'ride_message', rideId: String(rideId), sender: 'user' } },
+    ))
   } else {
     pushToUserAsync(ride.riderId, {
       title: ride.driverName || 'Driver',

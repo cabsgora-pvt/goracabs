@@ -7,6 +7,7 @@ import { withCors, corsOptions } from '@/lib/cors'
 import { verifyRazorpaySignature, fetchRazorpayOrder, razorpayGate } from '@/lib/razorpay'
 import { isDemoAccount } from '@/lib/review-access'
 import { creditRiderTopUp, payRideWithPayment } from '@/lib/payment-credit'
+import { recordVerifiedPrepayment } from '@/lib/prepay'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -14,8 +15,12 @@ export async function OPTIONS() { return corsOptions() }
 // body: { orderId, paymentId, signature, purpose, rideId? }
 //   'wallet'            → credits the wallet with what Razorpay captured (idempotent)
 //   'ride' + rideId     → pays that online ride (see payRide below)
-//   'ride' w/o rideId, 'outstation_prepay' → signature check only; /rides/book
-//                         ties the payment to the booking (lib/prepay.ts)
+//   'ride' w/o rideId, 'outstation_prepay' → signature check, then the payment
+//                         is RECORDED (lib/prepay recordVerifiedPrepayment) —
+//                         /rides/book ties it to the booking; if no booking
+//                         does within 30 min (booking failed, never sent, app
+//                         closed), the orphan sweep refunds it to the rider's
+//                         wallet. Works without the Razorpay webhook.
 export async function POST(req: NextRequest) {
   try {
     const auth = await requireActiveRider(req)
@@ -58,8 +63,10 @@ export async function POST(req: NextRequest) {
 
     if (purpose === 'ride' && rideId) return await payRide(String(payload.id), rideId, String(orderId), String(paymentId))
 
-    // Prepayment before booking: verified only; book links it to the ride.
-    return withCors({ success: true, paymentId, rideId })
+    // Prepayment before booking: recorded here (idempotent per paymentId), so
+    // it is linked to a booking or refunded, never stranded; book links it.
+    const recorded = await recordVerifiedPrepayment(String(payload.id), String(orderId), String(paymentId))
+    return withCors({ success: true, paymentId, rideId, ...(recorded !== 'not_prepay' ? { recorded: true } : {}) })
   } catch (err) {
     console.error('[api/payment/razorpay/verify]', err)
     return withCors({ error: 'Verification failed' }, 500)

@@ -8,6 +8,7 @@ import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdmin } from '@/lib/admin-audit'
 import { requireAdmin } from '@/lib/auth'
 import { pushToDriverAsync } from '@/lib/push'
+import { driverMsg, helpTypeRef } from '@/lib/driver-i18n'
 import { completeHelp, labelOf } from '@/lib/driver-help'
 
 // POST { action: 'cancel' | 'complete' } — support settles a help request
@@ -31,7 +32,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       ).lean()
       if (!h) return NextResponse.json({ error: 'Only an open or accepted request can be cancelled' }, { status: 409 })
       for (const id of [h.driverId, h.helperId].filter(Boolean)) {
-        pushToDriverAsync(id, { title: 'Help request closed', body: `Support closed the "${labelOf(h.type)}" help request.`, channelId: 'ride_updates', data: { type: 'help_cancelled', helpId: String(h._id) } })
+        pushToDriverAsync(id, driverMsg({ key: 'help.closed.title' }, { key: 'help.closed.body', params: { type: helpTypeRef(h.type) } },
+          { channelId: 'ride_updates', data: { type: 'help_cancelled', helpId: String(h._id) } }))
       }
       await auditAdmin(req, admin, 'driver_help.cancel', { target: `help:${h._id}`, summary: `Cancelled help request (${labelOf(h.type)}) from ${h.askerName || h.driverId}` })
       return NextResponse.json({ success: true, request: h })

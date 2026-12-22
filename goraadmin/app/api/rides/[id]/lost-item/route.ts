@@ -6,6 +6,7 @@ import Ride from '@/models/Ride'
 import { requireRider, requireRiderSession, requireActiveRider, requireActiveDriver, activeDenied } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
+import { markRideCheckCapable } from '@/lib/ride-check'
 import {
   LOST_ITEM, LOST_OPEN_STATUSES, findLostItem, lostItemEligibility, lostItemView, lostItemWindowEndsAt, reportLostItem,
 } from '@/lib/lost-item'
@@ -42,6 +43,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       await connectDB()
       const ride: any = await Ride.findOne({ _id: params.id, riderId: p.id }).select('status service driverId completedAt').lean()
       if (!ride) return withCors({ error: 'Ride not found', code: 'RIDE_NOT_FOUND' }, 404)
+      // Only rider apps 1.8.3+ have this screen, and they show RideCheck (lib/ride-check).
+      await markRideCheckCapable(p.id)
       const t = await findLostItem(ride._id, { riderId: p.id })
       const elig = lostItemEligibility(ride)
       const open = !!t && LOST_OPEN_STATUSES.includes(t.status)
