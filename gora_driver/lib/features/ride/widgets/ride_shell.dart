@@ -10,10 +10,12 @@ import '../../../services/device_channel.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_ping.dart';
 import '../../../services/location_service.dart';
+import '../../../services/ride_location_watch.dart';
 import '../../../utils/ride_code.dart';
 import '../../../utils/call_util.dart';
 import '../../../models/models.dart';
 import '../../../widgets/captain_ui/cap_tokens.dart';
+import '../../../widgets/ride_location_banner.dart';
 import '../../../widgets/status_banners.dart' show MockLocationBanner, NoInternetBanner;
 import '../logic/chat_block.dart';
 import '../logic/share_location.dart';
@@ -287,6 +289,9 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     if (RideShell._open == 0) unawaited(DeviceChannel.keepScreenOn(true));
     RideShell._open++;
     RideShell.openNotifier.value = true;
+    // Item 15: location switched off or its permission taken away during the
+    // ride — a warning that stays until it is fixed.
+    RideLocationWatch.start();
     WidgetsBinding.instance.addObserver(this);
     _chatPoll = Timer.periodic(chatBadgePollEvery, (_) => _checkMessages());
     _statusPoll = Timer.periodic(rideStatusPollEvery, (_) => _checkStatus());
@@ -300,8 +305,12 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Back in front: the ride as it is now, not up to 5 s later.
-    if (state == AppLifecycleState.resumed) unawaited(_checkStatus());
+    // Back in front: the ride as it is now, not up to 5 s later — and the
+    // location as it is now (back from Settings, the warning goes at once).
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_checkStatus());
+      unawaited(RideLocationWatch.check());
+    }
   }
 
   /// One look at the ride's status (lite: without the chat). Only while the
@@ -363,7 +372,10 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
   /// The driver's position every [tripLocationEvery] while the trip is on
   /// screen. Silent: never a permission dialog or a settings screen.
   Future<void> _pingLocation() async {
-    if (_pingBusy || _cancelled || !mounted || !_inFront) return;
+    if (_cancelled || !mounted || !_inFront) return;
+    // Item 15: the permission has no stream to follow — looked at here.
+    unawaited(RideLocationWatch.check());
+    if (_pingBusy) return;
     _pingBusy = true;
     try {
       await pushFreshLocation(await LocationService.fixForPing());
@@ -379,6 +391,7 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
     _statusPoll?.cancel();
     _locationPing?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    RideLocationWatch.stop();
     RideShell._open--;
     if (RideShell._open == 0) {
       unawaited(DeviceChannel.keepScreenOn(false));
@@ -542,6 +555,8 @@ class _RideShellState extends State<RideShell> with WidgetsBindingObserver {
           top: 0, left: 0, right: 0,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _topBar(media.padding.top),
+            // Item 15: location off / not allowed — the rider cannot follow.
+            const RideLocationBanner(),
             // Fix 9 / C7: no internet, or the position refused as fake —
             // under the top row, over the map.
             const NoInternetBanner(padding: EdgeInsets.fromLTRB(14, 0, 14, 8)),

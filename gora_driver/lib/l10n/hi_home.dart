@@ -197,4 +197,10 @@ const Map<String, String> hiHome = {
   'Daily cancel limit reached': 'आज की कैंसिल सीमा पूरी हो गई',
   "You reached today's ride-cancel limit. You can go online again tomorrow.": 'आपने आज की राइड कैंसिल सीमा पूरी कर ली है। आप कल फिर से ऑनलाइन जा सकते हैं।',
   'You cancelled {n} rides today. The daily limit is {limit}. You can go online again tomorrow.': 'आपने आज {n} राइड कैंसिल कीं। रोज़ की सीमा {limit} है। आप कल फिर से ऑनलाइन जा सकते हैं।',
+  // ── Review 2026-12-22, item 14: set offline while the app was closed ──
+  'You were set offline because the app was closed. Tap Go online to get rides again.':
+      'ऐप बंद हो गया था, इसलिए आपको ऑफ़लाइन कर दिया गया। फिर से राइड पाने के लिए "ऑनलाइन जाएं" दबाएँ।',
+  'Your phone may be closing Gora Captain to save battery. To stay online, set Gora Captain to "Don\'t optimise" (or "Unrestricted") in the battery settings.':
+      'हो सकता है आपका फ़ोन बैटरी बचाने के लिए Gora Captain को बंद कर रहा हो। ऑनलाइन बने रहने के लिए बैटरी सेटिंग में Gora Captain को "Don\'t optimise" (या "Unrestricted") पर सेट करें।',
+  'Battery settings': 'बैटरी सेटिंग',
 };

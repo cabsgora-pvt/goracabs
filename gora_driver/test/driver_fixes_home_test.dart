@@ -348,8 +348,9 @@ void main() {
         expect(find.text('Law Garden, Ellisbridge, Ahmedabad'), findsOneWidget, reason: 'the card stays');
         final sent = _sent('POST', '/auth/driver/location');
         expect(sent, hasLength(1), reason: 'a fresh position, before the driver retries');
-        // 1.7.0 (C7): with whether the fix is fake.
-        expect(jsonDecode(sent.single.body), {'lat': _here.latitude, 'lng': _here.longitude, 'mocked': false});
+        // 1.7.0 (C7): with whether the fix is fake; review 2026-12-22: and its accuracy.
+        expect(jsonDecode(sent.single.body),
+            {'lat': _here.latitude, 'lng': _here.longitude, 'mocked': false, 'accuracy': 5.0});
         await _pumpFor(tester, 600);
         await _slide(tester);
         await _pumpFor(tester, 800);

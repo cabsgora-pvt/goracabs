@@ -1,6 +1,9 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../l10n/l10n.dart';
+import '../../services/language_sync.dart';
 import '../../widgets/captain_ui/captain_ui.dart';
 import 'onboarding_page.dart';
 
@@ -48,11 +51,14 @@ void rebuildAllForLanguage() {
 }
 
 /// Saves [code] as the app language, marks the first-run step done and
-/// redraws every screen.
+/// redraws every screen. Item 23: a change is told to Gora (signed in only;
+/// a failure is silent).
 Future<void> chooseLanguage(String code) async {
+  final changed = code != L10n.code;
   await L10n.instance.set(code);
   await FirstRunLanguage.markDone();
   rebuildAllForLanguage();
+  if (changed && L10n.code == code) unawaited(LanguageSync.changed(code));
 }
 
 /// The app's languages (L10n.supported) as big cards.

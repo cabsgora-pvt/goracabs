@@ -98,10 +98,17 @@ const gpsOffNotificationText = 'Turn on location to get ride requests again.';
 /// The online notification while positions are refused as fake (C7).
 const mockNotificationTitle = 'Fake location detected';
 
+/// Item 15: the notification while the phone's location is off during a ride
+/// (minimised, often behind Google Maps): about the rider, not ride requests.
+const rideGpsOffNotificationTitle = 'Location is off';
+const rideGpsOffNotificationText = 'Turn on location so your rider can see your car.';
+
 /// What the online notification says while no request is showing: online
 /// and waiting — or, first, why no request can come (location off, a fake
-/// location refused). In the app's language.
-({String title, String text}) onlineNotificationFor({bool gpsOff = false, bool mocked = false}) {
+/// location refused). In the app's language. [onRide]: a ride is on, so
+/// location off is about the rider following the car.
+({String title, String text}) onlineNotificationFor({bool gpsOff = false, bool mocked = false, bool onRide = false}) {
+  if (gpsOff && onRide) return (title: rideGpsOffNotificationTitle.tr, text: rideGpsOffNotificationText.tr);
   if (gpsOff) return (title: gpsOffText.tr, text: gpsOffNotificationText.tr);
   if (mocked) return (title: mockNotificationTitle.tr, text: mockLocationText.tr);
   return (title: onlineNotificationTitle.tr, text: onlineNotificationText.tr);
@@ -224,7 +231,8 @@ class RideAlertService {
   static Future<void> showOnlineStatus() async {
     try {
       if (await FlutterForegroundTask.isRunningService) {
-        final n = onlineNotificationFor(gpsOff: GpsWatch.off.value, mocked: MockLocation.blocked.value);
+        final n = onlineNotificationFor(gpsOff: GpsWatch.off.value, mocked: MockLocation.blocked.value,
+            onRide: _tripOpen?.value ?? false);
         await FlutterForegroundTask.updateService(notificationTitle: n.title, notificationText: n.text);
       }
     } catch (_) {}
@@ -234,7 +242,10 @@ class RideAlertService {
   /// on screen is passed on (so the background poll never rings it again),
   /// and so is a ride screen opening or closing ([tripOpen]). The online
   /// notification follows the location switch and fake-location refusals.
+  static ValueListenable<bool>? _tripOpen;
+
   static void wireApp({required ValueListenable<bool> tripOpen}) {
+    _tripOpen = tripOpen;
     DismissedRequests.onDismiss = (id, expires) => _toTask(DismissedRequests.messageFor(id, expires));
     tripOpen.addListener(() => _toTask(tripOpen.value ? tripOnMessage : tripOffMessage));
     void status() {
@@ -568,7 +579,7 @@ class RideAlertTaskHandler extends TaskHandler {
 
   /// The online notification for no request showing (see onlineNotificationFor).
   void _showStatus() {
-    final n = onlineNotificationFor(gpsOff: _gpsOff, mocked: MockLocation.blocked.value);
+    final n = onlineNotificationFor(gpsOff: _gpsOff, mocked: MockLocation.blocked.value, onRide: _tripActive);
     try {
       FlutterForegroundTask.updateService(notificationTitle: n.title, notificationText: n.text);
     } catch (_) {}

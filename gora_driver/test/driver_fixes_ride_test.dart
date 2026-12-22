@@ -585,8 +585,9 @@ void main() {
     expect(pings(), 0);
     await shell.act(() => _pumpFor(tester, 5300));
     expect(pings(), 1, reason: '5 s in, not 15');
-    // 1.7.0 (C7): with whether the fix is fake.
-    expect(shell.posts(log, '/auth/driver/location').single.body, {'lat': 23.0225, 'lng': 72.5714, 'mocked': false});
+    // 1.7.0 (C7): with whether the fix is fake; review 2026-12-22: and its accuracy (metres).
+    expect(shell.posts(log, '/auth/driver/location').single.body,
+        {'lat': 23.0225, 'lng': 72.5714, 'mocked': false, 'accuracy': 5.0});
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     resetLocationThrottle();
     await shell.act(() => _pumpFor(tester, 11000));

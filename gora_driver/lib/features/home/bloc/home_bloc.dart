@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:equatable/equatable.dart';
@@ -10,7 +10,9 @@ import '../../../services/location_service.dart';
 import '../../../services/online_seen.dart';
 import '../../../services/ride_alert_service.dart';
 import '../../../l10n/l10n.dart';
+import '../../ride/widgets/ride_shell.dart' show RideShell;
 import '../../wallet/online_gate.dart';
+import '../logic/server_online.dart';
 
 abstract class HomeEvent extends Equatable {
   @override List<Object?> get props => [];
@@ -36,7 +38,22 @@ class ServerOfflineEvent extends HomeEvent {
 }
 /// The app is back in front: "online" is kept only if the driver was online
 /// within [OnlineSeen.maxGap] (or is on a ride) — see [HomeBloc].
-class ResumeCheckEvent extends HomeEvent {}
+class ResumeCheckEvent extends HomeEvent {
+  /// How long the app was away (paused / hidden) before coming back; zero
+  /// when it only lost focus for a moment (a dialog, the notification shade).
+  /// Away for [serverCheckAfterAway] or longer, the server's online state is
+  /// read (item 14).
+  final Duration away;
+  ResumeCheckEvent({this.away = Duration.zero});
+  @override List<Object?> get props => [away];
+}
+
+/// Item 13: a ride screen opened ([open]), or the last one closed.
+class RideScreensEvent extends HomeEvent {
+  final bool open;
+  RideScreensEvent(this.open);
+  @override List<Object?> get props => [open];
+}
 
 abstract class HomeState extends Equatable {
   @override List<Object?> get props => [];
@@ -99,8 +116,12 @@ class ServerOfflineState extends HomeState {
   final String message;
   /// Bumped each time, so the same reason shows again.
   final int seq;
-  ServerOfflineState(this.message, {this.seq = 0});
-  @override List<Object?> get props => [message, seq];
+  /// Item 14: set offline because the app was closed (no location reached
+  /// the server for a while) — the dialog also says how to keep the phone
+  /// from closing it, while battery optimisation is on.
+  final bool appClosed;
+  ServerOfflineState(this.message, {this.seq = 0, this.appClosed = false});
+  @override List<Object?> get props => [message, seq, appClosed];
 }
 
 /// One document whose expiry date has passed (C8: 409 DOCS_EXPIRED
@@ -191,6 +212,11 @@ const serverOfflineAutoText =
     'Your location stopped reaching Gora for a while, so you were taken offline. Turn on location, then press GO to get rides again.';
 const serverOfflineText = 'You were taken offline. Press GO to get rides again.';
 
+/// Item 14: found offline on the server when the app starts or comes back —
+/// the phone closed the app, no location reached Gora, and the server set
+/// the captain offline after 15 minutes (English; `.tr`).
+const appClosedOfflineText = 'You were set offline because the app was closed. Tap Go online to get rides again.';
+
 /// Why going online failed, for the driver.
 const goOnlineNoNetworkText = 'Could not reach Gora, so you are still offline. Check your internet and try again.';
 
@@ -250,6 +276,18 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   /// offline" could finish in either order.
   final ValueNotifier<bool> toggling = ValueNotifier(false);
 
+  /// Item 13: the ride screens (RideShell.openNotifier in the app).
+  final ValueListenable<bool> _rideScreens;
+
+  /// Item 13: the online service is running only to carry a ride's location
+  /// while this captain is offline here; it stops once the ride is over.
+  bool _keptForRide = false;
+
+  /// Item 14: true while a resume reads the server's online state. The home
+  /// poller leaves the feed's "offline" answers to it meanwhile (they would
+  /// otherwise quietly put the captain back online first).
+  bool checkingServer = false;
+
   @override
   void add(HomeEvent event) {
     if (event is ToggleOnlineEvent) {
@@ -257,6 +295,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       if (toggling.value) return;
       toggling.value = true;
     }
+    if (event is ResumeCheckEvent && isOnline && event.away >= serverCheckAfterAway) checkingServer = true;
     super.add(event);
   }
 
@@ -278,11 +317,70 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   static String? _startFailureCode() =>
       RideAlertService.lastStartFailure == notificationsOffStartText ? notificationsOffCode : null;
 
-  HomeBloc() : super(HomeInitial()) {
+  /// [rideScreens]: whether a ride screen is open (a test passes its own).
+  HomeBloc({ValueListenable<bool>? rideScreens})
+      : _rideScreens = rideScreens ?? RideShell.openNotifier,
+        super(HomeInitial()) {
     on<LoadHomeDataEvent>(_onLoad);
     on<ToggleOnlineEvent>(_onToggle);
     on<ServerOfflineEvent>(_onServerOffline);
     on<ResumeCheckEvent>(_onResumeCheck);
+    on<RideScreensEvent>(_onRideScreens);
+    _rideScreens.addListener(_rideScreensChanged);
+  }
+
+  void _rideScreensChanged() {
+    if (!isClosed) add(RideScreensEvent(_rideScreens.value));
+  }
+
+  @override
+  Future<void> close() {
+    _rideScreens.removeListener(_rideScreensChanged);
+    return super.close();
+  }
+
+  // ── Item 13: a ride's location is never stopped by an online gate ─────────
+  //
+  // The online service ("You're online") also sends the position while the
+  // app is minimised during a ride: the rider's map of the car, and a round
+  // trip's extra km, come from it. A captain who reopened the app mid-ride
+  // and met a gate (documents expired, low wallet, pass required, the cancel
+  // limit, an old "online" …) was put offline — and the service was stopped
+  // with it, so the rider's map froze for the rest of the ride. Gates stop
+  // NEW rides only (the server keeps them from being offered); while a ride
+  // is in progress the service keeps running, started again if need be, and
+  // it stops once the ride is over if the captain is still offline.
+
+  /// Whether a ride is in progress now: the server's word, or — when it
+  /// cannot be asked — whether a ride screen is open.
+  Future<bool> _rideOn() async => await rideInProgressNow() ?? _rideScreens.value;
+
+  /// Keeps (or starts) the online service for the ride's location.
+  Future<void> _trackRide() async {
+    _keptForRide = true;
+    await _startService();
+  }
+
+  /// Offline here: the service runs only while a ride is in progress —
+  /// started when one is, stopped (and the server told "offline") once the
+  /// ride it was kept for is over. No answer from the server: as it is.
+  Future<void> _syncRideTracking() async {
+    final on = await rideInProgressNow();
+    if (isOnline || toggling.value) return;
+    if (on == true) {
+      await _trackRide();
+    } else if (on == false && _keptForRide && !_rideScreens.value) {
+      _keptForRide = false;
+      try { await DriverApiService.setOnline(false); } catch (_) {}
+      try { await RideAlertService.stop(); } catch (_) {}
+    }
+  }
+
+  Future<void> _onRideScreens(RideScreensEvent e, Emitter emit) async {
+    if (isOnline || toggling.value) return; // online: the service runs anyway
+    // Opened: a ride in progress has its location carried while minimised.
+    // The last one closed: the service kept for it can stop.
+    if (e.open || _keptForRide) await _syncRideTracking();
   }
 
   /// Whether "online" may be restored by itself: the driver was online on
@@ -301,11 +399,50 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   }
 
   Future<void> _onResumeCheck(ResumeCheckEvent e, Emitter emit) async {
-    // Offline, or a GO / "Go offline" on its way: nothing to check.
-    if (!isOnline || toggling.value) return;
-    if (await _mayRestoreOnline()) return;
-    if (!isOnline || toggling.value) return;
-    await _restoreExpired(emit);
+    try {
+      if (!isOnline) {
+        // Offline here, but on a ride (item 13): its location goes on — the
+        // service starts again if the phone stopped it meanwhile.
+        if (!toggling.value && (_rideScreens.value || _keptForRide)) await _syncRideTracking();
+        return;
+      }
+      // A GO / "Go offline" on its way: that decides.
+      if (toggling.value) return;
+      // Item 14: away long enough for the server to have set a silent captain
+      // offline — what it says now, said plainly.
+      if (e.away >= serverCheckAfterAway) {
+        final s = await _serverOnline();
+        if (s != null && !s.online && isOnline && !toggling.value) {
+          await _goOfflineLocally();
+          await _offlineByServer(emit, s);
+          return;
+        }
+      }
+      if (await _mayRestoreOnline()) return;
+      if (!isOnline || toggling.value) return;
+      await _restoreExpired(emit);
+    } finally {
+      checkingServer = false;
+    }
+  }
+
+  /// The server's online state, from the profile; null when it cannot be read.
+  static Future<ServerOnline?> _serverOnline() async {
+    try {
+      return ServerOnline.of(await DriverApiService.getProfile());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Item 14: the server has this captain offline while the app said online
+  /// (already offline here — see the callers): the server is told too, so a
+  /// later position cannot bring them back behind a screen that says offline,
+  /// and the captain is told why, with Go online.
+  Future<void> _offlineByServer(Emitter emit, ServerOnline s) async {
+    try { await DriverApiService.setOnline(false); } catch (_) {}
+    final text = s.cancelLimit ? cancelLimitOfflineText : s.auto ? appClosedOfflineText : serverOfflineText;
+    emit(ServerOfflineState(text.tr, seq: ++_failSeq, appClosed: s.auto && !s.cancelLimit));
   }
 
   Future<void> _onServerOffline(ServerOfflineEvent e, Emitter emit) async {
@@ -327,8 +464,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       isOnline = prefs.getBool('driver_online') ?? false;
     } catch (_) {}
     DriverModel d;
+    ServerOnline? server;
     try {
       final res = await DriverApiService.getProfile();
+      server = ServerOnline.of(res);
       final data = res['driver'] as Map<String, dynamic>?;
       d = data != null ? DriverModel.fromApi(data) : (driver ?? DriverModel.fromApi(const {}));
     } catch (_) {
@@ -354,7 +493,17 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       s = {'today': '₹ 0', 'week': '₹0', 'totalRides': '0', 'totalDistance': '0 km'};
     }
     summary = s;
+    // Item 14: "online" here, but the server set the captain offline while
+    // the app was closed (or support / the cancel limit did): offline here
+    // before the screen ever shows "online", then said plainly, with Go
+    // online — not quietly put back online as if nothing had happened.
+    final offlineOnServer = isOnline && !toggling.value && server != null && !server.online;
+    if (offlineOnServer) await _goOfflineLocally();
     emit(HomeLoaded(d, s));
+    if (offlineOnServer) {
+      await _offlineByServer(emit, server);
+      return;
+    }
     // Reopened while online (the app had been killed): the background service
     // died with it and the server may have timed the driver out. Nothing used
     // to restart either, so the toggle said "online" while no request could
@@ -436,7 +585,8 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
           code: _startFailureCode()));
       return;
     }
-    // Restored: online as of now.
+    // Restored: online as of now (the service serves "online" again).
+    _keptForRide = false;
     await OnlineSeen.touch(force: true);
   }
 
@@ -447,6 +597,13 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       await prefs.setBool('driver_online', false);
     } catch (_) {}
     await OnlineSeen.clear();
+    // Item 13: offline stops NEW rides only. During a ride the service keeps
+    // carrying its location (started if the app was reopened without it).
+    if (await _rideOn()) {
+      await _trackRide();
+      return;
+    }
+    _keptForRide = false;
     try { await RideAlertService.stop(); } catch (_) {}
   }
 
@@ -549,6 +706,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     }
 
     isOnline = e.isOnline;
+    _keptForRide = false;
     // Persist so it survives navigation/app restarts
     try {
       final prefs = await SharedPreferences.getInstance();

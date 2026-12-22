@@ -22,6 +22,7 @@ import 'package:gora_driver/features/auth/bloc/auth_bloc.dart';
 import 'package:gora_driver/features/home/bloc/home_bloc.dart' show ExpiredDoc;
 import 'package:gora_driver/features/home/pages/home_page.dart' show showDocsExpiredDialog;
 import 'package:gora_driver/features/notifications/pages/notification_page.dart';
+import 'package:gora_driver/features/registration/doc_expiry_check.dart' show expiryTooEarlyText;
 import 'package:gora_driver/features/registration/document_detail_page.dart';
 import 'package:gora_driver/l10n/l10n.dart';
 import 'package:gora_driver/l10n/strings_hi.dart';
@@ -461,27 +462,36 @@ void main() {
       await _teardown(tester);
     });
 
-    testWidgets('registration is unchanged: no limit, Save pops the data', (tester) async {
-      _phone(tester);
-      DocData? got;
-      Widget form(BuildContext _) => DocumentDetailPage(
-            spec: const DocSpec(key: 'insurance', name: 'Insurance', numberLabel: 'Policy', needsExpiry: true, needsNumber: false),
-            initial: DocData(expiry: fmtDate(_inDays(-400)), frontUrl: 'https://goracabs.com/api/files/1-aaaaaaaaaaaa.jpg'),
-          );
-      await tester.pumpWidget(_app(Builder(builder: (c) => Scaffold(body: TextButton(
-        onPressed: () async {
-          got = await Navigator.push<DocData>(c, MaterialPageRoute(builder: form));
-        },
-        child: const Text('open'),
-      )))));
-      await tester.tap(find.text('open'));
-      await _pumpFor(tester, 600);
-      expect(find.text('Save'), findsOneWidget);
-      await tester.tap(find.text('Save'));
-      await _pumpFor(tester, 600);
-      expect(got?.expiry, fmtDate(_inDays(-400)));
-      await _teardown(tester);
-    });
+    // Registration has no renewal limit; since review 2026-12-22 (item 21)
+    // it refuses an expiry of today or earlier — any later date saves.
+    for (final (days, saved) in [(-400, false), (0, false), (400, true)]) {
+      testWidgets('registration: no renewal limit; expiry in $days days ${saved ? 'saves' : 'is refused'}', (tester) async {
+        _phone(tester);
+        DocData? got;
+        Widget form(BuildContext _) => DocumentDetailPage(
+              spec: const DocSpec(key: 'insurance', name: 'Insurance', numberLabel: 'Policy', needsExpiry: true, needsNumber: false),
+              initial: DocData(expiry: fmtDate(_inDays(days)), frontUrl: 'https://goracabs.com/api/files/1-aaaaaaaaaaaa.jpg'),
+            );
+        await tester.pumpWidget(_app(Builder(builder: (c) => Scaffold(body: TextButton(
+          onPressed: () async {
+            got = await Navigator.push<DocData>(c, MaterialPageRoute(builder: form));
+          },
+          child: const Text('open'),
+        )))));
+        await tester.tap(find.text('open'));
+        await _pumpFor(tester, 600);
+        expect(find.text('Save'), findsOneWidget);
+        await tester.tap(find.text('Save'));
+        await _pumpFor(tester, 600);
+        if (saved) {
+          expect(got?.expiry, fmtDate(_inDays(days)));
+        } else {
+          expect(got, isNull);
+          expect(find.text(expiryTooEarlyText), findsOneWidget);
+        }
+        await _teardown(tester);
+      });
+    }
   });
 
   testWidgets('"Update documents" on the expired-documents dialog opens Documents', (tester) async {

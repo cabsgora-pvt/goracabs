@@ -95,6 +95,10 @@ class BatteryOptimisation {
   /// Whether the app is left out of battery optimisation (asks nothing).
   static Future<bool> isUnrestricted() => isIgnoring();
 
+  /// The battery optimisation list, straight away (the reason is already on
+  /// screen — item 14's "set offline because the app was closed").
+  static Future<void> openList() => openSettings();
+
   static const explanation =
       'Your phone may pause Gora Captain in the background to save battery, '
       'and then new ride requests do not ring while the screen is off.\n\n'

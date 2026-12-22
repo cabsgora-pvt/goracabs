@@ -43,7 +43,7 @@ Future<Map<String, dynamic>?> sendLocationNow(Position? pos) async {
   _lastPingAt = DateTime.now();
   MockLocation.note(pos);
   try {
-    return await DriverApiService.updateLocation(pos!.latitude, pos.longitude, mocked: pos.isMocked);
+    return await DriverApiService.updateLocation(pos!.latitude, pos.longitude, mocked: pos.isMocked, accuracy: pos.accuracy);
   } catch (_) {
     return const {'error': 'No connection'};
   }
@@ -62,7 +62,7 @@ Future<bool> pushFreshLocation(Position? pos, {DateTime? now}) async {
   try {
     // C7: whether the fix came from a fake-GPS app; the server refuses it
     // then (403 MOCK_LOCATION) and the app says so.
-    await DriverApiService.updateLocation(pos!.latitude, pos.longitude, mocked: pos.isMocked);
+    await DriverApiService.updateLocation(pos!.latitude, pos.longitude, mocked: pos.isMocked, accuracy: pos.accuracy);
   } catch (_) {/* network blip: the next ping retries */}
   return true;
 }

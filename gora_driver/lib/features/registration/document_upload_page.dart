@@ -8,6 +8,7 @@ import 'widgets/reg_step_scaffold.dart';
 import 'widgets/reg_ui.dart';
 import '../../services/driver_api_service.dart';
 import '../../services/token_store.dart';
+import 'doc_expiry_check.dart';
 import 'document_detail_page.dart';
 import 'kyc_success_page.dart';
 import '../../l10n/l10n.dart';
@@ -181,6 +182,19 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
       );
       return;
     }
+    // Item 21: an expiry date that has passed since it was picked (the form
+    // left open overnight) is refused here too: named, and taken off the
+    // document so it is filled in again.
+    final expired = [for (final s in _specs.where(_done)) if (s.needsExpiry && storedExpiryTooEarly(_dataOf(s).expiry)) s];
+    if (expired.isNotEmpty) {
+      setState(() {
+        for (final s in expired) {
+          _dataOf(s).expiry = '';
+        }
+      });
+      _expiredError(expiredDocsText([for (final s in expired) s.name]));
+      return;
+    }
     setState(() => _submitting = true);
     try {
       // Optional documents go only when filled in completely.
@@ -202,7 +216,18 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
       // relaunched, not-yet-approved driver on "Under Review").
       final res = await DriverApiService.saveDocuments(docs, finish: true);
       if (!mounted) return;
-      if (res['error'] != null) {
+      if (isDocExpiredDateRefusal(res)) {
+        // Item 21: the server refused an expiry date of today or earlier
+        // (400 DOC_EXPIRED_DATE): which documents, in the captain's language,
+        // and those documents are to be filled in again.
+        final types = docExpiredDateTypes(res);
+        setState(() {
+          for (final t in types) {
+            _data[t]?.expiry = '';
+          }
+        });
+        _expiredError(docExpiredDateText(res, nameOf: _nameOf));
+      } else if (res['error'] != null) {
         // e.g. 400 {error: 'Please upload: Police Verification, RC Book', missing: [...]}:
         // say so and stay here so the driver can add them.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['error'].toString()), backgroundColor: AppColors.red));
@@ -217,6 +242,21 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
       if (mounted) setState(() => _submitting = false);
     }
   }
+
+  /// The form's name of document type [type] (the type itself if unknown).
+  String _nameOf(String type) {
+    for (final s in _specs) {
+      if (s.key == type) return s.name;
+    }
+    return type;
+  }
+
+  void _expiredError(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        key: const ValueKey('doc_expired_date'),
+        content: Text(text),
+        backgroundColor: AppColors.red,
+        duration: const Duration(seconds: 8),
+      ));
 
   @override
   Widget build(BuildContext context) {

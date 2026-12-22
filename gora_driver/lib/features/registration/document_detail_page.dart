@@ -9,6 +9,7 @@ import '../../services/token_store.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_step_scaffold.dart';
 import 'widgets/reg_ui.dart';
+import 'doc_expiry_check.dart';
 import '../../l10n/l10n.dart';
 
 // Describes one registration document and which fields it needs.
@@ -111,7 +112,8 @@ class DocumentDetailPage extends StatefulWidget {
 
   /// R2 renewal (Account → Documents → Renew): the new expiry must be on or
   /// after this day — the picker starts there and Save refuses an earlier
-  /// one. Null (registration): any date.
+  /// one. Null (registration, a vehicle's papers): tomorrow — an expiry date
+  /// of today or earlier is refused everywhere (item 21).
   final DateTime? minExpiry;
   /// The button's label and the line under the title; null: "Save" and the
   /// registration line.
@@ -268,16 +270,15 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
 
   Future<void> _pickExpiry() async {
     final now = DateTime.now();
-    final min = widget.minExpiry;
-    var first = DateTime(now.year - 5);
+    // Only a date the server takes: after today (item 21), and for a renewal
+    // after the old expiry too.
+    final min = widget.minExpiry ?? firstValidExpiry(now);
+    final first = DateTime(min.year, min.month, min.day);
     var last = DateTime(now.year + 15);
-    var initial = _expiry ?? now;
-    if (min != null) {
-      // Renewal: only a date the server takes (after today / the old expiry).
-      first = DateTime(min.year, min.month, min.day);
-      if (!last.isAfter(first)) last = DateTime(first.year + 15, first.month, first.day);
-      if (initial.isBefore(first)) initial = first;
-    }
+    if (!last.isAfter(first)) last = DateTime(first.year + 15, first.month, first.day);
+    var initial = _expiry ?? first;
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(last)) initial = last;
     final picked = await pickDate(context, initial: initial, first: first, last: last);
     // Fix 10: the page can close while the date picker is open.
     if (picked != null && mounted) setState(() => _expiry = picked);
@@ -299,6 +300,9 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
       final after = DateTime(min.year, min.month, min.day - 1);
       return _err('The new expiry date must be after {date}.'.trf({'date': fmtDate(after)}));
     }
+    // Item 21: an expired document (expiry today or earlier) is refused here,
+    // before anything is sent — approved, the captain would be blocked at once.
+    if (s.needsExpiry && expiryTooEarly(_expiry)) return _err(expiryTooEarlyText.tr);
     final data = DocData(
       number: s.needsNumber ? _number.text.trim() : '',
       expiry: _expiry == null ? '' : fmtDate(_expiry!), // dd-MM-yyyy

@@ -23,6 +23,8 @@ import 'package:gora_driver/features/auth/pages/driver_otp_page.dart';
 import 'package:gora_driver/features/auth/pages/login_page.dart';
 import 'package:gora_driver/features/auth/sms_otp.dart';
 import 'package:gora_driver/features/home/logic/screen_awake.dart';
+import 'package:gora_driver/core/widgets/date_field.dart' show fmtDate;
+import 'package:gora_driver/features/registration/doc_expiry_check.dart' show firstValidExpiry;
 import 'package:gora_driver/features/registration/document_detail_page.dart';
 import 'package:gora_driver/features/registration/document_upload_page.dart';
 import 'package:gora_driver/features/registration/face_capture_page.dart';
@@ -914,11 +916,11 @@ void main() {
         final docs = (body['documents'] as List).cast<Map>();
         expect(docs, hasLength(2));
         expect(docs[0], {'type': 'rc', 'name': 'RC Book', 'frontUrl': endsWith('/api/files/doc1.jpg'), 'number': 'RC123'});
-        final now = DateTime.now();
-        final today = '${now.day.toString().padLeft(2, '0')}-${now.month.toString().padLeft(2, '0')}-${now.year}';
+        // The picker opens on the first date it takes: tomorrow (India's day;
+        // an expiry of today or earlier is refused — review 2026-12-22 item 21).
         expect(docs[1], {
           'type': 'insurance', 'name': 'Vehicle Insurance', 'frontUrl': endsWith('/api/files/doc2.jpg'),
-          'backUrl': endsWith('/api/files/doc3.jpg'), 'number': 'POL9', 'expiry': today,
+          'backUrl': endsWith('/api/files/doc3.jpg'), 'number': 'POL9', 'expiry': fmtDate(firstValidExpiry()),
         });
         expect(_sent('POST', '/upload').map((r) => r.url.queryParameters['private']), ['1', '1', '1'],
             reason: 'the same private KYC uploads as registration');

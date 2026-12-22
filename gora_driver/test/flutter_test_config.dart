@@ -16,6 +16,7 @@ import 'package:gora_driver/services/map_start.dart';
 import 'package:gora_driver/services/net_status.dart';
 import 'package:gora_driver/services/online_seen.dart';
 import 'package:gora_driver/services/push_service.dart';
+import 'package:gora_driver/services/ride_location_watch.dart';
 import 'package:gora_driver/services/temp_files.dart';
 import 'package:gora_driver/services/token_store.dart';
 
@@ -66,6 +67,9 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     GpsWatch.isEnabled = () async => true;
     LocationService.accuracyImpl = () async => LocationAccuracyStatus.precise;
     MockLocation.resetForTest();
+    // Review 2026-12-22 item 15: on a ride, location is on and allowed; a
+    // test that needs otherwise sets it.
+    RideLocationWatch.resetForTest();
     NetStatus.resetForTest();
     OnlineSeen.resetForTest();
     TempFiles.resetForTest();

@@ -434,9 +434,17 @@ class DriverApiService {
   }
 
   // This phone's FCM push token (PushService): chat, cancellations, document
-  // and support news reach the driver with the app closed.
-  static Future<Map<String, dynamic>> saveFcmToken(String token) =>
-      post('/auth/driver/fcm-token', {'token': token}, auth: true);
+  // and support news reach the driver with the app closed. Item 23: with the
+  // app's language (en, hi, gu, mr, pa, bn, raj), so what the server sends can
+  // be in it; an older server ignores it.
+  static Future<Map<String, dynamic>> saveFcmToken(String token, {String? language}) =>
+      post('/auth/driver/fcm-token', {'token': token, 'language': language ?? L10n.code}, auth: true);
+
+  /// Item 23: the app's language alone, after the captain changed it (same
+  /// endpoint as the token). An older server refuses it without a token —
+  /// the caller says nothing either way.
+  static Future<Map<String, dynamic>> saveLanguage(String language) =>
+      post('/auth/driver/fcm-token', {'language': language}, auth: true);
 
   // Update driver preferences (currently: acceptsOutstation). Uses POST since CORS
   // allow-methods always includes POST. Returns the saved values.
@@ -530,6 +538,12 @@ class DriverApiService {
   }
 
   // ── Online + location ─────────────────────────────────────
+  /// A fix's accuracy (metres) as sent with a location ping, or null when it
+  /// is unknown: missing, not finite, or 0 / negative (geolocator reports 0
+  /// when the phone gives no accuracy — sending it would claim a perfect fix).
+  static double? pingAccuracy(double? metres) =>
+      metres != null && metres.isFinite && metres > 0 ? metres : null;
+
   /// [lat]/[lng] only when there is a real fix: the server keeps the last
   /// known position otherwise. With a fix, [mocked] says whether it came
   /// from a fake-GPS app (C7).
@@ -549,8 +563,15 @@ class DriverApiService {
   /// success too: acknowledged, just not stored.
   /// [mocked]: the fix came from a fake-GPS app (Position.isMocked, C7) — the
   /// server then answers 403 {code: 'MOCK_LOCATION'} and stores nothing.
-  static Future<Map<String, dynamic>> updateLocation(double lat, double lng, {bool mocked = false}) async {
-    final res = await post('/auth/driver/location', {'lat': lat, 'lng': lng, 'mocked': mocked}, auth: true);
+  /// [accuracy]: the fix's accuracy in metres (Position.accuracy); the server
+  /// leaves poor fixes out of a round trip's extra km. Sent only when known
+  /// (see [pingAccuracy]).
+  static Future<Map<String, dynamic>> updateLocation(double lat, double lng, {bool mocked = false, double? accuracy}) async {
+    final acc = pingAccuracy(accuracy);
+    final res = await post('/auth/driver/location', {
+      'lat': lat, 'lng': lng, 'mocked': mocked,
+      if (acc != null) 'accuracy': acc,
+    }, auth: true);
     MockLocation.onPingReply(res, sentMocked: mocked);
     return res;
   }

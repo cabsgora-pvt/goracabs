@@ -126,6 +126,17 @@ class PushService {
     }
   }
 
+  /// Item 23: the next [register] sends the token again — with the app's
+  /// language — even though the server already has it (the language alone
+  /// could not be sent after a change).
+  static void resendToken() => _sent = null;
+
+  /// The token the server last took (tests).
+  @visibleForTesting
+  static String? get sentToken => _sent;
+  @visibleForTesting
+  static set sentToken(String? t) => _sent = t;
+
   /// Sign-out: this phone stops receiving the old account's notifications.
   /// Deleting the token makes Google refuse it, and the server drops it from
   /// the account on its next send; the next sign-in gets a new one.

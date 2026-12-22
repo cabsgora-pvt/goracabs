@@ -407,4 +407,11 @@ const Map<String, String> hiReg = {
   'Could not log out from all devices. Check your internet and try again.':
       'सभी फ़ोन से लॉग आउट नहीं हो सका। इंटरनेट देखें और फिर कोशिश करें।',
   'You are logged out from all devices.': 'आप सभी फ़ोन से लॉग आउट हो गए हैं।',
+  // ── Review 2026-12-22, item 21: an expired document at registration ──
+  'The expiry date must be after today. If this document has expired, upload the renewed one.':
+      'एक्सपायरी की तारीख आज के बाद की होनी चाहिए। अगर यह डॉक्यूमेंट एक्सपायर हो गया है, तो रिन्यू हुआ डॉक्यूमेंट अपलोड करें।',
+  '{name}: the expiry date is today or already past. Upload the renewed document with its new expiry date.':
+      '{name}: एक्सपायरी की तारीख आज की है या निकल चुकी है। रिन्यू हुआ डॉक्यूमेंट उसकी नई एक्सपायरी की तारीख के साथ अपलोड करें।',
+  'These documents have already expired: {names}. Upload the renewed documents with their new expiry dates.':
+      'ये डॉक्यूमेंट एक्सपायर हो चुके हैं: {names}। रिन्यू हुए डॉक्यूमेंट उनकी नई एक्सपायरी की तारीख के साथ अपलोड करें।',
 };

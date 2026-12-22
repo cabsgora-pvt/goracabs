@@ -619,4 +619,13 @@ const Map<String, String> hiRide = {
   'You have been stopped for a while on this ride.': 'आप इस राइड में काफ़ी देर से रुके हुए हैं।',
   'You seem to be off the route of this ride.': 'लगता है आप इस राइड के रास्ते से हट गए हैं।',
   "I'm OK": 'मैं ठीक हूँ',
+  // ── Review 2026-12-22, item 15: location off during a ride ──
+  'Location is off': 'लोकेशन बंद है',
+  "Your rider can't see your car, and the ride's distance is not being counted. Turn location back on.":
+      'राइडर आपकी गाड़ी नहीं देख पा रहा है और राइड की दूरी नहीं गिनी जा रही है। लोकेशन फिर से चालू करें।',
+  'Location permission is off': 'लोकेशन की अनुमति बंद है',
+  "Gora Captain can't use your location, so your rider can't see your car. Allow location to carry on.":
+      'Gora Captain आपकी लोकेशन इस्तेमाल नहीं कर पा रहा, इसलिए राइडर आपकी गाड़ी नहीं देख सकता। आगे बढ़ने के लिए लोकेशन की अनुमति दें।',
+  'Turn on': 'चालू करें',
+  'Turn on location so your rider can see your car.': 'लोकेशन चालू करें ताकि राइडर आपकी गाड़ी देख सके।',
 };

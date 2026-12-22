@@ -79,6 +79,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final HomeMapFeed _feed;
   final MapFollow _follow = MapFollow();
   Timer? _awakeTimer;
+  /// When the app went to the background (paused / hidden); null in front.
+  DateTime? _awaySince;
 
   @override
   void initState() {
@@ -113,10 +115,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _syncAwake(state);
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) _awaySince ??= DateTime.now();
     if (state == AppLifecycleState.resumed) {
       // Back in front: still online only if the driver was online recently
-      // (fix 5), and the location switch as it is now (fix 2).
-      _bloc.add(ResumeCheckEvent());
+      // (fix 5), and the location switch as it is now (fix 2). Away a while:
+      // the server's own online state too (item 14).
+      final since = _awaySince;
+      _awaySince = null;
+      _bloc.add(ResumeCheckEvent(away: since == null ? Duration.zero : DateTime.now().difference(since)));
       if (GpsWatch.watching) unawaited(GpsWatch.check());
     }
   }
@@ -252,26 +258,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showServerOffline(BuildContext context, String message) => showDialog<void>(
-        context: context,
-        builder: (d) => AlertDialog(
-          key: const ValueKey('server_offline_dialog'),
-          title: Text("You're offline".tr),
-          content: Text(message),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(d), child: Text('OK'.tr)),
-            FilledButton(
-              key: const ValueKey('server_offline_go'),
-              onPressed: () {
-                Navigator.pop(d);
-                _toggleOnline(true);
-              },
-              child: Text('Go online'.tr),
-            ),
-          ],
-        ),
-      );
-
   void _onState(BuildContext context, HomeState state) {
     if (state is PreciseLocationNeededState) {
       // Fix 1: "Approximate" location — why precise is needed, and Settings.
@@ -319,7 +305,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       showVehicleOnlineRefusal(context, state.message);
     } else if (state is ServerOfflineState) {
       // Taken offline by the server: why, and GO from right here.
-      unawaited(_showServerOffline(context, state.message));
+      unawaited(showServerOfflineDialog(context, state.message,
+          appClosed: state.appClosed, onGoOnline: () => _toggleOnline(true)));
     } else if (state is GoOnlineFailedState) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         key: const ValueKey('go_online_failed'),
@@ -411,6 +398,64 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// Item 14: the tip under "set offline because the app was closed", while the
+/// phone still optimises Gora Captain's battery (English; `.tr`).
+const appClosedBatteryTip =
+    'Your phone may be closing Gora Captain to save battery. To stay online, set Gora Captain to "Don\'t optimise" (or "Unrestricted") in the battery settings.';
+
+/// Taken offline by the server — while the app was closed (item 14), or for
+/// another reason: [message] says which, and "Go online" ([onGoOnline]) puts
+/// the captain back from right here. [appClosed]: while the phone still
+/// optimises the app's battery (the likely reason it was closed), a short tip
+/// and "Battery settings" too. Only in this dialog, only when it happened —
+/// no reminder anywhere else.
+Future<void> showServerOfflineDialog(BuildContext context, String message,
+    {bool appClosed = false, required VoidCallback onGoOnline}) async {
+  var batteryTip = false;
+  if (appClosed) {
+    try {
+      batteryTip = !await BatteryOptimisation.isUnrestricted();
+    } catch (_) {}
+  }
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (d) => AlertDialog(
+      key: const ValueKey('server_offline_dialog'),
+      title: Text("You're offline".tr),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(message),
+          if (batteryTip) ...[
+            const SizedBox(height: 12),
+            Text(appClosedBatteryTip.tr, key: const ValueKey('server_offline_battery_tip'), style: Cap.caption(size: 13)),
+          ],
+        ]),
+      ),
+      actions: [
+        if (batteryTip)
+          TextButton(
+            key: const ValueKey('server_offline_battery'),
+            // The dialog stays: back from Settings, "Go online" is still here.
+            onPressed: () async {
+              try { await BatteryOptimisation.openList(); } catch (_) {}
+            },
+            child: Text('Battery settings'.tr),
+          ),
+        TextButton(onPressed: () => Navigator.pop(d), child: Text('OK'.tr)),
+        FilledButton(
+          key: const ValueKey('server_offline_go'),
+          onPressed: () {
+            Navigator.pop(d);
+            onGoOnline();
+          },
+          child: Text('Go online'.tr),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Fix 1: GO with location allowed only as "Approximate". Why the precise
@@ -1276,7 +1321,9 @@ class _RidePollerState extends State<_RidePoller> with WidgetsBindingObserver {
   /// answer alone (one read just before a position landed). Automatic, so it
   /// never opens Settings or a permission dialog.
   void _onServerOffline(Map<String, dynamic> res) {
-    if (_bringingBack) return;
+    // Item 14: back from a while away, home is reading the server's state and
+    // says what happened — a fresh position must not quietly undo it first.
+    if (_bringingBack || context.read<HomeBloc>().checkingServer) return;
     // Batch D8: the daily cancel limit — offline at once, with the reason.
     if (res['cancelLimit'] == true) {
       _offlineAnswers = 0;

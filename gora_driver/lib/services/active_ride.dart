@@ -1,3 +1,4 @@
+import '../models/models.dart' show RideRequestModel, isUpcomingTrip;
 import 'driver_api_service.dart';
 
 /// C6: no going offline and no logout during a ride. English; shown via `.tr`.
@@ -22,5 +23,33 @@ Future<bool> hasActiveRide() async {
     return ride is Map && activeRideStatuses.contains((ride['status'] ?? '').toString());
   } catch (_) {
     return false;
+  }
+}
+
+/// Item 13: whether [ride] (a /rides/driver/active row) is a ride in progress
+/// — at the pickup, under way, or accepted and due within the hour (the
+/// server's busy rule; the same test that opens the ride screen by itself).
+/// An advance booking accepted for later is not: no location is tracked for it.
+bool isRideInProgress(Object? ride, {DateTime? now}) {
+  if (ride is! Map) return false;
+  final status = (ride['status'] ?? '').toString();
+  if (status == 'arrived' || status == 'ongoing') return true;
+  if (status != 'accepted') return false;
+  try {
+    return !isUpcomingTrip(RideRequestModel.fromJson(Map<String, dynamic>.from(ride)).dueAt, now: now);
+  } catch (_) {
+    return true; // a row the app cannot read: as the ride screen treats it
+  }
+}
+
+/// Item 13: whether a ride is in progress right now, as the server says —
+/// null when it cannot be told (no connection, an error reply).
+Future<bool?> rideInProgressNow() async {
+  try {
+    final res = await DriverApiService.getActiveRide();
+    if (res['error'] != null) return null;
+    return isRideInProgress(res['ride']);
+  } catch (_) {
+    return null;
   }
 }
