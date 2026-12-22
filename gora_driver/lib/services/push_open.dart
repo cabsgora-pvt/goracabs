@@ -41,10 +41,20 @@ PushTarget? pushTargetFor(Map<String, dynamic> data) {
 
 /// Opens what a tapped push is about.
 ///
-/// The lost item page waits for home: at a cold start the push is read while
-/// the splash is up, and the splash replaces itself with home. A ride
-/// reminder opened at a cold start needs nothing — home opens a ride due
-/// within the hour by itself — so it is only acted on while the app runs.
+/// Every screen waits for home (a named screen — Documents, Help Center — and
+/// a lost item report alike): at a cold start the push is read while the
+/// splash is up, and the splash then replaces the TOP route with home. A
+/// screen pushed over the splash was itself replaced — the captain landed on
+/// home, with the splash left under it, and every "back to the first screen"
+/// (Back, a cancelled ride, a booking accepted for later) then ended on that
+/// splash, stuck on its spinner. Waiting, it opens on top of home. With home
+/// up (the app in the background, or in front) a tap opens at once.
+///
+/// Never over onboarding, registration or KYC pending: those are not home.
+/// Signing out forgets a tap still waiting ([drop]).
+///
+/// A ride reminder opened at a cold start needs nothing — home opens a ride
+/// due within the hour by itself — so it is only acted on while home is up.
 class PushOpen {
   PushOpen._();
 
@@ -73,17 +83,23 @@ class PushOpen {
   }
 
   /// Home [owner] left (signed out): with no home left, taps wait again.
+  /// Nothing is waiting while a home is up — a tap then opens at once — so
+  /// there is nothing to forget here; signing out forgets one ([drop]).
   static void homeGone([Object owner = PushOpen]) => _homes.remove(owner);
+
+  /// Signed out (Session.clearSession, every sign-out's clean-up): a tap
+  /// still waiting for home is forgotten — the session that ends before home
+  /// (expired at the splash or on KYC pending) never opens it, nor does the
+  /// next sign-in's home.
+  static void drop() => _pending = null;
 
   static void open(Map<String, dynamic> data) {
     final t = pushTargetFor(data);
     if (t == null) return;
-    if (t.kind == 'route') {
-      _go(t); // as before: the named screen at once
-    } else if (_homeUp) {
+    if (_homeUp) {
       _go(t);
-    } else if (t.kind == 'lost_item') {
-      _pending = t;
+    } else if (t.kind == 'route' || t.kind == 'lost_item') {
+      _pending = t; // opened on top of home by homeReady
     }
   }
 

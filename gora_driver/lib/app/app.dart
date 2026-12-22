@@ -54,7 +54,9 @@ class GoraDriverApp extends StatelessWidget {
           // deep link, so Flutter would first push its parent '/', which falls
           // back to a second SplashPage below Home — and every
           // popUntil(isFirst) (cancel a ride, back from an inner screen) then
-          // landed on that dead splash, stuck on its spinner.
+          // landed on that dead splash, stuck on its spinner. Nothing may be
+          // pushed over the splash either (it replaces the TOP route with
+          // home): a tapped push waits for home (services/push_open.dart).
           onGenerateInitialRoutes: (_) => [
             MaterialPageRoute(builder: (_) => const SplashPage(), settings: const RouteSettings(name: SplashPage.route)),
           ],

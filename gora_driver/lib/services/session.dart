@@ -10,6 +10,7 @@ import 'app_update.dart';
 import 'driver_api_service.dart';
 import 'location_guard.dart';
 import 'online_seen.dart';
+import 'push_open.dart';
 import 'push_service.dart';
 import 'ride_alert_service.dart';
 import 'temp_files.dart';
@@ -264,7 +265,9 @@ class Session {
     // never outlives the session (no navigator yet, a background end).
     try { await RideAlertService.stop(); } catch (_) {}
     try { ScreenAwake.set(false); } catch (_) {}
-    // This phone stops getting the old account's chat and account news.
+    // This phone stops getting the old account's chat and account news, and
+    // a tapped push still waiting for home is not opened for the next one.
+    PushOpen.drop();
     try { await PushService.unregister(); } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();

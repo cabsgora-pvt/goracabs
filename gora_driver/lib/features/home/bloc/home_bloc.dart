@@ -385,7 +385,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
 
   /// Whether "online" may be restored by itself: the driver was online on
   /// this phone within [OnlineSeen.maxGap], or has a ride in progress (which
-  /// always resumes, as before).
+  /// always resumes, as before) — not a booking accepted for later.
   Future<bool> _mayRestoreOnline() async {
     if (await OnlineSeen.isRecent()) return true;
     return hasActiveRide();
@@ -690,9 +690,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         return;
       }
     } else {
-      // C6: not during a ride (accepted / arrived / ongoing) — the rider is
-      // waiting for this driver. Asked first; the server refuses too (409
-      // ACTIVE_RIDE). Unknown (no connection): the server decides.
+      // C6: not during a ride (at the pickup, under way, or accepted and due
+      // within the hour) — the rider is waiting for this driver. A booking
+      // accepted for later does not hold the captain (hasActiveRide). Asked
+      // first; the server refuses too (409 ACTIVE_RIDE). Unknown (no
+      // connection): the server decides.
       if (await hasActiveRide()) {
         emit(ActiveRideBlockedState(seq: ++_failSeq));
         return;

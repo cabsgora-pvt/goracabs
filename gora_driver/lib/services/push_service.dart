@@ -87,7 +87,8 @@ class PushService {
       }
       final t = await FirebaseMessaging.instance.getToken();
       if (t != null && t.isNotEmpty) await _send(t);
-      // Opened from a push while the app was closed: once signed in, go there.
+      // Opened from a push while the app was closed: once signed in, go there
+      // — on top of home, once it is up (PushOpen waits for it).
       if (!_initialHandled) {
         _initialHandled = true;
         final m = await FirebaseMessaging.instance.getInitialMessage();
