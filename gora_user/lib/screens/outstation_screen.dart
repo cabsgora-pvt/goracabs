@@ -58,7 +58,7 @@ class OutstationScreen extends StatefulWidget {
 }
 
 class _OutstationScreenState extends State<OutstationScreen>
-    with TickerProviderStateMixin, ServiceFleetMixin {
+    with TickerProviderStateMixin, ServiceFleetMixin, WidgetsBindingObserver {
   // The pickup map shows outstation vehicles only.
   @override
   String get fleetService => 'outstation';
@@ -137,6 +137,7 @@ class _OutstationScreenState extends State<OutstationScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _fromController.text = '';
     startServiceFleet();
     _toController.text = '';
@@ -202,9 +203,25 @@ class _OutstationScreenState extends State<OutstationScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchDebounce?.cancel();
     disposeServiceFleet();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshStalePrices();
+  }
+
+  /// Back in the app after a while: a price list older than [kQuoteMaxAge] is
+  /// asked for again. Not while a sheet or dialog is open over the list (Confirm
+  /// checks the price that sheet shows), nor while a booking is under way.
+  void _refreshStalePrices() {
+    if (!mounted || !_locationConfirmed || _confirming || _loadingFares) return;
+    if (_vehicles.isEmpty || !quoteIsStale(_faresAskedAt)) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    _loadOutstationFares();
   }
 
   // Format DateTime as "DD/MM, h:MM AM/PM"
@@ -604,6 +621,29 @@ class _OutstationScreenState extends State<OutstationScreen>
   String get _scheduleKey =>
       '${_departureDateTime?.toIso8601String() ?? ''}|${_returnDateTime?.toIso8601String() ?? ''}';
 
+  /// When the price list on show was asked for (see [kQuoteMaxAge]).
+  DateTime? _faresAskedAt;
+
+  /// The chosen vehicle, while the list still offers it with a fare for the
+  /// trip type on show; null otherwise (nothing to book: Book Trip is off).
+  Map<String, dynamic>? get _selectedVehicleData {
+    final sel = _selectedVehicle;
+    if (sel == null) return null;
+    return _vehicles.where((v) => v['name'] == sel && _hasFare(v)).firstOrNull;
+  }
+
+  bool _hasFare(Map v) {
+    final fare = _tripType == 'Round Trip' ? v['roundTripFare'] : v['oneWayFare'];
+    return fare is num && fare > 0;
+  }
+
+  /// After the list or the trip type changes: the pick stays only while it is
+  /// still offered with a fare (a reload can drop it — "not available", a zone
+  /// that does not price it, a fare of 0); otherwise the rider picks again.
+  void _keepSelectionValid() {
+    if (_selectedVehicle != null && _selectedVehicleData == null) _selectedVehicle = null;
+  }
+
   Future<void> _loadOutstationFares() async {
     if (_fromLat == null || _fromLng == null || _toLat == null || _toLng == null) return;
     final seq = ++_fareSeq;
@@ -611,6 +651,8 @@ class _OutstationScreenState extends State<OutstationScreen>
     setState(() => _loadingFares = true);
 
     // Fetch both one-way and round-trip in parallel so user can switch trip type freely
+    // (timed from the ask: the server's 20 minutes start when it signs them).
+    final askedAt = quoteNow();
     final oneWayF = ApiService.fareEstimate(_estimateBody(roundTrip: false));
     final roundF = ApiService.fareEstimate(_estimateBody(roundTrip: true));
 
@@ -621,7 +663,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       final oneWay = both[0], round = both[1];
       if (oneWay['available'] == false) {
         if (!mounted) return;
-        setState(() { _vehicles = []; _loadingFares = false; });
+        setState(() { _vehicles = []; _loadingFares = false; _keepSelectionValid(); });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text((oneWay['message'] as String?) ?? 'Outstation not available from here'.tr)));
         return;
@@ -706,6 +748,10 @@ class _OutstationScreenState extends State<OutstationScreen>
             // One signed quote per trip type — booking replays the matching one.
             'owQuoteToken': ow['quoteToken'],
             'rtQuoteToken': rt?['quoteToken'],
+            // When each was asked for: older than kQuoteMaxAge, it is asked
+            // again before anything is paid or booked with it.
+            'owQuotedAt': askedAt,
+            'rtQuotedAt': askedAt,
             // The dates the round-trip quote was priced on (see _scheduleKey).
             'rtSchedule': schedule,
             // The toll per km and parking inside each quote: booking takes
@@ -716,6 +762,8 @@ class _OutstationScreenState extends State<OutstationScreen>
             'rtParking': quoteParkingOf(rt ?? ow),
           };
         }).toList();
+        _faresAskedAt = askedAt;
+        _keepSelectionValid();
         _loadingFares = false;
       });
       _fitMapToRoute();
@@ -747,6 +795,10 @@ class _OutstationScreenState extends State<OutstationScreen>
   @visibleForTesting
   KeptPrepayment? get keptPrepayment => _keptPrepay;
 
+  /// The vehicle picked on the list, for tests.
+  @visibleForTesting
+  String? get selectedVehicle => _selectedVehicle;
+
   /// What /fare/estimate is asked for one trip type. The quote is signed over
   /// the trip type and the stops, so they are exactly what is booked:
   /// `tripType`, and `stops` = the booking's `multiStops` (same points).
@@ -764,49 +816,67 @@ class _OutstationScreenState extends State<OutstationScreen>
         },
       };
 
+  /// Asks /fare/estimate again for [v] on the trip type ([isRoundTrip]) with
+  /// exactly what is booked, and puts the answer on it: fare, price, signed
+  /// token, breakdown, toll, parking, when it was asked (and a round trip's
+  /// dates). Returns the new fare, or null when there is none (no connection,
+  /// or the vehicle is no longer offered) — [v] is then left as it was.
+  Future<num?> _requote(Map<String, dynamic> v, bool isRoundTrip) async {
+    final schedule = _scheduleKey;
+    final askedAt = quoteNow();
+    final q = await freshQuoteFor(_estimateBody(roundTrip: isRoundTrip), v['name'] as String?);
+    final fare = q?['fare'];
+    if (q == null || fare is! num || fare <= 0) return null;
+    v[isRoundTrip ? 'rtQuoteToken' : 'owQuoteToken'] = q['quoteToken'];
+    v[isRoundTrip ? 'roundTripFare' : 'oneWayFare'] = fare;
+    v[isRoundTrip ? 'roundTripPrice' : 'oneWayPrice'] = '₹$fare';
+    if (q['breakdown'] is Map) {
+      v['breakdown'] = q['breakdown'];
+      v[isRoundTrip ? 'rtBreakdown' : 'owBreakdown'] = q['breakdown'];
+    }
+    v[isRoundTrip ? 'rtToll' : 'owToll'] = quoteTollOf(q);
+    v[isRoundTrip ? 'rtParking' : 'owParking'] = quoteParkingOf(q);
+    v[isRoundTrip ? 'rtQuotedAt' : 'owQuotedAt'] = askedAt;
+    if (isRoundTrip) v['rtSchedule'] = schedule;
+    // The list and the booking sheet show the new figure (not after the
+    // screen is gone: "Try again" books from the live ride screen).
+    if (mounted) setState(() {});
+    return fare;
+  }
+
   /// Books the outstation trip and returns the server's answer; [bookAndTrack]
   /// reports a failure and opens the live ride screen on success.
   Future<Map<String, dynamic>> _bookOutstationRide(String clientRequestId, bool freshQuote) async {
-    if (_fromLat == null || _toLat == null || _selectedVehicle == null) {
+    final selVehicle = _selectedVehicleData;
+    if (_fromLat == null || _toLat == null || selVehicle == null) {
       return {'error': 'Choose where from, where to and a vehicle first'.tr};
     }
     final isRoundTrip = _tripType == 'Round Trip';
-    final selVehicle = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
     if (isRoundTrip) {
       final problem = scheduleProblem(_departureDateTime, _returnDateTime, roundTrip: true);
       if (problem != null) return {'error': problem};
     }
     // A round trip is priced on its dates: booked on other dates than its
-    // quote's (or a "Try again", whose quote may have expired), it is quoted
-    // again first — and a price that is not the one shown is put to the
-    // rider ("₹X → ₹Y"), never booked silently.
+    // quote's (or a "Try again", or a quote older than kQuoteMaxAge, which the
+    // server may refuse as expired), it is quoted again first — and a price
+    // that is not the one shown is put to the rider ("₹X → ₹Y"), never booked
+    // silently.
     final datesMoved = isRoundTrip && selVehicle['rtSchedule'] != _scheduleKey;
-    if (freshQuote || datesMoved) {
+    final stale = quoteIsStale(selVehicle[isRoundTrip ? 'rtQuotedAt' : 'owQuotedAt'] as DateTime?);
+    if (freshQuote || datesMoved || stale) {
       final shown = (isRoundTrip ? selVehicle['roundTripFare'] : selVehicle['oneWayFare']) as num?;
-      final q = await freshQuoteFor(_estimateBody(roundTrip: isRoundTrip), _selectedVehicle);
-      if (q == null || q['fare'] is! num) {
+      final fresh = await _requote(selVehicle, isRoundTrip);
+      if (fresh == null) {
         if (datesMoved) return {'error': 'Could not get the fare for your dates. Check your connection and try again.'.tr};
-      } else {
-        selVehicle[isRoundTrip ? 'rtQuoteToken' : 'owQuoteToken'] = q['quoteToken'];
-        selVehicle[isRoundTrip ? 'roundTripFare' : 'oneWayFare'] = q['fare'];
-        selVehicle[isRoundTrip ? 'roundTripPrice' : 'oneWayPrice'] = '₹${q['fare']}';
-        if (q['breakdown'] is Map) {
-          selVehicle['breakdown'] = q['breakdown'];
-          selVehicle[isRoundTrip ? 'rtBreakdown' : 'owBreakdown'] = q['breakdown'];
-        }
-        selVehicle[isRoundTrip ? 'rtToll' : 'owToll'] = quoteTollOf(q);
-        selVehicle[isRoundTrip ? 'rtParking' : 'owParking'] = quoteParkingOf(q);
-        if (isRoundTrip) selVehicle['rtSchedule'] = _scheduleKey;
-        if (shown != null && shown > 0 && shown != q['fare']) {
-          return fareChangedAnswer(from: shown, to: q['fare'] as num);
-        }
+        if (stale) return {'error': 'Could not get the latest fare. Check your connection and try again.'.tr};
+      } else if (shown != null && shown > 0 && shown != fresh) {
+        return fareChangedAnswer(from: shown, to: fresh);
       }
     }
     // The quoted fare in full: the server validates the coupon (only its code
     // is sent) and takes the discount off.
-    final fare = (isRoundTrip ? selVehicle['roundTripFare'] : selVehicle['oneWayFare']) as num? ?? 0;
-
-    return ApiService.bookRide({
+    num fareNow() => (isRoundTrip ? selVehicle['roundTripFare'] : selVehicle['oneWayFare']) as num? ?? 0;
+    Map<String, dynamic> body() => {
         'clientRequestId': clientRequestId,
         'pickupAddress': _fromController.text,
         'dropAddress': _toController.text,
@@ -815,7 +885,7 @@ class _OutstationScreenState extends State<OutstationScreen>
         'service': 'outstation',
         'tripType': isRoundTrip ? 'round_trip' : 'one_way',
         'vehicleType': _selectedVehicle,
-        'fare': fare,
+        'fare': fareNow(),
         'quoteToken': isRoundTrip ? selVehicle['rtQuoteToken'] : selVehicle['owQuoteToken'],
         'distance': _distanceKm,
         'duration': _durationMin,
@@ -837,7 +907,19 @@ class _OutstationScreenState extends State<OutstationScreen>
         if (_selectedPrefs.isNotEmpty)
           'preferences': _ridePrefs.map((p) => p.key).where(_selectedPrefs.contains).toList(),
         if (_prepaidProof != null) 'prepaid': _prepaidProof,
-      });
+      };
+
+    final res = await ApiService.bookRide(body());
+    // Refused because its quote expired, with nothing paid for it (a paid
+    // trip is refunded by the server and confirmed again from the start):
+    // priced again and booked at once when the price is the one shown,
+    // otherwise "₹X → ₹Y" first — never a dead "Please refresh" error.
+    if (!isQuoteExpiredAnswer(res) || _keptPrepay != null || _prepaidProof != null) return res;
+    final shown = fareNow();
+    final fresh = await _requote(selVehicle, isRoundTrip);
+    if (fresh == null) return {...res, 'error': 'Could not get the latest fare. Check your connection and try again.'.tr};
+    if (shown > 0 && shown != fresh) return fareChangedAnswer(from: shown, to: fresh);
+    return ApiService.bookRide(body());
   }
 
   @override
@@ -1047,8 +1129,9 @@ class _OutstationScreenState extends State<OutstationScreen>
           ),
           if (_locationConfirmed)
             PrimaryCtaBar(
-              label: _selectedVehicle == null ? 'Select a vehicle'.tr : 'Book Trip'.tr,
-              onPressed: _selectedVehicle == null ? null : () {
+              // Only a vehicle the list still offers with a fare can be booked.
+              label: _selectedVehicleData == null ? 'Select a vehicle'.tr : 'Book Trip'.tr,
+              onPressed: _selectedVehicleData == null ? null : () {
                 _showBookingConfirmationDialog();
               },
             ),
@@ -1069,6 +1152,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       if (!_showVehicleSelection && (_departureDateController.text.isNotEmpty || type == 'One Way')) {
         _showVehicleSelection = true;
       }
+      _keepSelectionValid();
     });
     // Selecting a trip type opens the schedule drawer (Ola behaviour),
     // so the user picks Leave on / Return by right away.
@@ -1580,7 +1664,12 @@ class _OutstationScreenState extends State<OutstationScreen>
   /// who is travelling and the button. Display only: what is booked and paid
   /// is unchanged (_confirmOutstation).
   void _showBookingConfirmationDialog() {
-    final selectedVehicleData = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
+    final selectedVehicleData = _selectedVehicleData;
+    if (selectedVehicleData == null) {
+      // No longer offered (the list reloaded): the rider picks again.
+      setState(() => _selectedVehicle = null);
+      return;
+    }
     final currentPrice = _tripType == 'One Way' ? selectedVehicleData['oneWayPrice'] : selectedVehicleData['roundTripPrice'];
     final rt = _tripType == 'Round Trip';
     // Fare breakdown for the chosen trip type → drives the breakdown + notes
@@ -1778,8 +1867,11 @@ class _OutstationScreenState extends State<OutstationScreen>
                     label: 'Confirm Booking'.tr,
                     color: dark ? null : kBlackCta,
                     onPressed: () {
+                      // The price on this sheet is the one the rider confirms:
+                      // nothing is paid or booked at another without asking.
+                      final shown = (rt ? selectedVehicleData['roundTripFare'] : selectedVehicleData['oneWayFare']) as num?;
                       Navigator.pop(context);
-                      _confirmOutstation();
+                      _confirmOutstation(shownFare: shown);
                     },
                   ),
                 ],
@@ -1803,14 +1895,52 @@ class _OutstationScreenState extends State<OutstationScreen>
   // tap used to start another one.
   bool _confirming = false;
 
-  Future<void> _confirmOutstation() async {
+  /// [shownFare]: the fare on the booking sheet the rider confirmed.
+  Future<void> _confirmOutstation({num? shownFare}) async {
     if (_confirming) return;
     _confirming = true;
     try {
-      await _confirmOutstationOnce();
+      await _confirmOutstationOnce(shownFare);
     } finally {
       _confirming = false;
     }
+  }
+
+  /// Before anything is paid or booked — a kept payment used again too: the
+  /// chosen vehicle's quote is asked for again when it is older than
+  /// [kQuoteMaxAge] (the server refuses it at 20 minutes, after the money has
+  /// been taken), and a fare that is not [shownFare] (the price the rider
+  /// confirmed) is put to them as "₹X → ₹Y" first. False: nothing may be paid
+  /// or booked now (the rider has been told why).
+  Future<bool> _quoteReadyToBook(num? shownFare) async {
+    final v = _selectedVehicleData;
+    if (v == null) {
+      setState(() => _selectedVehicle = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Choose where from, where to and a vehicle first'.tr)));
+      return false;
+    }
+    final rt = _tripType == 'Round Trip';
+    var fare = (rt ? v['roundTripFare'] : v['oneWayFare']) as num?;
+    if (quoteIsStale(v[rt ? 'rtQuotedAt' : 'owQuotedAt'] as DateTime?)) {
+      final fresh = await underBookingSpinner(context, () => _requote(v, rt));
+      if (!mounted) return false;
+      if (fresh == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('os-quote-refresh-failed'),
+          content: Text('Could not get the latest fare. Check your connection and try again.'.tr),
+          duration: const Duration(seconds: 6),
+        ));
+        return false;
+      }
+      fare = fresh;
+    }
+    final shown = shownFare ?? fare;
+    if (fare != null && shown != null && shown > 0 && fare != shown) {
+      final go = await confirmFareChange(context, from: shown, to: fare);
+      return go && mounted;
+    }
+    return true;
   }
 
   /// Runs [pay] under a "Paying from your Gora wallet…" spinner the rider
@@ -1841,7 +1971,7 @@ class _OutstationScreenState extends State<OutstationScreen>
     }
   }
 
-  Future<void> _confirmOutstationOnce() async {
+  Future<void> _confirmOutstationOnce(num? shownFare) async {
     var paidUpfront = false;
     // A payment already taken for this trip (see [_keptPrepay]) is used again:
     // never a second charge for one trip.
@@ -1877,6 +2007,7 @@ class _OutstationScreenState extends State<OutstationScreen>
         return;
       }
     }
+    if (!mounted || !await _quoteReadyToBook(shownFare) || !mounted) return;
     num? payable;
     if (kept == null && _selectedVehicle != null) {
       final selV = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle, orElse: () => <String, dynamic>{});

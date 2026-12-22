@@ -1358,4 +1358,7 @@ const Map<String, String> hiRide = {
       'हम भुगतान की पुष्टि नहीं कर सके। अगर पैसे कटे हैं, तो गोरा अपने आप उसकी पुष्टि कर देगा — दोबारा भुगतान करने से पहले कृपया जाँच लें।',
   'Could not reach Gora to start the payment. No money was taken. Check your connection and try again.':
       'भुगतान शुरू करने के लिए गोरा से कनेक्ट नहीं हो पाया। कोई पैसा नहीं कटा। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
+  // ── A fare quote older than 15 minutes is asked again before paying / booking ──
+  'Could not get the latest fare. Check your connection and try again.':
+      'ताज़ा किराया नहीं मिल सका। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
 };

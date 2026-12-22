@@ -29,6 +29,57 @@ String newClientRequestId() {
   return '${s.substring(0, 8)}-${s.substring(8, 12)}-${s.substring(12, 16)}-${s.substring(16, 20)}-${s.substring(20)}';
 }
 
+/// How old a signed fare quote may be when a payment is taken or a booking is
+/// sent with it. /rides/book refuses a quote older than 20 minutes (goraadmin
+/// lib/quote.ts TTL_MS): one older than this is fetched again first, which
+/// leaves room for a slow checkout or connection before the server's limit.
+const Duration kQuoteMaxAge = Duration(minutes: 15);
+
+/// The clock quotes are timed on. Only tests replace it.
+@visibleForTesting
+DateTime Function() quoteClock = DateTime.now;
+
+/// Now, on [quoteClock]: when a quote is asked for.
+DateTime quoteNow() => quoteClock();
+
+/// True when a quote asked for at [askedAt] must be fetched again before it is
+/// paid or booked with: never asked, [kQuoteMaxAge] or older, or the phone's
+/// clock went back since.
+bool quoteIsStale(DateTime? askedAt) {
+  if (askedAt == null) return true;
+  final age = quoteNow().difference(askedAt);
+  return age.isNegative || age >= kQuoteMaxAge;
+}
+
+/// True when /rides/book refused the booking because its quote had expired
+/// ("Fare quote rejected: Quote expired. Please refresh and try again.") and
+/// no money was handed back with the refusal: asking /fare/estimate again
+/// and booking with the new quote is what the rider wanted.
+bool isQuoteExpiredAnswer(Map<String, dynamic> res) {
+  if (res['ride'] is Map) return false;
+  final refunded = res['refunded'];
+  if (refunded is num && refunded > 0) return false;
+  final error = '${res['error'] ?? ''}'.toLowerCase();
+  return error.contains('quote') && error.contains('expired');
+}
+
+/// Runs [task] under the same spinner a booking shows (the rider cannot
+/// dismiss it), for the quote asked again before a payment.
+Future<T> underBookingSpinner<T>(BuildContext context, Future<T> Function() task) async {
+  final nav = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(canPop: false, child: Center(child: CircularProgressIndicator())),
+  );
+  nav.push(route);
+  try {
+    return await task();
+  } finally {
+    if (route.isActive) nav.removeRoute(route);
+  }
+}
+
 /// A fresh signed quote for [vehicleType], from /fare/estimate called with
 /// [estimate] (the same inputs the trip is booked with). Returns the vehicle's
 /// entry ({fare, quoteToken, ...}), or null when it is no longer offered.

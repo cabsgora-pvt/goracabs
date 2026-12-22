@@ -29,7 +29,7 @@ class HireDriverScreen extends StatefulWidget {
   State<HireDriverScreen> createState() => _HireDriverScreenState();
 }
 
-class _HireDriverScreenState extends State<HireDriverScreen> {
+class _HireDriverScreenState extends State<HireDriverScreen> with WidgetsBindingObserver {
   final _pickupCtrl = TextEditingController();
   final _dropCtrl = TextEditingController();
   double? _pickupLat, _pickupLng, _dropLat, _dropLng;
@@ -47,6 +47,11 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
   bool _errorOffline = false; // the fare load never reached the server
   bool _errorRetry = false;   // the error is a failed load (show Retry), not "not offered here"
   int _faresSeq = 0;
+  /// When the prices on show were asked for (see [kQuoteMaxAge]).
+  DateTime? _faresAskedAt;
+  /// The fare on the confirm sheet the rider tapped "Confirm & Find Driver"
+  /// on: the hire is never booked at another without asking ("₹X → ₹Y").
+  num? _shownFare;
 
   // Autocomplete: one Places session per search, _searchSeq drops stale answers.
   List<Map<String, dynamic>> _pickSug = [], _dropSug = [];
@@ -73,13 +78,31 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _startAt = widget.initialStartAt;
     _endAt = widget.initialEndAt;
     _initLocation();
   }
 
   @override
-  void dispose() { _debounce?.cancel(); _pickupCtrl.dispose(); _dropCtrl.dispose(); super.dispose(); }
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _debounce?.cancel(); _pickupCtrl.dispose(); _dropCtrl.dispose(); super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshStalePrices();
+  }
+
+  /// Back in the app after a while: prices older than [kQuoteMaxAge] are asked
+  /// for again. Not while the confirm sheet (or anything) is open over the
+  /// screen — Confirm checks the price it shows — or a load is under way.
+  void _refreshStalePrices() {
+    if (!mounted || _loading || _showMap || _vehicles.isEmpty || _totalHours <= 0) return;
+    if (!quoteIsStale(_faresAskedAt) || ModalRoute.of(context)?.isCurrent == false) return;
+    _loadFares();
+  }
 
   Future<void> _initLocation() async {
     final pinLat = widget.initialPickupLat, pinLng = widget.initialPickupLng;
@@ -166,6 +189,8 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
       return;
     }
     setState(() { _loading = true; _error = null; _errorOffline = false; });
+    // Timed from the ask: the server's 20 minutes start when it signs them.
+    final askedAt = quoteNow();
     try {
       final res = await ApiService.fareEstimate(_estimateBody());
       if (!mounted || seq != _faresSeq) return;
@@ -185,8 +210,14 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
       setState(() {
         // The surge reason ("Rain") is the estimate's, shown with each surged vehicle's chip.
         final reason = surgeReasonOf(res);
-        _vehicles = ((res['vehicles'] as List?) ?? []).map((v) => {...Map<String, dynamic>.from(v as Map), 'surgeReason': reason})
+        // Each quote keeps when it was asked for: older than kQuoteMaxAge, it
+        // is asked again before the hire is booked with it.
+        _vehicles = ((res['vehicles'] as List?) ?? [])
+            .map((v) => {...Map<String, dynamic>.from(v as Map), 'surgeReason': reason, 'quotedAt': askedAt})
             .where((v) => v['fare'] is! num || (v['fare'] as num) > 0).toList();
+        _faresAskedAt = askedAt;
+        // A pick the new list no longer offers is not kept (nothing to book).
+        if (!_vehicles.any((v) => v['name'] == _selectedVehicle)) _selectedVehicle = null;
         _loading = false;
         _errorRetry = false;
         _error = _vehicles.isEmpty ? 'No hire pricing configured for this zone'.tr : null;
@@ -216,19 +247,49 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
   /// failure and opens the live ride screen on success. The quoted fare is sent
   /// in full and only the coupon code: the server applies the discount.
   Future<Map<String, dynamic>> _book(String clientRequestId, bool freshQuote) async {
-    final v = _vehicles.firstWhere((x) => x['name'] == _selectedVehicle, orElse: () => {});
-    if (freshQuote) {
+    final v = _vehicles.firstWhere((x) => x['name'] == _selectedVehicle, orElse: () => <String, dynamic>{});
+    if (v.isEmpty) return {'error': 'Select time & vehicle'.tr};
+
+    // Asks for this hire's price again; the new quote is the one booked from
+    // now on (and shown while the screen is open). False: none.
+    Future<bool> requote() async {
+      final askedAt = quoteNow();
       final q = await freshQuoteFor(_estimateBody(), _selectedVehicle);
-      if (q != null) v.addAll(q);
+      final fare = q?['fare'];
+      if (q == null || fare is! num || fare <= 0) return false;
+      v..addAll(q)..['quotedAt'] = askedAt;
+      // Not after the screen is gone: "Try again" books from the live ride screen.
+      if (mounted) setState(() {});
+      return true;
     }
-    final num fare = (v['fare'] as num?) ?? 0;
-    return ApiService.bookRide({
+
+    // The fare about to be booked is not the one the rider was shown: put to
+    // them first (and it is the one shown from now on).
+    Map<String, dynamic>? fareChange() {
+      final fare = (v['fare'] as num?) ?? 0;
+      final from = _shownFare;
+      _shownFare = fare;
+      return from != null && from > 0 && fare > 0 && from != fare ? fareChangedAnswer(from: from, to: fare) : null;
+    }
+
+    // A "Try again" (its quote may have expired) or a quote older than
+    // kQuoteMaxAge (the server refuses it at 20 minutes) is asked again first.
+    final stale = quoteIsStale(v['quotedAt'] as DateTime?);
+    if (freshQuote || stale) {
+      final fresh = await requote();
+      if (!fresh && stale) return {'error': 'Could not get the latest fare. Check your connection and try again.'.tr};
+    }
+    // Also when the list was priced again while the confirm sheet was open.
+    final change = fareChange();
+    if (change != null) return change;
+
+    Map<String, dynamic> body() => {
         'clientRequestId': clientRequestId,
         'pickupAddress': _pickupCtrl.text, 'dropAddress': _dropCtrl.text,
         'pickupLat': _pickupLat, 'pickupLng': _pickupLng,
         'dropLat': _dropLat ?? _pickupLat, 'dropLng': _dropLng ?? _pickupLng,
         'service': 'hire_driver', 'vehicleType': _selectedVehicle,
-        'fare': fare, 'hirePerHour': v['perHour'] ?? 0,
+        'fare': (v['fare'] as num?) ?? 0, 'hirePerHour': v['perHour'] ?? 0,
         'quoteToken': v['quoteToken'],
         'hireTotalHours': _totalHours, 'transmission': _transmission,
         'tripType': _tripType,
@@ -236,16 +297,27 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
         'paymentMode': _paymentMode,
         if (_couponCode.isNotEmpty) 'couponCode': _couponCode,
         ..._bookingFor.toBody(),
-      });
+      };
+    final res = await ApiService.bookRide(body());
+    // Refused because its quote expired: priced again and booked at once at
+    // the same price, else "₹X → ₹Y" first — never a dead "Please refresh".
+    if (!isQuoteExpiredAnswer(res)) return res;
+    if (!await requote()) {
+      return {...res, 'error': 'Could not get the latest fare. Check your connection and try again.'.tr};
+    }
+    return fareChange() ?? await ApiService.bookRide(body());
   }
 
   /// Book once, from the button — never from a route builder — then track the
   /// hire on the live ride screen. The server validates the coupon and keeps
-  /// its discount on the ride.
-  Future<void> _confirmHire() => bookAndTrack(
-    context,
-    book: _book,
-  );
+  /// its discount on the ride. [shownFare]: the fare the rider confirmed.
+  Future<void> _confirmHire({num? shownFare}) {
+    _shownFare = shownFare;
+    return bookAndTrack(
+      context,
+      book: _book,
+    );
+  }
 
   Future<void> _pickDateTime({required bool isStart}) async {
     final base = (isStart ? _startAt : _endAt) ?? DateTime.now();
@@ -411,7 +483,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> {
             const SizedBox(height: 16),
             PrimaryRideButton(
               label: 'Confirm & Find Driver'.tr,
-              onPressed: () { Navigator.pop(ctx); _confirmHire(); },
+              onPressed: () { Navigator.pop(ctx); _confirmHire(shownFare: v['fare'] as num?); },
             ),
           ]));
       });

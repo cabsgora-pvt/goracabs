@@ -70,7 +70,7 @@ class ParcelBookingScreen extends StatefulWidget {
 }
 
 class _ParcelBookingScreenState extends State<ParcelBookingScreen>
-    with TickerProviderStateMixin, ServiceFleetMixin {
+    with TickerProviderStateMixin, ServiceFleetMixin, WidgetsBindingObserver {
   // The pickup map shows parcel vehicles only.
   @override
   String get fleetService => 'delivery';
@@ -112,6 +112,8 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   String? _error;
   bool _errorOffline = false;
   int _faresSeq = 0;
+  /// When the prices on show were asked for (see [kQuoteMaxAge]).
+  DateTime? _faresAskedAt;
 
   // ── Search: one Places session per search, _searchSeq drops stale answers ──
   final PlacesSession _places = PlacesSession();
@@ -149,6 +151,7 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initLocation();
     _loadSizes();
     startServiceFleet();
@@ -156,11 +159,26 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
     disposeServiceFleet();
     _pickupCtrl.dispose();
     _dropCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshStalePrices();
+  }
+
+  /// Back in the app after a while: prices older than [kQuoteMaxAge] are asked
+  /// for again (one estimate; the route is not fetched again). Not while
+  /// something is open over the screen or a load is under way.
+  void _refreshStalePrices() {
+    if (!mounted || _loading || _showMap || _vehicles.isEmpty || !quoteIsStale(_faresAskedAt)) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    _loadFares();
   }
 
   /// The admin's current sizes. A size the rider tapped stays chosen while it
@@ -278,6 +296,8 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     final size = _size;
     _askedSize = size;
     setState(() { _loading = true; _error = null; _errorOffline = false; });
+    // Timed from the ask: the server's 20 minutes start when it signs them.
+    final askedAt = quoteNow();
     try {
       final res = await ApiService.fareEstimate(_estimateBody(size));
       // A newer pickup / drop / size owns the list now.
@@ -301,8 +321,11 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       setState(() {
         // The surge reason ("Rain") is the estimate's, shown with each surged vehicle's chip.
         final reason = surgeReasonOf(res);
+        // Each quote keeps when it was asked for: older than kQuoteMaxAge, it
+        // is asked again before the parcel is booked with it.
         _vehicles = (res['vehicles'] as List).whereType<Map>()
-            .map((v) => {...Map<String, dynamic>.from(v), 'surgeReason': reason}).toList();
+            .map((v) => {...Map<String, dynamic>.from(v), 'surgeReason': reason, 'quotedAt': askedAt}).toList();
+        _faresAskedAt = askedAt;
         _quotedSize = size;
         _parkingAreas = ParkingArea.fromEstimate(res);
         _tripKm = res['distance'] is num ? res['distance'] as num : null;
@@ -370,20 +393,69 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
       'paymentMode': _paymentMode,
       if (_couponCode.isNotEmpty) 'couponCode': _couponCode,
     };
+    // The fare on the button when the rider tapped it: the parcel is never
+    // booked at another without asking ("₹X → ₹Y").
+    var shown = quoted['fare'] as num?;
+
+    // Asks for this parcel's price again; the new quote is the one booked
+    // from now on (and shown on this screen while it is open). False: none.
+    Future<bool> requote() async {
+      final askedAt = quoteNow();
+      final q = await freshQuoteFor(estimate, vehicleName);
+      final fare = q?['fare'];
+      if (q == null || fare is! num || fare <= 0) return false;
+      quoted..addAll(q)..['quotedAt'] = askedAt;
+      _showFreshQuote(size, vehicleName, q, askedAt);
+      return true;
+    }
+
+    // The new quote's fare is not the one shown: put to the rider (and it is
+    // the one shown from now on).
+    Map<String, dynamic>? fareChange() {
+      final fare = quoted['fare'] as num;
+      final from = shown;
+      shown = fare;
+      return from != null && from > 0 && from != fare ? fareChangedAnswer(from: from, to: fare) : null;
+    }
+
+    Future<Map<String, dynamic>> send(String clientRequestId) => ApiService.bookRide({
+          ...body,
+          'clientRequestId': clientRequestId,
+          // The quoted fare in full; the server applies the coupon.
+          'fare': (quoted['fare'] as num?) ?? 0,
+          'quoteToken': quoted['quoteToken'],
+        });
+
     await bookAndTrack(context, book: (clientRequestId, freshQuote) async {
-      final v = Map<String, dynamic>.from(quoted);
-      if (freshQuote) {
-        final q = await freshQuoteFor(estimate, vehicleName);
-        if (q != null) v.addAll(q);
+      // A "Try again" (its quote may have expired) or a quote older than
+      // kQuoteMaxAge (the server refuses it at 20 minutes) is asked again first.
+      final stale = quoteIsStale(quoted['quotedAt'] as DateTime?);
+      if (freshQuote || stale) {
+        if (await requote()) {
+          final change = fareChange();
+          if (change != null) return change;
+        } else if (stale) {
+          return {'error': 'Could not get the latest fare. Check your connection and try again.'.tr};
+        }
       }
-      return ApiService.bookRide({
-        ...body,
-        'clientRequestId': clientRequestId,
-        // The quoted fare in full; the server applies the coupon.
-        'fare': (v['fare'] as num?) ?? 0,
-        'quoteToken': v['quoteToken'],
-      });
+      final res = await send(clientRequestId);
+      // Refused because its quote expired: priced again and booked at once at
+      // the same price, else "₹X → ₹Y" first — never a dead "Please refresh".
+      if (!isQuoteExpiredAnswer(res)) return res;
+      if (!await requote()) {
+        return {...res, 'error': 'Could not get the latest fare. Check your connection and try again.'.tr};
+      }
+      return fareChange() ?? await send(clientRequestId);
     });
+  }
+
+  /// A quote asked again while booking: the list shows it, while this screen
+  /// is open on the same size.
+  void _showFreshQuote(ParcelSize size, String vehicleName, Map<String, dynamic> q, DateTime askedAt) {
+    if (!mounted || _quotedSize != size) return;
+    final i = _vehicles.indexWhere((v) => v['name'] == vehicleName);
+    if (i < 0) return;
+    setState(() => _vehicles[i] = {..._vehicles[i], ...q, 'quotedAt': askedAt});
   }
 
   Future<void> _addPhoto() async {

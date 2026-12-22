@@ -291,6 +291,7 @@
  "Could not find that place. Try another.": "সেই জায়গাটি পাওয়া যায়নি। অন্য একটি চেষ্টা করুন।",
  "Could not get the fare for your dates. Check your connection and try again.": "আপনার তারিখের ভাড়া পাওয়া যায়নি। আপনার ইন্টারনেট দেখুন এবং আবার চেষ্টা করুন।",
  "Could not get the fare for your stops. Check your connection and try again.": "আপনার স্টপসহ ভাড়া পাওয়া যায়নি। আপনার ইন্টারনেট দেখুন এবং আবার চেষ্টা করুন।",
+ "Could not get the latest fare. Check your connection and try again.": "সর্বশেষ ভাড়া পাওয়া যায়নি। আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।",
  "Could not get your location. Check GPS/location permission.": "আপনার লোকেশন পাওয়া যায়নি। GPS/লোকেশন অনুমতি দেখুন।",
  "Could not load more — try again": "আরও লোড করা যায়নি — আবার চেষ্টা করুন",
  "Could not load notifications": "নোটিফিকেশন লোড করা যায়নি",
