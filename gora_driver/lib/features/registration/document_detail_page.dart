@@ -108,7 +108,21 @@ class DocumentDetailPage extends StatefulWidget {
   /// The "Step 4 of 4" header. Off when a document is added outside
   /// registration (My vehicles → Add vehicle).
   final bool showSteps;
-  const DocumentDetailPage({super.key, required this.spec, required this.initial, this.showSteps = true});
+
+  /// R2 renewal (Account → Documents → Renew): the new expiry must be on or
+  /// after this day — the picker starts there and Save refuses an earlier
+  /// one. Null (registration): any date.
+  final DateTime? minExpiry;
+  /// The button's label and the line under the title; null: "Save" and the
+  /// registration line.
+  final String? saveLabel;
+  final String? subtitle;
+  /// Renewal: sends the filled data instead of popping it, and returns the
+  /// error to show — or null once sent (the caller then moves on). The button
+  /// spins meanwhile and cannot be pressed twice.
+  final Future<String?> Function(DocData data)? onSubmit;
+  const DocumentDetailPage({super.key, required this.spec, required this.initial, this.showSteps = true,
+      this.minExpiry, this.saveLabel, this.subtitle, this.onSubmit});
 
   /// Tests: stands in for the camera / gallery (widget tests have no
   /// image_picker plugin). Null in the app.
@@ -254,23 +268,61 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
 
   Future<void> _pickExpiry() async {
     final now = DateTime.now();
-    final picked = await pickDate(context, initial: _expiry ?? now, first: DateTime(now.year - 5), last: DateTime(now.year + 15));
+    final min = widget.minExpiry;
+    var first = DateTime(now.year - 5);
+    var last = DateTime(now.year + 15);
+    var initial = _expiry ?? now;
+    if (min != null) {
+      // Renewal: only a date the server takes (after today / the old expiry).
+      first = DateTime(min.year, min.month, min.day);
+      if (!last.isAfter(first)) last = DateTime(first.year + 15, first.month, first.day);
+      if (initial.isBefore(first)) initial = first;
+    }
+    final picked = await pickDate(context, initial: initial, first: first, last: last);
     // Fix 10: the page can close while the date picker is open.
     if (picked != null && mounted) setState(() => _expiry = picked);
   }
 
-  void _save() {
+  bool _sending = false;
+
+  Future<void> _save() async {
+    if (_sending) return;
     final s = widget.spec;
     if (s.needsNumber && _number.text.trim().isEmpty) return _err('Please enter the {field}'.trf({'field': s.numberLabel.tr}));
     if ((_frontUrl ?? '').isEmpty) return _err('Please upload the photo: {side}'.trf({'side': s.frontLabel.tr}));
     if (s.needsBack && (_backUrl ?? '').isEmpty) return _err('Please upload the photo: {side}'.trf({'side': s.backLabel.tr}));
     if (s.needsExpiry && _expiry == null) return _err('Please select the expiry date'.tr);
-    Navigator.pop(context, DocData(
+    final min = widget.minExpiry;
+    if (min != null && _expiry != null &&
+        DateTime(_expiry!.year, _expiry!.month, _expiry!.day).isBefore(DateTime(min.year, min.month, min.day))) {
+      // The day before the earliest one taken: today, or the old expiry.
+      final after = DateTime(min.year, min.month, min.day - 1);
+      return _err('The new expiry date must be after {date}.'.trf({'date': fmtDate(after)}));
+    }
+    final data = DocData(
       number: s.needsNumber ? _number.text.trim() : '',
       expiry: _expiry == null ? '' : fmtDate(_expiry!), // dd-MM-yyyy
       frontUrl: _frontUrl,
       backUrl: _backUrl,
-    ));
+    );
+    final submit = widget.onSubmit;
+    if (submit == null) {
+      Navigator.pop(context, data);
+      return;
+    }
+    setState(() => _sending = true);
+    String? error;
+    try {
+      error = await submit(data);
+    } catch (_) {
+      error = 'Could not reach Gora. Check your internet and try again.'.tr;
+    }
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('doc_submit_error'), content: Text(error), backgroundColor: AppColors.red));
+    }
   }
 
   void _err(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m), backgroundColor: AppColors.orange));
@@ -285,8 +337,14 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
       stepLabel: 'Documents'.tr,
       showSteps: widget.showSteps,
       title: s.name.tr,
-      subtitle: 'Add the details and a clear photo of this document.'.tr,
-      bottom: RegCta(label: 'Save'.tr, trailing: Icons.check_rounded, onPressed: _save),
+      subtitle: widget.subtitle ?? 'Add the details and a clear photo of this document.'.tr,
+      bottom: RegCta(
+        key: const ValueKey('doc_save'),
+        label: widget.saveLabel ?? 'Save'.tr,
+        trailing: Icons.check_rounded,
+        loading: _sending,
+        onPressed: _sending ? null : _save,
+      ),
       children: [
         // The admin's instructions for this document.
         if (s.description.isNotEmpty)

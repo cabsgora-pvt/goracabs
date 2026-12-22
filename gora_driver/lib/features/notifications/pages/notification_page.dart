@@ -9,6 +9,7 @@ import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../../l10n/l10n.dart';
 import '../../../widgets/status_banners.dart' show LoadFailedView;
 import '../../history/lost_item.dart' show LostItemPage;
+import '../../account/pages/documents_page.dart' show DocumentsPage;
 
 class NotificationPage extends StatelessWidget {
   static const route = '/notifications';
@@ -55,8 +56,15 @@ class _NotifCard extends StatelessWidget {
   /// A rider's lost item report: opens the report to answer it.
   bool get _lostItem => notif.source == 'lost_item' && notif.rideId.isNotEmpty;
 
+  /// A document expiry reminder or a renewal approved / not accepted
+  /// (lib/doc-expiry, lib/doc-renewal): opens Documents, like the push does.
+  bool get _docs => notif.source == 'doc_expiry';
+
+  bool get _opens => _lostItem || _docs;
+
   Color get _typeColor {
     if (_lostItem) return AppColors.orange;
+    if (_docs) return AppColors.red;
     switch (notif.type) {
       case 'ride': return Cap.accent;
       case 'payment': return AppColors.green;
@@ -70,6 +78,7 @@ class _NotifCard extends StatelessWidget {
 
   IconData get _typeIcon {
     if (_lostItem) return Icons.luggage_rounded;
+    if (_docs) return Icons.folder;
     switch (notif.type) {
       case 'ride': return Icons.directions_car;
       case 'payment': return Icons.payment;
@@ -83,11 +92,13 @@ class _NotifCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final card = _card();
-    if (!_lostItem) return card;
+    if (!_opens) return card;
     return GestureDetector(
-      key: ValueKey('notif_lost_item_${notif.id}'),
+      key: ValueKey(_lostItem ? 'notif_lost_item_${notif.id}' : 'notif_docs_${notif.id}'),
       behavior: HitTestBehavior.opaque,
-      onTap: () => Navigator.of(context).push(LostItemPage.route(notif.rideId)),
+      onTap: () => _lostItem
+          ? Navigator.of(context).push(LostItemPage.route(notif.rideId))
+          : Navigator.of(context).pushNamed(DocumentsPage.route),
       child: card,
     );
   }
@@ -117,7 +128,7 @@ class _NotifCard extends StatelessWidget {
       ])),
       if (!notif.isRead)
         Container(width: 8, height: 8, decoration: BoxDecoration(color: Cap.accent, shape: BoxShape.circle)),
-      if (_lostItem) Icon(Icons.chevron_right_rounded, color: AppColors.textGrey),
+      if (_opens) Icon(Icons.chevron_right_rounded, color: AppColors.textGrey),
     ]),
   );
 }

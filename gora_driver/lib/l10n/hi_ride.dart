@@ -160,8 +160,8 @@ const Map<String, String> hiRide = {
   'Swipe to end ride': 'राइड खत्म करने के लिए स्वाइप करें',
   'Swipe to end & collect cash': 'राइड खत्म करके कैश लेने के लिए स्वाइप करें',
   'End the ride here?': 'राइड यहीं खत्म करें?',
-  'You are about {km} km from the start point. The rider is charged the full booked fare of ₹{fare}. End here only if the rider asked to stop.':
-      'आप शुरू की जगह से लगभग {km} किमी दूर हैं। राइडर से पूरा बुक किया किराया ₹{fare} लिया जाएगा। राइडर ने रुकने को कहा हो तभी यहाँ खत्म करें।',
+  'You are about {km} km from the start point. The rider is charged the full booked fare of ₹{fare}, plus extra km if the ride went over the km the fare covers. End here only if the rider asked to stop.':
+      'आप शुरू की जगह से लगभग {km} किमी दूर हैं। राइडर से पूरा बुक किया किराया ₹{fare} लिया जाएगा, और अगर राइड किराए में शामिल km से ज़्यादा चली तो ज़्यादा km का चार्ज भी। राइडर ने रुकने को कहा हो तभी यहाँ खत्म करें।',
   'You are about {km} km from the drop. The rider is charged the full booked fare of ₹{fare}. End here only if the rider asked to stop.':
       'आप ड्रॉप से लगभग {km} किमी दूर हैं। राइडर से पूरा बुक किया किराया ₹{fare} लिया जाएगा। राइडर ने रुकने को कहा हो तभी यहाँ खत्म करें।',
   'Keep driving': 'चलाते रहें',
@@ -369,6 +369,11 @@ const Map<String, String> hiRide = {
   'Booked fare': 'बुक किया किराया',
   'Overtime ({h} hr)': 'ओवरटाइम ({h} घंटे)',
   'Worked {w} hr of {b} hr booked': '{b} घंटे बुक में से {w} घंटे काम',
+  // ── R8: the cash screen's bill, line by line ──
+  'Toll charges': 'टोल चार्ज',
+  'Parking charges': 'पार्किंग चार्ज',
+  'Coupon discount': 'कूपन छूट',
+  'Already paid': 'पहले ही चुकाया',
   'Done': 'हो गया',
 
   // ── Rating the rider ──

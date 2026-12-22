@@ -16,6 +16,10 @@ import 'session.dart';
 String? routeForPush(Map<String, dynamic> data) {
   final t = (data['type'] ?? '').toString();
   if (t.startsWith('help_')) return '/help-center';
+  // R2: a document expiry reminder, and a renewal approved / not accepted
+  // (goraadmin lib/doc-expiry.ts, lib/doc-renewal.ts — both 'doc_expiry'):
+  // the Documents page, where the captain renews it.
+  if (t.startsWith('doc_')) return '/documents';
   return null;
 }
 

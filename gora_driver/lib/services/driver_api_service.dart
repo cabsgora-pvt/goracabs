@@ -454,6 +454,36 @@ class DriverApiService {
     return get(t.isEmpty ? '/document-types' : '/document-types?vehicleType=${Uri.encodeQueryComponent(t)}');
   }
 
+  // ── R2: renewing an expired / expiring document ──
+  /// The documents to renew: every required document with an expiry that is
+  /// over or ≤ 30 days away, plus any with a renewal sent.
+  /// {docs: [{type, name, expiry (yyyy-MM-dd | null), state 'expired' |
+  /// 'expiring', daysLeft (negative once expired), needsBack, needsNumber,
+  /// renewal: null | {status 'pending' | 'rejected', expiryDate, uploadedAt,
+  /// reason}}]}. A captain blocked by DOCS_EXPIRED may still call it.
+  static Future<Map<String, dynamic>> getDocumentRenewals() => get('/auth/driver/documents/renewals');
+
+  /// Sends a renewed copy of document [type] for Gora to check: [frontUrl] /
+  /// [backUrl] from [uploadFile] (private, purpose kyc), [expiryDate]
+  /// yyyy-MM-dd. → {success, renewal: {status: 'pending', expiryDate,
+  /// uploadedAt}}. Refusals carry a code: 409 RENEWAL_NOT_ALLOWED, 400
+  /// BAD_EXPIRY / BACK_REQUIRED; 403 when a photo is not this captain's own
+  /// upload (renewalErrorText words them).
+  static Future<Map<String, dynamic>> submitDocumentRenewal({
+    required String type,
+    required String frontUrl,
+    String? backUrl,
+    String? number,
+    required String expiryDate,
+  }) =>
+      post('/auth/driver/documents/renewals', {
+        'type': type,
+        'frontUrl': frontUrl,
+        if (backUrl != null && backUrl.isNotEmpty) 'backUrl': backUrl,
+        if (number != null && number.trim().isNotEmpty) 'number': number.trim(),
+        'expiryDate': expiryDate,
+      }, auth: true);
+
   // Admin-defined ride preferences (pet friendly …): { preferences: [{key,name,description,icon,services}] }
   static Future<Map<String, dynamic>> getRidePreferences() => get('/ride-preferences');
 

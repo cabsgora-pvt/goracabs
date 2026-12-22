@@ -5,6 +5,8 @@ import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_guard.dart' show mockLocationText;
+import '../../history/ride_fare_lines.dart' show rtExtraKmLabel;
+import '../../history/ride_record.dart' show RideRecord;
 import '../pages/collect_fare_page.dart';
 import '../pages/invoice_page.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
@@ -202,6 +204,97 @@ List<FareLine> hireFareLines(Map<String, dynamic> h) {
 String hireUsage(Map<String, dynamic> h) => 'Worked {w} hr of {b} hr booked'
     .trf({'w': _n(h['actualHours']).toStringAsFixed(1), 'b': h['totalHours'] ?? 0});
 
+// ── R8: a round trip's extra km, where the captain collects the money ──────
+//
+// An outstation round trip bills each km above what its fare covered at the
+// end (server lib/round-trip roundTripExtra → ride.rtExtraKm / rtExtraKmCharge
+// / rtExtraKmRate, decided by /complete). /complete's reply carries the new
+// total but not the km or the rate, so the cash screen asked the rider for
+// more than the booked fare with no reason shown, and the Ride completed
+// screen folded it into "Ride fare". The settled ride is read once for them.
+
+/// An outstation round trip (its bill may carry extra km).
+bool isRoundTripRide(RideRequestModel r) => r.service == 'outstation' && r.tripType == 'round_trip';
+
+/// How long the settled ride is waited for; after that the cash screen and
+/// the invoice open with the total alone, as before.
+const settledRideTimeout = Duration(seconds: 6);
+
+/// The ride as the server settled it (GET /rides/:id?lite=1), or null when it
+/// cannot be read in time. Never throws.
+Future<Map<String, dynamic>?> settledRideOf(String rideId) async {
+  if (rideId.isEmpty) return null;
+  try {
+    final res = await DriverApiService.getRideLite(rideId).timeout(settledRideTimeout);
+    if (res['error'] != null) return null;
+    final doc = _rideOf(res);
+    return doc['status'] == 'completed' ? doc : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Lines adding up to [total] within a rupee (the server rounds what it bills).
+bool _addsUp(List<FareLine> lines, num total) =>
+    (lines.fold<num>(0, (s, l) => s + l.amount) - total).abs() <= 1;
+
+/// The bill on the cash screen, line by line, so the captain can show the
+/// rider how [amount] is made up: the ride fare, waiting, a round trip's
+/// extra km, tip, toll, parking, less the coupon and anything already paid,
+/// plus the tolls the captain paid on the way ([tollsInHand]). Read from the
+/// settled ride [doc]; [res] is /complete's reply (the coupon it applied).
+///
+/// Empty when there is nothing besides the fare, or when the lines would not
+/// add up to [amount] — a wrong breakdown is worse than none.
+List<FareLine> cashLinesFor(Map<String, dynamic> doc,
+    {required num amount, Map<String, dynamic> res = const {}, num tollsInHand = 0}) {
+  final r = RideRecord(doc);
+  final base = r.billable + r.waitingCharge + r.rtExtraKmCharge;
+  final split = _n(doc['splitCollected']).clamp(0, base < 0 ? 0 : base);
+  final remaining = base - split;
+  final couponRaw = res.containsKey('couponDiscount') ? _n(res['couponDiscount']) : r.coupon;
+  final coupon = couponRaw.clamp(0, remaining < 0 ? 0 : remaining);
+  final lines = [
+    FareLine('Ride fare'.tr, r.billable),
+    if (r.waitingCharge > 0) FareLine('Waiting charge'.tr, r.waitingCharge),
+    if (r.rtExtraKmCharge > 0) FareLine(rtExtraKmLabel(r.rtExtraKm, r.rtExtraKmRate), r.rtExtraKmCharge, extra: true),
+    if (r.tip > 0) FareLine('Tip'.tr, r.tip),
+    if (r.autoToll > 0) FareLine('Toll charges'.tr, r.autoToll),
+    if (r.parking > 0) FareLine('Parking charges'.tr, r.parking),
+    if (coupon > 0) FareLine('Coupon discount'.tr, -coupon),
+    if (split > 0) FareLine('Already paid'.tr, -split),
+    if (tollsInHand > 0) FareLine('Tolls'.tr, tollsInHand),
+  ];
+  if (lines.length < 2 || !_addsUp(lines, amount)) return const [];
+  return lines;
+}
+
+/// A round trip's bill under "Ride fare" on the Ride completed screen: the
+/// booked fare, waiting, the extra km, toll, parking. Only when extra km was
+/// billed; just the extra km line when the rest would not add up to the
+/// ride fare ([fare] − tip; [fare] 0 = not known, not checked).
+List<FareLine> roundTripFareLines(Map<String, dynamic> doc, {num fare = 0}) {
+  final r = RideRecord(doc);
+  if (r.rtExtraKmCharge <= 0) return const [];
+  final extra = FareLine(rtExtraKmLabel(r.rtExtraKm, r.rtExtraKmRate), r.rtExtraKmCharge, extra: true);
+  final lines = [
+    FareLine('Booked fare'.tr, r.billable),
+    if (r.waitingCharge > 0) FareLine('Waiting charge'.tr, r.waitingCharge),
+    extra,
+    if (r.autoToll > 0) FareLine('Toll charges'.tr, r.autoToll),
+    if (r.parking > 0) FareLine('Parking charges'.tr, r.parking),
+  ];
+  if (fare > 0 && !_addsUp(lines, fare - r.tip)) return [extra];
+  return lines;
+}
+
+/// [inv] with a round trip's lines ([roundTripFareLines]) when [doc] has any.
+RideCompletionArgs _withRoundTripLines(RideCompletionArgs inv, Map<String, dynamic>? doc, {num fare = 0}) {
+  if (doc == null) return inv;
+  final lines = roundTripFareLines(doc, fare: fare);
+  return lines.isEmpty ? inv : inv.copyWith(fareLines: lines);
+}
+
 /// Calls /complete and reports a failure instead of swallowing it, then walks
 /// the driver through what the answer says: the cash to collect (the server's
 /// cashToCollect), an online payment to wait for, or a prepaid trip's
@@ -240,14 +333,21 @@ Future<RideCompletionArgs?> settleForInvoice(BuildContext context, RideRequestMo
           OnlinePayment.later;
     } else if ((doc['paymentMode'] ?? ride.paymentMode) == 'cash' && !cashCollected) {
       // The first reply never arrived, so the driver was never shown what to
-      // take: the server's billed amount (amountDue), plus tolls.
+      // take: the server's billed amount (amountDue), plus tolls — and how it
+      // is made up (R8), from the settled ride already read.
       final cash = _n(doc['amountDue'] ?? res['amountDue']);
-      if (cash + tollsInHand > 0 && context.mounted) {
+      final total = cash + tollsInHand;
+      if (total > 0 && context.mounted) {
         await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
-          amount: (cash + tollsInHand).toDouble(), title: cashTitle(tollsInHand), rideId: ride.id)));
+          amount: total.toDouble(), title: cashTitle(tollsInHand), rideId: ride.id,
+          lines: cashLinesFor(doc, amount: total, tollsInHand: tollsInHand))));
       }
     }
-    return invoiceFor(ride, doc, tollCollected: tollCollected, earningPending: pending);
+    // The ride's `fare` is the booked fare; what it billed (tip, a round
+    // trip's extra km … included, as /complete's `fare`) is its totalFare.
+    final billed = doc['totalFare'] != null ? {...doc, 'fare': doc['totalFare']} : doc;
+    return _withRoundTripLines(invoiceFor(ride, billed, tollCollected: tollCollected, earningPending: pending), doc,
+        fare: _n(doc['totalFare']));
   }
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -272,6 +372,12 @@ Future<RideCompletionArgs> afterComplete(BuildContext context, RideRequestModel 
     {num tollCollected = 0, bool cashCollected = false, num tollsInHand = 0}) async {
   final mode = (res['paymentMode'] ?? ride.paymentMode).toString();
   var pending = false;
+  // R8: a round trip may have billed extra km — the settled ride has the km
+  // and the rate, for the cash screen and the invoice.
+  final doc = isRoundTripRide(ride) ? await settledRideOf(ride.id) : null;
+  if (!context.mounted) {
+    return _withRoundTripLines(invoiceFor(ride, res, tollCollected: tollCollected), doc, fare: _n(res['fare']));
+  }
   if (res['prepaidShortfall'] == true) {
     // A prepaid outstation trip whose prepayment did not cover the bill: the
     // rest is due now — in cash to the driver, or online by the rider.
@@ -292,14 +398,17 @@ Future<RideCompletionArgs> afterComplete(BuildContext context, RideRequestModel 
   } else if (mode == 'cash' && !cashCollected) {
     // Settled as a cash ride: take exactly what the server billed.
     final cash = serverCashToCollect(res) ?? _n(res['amountDue']);
-    if (cash + tollsInHand > 0) {
+    final total = cash + tollsInHand;
+    if (total > 0) {
       await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
-        amount: (cash + tollsInHand).toDouble(), title: cashTitle(tollsInHand), rideId: ride.id)));
+        amount: total.toDouble(), title: cashTitle(tollsInHand), rideId: ride.id,
+        lines: doc == null ? const [] : cashLinesFor(doc, amount: total, res: res, tollsInHand: tollsInHand))));
     }
   } else if (res['awaitingPayment'] == true && mode == 'online') {
     pending = await waitForOnlinePayment(context, ride, amountDue: _n(res['amountDue'])) == OnlinePayment.later;
   }
-  return invoiceFor(ride, res, tollCollected: tollCollected, earningPending: pending);
+  return _withRoundTripLines(invoiceFor(ride, res, tollCollected: tollCollected, earningPending: pending), doc,
+      fare: _n(res['fare']));
 }
 
 /// "Rider's wallet was short — collect ₹X in cash".

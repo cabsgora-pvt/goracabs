@@ -1047,10 +1047,6 @@ class _OnRideViewState extends State<_OnRideView> {
         .then((otp) { if (otp != null) bloc.add(StartRideEvent(otp)); });
   }
 
-  double _fareOf(RideRequestModel r) => r.totalFareValue > 0
-      ? r.totalFareValue.toDouble()
-      : (double.tryParse(r.fare.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0);
-
   /// Ends the ride for its payment mode. The swipe that calls this is itself
   /// the confirmation. Cash still gets a real one: the collect-fare screen,
   /// where the driver confirms the money is in hand.
@@ -1065,23 +1061,7 @@ class _OnRideViewState extends State<_OnRideView> {
   Future<bool> _confirmEarlyEnd(BuildContext context) async {
     final km = kmFromTripEnd(r, _lastFix);
     if (km == null || km <= earlyEndKm) return true;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('End the ride here?'.tr),
-        content: Text(
-          (_isRound
-                  ? 'You are about {km} km from the start point. The rider is charged the full booked fare of ₹{fare}. End here only if the rider asked to stop.'
-                  : 'You are about {km} km from the drop. The rider is charged the full booked fare of ₹{fare}. End here only if the rider asked to stop.')
-              .trf({'km': km.round(), 'fare': _fareOf(r).round()})),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Keep driving'.tr)),
-          TextButton(onPressed: () => Navigator.pop(ctx, true),
-              child: Text('End here'.tr, style: const TextStyle(color: AppColors.red))),
-        ],
-      ),
-    );
-    return ok == true;
+    return confirmEarlyEndDialog(context, r, km);
   }
 
   Future<void> _endRide(BuildContext context, RideBloc bloc) async {
@@ -1243,4 +1223,23 @@ class _TollAmountSheetState extends State<_TollAmountSheet> {
       ]),
     ]),
   );
+}
+
+/// "End the ride here?" for an outstation ride [km] away from where it should
+/// finish ([earlyEndText]): true when the captain chose "End here".
+Future<bool> confirmEarlyEndDialog(BuildContext context, RideRequestModel r, num km) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      key: const ValueKey('early_end_dialog'),
+      title: Text('End the ride here?'.tr),
+      content: Text(earlyEndText(r, km)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Keep driving'.tr)),
+        TextButton(onPressed: () => Navigator.pop(ctx, true),
+            child: Text('End here'.tr, style: const TextStyle(color: AppColors.red))),
+      ],
+    ),
+  );
+  return ok == true;
 }

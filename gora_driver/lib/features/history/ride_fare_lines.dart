@@ -34,6 +34,14 @@ String _tf(String s, Map<String, Object?> a, bool en) {
 
 String _n(num v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
+/// "Extra km (68 km × ₹15)": an outstation round trip's km above what its
+/// fare covered (server lib/round-trip roundTripExtra), or plain "Extra km"
+/// when the km or the rate is not known. The ride details, the invoice PDF,
+/// the Ride completed screen and the cash screen all word it with this.
+String rtExtraKmLabel(num km, num rate, {bool english = false}) => km > 0 && rate > 0
+    ? _tf('Extra km ({km} km × ₹{rate})', {'km': _n(km), 'rate': _n(rate)}, english)
+    : _t('Extra km', english);
+
 /// The fare of a completed ride line by line, from the server's own figures
 /// (lib/settlement figuresFor): the booked fare / package, the service's
 /// extras, waiting and tip make the total; Gora's commission comes off it and
@@ -70,12 +78,7 @@ List<FareLine> fareLinesOf(RideRecord r, {bool english = false}) {
   }
   if (r.waitingCharge > 0) out.add(FareLine(_t('Waiting charge', en), r.waitingCharge, FareLineKind.charge));
   if (r.rtExtraKmCharge > 0) {
-    out.add(FareLine(
-        r.rtExtraKm > 0 && r.rtExtraKmRate > 0
-            ? _tf('Extra km ({km} km × ₹{rate})', {'km': _n(r.rtExtraKm), 'rate': _n(r.rtExtraKmRate)}, en)
-            : _t('Extra km', en),
-        r.rtExtraKmCharge,
-        FareLineKind.charge));
+    out.add(FareLine(rtExtraKmLabel(r.rtExtraKm, r.rtExtraKmRate, english: en), r.rtExtraKmCharge, FareLineKind.charge));
   }
   if (r.tip > 0) out.add(FareLine(_t('Tip', en), r.tip, FareLineKind.charge));
   if (r.autoToll > 0) out.add(FareLine(_t('Toll charges (all yours, no commission)', en), r.autoToll, FareLineKind.charge));

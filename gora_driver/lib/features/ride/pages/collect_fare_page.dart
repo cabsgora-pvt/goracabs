@@ -7,6 +7,7 @@ import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
 import '../../account/pages/support_page.dart';
 import '../widgets/cash_not_paid_button.dart';
+import 'invoice_page.dart' show FareLine;
 
 /// A UPI ID: handle@provider (the server checks the same rule).
 final _upiRe = RegExp(r'^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-]{1,63}$');
@@ -37,12 +38,18 @@ class CollectFarePage extends StatefulWidget {
   // What is being collected (see [heading]). The toll on a prepaid outstation
   // ride is collected on this screen too, and is not a fare.
   /// Already in the app's language; null: "Collect from the rider".
-  const CollectFarePage({super.key, required this.amount, String? title, this.rideId}) : _title = title;
+  const CollectFarePage({super.key, required this.amount, String? title, this.rideId, this.lines = const []})
+      : _title = title;
   final String? _title;
   /// The ride, once the server has completed it: "Rider didn't pay cash?"
   /// (C9) is offered. Null while the ride is not completed yet (rental /
   /// hire / parcel bills are collected before completing).
   final String? rideId;
+  /// How [amount] is made up (R8: a round trip's extra km, tolls, parking …),
+  /// shown above it so the captain can show the rider. Labels are already in
+  /// the app's language; a negative amount comes off (a coupon). Empty: the
+  /// total alone (job_settlement cashLinesFor gives none that do not add up).
+  final List<FareLine> lines;
   String get heading => _title ?? 'Collect from the rider'.tr;
   @override
   State<CollectFarePage> createState() => _CollectFarePageState();
@@ -97,6 +104,35 @@ class _CollectFarePageState extends State<CollectFarePage> {
   static String _money(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
+  /// The bill, line by line ([CollectFarePage.lines]); an extra over the
+  /// booked fare (a round trip's extra km) in orange.
+  Widget _breakdown() => Container(
+        key: const ValueKey('collect_breakdown'),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        decoration: BoxDecoration(
+          color: AppColors.cardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.divider),
+        ),
+        child: Column(children: [
+          for (final l in widget.lines)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: Text(l.label,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
+                          color: l.extra ? AppColors.orange : AppColors.textDark)),
+                ),
+                const SizedBox(width: 12),
+                Text(l.amount < 0 ? '- ₹${_money(-l.amount.toDouble())}' : '₹${_money(l.amount.toDouble())}',
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800,
+                        color: l.extra ? AppColors.orange : (l.amount < 0 ? AppColors.green : AppColors.textDark))),
+              ]),
+            ),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     // Theme-aware: it was hard-coded white with black text, a white page
@@ -123,8 +159,15 @@ class _CollectFarePageState extends State<CollectFarePage> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         const SizedBox(height: 12),
         Center(child: Text(widget.heading, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textGrey))),
+        if (widget.lines.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _breakdown(),
+          const SizedBox(height: 10),
+          Center(child: Text('Total'.tr, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textGrey))),
+        ],
         const SizedBox(height: 6),
-        Center(child: Text('₹${_money(widget.amount)}', style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: -0.5))),
+        Center(child: Text('₹${_money(widget.amount)}', key: const ValueKey('collect_total'),
+            style: TextStyle(fontSize: 44, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: -0.5))),
         const SizedBox(height: 24),
         // QR card
         Container(
