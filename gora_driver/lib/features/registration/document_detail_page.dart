@@ -274,8 +274,9 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     // after the old expiry too.
     final min = widget.minExpiry ?? firstValidExpiry(now);
     final first = DateTime(min.year, min.month, min.day);
-    var last = DateTime(now.year + 15);
-    if (!last.isAfter(first)) last = DateTime(first.year + 15, first.month, first.day);
+    // Bug 9: up to the server's own limit (30 years), not 15.
+    var last = lastValidExpiry(now);
+    if (last.isBefore(first)) last = first;
     var initial = _expiry ?? first;
     if (initial.isBefore(first)) initial = first;
     if (initial.isAfter(last)) initial = last;

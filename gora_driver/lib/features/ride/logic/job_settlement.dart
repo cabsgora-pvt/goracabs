@@ -288,6 +288,53 @@ List<FareLine> roundTripFareLines(Map<String, dynamic> doc, {num fare = 0}) {
   return lines;
 }
 
+// ── Bug 6 (2026-12-22): the cash screen after /complete always opens ───────
+//
+// Reading the settled round trip (above) put up to [settledRideTimeout] of
+// silence between /complete's reply and the cash screen. A captain who
+// pressed Back then closed the ride screen, the cash screen was never opened
+// (its context was gone) — while the server had already settled the ride as
+// cash, extra km included. The captain asked for the booked fare only.
+// Now the wait shows "Ending the ride…", which Back does not close, and the
+// cash screen opens through the navigator taken before /complete was sent,
+// so a ride screen closed meanwhile cannot swallow it.
+
+/// Shown while the settled ride is read after /complete. English; `.tr`.
+const endingRideText = 'Ending the ride…';
+
+/// "Ending the ride…" with a spinner. Back does nothing while it is up.
+class EndingRideDialog extends StatelessWidget {
+  const EndingRideDialog({super.key});
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          key: const ValueKey('ending_ride'),
+          content: Row(children: [
+            CircularProgressIndicator(color: Cap.accent),
+            const SizedBox(width: 18),
+            Expanded(child: Text(endingRideText.tr, style: const TextStyle(fontWeight: FontWeight.w700))),
+          ]),
+        ),
+      );
+}
+
+/// Runs [work] with [EndingRideDialog] up on [nav], and takes it down after,
+/// whatever happened to the screens beneath it meanwhile.
+Future<T> _whileEndingRide<T>(NavigatorState nav, BuildContext context, Future<T> Function() work) async {
+  final route = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const EndingRideDialog(),
+  );
+  unawaited(nav.push(route));
+  try {
+    return await work();
+  } finally {
+    if (route.isActive && nav.mounted) nav.removeRoute(route);
+  }
+}
+
 /// [inv] with a round trip's lines ([roundTripFareLines]) when [doc] has any.
 RideCompletionArgs _withRoundTripLines(RideCompletionArgs inv, Map<String, dynamic>? doc, {num fare = 0}) {
   if (doc == null) return inv;
@@ -304,6 +351,11 @@ RideCompletionArgs _withRoundTripLines(RideCompletionArgs inv, Map<String, dynam
 /// the fare (a cash trip). Returns the invoice, or null when settlement failed.
 Future<RideCompletionArgs?> settleForInvoice(BuildContext context, RideRequestModel ride,
     {num tollCollected = 0, bool cashCollected = false, num tollsInHand = 0}) async {
+  // Bug 6: taken before /complete is sent. Once the server has settled the
+  // ride, what the captain must collect is shown through it even if the
+  // ride screen ([context]) was closed while waiting — dialogs then use the
+  // navigator's own context (it outlives the ride screen).
+  final nav = Navigator.of(context);
   Map<String, dynamic> res;
   try {
     res = await DriverApiService.completeRide(ride.id);
@@ -314,31 +366,31 @@ Future<RideCompletionArgs?> settleForInvoice(BuildContext context, RideRequestMo
   // C7: refused over a fake location — said plainly.
   if (res['code'] == 'MOCK_LOCATION') error = mockLocationText.tr;
   if (error == null) {
-    if (!context.mounted) return null;
-    return afterComplete(context, ride, res,
-        tollCollected: tollCollected, cashCollected: cashCollected, tollsInHand: tollsInHand);
+    if (!nav.mounted) return null;
+    return afterComplete(context.mounted ? context : nav.context, ride, res,
+        tollCollected: tollCollected, cashCollected: cashCollected, tollsInHand: tollsInHand, navigator: nav);
   }
   if (error == 'Already completed') {
     // Settled elsewhere (or an earlier reply was lost): the ride itself holds
     // what it billed — and whether the rider has paid yet.
     Map<String, dynamic> doc;
     try { doc = _rideOf(await DriverApiService.getRide(ride.id)); } catch (_) { doc = const {}; }
-    if (!context.mounted) return null;
+    if (!nav.mounted) return null;
     var pending = false;
     if (doc['prepaidShortfall'] == true && doc['paymentStatus'] != 'paid') {
-      pending = await waitForOnlinePayment(context, ride, amountDue: _n(doc['amountDue'] ?? res['amountDue']),
-          shortfall: true) == OnlinePayment.later;
+      pending = await waitForOnlinePayment(context.mounted ? context : nav.context, ride,
+          amountDue: _n(doc['amountDue'] ?? res['amountDue']), shortfall: true) == OnlinePayment.later;
     } else if (_onlineUnpaid(doc, ride)) {
-      pending = await waitForOnlinePayment(context, ride, amountDue: _n(doc['amountDue'] ?? res['amountDue'])) ==
-          OnlinePayment.later;
+      pending = await waitForOnlinePayment(context.mounted ? context : nav.context, ride,
+          amountDue: _n(doc['amountDue'] ?? res['amountDue'])) == OnlinePayment.later;
     } else if ((doc['paymentMode'] ?? ride.paymentMode) == 'cash' && !cashCollected) {
       // The first reply never arrived, so the driver was never shown what to
       // take: the server's billed amount (amountDue), plus tolls — and how it
       // is made up (R8), from the settled ride already read.
       final cash = _n(doc['amountDue'] ?? res['amountDue']);
       final total = cash + tollsInHand;
-      if (total > 0 && context.mounted) {
-        await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
+      if (total > 0 && nav.mounted) {
+        await nav.push<bool>(MaterialPageRoute(builder: (_) => CollectFarePage(
           amount: total.toDouble(), title: cashTitle(tollsInHand), rideId: ride.id,
           lines: cashLinesFor(doc, amount: total, tollsInHand: tollsInHand))));
       }
@@ -368,14 +420,22 @@ bool _onlineUnpaid(Map<String, dynamic> doc, RideRequestModel ride) =>
 
 /// What to do once /complete has answered [res]. The amount the driver is
 /// asked to take is the server's cashToCollect, never a figure worked out here.
+///
+/// [navigator]: the one taken before /complete was sent ([settleForInvoice]);
+/// else [context]'s. What the captain must collect is shown through it, so a
+/// ride screen closed meanwhile cannot keep it from opening (bug 6).
 Future<RideCompletionArgs> afterComplete(BuildContext context, RideRequestModel ride, Map<String, dynamic> res,
-    {num tollCollected = 0, bool cashCollected = false, num tollsInHand = 0}) async {
+    {num tollCollected = 0, bool cashCollected = false, num tollsInHand = 0, NavigatorState? navigator}) async {
+  final nav = navigator ?? Navigator.of(context);
   final mode = (res['paymentMode'] ?? ride.paymentMode).toString();
   var pending = false;
   // R8: a round trip may have billed extra km — the settled ride has the km
-  // and the rate, for the cash screen and the invoice.
-  final doc = isRoundTripRide(ride) ? await settledRideOf(ride.id) : null;
-  if (!context.mounted) {
+  // and the rate, for the cash screen and the invoice. Read under "Ending the
+  // ride…" (bug 6): Back cannot close the ride screen while it is read.
+  final doc = isRoundTripRide(ride) && nav.mounted
+      ? await _whileEndingRide(nav, context.mounted ? context : nav.context, () => settledRideOf(ride.id))
+      : null;
+  if (!nav.mounted) {
     return _withRoundTripLines(invoiceFor(ride, res, tollCollected: tollCollected), doc, fare: _n(res['fare']));
   }
   if (res['prepaidShortfall'] == true) {
@@ -383,13 +443,14 @@ Future<RideCompletionArgs> afterComplete(BuildContext context, RideRequestModel 
     // rest is due now — in cash to the driver, or online by the rider.
     final due = _n(res['cashToCollect'] ?? res['amountDue']);
     if (due > 0) {
-      pending = await waitForOnlinePayment(context, ride, amountDue: due, shortfall: true) == OnlinePayment.later;
+      pending = await waitForOnlinePayment(context.mounted ? context : nav.context, ride,
+          amountDue: due, shortfall: true) == OnlinePayment.later;
     }
   } else if (res['paymentSwitchedToCash'] == true) {
     // The rider's wallet could not cover it: the ride is now a cash ride.
     final cash = _n(res['cashToCollect'] ?? res['amountDue']);
     if (cash > 0) {
-      await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
+      await nav.push<bool>(MaterialPageRoute(builder: (_) => CollectFarePage(
         amount: cash.toDouble(),
         title: walletShortTitle(cash),
         rideId: ride.id,
@@ -400,12 +461,13 @@ Future<RideCompletionArgs> afterComplete(BuildContext context, RideRequestModel 
     final cash = serverCashToCollect(res) ?? _n(res['amountDue']);
     final total = cash + tollsInHand;
     if (total > 0) {
-      await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => CollectFarePage(
+      await nav.push<bool>(MaterialPageRoute(builder: (_) => CollectFarePage(
         amount: total.toDouble(), title: cashTitle(tollsInHand), rideId: ride.id,
         lines: doc == null ? const [] : cashLinesFor(doc, amount: total, res: res, tollsInHand: tollsInHand))));
     }
   } else if (res['awaitingPayment'] == true && mode == 'online') {
-    pending = await waitForOnlinePayment(context, ride, amountDue: _n(res['amountDue'])) == OnlinePayment.later;
+    pending = await waitForOnlinePayment(context.mounted ? context : nav.context, ride,
+        amountDue: _n(res['amountDue'])) == OnlinePayment.later;
   }
   return _withRoundTripLines(invoiceFor(ride, res, tollCollected: tollCollected, earningPending: pending), doc,
       fare: _n(res['fare']));

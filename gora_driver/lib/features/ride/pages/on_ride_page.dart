@@ -211,8 +211,14 @@ class _OnRideViewState extends State<_OnRideView> {
     }
   }
 
+  // Bug 6: while the ride is being ended (from the end swipe until the cash
+  // screen or the invoice opens) Back does nothing. It used to close this
+  // screen with /complete on its way, and the cash screen after it — the
+  // server's figure, a round trip's extra km included — never opened.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(canPop: !_ending, child: _screen(context));
+
+  Widget _screen(BuildContext context) {
     return BlocProvider(
       create: (_) => _bloc = (RideBloc()..currentRide = r),
       child: BlocListener<RideBloc, RideState>(

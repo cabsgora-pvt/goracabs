@@ -29,6 +29,23 @@ DateTime firstValidExpiry([DateTime? now]) {
   return DateTime(t.year, t.month, t.day + 1);
 }
 
+/// Bug 9: how far ahead an expiry date may be — the server's
+/// MAX_EXPIRY_YEARS (goraadmin lib/doc-renewal checkRenewalBody: after
+/// today, at most today + 30 years, same month and day, IST). The picker
+/// stopped at 15 years, so a licence valid for 20 could not be entered at
+/// its real expiry date.
+const maxExpiryYears = 30;
+
+/// The last expiry date taken: today (IST) plus [maxExpiryYears]. From 29
+/// February, the 28th: the server compares 'yyyy-MM-dd', so the 1 March a
+/// plain DateTime rolls over to would be refused.
+DateTime lastValidExpiry([DateTime? now]) {
+  final t = istToday(now);
+  final y = t.year + maxExpiryYears;
+  final d = DateTime(y, t.month, t.day);
+  return d.month == t.month ? d : DateTime(y, t.month + 1, 0);
+}
+
 /// True when [day] is today or earlier (IST): such a document is refused.
 bool expiryTooEarly(DateTime? day, {DateTime? now}) =>
     day != null && !DateTime(day.year, day.month, day.day).isAfter(istToday(now));

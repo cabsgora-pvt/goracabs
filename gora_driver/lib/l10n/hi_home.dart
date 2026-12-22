@@ -203,4 +203,8 @@ const Map<String, String> hiHome = {
   'Your phone may be closing Gora Captain to save battery. To stay online, set Gora Captain to "Don\'t optimise" (or "Unrestricted") in the battery settings.':
       'हो सकता है आपका फ़ोन बैटरी बचाने के लिए Gora Captain को बंद कर रहा हो। ऑनलाइन बने रहने के लिए बैटरी सेटिंग में Gora Captain को "Don\'t optimise" (या "Unrestricted") पर सेट करें।',
   'Battery settings': 'बैटरी सेटिंग',
+  // Bug 11 (2026-12-22): the service's notification while the server has the captain offline.
+  'Sharing your location for your ride. Go online in the app to get new ride requests.':
+      'आपकी राइड के लिए लोकेशन भेजी जा रही है। नई राइड रिक्वेस्ट पाने के लिए ऐप में ऑनलाइन जाएं।',
+  'Open Gora Captain and go online to get ride requests.': 'राइड रिक्वेस्ट पाने के लिए Gora Captain खोलें और ऑनलाइन जाएं।',
 };

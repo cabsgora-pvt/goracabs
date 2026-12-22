@@ -301,10 +301,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
 
   /// Starts the online service. A phone with no such plugin (a test, a
   /// non-Android build) has nothing to start, which is not a failure; the
-  /// plugin saying it could not start is.
-  static Future<bool> _startService() async {
+  /// plugin saying it could not start is. [forRide]: see
+  /// RideAlertService.start (kept only for a ride's location, offline).
+  static Future<bool> _startService({bool forRide = false}) async {
     try {
-      return await RideAlertService.start();
+      return await RideAlertService.start(forRide: forRide);
     } on MissingPluginException {
       return true;
     } catch (_) {
@@ -355,10 +356,12 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   /// cannot be asked — whether a ride screen is open.
   Future<bool> _rideOn() async => await rideInProgressNow() ?? _rideScreens.value;
 
-  /// Keeps (or starts) the online service for the ride's location.
+  /// Keeps (or starts) the online service for the ride's location. Bug 11:
+  /// the service is told a ride is on (its position every 4 s, not 16 s) and
+  /// that the captain is offline (not "You're online · waiting …").
   Future<void> _trackRide() async {
     _keptForRide = true;
-    await _startService();
+    await _startService(forRide: true);
   }
 
   /// Offline here: the service runs only while a ride is in progress —

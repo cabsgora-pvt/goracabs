@@ -628,4 +628,6 @@ const Map<String, String> hiRide = {
       'Gora Captain आपकी लोकेशन इस्तेमाल नहीं कर पा रहा, इसलिए राइडर आपकी गाड़ी नहीं देख सकता। आगे बढ़ने के लिए लोकेशन की अनुमति दें।',
   'Turn on': 'चालू करें',
   'Turn on location so your rider can see your car.': 'लोकेशन चालू करें ताकि राइडर आपकी गाड़ी देख सके।',
+  // Bug 6 (2026-12-22): while the settled ride is read after /complete.
+  'Ending the ride…': 'राइड खत्म हो रही है…',
 };

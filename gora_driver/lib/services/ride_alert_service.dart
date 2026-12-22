@@ -103,15 +103,42 @@ const mockNotificationTitle = 'Fake location detected';
 const rideGpsOffNotificationTitle = 'Location is off';
 const rideGpsOffNotificationText = 'Turn on location so your rider can see your car.';
 
+/// Bug 11: the notification while the server has the captain OFFLINE — the
+/// service runs on only to carry a ride's location (HomeBloc item 13), or
+/// the server set them offline while the app was minimised. It used to say
+/// "You're online · waiting for ride requests" all the same.
+const offlineNotificationTitle = "You're offline";
+const offlineRideNotificationText = 'Sharing your location for your ride. Go online in the app to get new ride requests.';
+const offlineNotificationText = 'Open Gora Captain and go online to get ride requests.';
+
 /// What the online notification says while no request is showing: online
 /// and waiting — or, first, why no request can come (location off, a fake
-/// location refused). In the app's language. [onRide]: a ride is on, so
-/// location off is about the rider following the car.
-({String title, String text}) onlineNotificationFor({bool gpsOff = false, bool mocked = false, bool onRide = false}) {
+/// location refused, offline on the server). In the app's language.
+/// [onRide]: a ride is on, so location off is about the rider following the
+/// car. [offline]: the server has the captain offline (never "You're online").
+({String title, String text}) onlineNotificationFor(
+    {bool gpsOff = false, bool mocked = false, bool onRide = false, bool offline = false}) {
   if (gpsOff && onRide) return (title: rideGpsOffNotificationTitle.tr, text: rideGpsOffNotificationText.tr);
   if (gpsOff) return (title: gpsOffText.tr, text: gpsOffNotificationText.tr);
   if (mocked) return (title: mockNotificationTitle.tr, text: mockLocationText.tr);
+  if (offline) {
+    return (title: offlineNotificationTitle.tr, text: (onRide ? offlineRideNotificationText : offlineNotificationText).tr);
+  }
   return (title: onlineNotificationTitle.tr, text: onlineNotificationText.tr);
+}
+
+/// Bug 11: whether the request feed's reply [res] (rides/driver/pending)
+/// says a ride is on. True / false once the server has looked; null when it
+/// answered before looking — offline, on hold, not approved, wallet blocked
+/// all come back without `busy` — so the trip state is left as it is. A
+/// missing `busy` there read as "no ride": the position slowed from every
+/// 4 s to every 16 s mid-ride.
+bool? feedBusy(Map<String, dynamic> res) {
+  if (res['busy'] == true) return true;
+  for (final k in const ['offline', 'hold', 'notApproved', 'walletBlocked']) {
+    if (res[k] == true) return null;
+  }
+  return false;
 }
 
 /// The monochrome status-bar icon (android/app/src/main/res/drawable/
@@ -173,6 +200,13 @@ Duration backgroundPollDelay(int failures) {
 const tripOnMessage = 'onride|1';
 const tripOffMessage = 'onride|0';
 
+/// Bug 11: where the app keeps whether a ride is on for the background task
+/// (FlutterForegroundTask.saveData, shared by both isolates). Saved before
+/// the service starts and read in [RideAlertTaskHandler.onStart]: a message
+/// sent while the task was not running yet was lost, so a service started
+/// after the ride screen opened never heard of the ride.
+const tripStateKey = 'gora_trip_on';
+
 /// Why the online service was not started from the background.
 const notInForegroundStartText =
     'You are still offline: open Gora Captain and go online again.';
@@ -232,7 +266,7 @@ class RideAlertService {
     try {
       if (await FlutterForegroundTask.isRunningService) {
         final n = onlineNotificationFor(gpsOff: GpsWatch.off.value, mocked: MockLocation.blocked.value,
-            onRide: _tripOpen?.value ?? false);
+            onRide: tripOn, offline: _forRide);
         await FlutterForegroundTask.updateService(notificationTitle: n.title, notificationText: n.text);
       }
     } catch (_) {}
@@ -244,10 +278,27 @@ class RideAlertService {
   /// notification follows the location switch and fake-location refusals.
   static ValueListenable<bool>? _tripOpen;
 
+  /// Bug 11: the service was started (or kept) only to carry a ride's
+  /// location while the captain is offline ([start] forRide; HomeBloc item
+  /// 13). Until [stop], or a [start] for going online.
+  static bool _forRide = false;
+
+  /// Whether a ride is on, as the app knows it: a ride screen is open, or
+  /// the service is kept for a ride.
+  static bool get tripOn => (_tripOpen?.value ?? false) || _forRide;
+
+  /// For tests: whether the service is kept for a ride.
+  @visibleForTesting
+  static bool get forRide => _forRide;
+
   static void wireApp({required ValueListenable<bool> tripOpen}) {
     _tripOpen = tripOpen;
     DismissedRequests.onDismiss = (id, expires) => _toTask(DismissedRequests.messageFor(id, expires));
-    tripOpen.addListener(() => _toTask(tripOpen.value ? tripOnMessage : tripOffMessage));
+    tripOpen.addListener(() {
+      final on = tripOn;
+      unawaited(_saveTripState(on));
+      _toTask(on ? tripOnMessage : tripOffMessage);
+    });
     void status() {
       // Minimised, the background task owns the notification's text.
       if (inForegroundFor(lifecycle())) unawaited(showOnlineStatus());
@@ -258,6 +309,22 @@ class RideAlertService {
 
   static void _toTask(Object message) {
     try { FlutterForegroundTask.sendDataToTask(message); } catch (_) {}
+  }
+
+  /// Bug 11: where a task starting now reads whether a ride is on.
+  static Future<void> _saveTripState(bool on) async {
+    try { await FlutterForegroundTask.saveData(key: tripStateKey, value: on); } catch (_) {}
+  }
+
+  /// Bug 11: tells a running task whether a ride is on. Only when one runs:
+  /// with no service there is nobody to tell (and the message would be lost).
+  static Future<void> _tellTask(bool on) async {
+    try {
+      if (!await FlutterForegroundTask.isRunningService) return;
+    } catch (_) {
+      return;
+    }
+    _toTask(on ? tripOnMessage : tripOffMessage);
   }
 
   /// Sent by the in-app poller on each of its polls while the app is on
@@ -299,14 +366,34 @@ class RideAlertService {
 
   /// Starts the online service (idempotent: a running service is left as it
   /// is). False when it could not be started.
-  static Future<bool> start() => startImpl();
+  ///
+  /// [forRide]: only to carry a ride's location while the captain is
+  /// offline (HomeBloc item 13) — the notification says offline, not
+  /// "You're online". Bug 11: the task is told whether a ride is on every
+  /// time, not only when a ride screen opens or closes: saved before the
+  /// service starts (read in onStart), sent to one already running.
+  static Future<bool> start({bool forRide = false}) async {
+    _forRide = forRide;
+    final on = tripOn;
+    await _saveTripState(on);
+    final ok = await startImpl();
+    if (ok) {
+      await _tellTask(on);
+      // A running service kept its old text: say what is true now.
+      if (inForegroundFor(lifecycle())) await showOnlineStatus();
+    }
+    return ok;
+  }
 
   /// Why the last [start] returned false, in words for the driver; null when
   /// it did not fail (or the reason is unknown).
   static String? lastStartFailure;
 
   /// Stops the online service, if it is running.
-  static Future<void> stop() => stopImpl();
+  static Future<void> stop() {
+    _forRide = false;
+    return stopImpl();
+  }
 
   /// Whether this app's notifications can show — the ride alerts are
   /// notifications. Asks once (Android 13+'s permission dialog) when they are
@@ -373,6 +460,10 @@ class RideAlertService {
       lastStartFailure = blocked;
       return false;
     }
+    // Bug 11: kept for a ride while offline, it says so from the start.
+    final n = _forRide
+        ? onlineNotificationFor(offline: true, onRide: true)
+        : (title: onlineNotificationTitle.tr, text: onlineNotificationText.tr);
     try {
       // The secret the ride alert's payload carries (MainActivity.kt shows
       // the app over the lock screen only for it): made before the service
@@ -380,8 +471,8 @@ class RideAlertService {
       await AlertToken.ensure();
       final r = await FlutterForegroundTask.startService(
         serviceId: 256,
-        notificationTitle: onlineNotificationTitle.tr,
-        notificationText: onlineNotificationText.tr,
+        notificationTitle: n.title,
+        notificationText: n.text,
         // The monochrome status-bar icon (see statusBarIconMetaData).
         notificationIcon: const NotificationIcon(metaDataName: statusBarIconMetaData),
         callback: startCallback,
@@ -450,6 +541,13 @@ class RideAlertTaskHandler extends TaskHandler {
   bool _locating = false;
   /// The phone's location is off (checked on each tick while minimised).
   bool _gpsOff = false;
+  /// Bug 11: the feed's last answer was `offline` — the server has this
+  /// captain offline (the notification must not say "You're online").
+  bool _serverOffline = false;
+
+  /// For tests: the server's last word was offline.
+  @visibleForTesting
+  bool get serverOffline => _serverOffline;
 
   /// For tests: the poll in flight / failures in a row / trip on.
   @visibleForTesting
@@ -512,6 +610,9 @@ class RideAlertTaskHandler extends TaskHandler {
       try { await FlutterForegroundTask.stopService(); } catch (_) {}
       return;
     }
+    // Bug 11: whether a ride is on, as the app saved it just before starting
+    // this service — a message sent before this task ran was lost.
+    await readSavedTripState();
     try { _payload = AlertToken.payloadFor(await AlertToken.ensure()); } catch (_) {}
     // This isolate's own copy of the language (Hindi / English) for the
     // online notification's text.
@@ -533,6 +634,15 @@ class RideAlertTaskHandler extends TaskHandler {
           enableVibration: true,
           vibrationPattern: incomingVibration,
         ));
+  }
+
+  /// The trip state the app saved ([tripStateKey]); unchanged when none.
+  @visibleForTesting
+  Future<void> readSavedTripState() async {
+    try {
+      final saved = await FlutterForegroundTask.getData<bool>(key: tripStateKey);
+      if (saved != null) _tripActive = saved;
+    } catch (_) {}
   }
 
   @override
@@ -579,7 +689,8 @@ class RideAlertTaskHandler extends TaskHandler {
 
   /// The online notification for no request showing (see onlineNotificationFor).
   void _showStatus() {
-    final n = onlineNotificationFor(gpsOff: _gpsOff, mocked: MockLocation.blocked.value, onRide: _tripActive);
+    final n = onlineNotificationFor(gpsOff: _gpsOff, mocked: MockLocation.blocked.value, onRide: _tripActive,
+        offline: _serverOffline);
     try {
       FlutterForegroundTask.updateService(notificationTitle: n.title, notificationText: n.text);
     } catch (_) {}
@@ -644,8 +755,11 @@ class RideAlertTaskHandler extends TaskHandler {
       _pollFailures = 0;
       _nextPollAt = null;
       // The server's own word on whether a ride is on (busy: on a ride, or an
-      // accepted one due within the hour).
-      _tripActive = res['busy'] == true;
+      // accepted one due within the hour) — when it has one (bug 11: an
+      // offline / on hold / wallet-blocked reply has none; see feedBusy).
+      final busy = feedBusy(res);
+      if (busy != null) _tripActive = busy;
+      _serverOffline = res['offline'] == true;
       final rides = (res['rides'] as List?) ?? [];
       // Requests timed out or declined on screen (DismissedRequests, passed
       // from the app) and offers already lapsed never ring.
