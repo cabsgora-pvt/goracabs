@@ -55,6 +55,7 @@ const _files = [
   'lib/widgets/account_hold.dart',
   'lib/services/update_gate.dart',
   'lib/utils/net_errors.dart',
+  'lib/utils/otp_send.dart',
 ];
 
 /// A small Dart lexer: every string literal directly followed by `.tr` or

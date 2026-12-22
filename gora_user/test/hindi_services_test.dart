@@ -35,6 +35,7 @@ const kServiceFiles = [
   'lib/utils/server_errors.dart',
   'lib/utils/book_again.dart',
   'lib/widgets/ride_cancelled_dialog.dart',
+  'lib/services/foreground_push.dart',
 ];
 
 /// The `.tr` keys in a Dart source file: string literals directly followed
@@ -169,6 +170,7 @@ void main() {
         ...kServerErrorText.values,
         ...kServerErrorDetail.values,
         PaymentService.confirmingLater,
+        PaymentService.kPaymentStartUnreachable,
         ApiService.offlineMessage,
         ...kDriverCancelReasons,
         'This service is not available right now. Please try another service.',

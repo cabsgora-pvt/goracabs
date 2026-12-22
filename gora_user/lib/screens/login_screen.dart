@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/google_auth.dart';
 import '../services/rider_sign_in.dart';
 import '../utils/app_contact.dart';
+import '../utils/otp_send.dart';
 import '../widgets/google_button.dart';
 import '../l10n/l10n.dart';
 import '../widgets/ride_ui/ride_tokens.dart';
@@ -48,23 +49,22 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     setState(() => _loading = true);
     try {
-      final res = await ApiService.sendOtp(phone);
+      final r = await requestLoginOtp(phone);
       if (!mounted) return;
-      if (res['success'] == true) {
+      if (r.opensOtpScreen) {
+        // Sent — or it may have been (a slow SMS gateway, an answer lost on
+        // the way, one sent moments ago): the code is entered there, with
+        // "Resend" after the server's wait.
         Navigator.push(context, MaterialPageRoute(
-          builder: (_) => OtpScreen(phone: phone, googleTicket: _googleTicket, googleName: _googleName),
+          builder: (_) => OtpScreen(phone: phone, googleTicket: _googleTicket, googleName: _googleName,
+              resendAfter: r.resendAfter, notice: r.notice),
         ));
       } else {
-        // The server's own words, including its daily limit (429).
+        // The server's own words, its limits with the wait, or no connection.
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((res['error'] ?? res['message'] ?? 'Failed to send OTP'.tr).toString())),
+          SnackBar(key: const ValueKey('otp-send-problem'), content: Text(r.message)),
         );
       }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Can't reach Gora right now. Check your internet and try again.".tr)),
-      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }

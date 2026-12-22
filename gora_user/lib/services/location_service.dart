@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../l10n/l10n.dart';
 import '../utils/map_start.dart';
+import 'permission_gate.dart';
 import 'session_guard.dart';
 
 /// Why the phone's location cannot be read, for the dialog that explains it
@@ -47,7 +48,8 @@ class LocationService {
 
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+        // One system prompt at a time (PermissionGate).
+        permission = await PermissionGate.requestLocation();
       }
       if (permission == LocationPermission.denied) return null;
       if (permission == LocationPermission.deniedForever) {

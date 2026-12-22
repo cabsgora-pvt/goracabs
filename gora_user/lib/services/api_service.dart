@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
+import '../config/app_version.dart';
 import '../utils/parcel_sizes.dart' show kMaxParcelKg;
 import '../utils/server_errors.dart';
 import '../utils/store_links.dart';
@@ -183,11 +184,14 @@ class ApiService {
   }
 
   /// The headers of every call: JSON (unless [json] is false), the phone's id
-  /// (`x-device-id`, contract C11: empty when the phone has none) and, when
-  /// given, the rider's [token].
+  /// (`x-device-id`, contract C11: empty when the phone has none), this
+  /// build's version (`x-app-version`, e.g. 1.8.3 — the server knows from it
+  /// what this app can answer, such as RideCheck from 1.8.3) and, when given,
+  /// the rider's [token].
   static Future<Map<String, String>> _headers({String? token, bool json = true}) async => {
         if (json) 'Content-Type': 'application/json',
         'x-device-id': await DeviceId.get(),
+        'x-app-version': kAppVersion,
         if (token != null) 'Authorization': 'Bearer $token',
       };
 

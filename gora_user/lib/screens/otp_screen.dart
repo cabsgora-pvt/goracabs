@@ -8,10 +8,11 @@ import '../widgets/ride_ui/ride_tokens.dart';
 import '../utils/app_contact.dart';
 import '../utils/sms_otp.dart';
 import '../services/rider_sign_in.dart';
+import '../utils/otp_send.dart';
 
 /// How long the rider waits before asking for another OTP. The screen opens
 /// right after one was sent, so the wait starts then.
-const kOtpResendCooldown = Duration(seconds: 30);
+const kOtpResendCooldown = kOtpResendWait;
 
 class OtpScreen extends StatefulWidget {
   final String phone;
@@ -20,7 +21,14 @@ class OtpScreen extends StatefulWidget {
   final String? googleTicket;
   /// The Google profile name, to prefill the sign-up form.
   final String? googleName;
-  const OtpScreen({super.key, required this.phone, this.googleTicket, this.googleName});
+  /// When "Resend" is offered: the server's wait when an OTP went out moments
+  /// ago (OTP_COOLDOWN retryAfter), else [kOtpResendCooldown].
+  final Duration resendAfter;
+  /// A line under "Sent to …" when the send is not a plain success: not
+  /// confirmed (the SMS may still arrive), sent moments ago, still sending.
+  final String? notice;
+  const OtpScreen({super.key, required this.phone, this.googleTicket, this.googleName,
+      this.resendAfter = kOtpResendCooldown, this.notice});
 
   @override
   State<OtpScreen> createState() => _OtpScreenState();
@@ -37,8 +45,10 @@ class _OtpScreenState extends State<OtpScreen> {
   // refused code is not sent again until the rider changes it.
   String? _submitted;
   Timer? _cooldownTimer;
-  int _resendIn = kOtpResendCooldown.inSeconds;
+  late int _resendIn = widget.resendAfter.inSeconds;
   bool _resending = false;
+  // The line under "Sent to …" (see OtpScreen.notice); a resend replaces it.
+  late String? _notice = widget.notice;
   // Android SMS auto-read (User Consent API): which listen is current, and
   // whether one is waiting for an SMS.
   int _smsSeq = 0;
@@ -47,7 +57,7 @@ class _OtpScreenState extends State<OtpScreen> {
   @override
   void initState() {
     super.initState();
-    _startCooldown();
+    _startCooldown(widget.resendAfter);
     _listenForSms();
     // The policy versions the sign-in agrees to (config.legal), when the
     // login screen's fetch has not brought them yet. Never waited for.
@@ -87,9 +97,9 @@ class _OtpScreenState extends State<OtpScreen> {
     _onOtpChanged(code);
   }
 
-  void _startCooldown() {
+  void _startCooldown([Duration wait = kOtpResendCooldown]) {
     _cooldownTimer?.cancel();
-    _resendIn = kOtpResendCooldown.inSeconds;
+    _resendIn = wait.inSeconds < 1 ? 1 : wait.inSeconds;
     _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) {
         t.cancel();
@@ -146,30 +156,48 @@ class _OtpScreenState extends State<OtpScreen> {
   Future<void> _resendOtp() async {
     if (_resendIn > 0 || _resending) return;
     setState(() => _resending = true);
-    Map<String, dynamic> res;
-    try {
-      res = await ApiService.sendOtp(widget.phone);
-    } catch (_) {
-      res = {'error': 'Could not reach Gora. Check your connection.'.tr};
-    }
+    final r = await requestLoginOtp(widget.phone);
     if (!mounted) return;
-    // A refusal — the daily limit (429) among them — is shown in the
-    // server's words; it used to say "OTP resent" regardless.
-    final ok = res['success'] == true;
+    // A refusal — the limits (429) among them — is shown in the server's
+    // words, with the wait; it used to say "OTP resent" regardless. A send
+    // that got no answer may still arrive, and one sent moments ago is still
+    // valid: the wait starts again either way.
+    final onItsWay = r.opensOtpScreen;
     setState(() {
       _resending = false;
-      if (ok) {
-        _startCooldown();
+      if (onItsWay) {
+        _startCooldown(r.resendAfter);
+        _notice = r.notice;
+      }
+      if (r.outcome == OtpSendOutcome.sent) {
         _otpCtrl.clear();
         _submitted = null;
+      }
+      // Too many tries for a few minutes: "Resend" waits as long as the
+      // server does (a longer wait is said in the message).
+      if (r.outcome == OtpSendOutcome.rateLimited && r.wait != null && r.wait! <= const Duration(minutes: 10)) {
+        _startCooldown(r.wait!);
       }
     });
     // A new SMS is on its way: listen for it if the first listen has ended
     // (it read the old SMS, was denied or timed out).
-    if (ok && !_smsListening) _listenForSms();
+    if (onItsWay && !_smsListening) _listenForSms();
+    final text = switch (r.outcome) {
+      OtpSendOutcome.sent => 'OTP resent'.tr,
+      OtpSendOutcome.unconfirmed || OtpSendOutcome.cooldown => r.notice!,
+      OtpSendOutcome.refused when r.error == null => 'Could not resend the OTP'.tr,
+      _ => r.message,
+    };
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(ok ? 'OTP resent'.tr : (res['error'] ?? res['message'] ?? 'Could not resend the OTP'.tr).toString())),
+      SnackBar(key: const ValueKey('otp-resend-result'), content: Text(text)),
     );
+  }
+
+  String get _resendLabel {
+    if (_resendIn <= 0) return "Didn't receive code? Resend".tr;
+    if (_resendIn < 60) return 'Resend code in 0:{s}'.trf({'s': _resendIn.toString().padLeft(2, '0')});
+    final m = _resendIn ~/ 60, sec = (_resendIn % 60).toString().padLeft(2, '0');
+    return 'Resend code in {time}'.trf({'time': '$m:$sec'});
   }
 
   @override
@@ -214,6 +242,14 @@ class _OtpScreenState extends State<OtpScreen> {
                             'Sent to +91 {phone}'.trf({'phone': widget.phone}),
                             style: TextStyle(fontSize: 14, color: RideUi.muted(context)),
                           ),
+                          if (_notice != null) ...[
+                            const SizedBox(height: 10),
+                            Row(key: const ValueKey('otp-notice'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Icon(Icons.info_outline, size: 16, color: RideUi.muted(context)),
+                              const SizedBox(width: 6),
+                              Expanded(child: Text(_notice!, style: TextStyle(fontSize: 13, color: RideUi.muted(context)))),
+                            ]),
+                          ],
                           const SizedBox(height: 32),
                           _buildOtpField(),
                           const SizedBox(height: 24),
@@ -222,9 +258,7 @@ class _OtpScreenState extends State<OtpScreen> {
                               key: const ValueKey('otp-resend'),
                               onPressed: (_resendIn > 0 || _resending) ? null : _resendOtp,
                               child: Text(
-                                  _resendIn > 0
-                                      ? 'Resend code in 0:{s}'.trf({'s': _resendIn.toString().padLeft(2, '0')})
-                                      : "Didn't receive code? Resend".tr,
+                                  _resendLabel,
                                   style: TextStyle(
                                       color: _resendIn > 0 ? RideUi.muted(context) : RideUi.accent(context),
                                       fontWeight: FontWeight.bold)),

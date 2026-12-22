@@ -12,7 +12,9 @@ import '../providers/user_provider.dart';
 import '../services/api_service.dart';
 import '../services/live_location_share.dart';
 import '../services/payment_service.dart';
+import '../services/permission_gate.dart';
 import '../services/push_open.dart';
+import '../services/push_service.dart' show PushPermission;
 import '../services/sign_out.dart';
 import '../services/route_observer.dart';
 import '../services/update_gate.dart';
@@ -219,10 +221,21 @@ class _HomeScreenState extends State<HomeScreen>
     if (mounted && _locIssue != i) setState(() => _locIssue = i);
   }
 
-  Future<void> _fetchCurrentLocation() async {
+  /// The phone's position for the pickup. [ask]: show the location prompt if
+  /// it is needed — at start and from the banner's button only. Coming back to
+  /// the app only checks again: the prompt itself pauses and resumes the app,
+  /// so asking on every resume asked again right after "Don't allow".
+  Future<void> _fetchCurrentLocation({bool ask = true}) async {
     try {
-      LocationPermission perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      LocationPermission perm;
+      try {
+        perm = await Geolocator.checkPermission();
+        if (perm == LocationPermission.denied && ask) perm = await PermissionGate.requestLocation();
+      } finally {
+        // The location prompt is over (or was not needed): the notification
+        // prompt may come now — after it, never at the same time.
+        if (ask && mounted) PushPermission.locationDone(this);
+      }
       if (perm == LocationPermission.deniedForever) return _setLocIssue(HomeLocationIssue.deniedForever);
       if (perm == LocationPermission.denied) return _setLocIssue(HomeLocationIssue.denied);
       if (!await Geolocator.isLocationServiceEnabled()) return _setLocIssue(HomeLocationIssue.gpsOff);
@@ -262,7 +275,7 @@ class _HomeScreenState extends State<HomeScreen>
         case HomeLocationIssue.gpsOff:
           await Geolocator.openLocationSettings();
         case HomeLocationIssue.denied:
-          final p = await Geolocator.requestPermission();
+          final p = await PermissionGate.requestLocation();
           if (p == LocationPermission.denied || p == LocationPermission.deniedForever) {
             await Geolocator.openAppSettings();
           } else {
@@ -374,8 +387,9 @@ class _HomeScreenState extends State<HomeScreen>
     } else if (state == AppLifecycleState.resumed && mounted) {
       _backgrounded = false;
       _resumePolls();
-      // Back from the settings page the banner sent the rider to.
-      if (_locIssue != HomeLocationIssue.none) _fetchCurrentLocation();
+      // Back from the settings page the banner sent the rider to: checked
+      // again, never asked again (see _fetchCurrentLocation).
+      if (_locIssue != HomeLocationIssue.none) _fetchCurrentLocation(ask: false);
     }
   }
 
@@ -643,6 +657,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     UpdateGate.setRideLive('home', false);
     PushOpen.homeGone(this);
+    PushPermission.homeGone(this);
     WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
     _userProv?.removeListener(_onUserChanged);

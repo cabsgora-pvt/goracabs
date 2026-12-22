@@ -44,6 +44,64 @@ Future<Map<String, dynamic>?> freshQuoteFor(Map<String, dynamic> estimate, Strin
   return null;
 }
 
+/// The stops a quote was asked with, as one comparable string ("" for none):
+/// each stop's point to ~1 m, in order. A booking whose stops give another key
+/// than its quote's is quoted again first.
+String stopsQuoteKey(List<Map<String, dynamic>> stops) => [
+      for (final s in stops)
+        if (s['lat'] is num && s['lng'] is num)
+          '${(s['lat'] as num).toStringAsFixed(5)},${(s['lng'] as num).toStringAsFixed(5)}',
+    ].join(';');
+
+/// The answer a [RideBooker] gives, INSTEAD of booking, when the fresh quote
+/// for the trip is not the price the rider was shown: nothing has been booked.
+/// [bookAndTrack] then asks "₹[from] → ₹[to], continue?"; on Continue it calls
+/// the booker again, which books at the new price (it is the one shown now).
+const String kFareChangedCode = 'FARE_CHANGED';
+
+Map<String, dynamic> fareChangedAnswer({required Object? from, required num to}) => {
+      'code': kFareChangedCode,
+      'oldFare': from is String ? num.tryParse(from.replaceAll('₹', '').trim()) : from,
+      'newFare': to,
+    };
+
+/// Asks whether to book at the new fare: true for Continue.
+Future<bool> confirmFareChange(BuildContext context, {Object? from, required Object? to}) async {
+  final before = _rupees(from);
+  final after = _rupees(to) ?? '';
+  final ok = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dctx) => AlertDialog(
+      key: const ValueKey('fare-changed-dialog'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text('Fare updated'.tr, style: const TextStyle(fontWeight: FontWeight.w800)),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          before != null ? '$before → $after' : after,
+          key: const ValueKey('fare-changed-amounts'),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        Text('The fare for this trip has changed. Book at the new fare?'.tr),
+      ]),
+      actions: [
+        TextButton(
+          key: const ValueKey('fare-changed-cancel'),
+          onPressed: () => Navigator.pop(dctx, false),
+          child: Text('Cancel'.tr),
+        ),
+        ElevatedButton(
+          key: const ValueKey('fare-changed-continue'),
+          onPressed: () => Navigator.pop(dctx, true),
+          child: Text('Continue'.tr),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
 /// Books a ride once, then hands it to the live ride screen.
 ///
 /// Rental, hire, parcel and outstation each booked from INSIDE the builder of
@@ -122,6 +180,16 @@ Future<String?> bookAndTrack(
       res = {'error': 'Could not reach Gora. Check your connection and try again.'.tr};
     }
     dialogs.pop();
+    // The trip's fresh quote is not the price on screen: nothing was booked.
+    // Never a price the rider has not seen — they choose.
+    if (!unreachable && res['code'] == kFareChangedCode) {
+      if (!context.mounted) return null;
+      final go = await confirmFareChange(context, from: res['oldFare'], to: res['newFare']);
+      if (!go || !context.mounted) return null;
+      // The new quote is the one on screen now: booked as it is.
+      fresh = false;
+      continue;
+    }
     if (!unreachable) break;
     if (!context.mounted) return null;
     final retry = await _askRetry(context);

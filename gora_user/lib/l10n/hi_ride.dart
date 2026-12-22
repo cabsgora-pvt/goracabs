@@ -1333,4 +1333,29 @@ const Map<String, String> hiRide = {
       'छूटे सामान की रिपोर्ट राइड के 7 दिन बाद तक ही हो सकती है। कृपया सपोर्ट से संपर्क करें।',
   'Please describe the item in at most 300 characters.': 'कृपया सामान के बारे में ज़्यादा से ज़्यादा 300 अक्षरों में लिखें।',
   'Attach a photo uploaded from the app.': 'ऐप से अपलोड की गई फ़ोटो लगाएँ।',
+  // ── Review 2026-12-22: fare changed before booking, round-trip dates, payment failures ──
+  'Fare updated': 'किराया बदल गया',
+  'The fare for this trip has changed. Book at the new fare?': 'इस यात्रा का किराया बदल गया है। नए किराये पर बुक करें?',
+  'Continue': 'जारी रखें',
+  'Could not get the fare for your dates. Check your connection and try again.':
+      'आपकी तारीख़ों का किराया नहीं मिल सका। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
+  'Prices updated for your dates. Check the fare and confirm again.':
+      'आपकी तारीख़ों के हिसाब से कीमतें बदल गई हैं। किराया देखें और फिर से कन्फ़र्म करें।',
+  'Round trip of 1 day': '1 दिन का आना-जाना',
+  'Round trip of {n} days': '{n} दिन का आना-जाना',
+  '1 day': '1 दिन',
+  '{n} days': '{n} दिन',
+  'Choose when you leave as well': 'निकलने का समय भी चुनें',
+  'The return must be after you leave': 'वापसी का समय निकलने के बाद का होना चाहिए',
+  'A round trip can be at most {n} days': 'आना-जाना ज़्यादा से ज़्यादा {n} दिन का हो सकता है',
+  'Payment cancelled. You can try again when you are ready.': 'भुगतान रद्द किया गया। जब आप तैयार हों, फिर से कोशिश कर सकते हैं।',
+  'Payment failed. Please try again or choose another way to pay.':
+      'भुगतान नहीं हो पाया। कृपया फिर से कोशिश करें या भुगतान का कोई दूसरा तरीका चुनें।',
+  'Payment failed: {reason}': 'भुगतान नहीं हो पाया: {reason}',
+  'Payment interrupted: the connection is weak. If money was deducted, Gora will confirm it automatically. Check your connection and try again.':
+      'भुगतान बीच में रुक गया: इंटरनेट कमज़ोर है। अगर पैसे कटे हैं, तो गोरा अपने आप उसकी पुष्टि कर देगा। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
+  "We couldn't confirm the payment. If money was deducted, Gora will confirm it automatically — please check before paying again.":
+      'हम भुगतान की पुष्टि नहीं कर सके। अगर पैसे कटे हैं, तो गोरा अपने आप उसकी पुष्टि कर देगा — दोबारा भुगतान करने से पहले कृपया जाँच लें।',
+  'Could not reach Gora to start the payment. No money was taken. Check your connection and try again.':
+      'भुगतान शुरू करने के लिए गोरा से कनेक्ट नहीं हो पाया। कोई पैसा नहीं कटा। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
 };

@@ -737,6 +737,22 @@ void main() {
         await teardown(tester);
       });
 
+      testWidgets('a weak network closing the checkout says it was the connection, and Pay stays', (tester) async {
+        // Razorpay's NETWORK_ERROR (0), with no message — what a weak network gives.
+        checkout = checkoutFailureOf(0, '');
+        final log = <ApiCall>[];
+        final ride = ended();
+        await pumpRide(tester, ride, kCommon, rideId: 'on-3n', log: log,
+            override: payApi(ride, verify: () => http.Response('{}', 200)));
+        await tapPay(tester);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('pay-error'))).data,
+            startsWith('Payment interrupted: the connection is weak.'));
+        expect(find.text('Pay ₹850'), findsOneWidget, reason: 'the retry');
+        expect(log.where((c) => c.url.path.endsWith('/verify')), isEmpty);
+        expect(find.byType(RatingScreen), findsNothing);
+        await teardown(tester);
+      });
+
       testWidgets('402 amountShort: says the refund went to the wallet, and Pay stays', (tester) async {
         final ride = ended();
         await pumpRide(tester, ride, kCommon, rideId: 'on-4',

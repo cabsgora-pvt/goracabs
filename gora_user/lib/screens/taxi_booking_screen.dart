@@ -731,7 +731,10 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     } catch (_) {/* decoration only — never let it break booking */} finally {
       _nearbyBusy = false;
     }
-    if (stale && mounted) _loadNearby();
+    // Also when the type changed while the markers were being placed: that
+    // narrowing called here, found it busy, and would be lost until the next
+    // poll (the map showing every type meanwhile).
+    if (mounted && (stale || type != _nearbyType)) _loadNearby();
   }
 
   void _startNearbyTimer() {
@@ -828,11 +831,16 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
   // straight-line km x 3, which is a flat 20 km/h with no detour and no traffic.
   int _displayTripMin = 0;
 
+  // Which estimate is the latest: an older answer (a 20 s refresh sent before
+  // the stops changed) never replaces a newer one.
+  int _fareSeq = 0;
+
   // Fetch real fares from admin zone pricing — uses drop coords if available
   Future<void> _loadRealFares() async {
     // No pickup yet: an estimate from the map's starting point would price a
     // trip that is not the rider's. The list asks them to set one instead.
     if (!_pickupKnown) return;
+    final seq = ++_fareSeq;
     if (!_vehiclesFromServer && mounted && !_faresLoading) {
       setState(() {
         _faresLoading = true;
@@ -844,13 +852,20 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       final hasDrop = _dropController.text.trim().isNotEmpty &&
           (_selectedMapLocation.latitude != _myLocation.latitude ||
               _selectedMapLocation.longitude != _myLocation.longitude);
+      // Priced with the stops it will be booked with (a stop is only part of
+      // a trip with a drop, as /fare/estimate measures it).
+      final stops = hasDrop ? await _resolveStops() : const <Map<String, dynamic>>[];
+      if (!mounted || seq != _fareSeq) return;
+      final quotedStops = stopsQuoteKey(stops);
       final res = await ApiService.estimateFare(
         pickupLat: _myLocation.latitude,
         pickupLng: _myLocation.longitude,
         dropLat: hasDrop ? _selectedMapLocation.latitude : null,
         dropLng: hasDrop ? _selectedMapLocation.longitude : null,
         service: 'taxi',
+        stops: [for (final s in stops) {'lat': s['lat'], 'lng': s['lng']}],
       );
+      if (seq != _fareSeq) return;
       // Drop is outside the city zone — prompt the user to switch to Outstation
       if (res['outOfZone'] == true && mounted) {
         final zoneName = (res['zone'] as Map?)?['name']?.toString() ?? 'this city'.tr;
@@ -906,6 +921,12 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
                 // Server-signed price — replayed at booking so the backend only
                 // ever accepts a fare it produced itself.
                 'quoteToken': a['quoteToken'],
+                // The stops that price includes ([stopsQuoteKey]). The estimate
+                // is asked WITH the trip's stops, so the list, the confirm step
+                // and the booking show one figure: a ride used to be listed at
+                // its stop-less price (₹150) and booked, silently, at the
+                // price with its stops (₹230).
+                'quotedStops': quotedStops,
                 // Above 1: the fare includes surge ("High demand" chip).
                 'surgeMultiplier': a['surgeMultiplier'] is num ? a['surgeMultiplier'] : null,
                 'surgeReason': surgeReason,
@@ -952,9 +973,9 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     } catch (_) {
       // No answer. Before any list: said, with Retry (no "—" rows to book).
       // A failed refresh keeps the list it had.
-      if (mounted && !_vehiclesFromServer) setState(() => _faresOffline = true);
+      if (mounted && !_vehiclesFromServer && seq == _fareSeq) setState(() => _faresOffline = true);
     } finally {
-      if (mounted && _faresLoading) setState(() => _faresLoading = false);
+      if (mounted && _faresLoading && seq == _fareSeq) setState(() => _faresLoading = false);
     }
   }
 
@@ -1116,11 +1137,22 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
       if (txt.isEmpty) continue;
       LatLng? ll = i < _stopLatLng.length ? _stopLatLng[i] : null;
       if (ll == null) {
+        final ctrl = _stopControllers[i];
         final results = await ApiService.placesAutocomplete(txt,
             lat: _hasFix ? _myLocation.latitude : null, lng: _hasFix ? _myLocation.longitude : null);
         if (results.isNotEmpty) {
           final d = await ApiService.placeDetails(results.first['placeId'] as String? ?? '');
           if (d != null && d['lat'] != null) ll = LatLng((d['lat'] as num).toDouble(), (d['lng'] as num).toDouble());
+        }
+        // Kept for this text, so the fare refresh and the booking use the
+        // same point (and do not look it up again) — unless the stop was
+        // edited or removed meanwhile.
+        final j = _stopControllers.indexOf(ctrl);
+        if (ll != null && j >= 0 && ctrl.text.trim() == txt) {
+          while (_stopLatLng.length <= j) {
+            _stopLatLng.add(null);
+          }
+          _stopLatLng[j] = ll;
         }
       }
       if (ll != null) out.add({'address': txt, 'lat': ll.latitude, 'lng': ll.longitude});
@@ -1194,11 +1226,28 @@ class _TaxiBookingScreenState extends State<TaxiBookingScreen>
     }
     final selectedVehicleData = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
     final stops = await _resolveStops();
-    if (freshQuote || stops.isNotEmpty) {
+    // The list was priced with these stops: its quote is the one to book.
+    // Stops changed since (or a "Try again", whose quote may have expired):
+    // quoted again with exactly what is booked — and a price that is not the
+    // one on screen is put to the rider first, never booked silently.
+    final stopsKey = stopsQuoteKey(stops);
+    final stopsChanged = stopsKey != (selectedVehicleData['quotedStops'] ?? '');
+    if (freshQuote || stopsChanged) {
+      final shown = selectedVehicleData['price'] as String?;
       final q = await freshQuoteFor(_estimateBody(stops: stops), _selectedVehicle);
-      if (q != null) {
+      if (q == null || q['fare'] is! num) {
+        // No price for the stops as they are now: the one on screen is not it.
+        if (stopsChanged) return {'error': 'Could not get the fare for your stops. Check your connection and try again.'.tr};
+      } else {
         selectedVehicleData['quoteToken'] = q['quoteToken'];
-        if (q['fare'] != null) selectedVehicleData['price'] = '₹${q['fare']}';
+        selectedVehicleData['price'] = '₹${q['fare']}';
+        if (q['toll'] is num) selectedVehicleData['toll'] = (q['toll'] as num).round();
+        if (q['parking'] is num) selectedVehicleData['parking'] = (q['parking'] as num).round();
+        if (q.containsKey('parkingLines')) selectedVehicleData['parkingLines'] = q['parkingLines'];
+        selectedVehicleData['quotedStops'] = stopsKey;
+        if (fareChanged(shown, selectedVehicleData['price'] as String?)) {
+          return fareChangedAnswer(from: shown, to: q['fare'] as num);
+        }
       }
     }
     final basePrice = int.tryParse((selectedVehicleData['price'] as String).replaceAll('₹', '')) ?? 0;

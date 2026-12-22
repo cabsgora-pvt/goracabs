@@ -419,4 +419,13 @@ const Map<String, String> hiAccount = {
   'Add an emergency contact first, so there is someone to share with.':
       'पहले एक इमरजेंसी कॉन्टैक्ट जोड़ें, ताकि शेयर करने के लिए कोई हो।',
   'Could not save. Please try again.': 'सेव नहीं हो सका। कृपया फिर से कोशिश करें।',
+  // ── OTP send outcomes (review 2026-12-22) ──
+  'Resend code in {time}': '{time} में कोड दोबारा भेजें',
+  "We couldn't confirm the SMS was sent. If it arrives, enter the code here.":
+      'हम पुष्टि नहीं कर सके कि SMS भेजा गया। अगर आ जाए, तो कोड यहाँ डालें।',
+  'An OTP was sent a moment ago. Enter it here.': 'अभी-अभी एक OTP भेजा गया है। उसे यहाँ डालें।',
+  'The SMS may take a minute to arrive.': 'SMS आने में एक मिनट लग सकता है।',
+  'Too many OTP requests. Try again in {time}.': 'बहुत ज़्यादा OTP अनुरोध हुए। {time} में फिर से कोशिश करें।',
+  '{n} sec': '{n} सेकंड',
+  '{n} min': '{n} मिनट',
 };

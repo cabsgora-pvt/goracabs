@@ -7,7 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
+import '../screens/ride_chat_screen.dart' show RideChatScreen;
 import 'api_service.dart';
+import 'foreground_push.dart';
+import 'permission_gate.dart';
 import 'push_open.dart';
 
 /// Push notifications (Firebase Cloud Messaging).
@@ -17,7 +20,9 @@ import 'push_open.dart';
 /// as notification messages (goraadmin lib/push.ts). With the app in the
 /// background or closed Android shows them itself, in the channel the server
 /// names (created in MainActivity); a tap opens the app, whose own polling
-/// then shows the current state. In the foreground the screens already poll.
+/// then shows the current state. With the app open FCM hands them to the app
+/// instead, which shows them as a banner at the top ([ForegroundPush]); a tap
+/// on it opens what a tap on the notification opens ([openFromTap]).
 /// A ride reminder or a lost-item answer opens its ride / ticket when tapped
 /// (push_open.dart).
 ///
@@ -39,8 +44,6 @@ class PushService {
   /// Off under flutter_test (no Firebase there).
   static bool enabled = !kIsWeb && Platform.isAndroid;
 
-  static const _askedKey = 'push_permission_asked_v1';
-
   /// Once, in main() before runApp. Never throws: a phone where Firebase
   /// cannot start just gets no pushes.
   static Future<void> init() async {
@@ -50,10 +53,9 @@ class PushService {
       FirebaseMessaging.onBackgroundMessage(_onBackgroundMessage);
       FirebaseMessaging.instance.onTokenRefresh.listen((t) => _send(t));
       // A tap with the app in the background: open what it is about.
-      FirebaseMessaging.onMessageOpenedApp.listen((m) => PushOpen.open(m.data));
-      // A contact's "<name> started a Gora ride" (goraadmin lib/trip-share):
-      // the tap opens that ride's live page.
-      FirebaseMessaging.onMessageOpenedApp.listen((m) => openTripShare(m.data));
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => openFromTap(m.data));
+      // A push with the app open: Android shows nothing itself, so the app does.
+      FirebaseMessaging.onMessage.listen(showForeground);
       _ready = true;
     } catch (e) {
       debugPrint('[push] init failed: $e');
@@ -62,16 +64,14 @@ class PushService {
 
   /// Sends this phone's token for the signed-in rider. Called after sign-in
   /// and each time the app comes to the foreground (only the first call per
-  /// token reaches the server). Asks for the notification permission
-  /// (Android 13+) once per install, or right away when [ask] is set.
+  /// token reaches the server). The notification permission (Android 13+) is
+  /// asked once per install, or again after a sign-in ([ask]) — but only after
+  /// home's location prompt, never at the same time ([PushPermission]). The
+  /// token itself needs no permission.
   static Future<void> register({bool ask = false}) async {
     if (!_ready) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (ask || prefs.getBool(_askedKey) != true) {
-        await prefs.setBool(_askedKey, true);
-        await FirebaseMessaging.instance.requestPermission();
-      }
+      PushPermission.want(force: ask);
       final t = await FirebaseMessaging.instance.getToken();
       if (t != null && t.isNotEmpty) await _send(t);
       // Opened from a push while the app was closed: once signed in, go
@@ -79,8 +79,7 @@ class PushService {
       if (!_initialHandled) {
         _initialHandled = true;
         final m = await FirebaseMessaging.instance.getInitialMessage();
-        if (m != null) PushOpen.open(m.data);
-        if (m != null) await openTripShare(m.data);
+        if (m != null) await openFromTap(m.data);
       }
     } catch (e) {
       debugPrint('[push] register failed: $e');
@@ -88,6 +87,27 @@ class PushService {
   }
 
   static bool _initialHandled = false;
+
+  /// A tap on a push — the system notification (app in the background or
+  /// closed) or the in-app banner (app open): a ride reminder or a lost-item
+  /// answer opens its ride / ticket (PushOpen); a contact's "(name) started a
+  /// Gora ride" (goraadmin lib/trip-share) opens that ride's live page.
+  static Future<void> openFromTap(Map<String, dynamic> data) async {
+    PushOpen.open(data);
+    await openTripShare(data);
+  }
+
+  /// A push that arrived with the app open ([FirebaseMessaging.onMessage]):
+  /// shown as a banner, unless its screen is already on view (the chat of the
+  /// ride a message is for). A data-only push has nothing to show.
+  @visibleForTesting
+  static void showForeground(RemoteMessage m) {
+    final data = m.data;
+    final title = m.notification?.title ?? (data['title'] ?? '').toString();
+    final body = m.notification?.body ?? (data['body'] ?? '').toString();
+    if ('${data['type'] ?? ''}' == 'ride_message' && RideChatScreen.open.contains('${data['rideId'] ?? ''}')) return;
+    ForegroundPush.show(title: title, body: body, onTap: () => openFromTap(data));
+  }
 
   static Future<void> _send(String token) async {
     if (token == _sent) return;
@@ -143,3 +163,77 @@ Future<void> openTripShare(Map<String, dynamic> data) async {
 /// there is nothing to do here; it only has to exist for the plugin.
 @pragma('vm:entry-point')
 Future<void> _onBackgroundMessage(RemoteMessage message) async {}
+
+/// The notification permission prompt (Android 13+), asked after the location
+/// one — never at the same time (see [PermissionGate]).
+///
+/// Push only says it wants the permission ([want], at start and at sign-in);
+/// home asks for it once its own location prompt is over ([locationDone]).
+/// Asked once per install (again after a sign-in); a "Don't allow" is never
+/// asked again on every start or resume.
+class PushPermission {
+  PushPermission._();
+
+  static const askedKey = 'push_permission_asked_v1';
+
+  /// Shows the system prompt. Replaceable in tests (no Firebase there).
+  static Future<void> Function() request = _firebaseRequest;
+
+  static bool _wanted = false;
+  static bool _force = false;
+  // The home screens whose location prompt is over. A set, not a flag: a new
+  // home's first frame comes before the old one's dispose.
+  static final Set<Object> _homesDone = {};
+  static bool get _locationDone => _homesDone.isNotEmpty;
+  static Future<void>? _asking;
+
+  static Future<void> _firebaseRequest() async {
+    await FirebaseMessaging.instance.requestPermission();
+  }
+
+  /// Push wants the permission: asked once home's location prompt is over —
+  /// at once when it already is. [force]: ask even if asked before (sign-in).
+  static void want({bool force = false}) {
+    _wanted = true;
+    if (force) _force = true;
+    if (_locationDone) askIfDue();
+  }
+
+  /// Home ([owner]) has had its location prompt answered (or needed none):
+  /// the notification prompt may come now.
+  static void locationDone([Object owner = PushPermission]) {
+    _homesDone.add(owner);
+    askIfDue();
+  }
+
+  /// Home [owner] left (sign-out): the next home asks for location first again.
+  static void homeGone([Object owner = PushPermission]) => _homesDone.remove(owner);
+
+  /// Asks now if push wants it and it is due. One prompt at a time.
+  static Future<void> askIfDue() => _asking ??= _ask().whenComplete(() => _asking = null);
+
+  static Future<void> _ask() async {
+    if (!_wanted) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final force = _force;
+      _wanted = false;
+      _force = false;
+      if (!force && prefs.getBool(askedKey) == true) return;
+      await PermissionGate.run(request);
+      // Saved once the prompt was really shown and answered.
+      await prefs.setBool(askedKey, true);
+    } catch (e) {
+      debugPrint('[push] permission request failed: $e');
+    }
+  }
+
+  @visibleForTesting
+  static void reset() {
+    request = _firebaseRequest;
+    _wanted = false;
+    _force = false;
+    _homesDone.clear();
+    _asking = null;
+  }
+}

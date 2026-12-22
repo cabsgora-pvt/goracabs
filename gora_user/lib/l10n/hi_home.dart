@@ -353,4 +353,7 @@ const Map<String, String> hiHome = {
       'आने वाली यात्रा',
   'Upcoming trip · {when}':
       'आने वाली यात्रा · {when}',
+  // Taxi with stops: the fare is quoted with the stops (review 2026-12-22)
+  'Could not get the fare for your stops. Check your connection and try again.':
+      'आपके स्टॉप के साथ किराया नहीं मिल सका। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
 };

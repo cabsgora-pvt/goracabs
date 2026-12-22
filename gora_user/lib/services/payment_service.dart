@@ -79,12 +79,29 @@ class PaymentResult {
   // payment can be refunded if no driver is ever found.
   final String? orderId;
   final String? signature;
-  const PaymentResult(this.success, {this.error, this.balance, this.paymentId, this.orderId, this.signature});
+  /// Why the checkout ended without a payment, when it did.
+  final CheckoutFailure? failure;
+  const PaymentResult(this.success, {this.error, this.balance, this.paymentId, this.orderId, this.signature, this.failure});
 
   /// What /rides/book needs to tie an upfront online payment to the ride.
   Map<String, String>? get bookingProof => (paymentId ?? '').isNotEmpty && (orderId ?? '').isNotEmpty && (signature ?? '').isNotEmpty
       ? {'orderId': orderId!, 'paymentId': paymentId!, 'signature': signature!}
       : null;
+}
+
+/// Why a payment did not go through, as the rider is told.
+enum CheckoutFailure {
+  /// The rider closed the checkout.
+  cancelled,
+
+  /// The connection failed: the checkout, or Gora before it.
+  network,
+
+  /// Refused (the bank, the card, Razorpay) — the reason is said.
+  failed,
+
+  /// The checkout closed without telling how it ended (its answer was lost).
+  unknown,
 }
 
 /// What came back from the Razorpay checkout sheet itself.
@@ -93,11 +110,118 @@ class CheckoutOutcome {
   final String? paymentId;
   final String? orderId;
   final String? signature;
+  /// Razorpay's reason, when it gave one.
   final String? error;
+  final CheckoutFailure? failure;
   const CheckoutOutcome.paid({required this.paymentId, required this.orderId, required this.signature})
-      : success = true, error = null;
-  const CheckoutOutcome.failed(this.error)
+      : success = true, error = null, failure = null;
+  const CheckoutOutcome.failed(this.error, {this.failure = CheckoutFailure.failed})
       : success = false, paymentId = null, orderId = null, signature = null;
+
+  /// What the rider reads: never empty, and says whether it was cancelled, the
+  /// connection, or a refusal (with its reason).
+  String get message => checkoutFailureMessage(failure ?? CheckoutFailure.failed, error);
+}
+
+/// The rider's sentence for a payment that did not go through.
+String checkoutFailureMessage(CheckoutFailure failure, [String? reason]) {
+  switch (failure) {
+    case CheckoutFailure.cancelled:
+      return 'Payment cancelled. You can try again when you are ready.'.tr;
+    case CheckoutFailure.network:
+      return 'Payment interrupted: the connection is weak. If money was deducted, Gora will confirm it automatically. Check your connection and try again.'.tr;
+    case CheckoutFailure.unknown:
+      return "We couldn't confirm the payment. If money was deducted, Gora will confirm it automatically — please check before paying again.".tr;
+    case CheckoutFailure.failed:
+      final r = (reason ?? '').trim();
+      return r.isEmpty
+          ? 'Payment failed. Please try again or choose another way to pay.'.tr
+          : 'Payment failed: {reason}'.trf({'reason': r});
+  }
+}
+
+/// Razorpay's error ([code], [message]) as an outcome the rider can read.
+///
+/// The message is often Razorpay's JSON
+/// (`{"error":{"description":"…","reason":"payment_cancelled"}}`) or empty:
+/// shown as it was, it read as gibberish — or as an empty bar, a silent close.
+CheckoutOutcome checkoutFailureOf(int? code, String? message) {
+  String? description;
+  String? reason;
+  final raw = (message ?? '').trim();
+  if (raw.startsWith('{')) {
+    try {
+      final j = jsonDecode(raw);
+      final e = j is Map && j['error'] is Map ? j['error'] as Map : (j is Map ? j : const {});
+      description = e['description']?.toString();
+      reason = e['reason']?.toString();
+    } catch (_) {}
+  }
+  var text = (description ?? (raw.startsWith('{') ? '' : raw)).trim();
+  if (const {'undefined', 'null', 'NA'}.contains(text)) text = '';
+  final lower = '$text ${reason ?? ''}'.toLowerCase();
+  if (code == Razorpay.NETWORK_ERROR || code == Razorpay.TLS_ERROR || lower.contains('network') ||
+      lower.contains('internet') || lower.contains('timed out') || lower.contains('timeout')) {
+    return CheckoutOutcome.failed(text.isEmpty ? null : text, failure: CheckoutFailure.network);
+  }
+  if (code == Razorpay.PAYMENT_CANCELLED || lower.contains('cancel')) {
+    return CheckoutOutcome.failed(text.isEmpty ? null : text, failure: CheckoutFailure.cancelled);
+  }
+  return CheckoutOutcome.failed(text.isEmpty ? null : text, failure: CheckoutFailure.failed);
+}
+
+/// Watches for the checkout to close without an answer.
+///
+/// Razorpay's checkout is its own screen: Gora's goes to the background while
+/// it is open and comes back when it closes, its answer arriving with it. When
+/// the phone dropped the checkout (low memory while in a UPI app, a weak
+/// network killing its page), the answer can be lost, and the payment just
+/// never ended — a spinner or a dead "Pay" button. After the app is back for
+/// [resyncAfter], the plugin is asked for a lost answer ([resync]); after
+/// [giveUpAfter] with none, the payment ends as [CheckoutFailure.unknown]
+/// ([giveUp]) so the rider can see what happened and try again.
+class CheckoutWatchdog with WidgetsBindingObserver {
+  final VoidCallback resync;
+  final VoidCallback giveUp;
+  final Duration resyncAfter;
+  final Duration giveUpAfter;
+  CheckoutWatchdog({
+    required this.resync,
+    required this.giveUp,
+    this.resyncAfter = const Duration(seconds: 3),
+    this.giveUpAfter = const Duration(seconds: 15),
+  });
+
+  bool _left = false;
+  Timer? _resyncTimer, _giveUpTimer;
+
+  void start() => WidgetsBinding.instance.addObserver(this);
+
+  void stop() {
+    WidgetsBinding.instance.removeObserver(this);
+    _cancel();
+  }
+
+  void _cancel() {
+    _resyncTimer?.cancel();
+    _giveUpTimer?.cancel();
+    _resyncTimer = _giveUpTimer = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Back only counts once the app had left for the checkout.
+      if (!_left) return;
+      _cancel();
+      _resyncTimer = Timer(resyncAfter, resync);
+      _giveUpTimer = Timer(giveUpAfter, giveUp);
+    } else {
+      // Out again (the checkout, a UPI app): its answer is not due yet.
+      _left = true;
+      _cancel();
+    }
+  }
 }
 
 /// The outcome of paying an online ride (POST /payment/razorpay/verify with
@@ -118,6 +242,8 @@ class RidePaymentResult {
   final num refundedToWallet;
   /// The checkout was closed or failed before any money moved.
   final bool cancelled;
+  /// How the checkout ended without a payment ([cancelled] is true then).
+  final CheckoutFailure? failure;
   final String? error;
   const RidePaymentResult({
     required this.success,
@@ -127,6 +253,7 @@ class RidePaymentResult {
     this.code,
     this.refundedToWallet = 0,
     this.cancelled = false,
+    this.failure,
     this.error,
   });
 
@@ -208,24 +335,35 @@ class PaymentService {
   static Future<CheckoutOutcome> _razorpayCheckout(Map<String, dynamic> options) {
     final completer = Completer<CheckoutOutcome>();
     final rzp = Razorpay();
-    rzp.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse r) {
+    late final CheckoutWatchdog watchdog;
+    void finish(CheckoutOutcome o) {
+      if (completer.isCompleted) return;
+      watchdog.stop();
       rzp.clear();
-      if (!completer.isCompleted) {
-        completer.complete(CheckoutOutcome.paid(
-            paymentId: r.paymentId, orderId: r.orderId ?? options['order_id']?.toString(), signature: r.signature));
-      }
-    });
-    rzp.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
-      rzp.clear();
-      if (!completer.isCompleted) completer.complete(CheckoutOutcome.failed(r.message ?? 'Payment cancelled'.tr));
-    });
-    rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {});
-    try {
-      rzp.open(options);
-    } catch (e) {
-      rzp.clear();
-      if (!completer.isCompleted) completer.complete(CheckoutOutcome.failed('Could not open payment: {error}'.trf({'error': '$e'})));
+      completer.complete(o);
     }
+
+    rzp.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse r) {
+      finish(CheckoutOutcome.paid(
+          paymentId: r.paymentId, orderId: r.orderId ?? options['order_id']?.toString(), signature: r.signature));
+    });
+    // Cancelled, the connection, or refused — said as such (checkoutFailureOf).
+    rzp.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) => finish(checkoutFailureOf(r.code, r.message)));
+    rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {});
+    watchdog = CheckoutWatchdog(
+      // Registering a listener makes the plugin hand over an answer it kept.
+      resync: () => rzp.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {}),
+      giveUp: () => finish(const CheckoutOutcome.failed(null, failure: CheckoutFailure.unknown)),
+    )..start();
+    // open() is async but returns void: a failure inside it (the plugin's
+    // channel) escaped the try and the payment never ended. Caught here too.
+    runZonedGuarded(() {
+      try {
+        rzp.open(options);
+      } catch (e) {
+        finish(CheckoutOutcome.failed('Could not open payment: {error}'.trf({'error': '$e'})));
+      }
+    }, (e, _) => finish(CheckoutOutcome.failed('Could not open payment: {error}'.trf({'error': '$e'}))));
     return completer.future;
   }
 
@@ -299,7 +437,14 @@ class PaymentService {
     String description = 'Gora Cabs',
     String? method,
   }) async {
-    final order = await ApiService.createRazorpayOrder(amount: amount, purpose: purpose, rideId: rideId);
+    Map<String, dynamic> order;
+    try {
+      order = await ApiService.createRazorpayOrder(amount: amount, purpose: purpose, rideId: rideId);
+    } catch (_) {
+      // No answer (a weak network): no order, so no money moved. Said, never
+      // thrown — a throw here ended the outstation payment with no word.
+      return (orderError: kPaymentStartUnreachable.tr, checkout: null, verify: null);
+    }
     if (order['orderId'] == null) {
       return (orderError: order['error']?.toString() ?? 'Could not start payment'.tr, checkout: null, verify: null);
     }
@@ -321,6 +466,11 @@ class PaymentService {
     return (orderError: null, checkout: out, verify: verify);
   }
 
+  /// What the rider reads when the payment could not even start: Gora did not
+  /// answer the order request. No money moved.
+  static const kPaymentStartUnreachable =
+      'Could not reach Gora to start the payment. No money was taken. Check your connection and try again.';
+
   /// What the rider reads when Razorpay took the payment but Gora could not
   /// confirm it yet: the app confirms it by itself later.
   static const confirmingLater = 'Payment received. We could not confirm it with Gora yet — '
@@ -333,7 +483,7 @@ class PaymentService {
         method: method);
     if (r.orderError != null) return PaymentResult(false, error: r.orderError);
     final out = r.checkout!;
-    if (!out.success) return PaymentResult(false, error: out.error ?? 'Payment cancelled'.tr);
+    if (!out.success) return PaymentResult(false, error: out.message, failure: out.failure);
     final v = r.verify!;
     if (v['success'] == true) {
       return PaymentResult(true, balance: v['balance'] as num?, paymentId: out.paymentId, orderId: out.orderId, signature: out.signature);
@@ -356,7 +506,7 @@ class PaymentService {
       if (r.orderError != null) return RidePaymentResult(success: false, error: r.orderError);
       final out = r.checkout!;
       if (!out.success) {
-        return RidePaymentResult(success: false, cancelled: true, error: out.error ?? 'Payment cancelled'.tr);
+        return RidePaymentResult(success: false, cancelled: true, failure: out.failure, error: out.message);
       }
       final v = r.verify!;
       num n(dynamic x) => x is num ? x : 0;
@@ -472,7 +622,7 @@ class PaymentService {
     if (err == null) {
       final out = r.checkout!;
       if (!out.success) {
-        err = out.error ?? 'Payment cancelled'.tr;
+        err = out.message;
       } else if (r.verify!['success'] == true || !verifyIsFinal(r.verify!)) {
         // Verified — or Razorpay has the money and only the verify call got no
         // answer. For a prepayment verify is a signature check and nothing

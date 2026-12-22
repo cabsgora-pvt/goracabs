@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:customer_app/services/api_service.dart';
 import 'package:customer_app/services/app_foreground.dart';
 import 'package:customer_app/services/device_id.dart';
+import 'package:customer_app/services/foreground_push.dart';
 import 'package:customer_app/services/google_auth.dart';
 import 'package:customer_app/services/push_service.dart';
 import 'package:customer_app/services/location_service.dart';
+import 'package:customer_app/services/permission_gate.dart';
 import 'package:customer_app/services/session_guard.dart';
 import 'package:customer_app/services/session_refresh.dart';
 import 'package:customer_app/services/update_gate.dart';
@@ -49,6 +51,11 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     AppOpenPopups.reset();
     // The location explanation dialog is the real one unless a test swaps it.
     LocationService.reset();
+    // No prompt left open by another test; push asks for nothing unless a
+    // test says it wants to (there is no Firebase here).
+    PermissionGate.reset();
+    PushPermission.reset();
+    ForegroundPush.reset();
     // The phone's real platform (Android under flutter_tester) for store links.
     StoreLinks.debugPlatform = null;
     // No audio plugin under flutter_tester: the SOS siren plays nothing.

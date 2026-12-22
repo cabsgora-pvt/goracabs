@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'api_service.dart';
+import 'permission_gate.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The rider's LIVE LOCATION in the ride chat: so a driver who went to the
@@ -155,7 +156,7 @@ class LiveLocationShare {
         return null;
       }
       var p = await Geolocator.checkPermission();
-      if (p == LocationPermission.denied && first) p = await Geolocator.requestPermission();
+      if (p == LocationPermission.denied && first) p = await PermissionGate.requestLocation();
       if (p == LocationPermission.deniedForever && first) {
         await Geolocator.openAppSettings();
         return null;

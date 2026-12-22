@@ -782,7 +782,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           : '';
       ok = res.error ?? '${'This ride is no longer waiting for an online payment.'.tr}$refund';
     } else {
-      err = res.cancelled
+      // Cancelled, the connection, or refused: said as such, never a silent
+      // close. "Pay" stays for another try.
+      err = res.cancelled && (res.failure == null || res.failure == CheckoutFailure.cancelled)
           ? 'Payment not completed. Tap "Pay" to try again.'.tr
           : (res.error ?? 'Payment failed. Tap "Pay" to try again.'.tr);
     }
@@ -2815,11 +2817,8 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
             if (_confirmingPayment)
               _confirmingPaymentPanel()
             else ...[
-            if (_payError != null) ...[
-              Text(_payError!, key: const ValueKey('pay-error'), textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: _dark ? Colors.red[300] : Colors.red[700], fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-            ],
+            // The reason goes under the button: a long one (the connection)
+            // never pushes "Pay" out of the half-open sheet.
             if (owed > 0)
               PrimaryRideButton(
                 key: const ValueKey('pay-shortfall'),
@@ -2831,6 +2830,11 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
                         ? 'Pay {amount} from wallet'.trf({'amount': '$rupee${owed.round()}'})
                         : 'Pay {amount}'.trf({'amount': '$rupee${owed.round()}'}),
               ),
+            if (_payError != null) ...[
+              const SizedBox(height: 8),
+              Text(_payError!, key: const ValueKey('pay-error'), textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: _dark ? Colors.red[300] : Colors.red[700], fontWeight: FontWeight.w600)),
+            ],
             ],
             if (toll > 0) ...[
               const SizedBox(height: 6),
@@ -2852,16 +2856,18 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           else if (owed > 0 && _confirmingPayment)
             _confirmingPaymentPanel()
           else if (owed > 0) ...[
-            if (_payError != null) ...[
-              Text(_payError!, key: const ValueKey('pay-error'), textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: _dark ? Colors.red[300] : Colors.red[700], fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-            ],
+            // The reason goes under the button: a long one (the connection)
+            // never pushes "Pay" out of the half-open sheet.
             PrimaryRideButton(
               onPressed: _paying ? null : () => _payOnline(r),
               icon: Icons.lock_outline,
               label: _paying ? 'Processing payment…'.tr : 'Pay {amount}'.trf({'amount': '$rupee${owed.round()}'}),
             ),
+            if (_payError != null) ...[
+              const SizedBox(height: 8),
+              Text(_payError!, key: const ValueKey('pay-error'), textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: _dark ? Colors.red[300] : Colors.red[700], fontWeight: FontWeight.w600)),
+            ],
             const SizedBox(height: 6),
             _hint('You can also pay your driver in cash; they will mark it collected.'.tr),
           ] else

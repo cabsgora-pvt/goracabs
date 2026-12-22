@@ -37,6 +37,22 @@ class OutstationScreen extends StatefulWidget {
   const OutstationScreen({super.key, this.initialTo, this.initialToLat, this.initialToLng,
       this.initialPickupAddress, this.initialPickupLat, this.initialPickupLng});
 
+  /// Picks a date and then a time, on or after [first]; null when either
+  /// picker is closed. Replaceable in tests.
+  static Future<DateTime?> Function(BuildContext context, DateTime? initial, DateTime first) pickDateTime =
+      _pickDateTime;
+
+  static Future<DateTime?> _pickDateTime(BuildContext context, DateTime? initial, DateTime first) async {
+    final firstDay = DateUtils.dateOnly(first);
+    final start = initial != null && !initial.isBefore(firstDay) ? initial : first;
+    final date = await showDatePicker(context: context, initialDate: start,
+        firstDate: firstDay, lastDate: DateTime.now().add(const Duration(days: 365)));
+    if (date == null || !context.mounted) return null;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(start));
+    if (time == null) return null;
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  }
+
   @override
   State<OutstationScreen> createState() => _OutstationScreenState();
 }
@@ -359,52 +375,114 @@ class _OutstationScreenState extends State<OutstationScreen>
     return '${d.day} ${m[d.month - 1].tr}, ${_fmtTime(d)}';
   }
 
-  // Ola-style "Schedule trip" drawer (separate sheet) — Leave on / Return by
+  // Ola-style "Schedule trip" drawer (separate sheet) — Leave on / Return by.
+  //
+  // The sheet edits COPIES of the dates. Only Confirm makes them the trip's
+  // dates, and prices the trip on them; swiped away (or Back), nothing
+  // changes. A pick used to land on the trip at once while the prices stayed
+  // those of the old dates: swiped down, a 3-day round trip went on to be
+  // booked on a 1-day quote, and the other days' km were billed as extra km.
   Future<void> _showScheduleDrawer() async {
-    await showModalBottomSheet(
+    final isRT = _tripType == 'Round Trip';
+    DateTime? dep = _departureDateTime;
+    DateTime? ret = isRT ? _returnDateTime : null;
+    String? problem;
+    final confirmed = await showModalBottomSheet<bool>(
       context: context, isScrollControlled: true, backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) {
         Widget pickRow(String label, DateTime? dt, bool isReturn) => Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: PickerPill(
+            key: ValueKey(isReturn ? 'schedule-return' : 'schedule-leave'),
             icon: isReturn ? Icons.event_repeat : Icons.event_outlined,
             label: label,
             value: dt != null ? _fmtDateShort(dt) : 'Select date & time'.tr,
             placeholder: dt == null,
             onTap: () async {
-              final date = await showDatePicker(context: ctx, initialDate: dt ?? DateTime.now(),
-                firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
-              if (date == null || !ctx.mounted) return;
-              final time = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(dt ?? DateTime.now()));
-              if (time == null) return;
-              final picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+              // A return is never before the day the trip leaves.
+              final first = isReturn ? (dep ?? DateTime.now()) : DateTime.now();
+              final picked = await OutstationScreen.pickDateTime(ctx, dt, first);
+              if (picked == null || !ctx.mounted) return;
               setSheet(() {
-                if (isReturn) { _returnDateTime = picked; _returnDateController.text = '${picked.day}/${picked.month}/${picked.year}'; _returnTimeController.text = time.format(ctx); }
-                else { _departureDateTime = picked; _departureDateController.text = '${picked.day}/${picked.month}/${picked.year}'; _departureTimeController.text = time.format(ctx); }
+                if (isReturn) {
+                  ret = picked;
+                } else {
+                  dep = picked;
+                }
+                problem = null;
               });
-              setState(() {});
             },
           ),
         );
-        final isRT = _tripType == 'Round Trip';
+        final days = isRT ? roundTripDaysOf(dep, ret) : null;
         return Padding(
           padding: EdgeInsets.only(left: 16, right: 16, top: 10, bottom: MediaQuery.of(ctx).viewInsets.bottom + 16 + MediaQuery.of(ctx).viewPadding.bottom),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const SheetHandle(bottom: 14),
             Text(isRT ? 'Schedule round trip'.tr : 'Schedule trip'.tr, style: RideUi.title(ctx, size: 22)),
             const SizedBox(height: 16),
-            pickRow('Leave on'.tr, _departureDateTime, false),
-            if (isRT) pickRow('Return by'.tr, _returnDateTime, true),
+            pickRow('Leave on'.tr, dep, false),
+            if (isRT) pickRow('Return by'.tr, ret, true),
+            // How many days the round trip is priced for, before it is confirmed.
+            if (days != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: NoticeRow(roundTripDaysLine(days), key: const ValueKey('schedule-days'),
+                    icon: Icons.date_range_outlined),
+              ),
+            if (problem != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: NoticeRow(problem!, key: const ValueKey('schedule-problem'),
+                    icon: Icons.error_outline, tone: NoticeTone.warning),
+              ),
             const SizedBox(height: 6),
             PrimaryRideButton(
+              key: const ValueKey('schedule-confirm'),
               label: 'Confirm'.tr,
-              onPressed: () { if (mounted && _fromLat != null && _toLat != null) _loadOutstationFares(); Navigator.pop(ctx); },
+              onPressed: () {
+                final p = scheduleProblem(dep, ret, roundTrip: isRT);
+                if (p != null) {
+                  setSheet(() => problem = p);
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
             ),
           ]),
         );
       }),
     );
+    if (confirmed != true || !mounted) return;
+    _applySchedule(dep, isRT ? ret : _returnDateTime);
+  }
+
+  /// The dates the rider confirmed become the trip's, and it is priced on them.
+  void _applySchedule(DateTime? dep, DateTime? ret) {
+    String date(DateTime d) => '${d.day}/${d.month}/${d.year}';
+    String time(DateTime d) => TimeOfDay.fromDateTime(d).format(context);
+    setState(() {
+      _departureDateTime = dep;
+      _departureDateController.text = dep == null ? '' : date(dep);
+      _departureTimeController.text = dep == null ? '' : time(dep);
+      _returnDateTime = ret;
+      _returnDateController.text = ret == null ? '' : date(ret);
+      _returnTimeController.text = ret == null ? '' : time(ret);
+    });
+    if (_fromLat != null && _toLat != null) _loadOutstationFares();
+  }
+
+  /// The "Booking for" row: when the trip leaves, and a round trip's return
+  /// with its days ("12 Dec, 9:00 AM — 14 Dec, 6:00 PM · 3 days").
+  String _scheduleSummary() {
+    final dep = _departureDateTime;
+    if (dep == null) return 'now'.tr;
+    final ret = _tripType == 'Round Trip' ? _returnDateTime : null;
+    if (ret == null) return _fmtDateShort(dep);
+    final days = roundTripDaysOf(dep, ret);
+    final n = days == null ? '' : ' · ${days == 1 ? '1 day'.tr : '{n} days'.trf({'n': days})}';
+    return '${_fmtDateShort(dep)}  —  ${_fmtDateShort(ret)}$n';
   }
 
   String _fmtTime(DateTime d) {
@@ -516,8 +594,20 @@ class _OutstationScreenState extends State<OutstationScreen>
   }
 
   // Fetch real outstation fares from backend (one-way + round-trip prices per vehicle)
+  // Which fare load is the latest: an older answer (dates changed meanwhile)
+  // never replaces a newer one.
+  int _fareSeq = 0;
+
+  /// The schedule as one comparable string. Each round-trip price keeps the
+  /// one it was quoted on (`rtSchedule`): a round trip is priced on its days,
+  /// and the dates booked must be the dates quoted.
+  String get _scheduleKey =>
+      '${_departureDateTime?.toIso8601String() ?? ''}|${_returnDateTime?.toIso8601String() ?? ''}';
+
   Future<void> _loadOutstationFares() async {
     if (_fromLat == null || _fromLng == null || _toLat == null || _toLng == null) return;
+    final seq = ++_fareSeq;
+    final schedule = _scheduleKey;
     setState(() => _loadingFares = true);
 
     // Fetch both one-way and round-trip in parallel so user can switch trip type freely
@@ -527,6 +617,7 @@ class _OutstationScreenState extends State<OutstationScreen>
     try {
       // Together, so a failed one-way never leaves the round-trip error unhandled.
       final both = await Future.wait([oneWayF, roundF]);
+      if (seq != _fareSeq) return;
       final oneWay = both[0], round = both[1];
       if (oneWay['available'] == false) {
         if (!mounted) return;
@@ -545,7 +636,7 @@ class _OutstationScreenState extends State<OutstationScreen>
           destLat: _toLat!, destLng: _toLng!,
         );
       } catch (_) {}
-      if (!mounted) return;
+      if (!mounted || seq != _fareSeq) return;
       final encoded = dir['polyline'] as String?;
       if (encoded != null && encoded.isNotEmpty) {
         _routePoints = decodePolyline(encoded);
@@ -615,6 +706,8 @@ class _OutstationScreenState extends State<OutstationScreen>
             // One signed quote per trip type — booking replays the matching one.
             'owQuoteToken': ow['quoteToken'],
             'rtQuoteToken': rt?['quoteToken'],
+            // The dates the round-trip quote was priced on (see _scheduleKey).
+            'rtSchedule': schedule,
             // The toll per km and parking inside each quote: booking takes
             // them out of the fare before the coupon (see _bookingOf).
             'owToll': quoteTollOf(ow),
@@ -627,7 +720,7 @@ class _OutstationScreenState extends State<OutstationScreen>
       });
       _fitMapToRoute();
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || seq != _fareSeq) return;
       setState(() => _loadingFares = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Could not load prices. Check your connection.'.tr),
@@ -679,14 +772,34 @@ class _OutstationScreenState extends State<OutstationScreen>
     }
     final isRoundTrip = _tripType == 'Round Trip';
     final selVehicle = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle);
-    if (freshQuote) {
+    if (isRoundTrip) {
+      final problem = scheduleProblem(_departureDateTime, _returnDateTime, roundTrip: true);
+      if (problem != null) return {'error': problem};
+    }
+    // A round trip is priced on its dates: booked on other dates than its
+    // quote's (or a "Try again", whose quote may have expired), it is quoted
+    // again first — and a price that is not the one shown is put to the
+    // rider ("₹X → ₹Y"), never booked silently.
+    final datesMoved = isRoundTrip && selVehicle['rtSchedule'] != _scheduleKey;
+    if (freshQuote || datesMoved) {
+      final shown = (isRoundTrip ? selVehicle['roundTripFare'] : selVehicle['oneWayFare']) as num?;
       final q = await freshQuoteFor(_estimateBody(roundTrip: isRoundTrip), _selectedVehicle);
-      if (q != null) {
+      if (q == null || q['fare'] is! num) {
+        if (datesMoved) return {'error': 'Could not get the fare for your dates. Check your connection and try again.'.tr};
+      } else {
         selVehicle[isRoundTrip ? 'rtQuoteToken' : 'owQuoteToken'] = q['quoteToken'];
-        if (q['fare'] != null) selVehicle[isRoundTrip ? 'roundTripFare' : 'oneWayFare'] = q['fare'];
-        if (q['breakdown'] is Map) selVehicle['breakdown'] = q['breakdown'];
+        selVehicle[isRoundTrip ? 'roundTripFare' : 'oneWayFare'] = q['fare'];
+        selVehicle[isRoundTrip ? 'roundTripPrice' : 'oneWayPrice'] = '₹${q['fare']}';
+        if (q['breakdown'] is Map) {
+          selVehicle['breakdown'] = q['breakdown'];
+          selVehicle[isRoundTrip ? 'rtBreakdown' : 'owBreakdown'] = q['breakdown'];
+        }
         selVehicle[isRoundTrip ? 'rtToll' : 'owToll'] = quoteTollOf(q);
         selVehicle[isRoundTrip ? 'rtParking' : 'owParking'] = quoteParkingOf(q);
+        if (isRoundTrip) selVehicle['rtSchedule'] = _scheduleKey;
+        if (shown != null && shown > 0 && shown != q['fare']) {
+          return fareChangedAnswer(from: shown, to: q['fare'] as num);
+        }
       }
     }
     // The quoted fare in full: the server validates the coupon (only its code
@@ -883,9 +996,7 @@ class _OutstationScreenState extends State<OutstationScreen>
                                     key: const ValueKey('booking-for-row'),
                                     icon: Icons.event_outlined,
                                     label: 'Booking for'.tr,
-                                    value: _departureDateTime != null
-                                        ? '${_fmtDateShort(_departureDateTime!)}${_tripType == 'Round Trip' && _returnDateTime != null ? '  —  ${_fmtDateShort(_returnDateTime!)}' : ''}'
-                                        : 'now'.tr,
+                                    value: _scheduleSummary(),
                                     trailingText: 'SELECT'.tr,
                                     onTap: _showScheduleDrawer,
                                   ),
@@ -1574,6 +1685,11 @@ class _OutstationScreenState extends State<OutstationScreen>
                               _returnDateTime == null
                                   ? '${'Return'.tr} · ${'Select date'.tr}'
                                   : 'Return {when}'.trf({'when': _fmtDateShort(_returnDateTime!)}),
+                              // The days the round trip is priced and booked for.
+                              subtitle: switch (roundTripDaysOf(_departureDateTime, _returnDateTime)) {
+                                final int d => roundTripDaysLine(d),
+                                null => '',
+                              },
                             ),
                           const RideDivider(vertical: 6),
                           const SizedBox(height: 8),
@@ -1743,6 +1859,23 @@ class _OutstationScreenState extends State<OutstationScreen>
     if (hold != null) {
       await showAccountHoldDialog(context, (hold['message'] ?? '').toString());
       return;
+    }
+    // A round trip is paid and booked on the dates its price was quoted on.
+    // Dates not valid, or changed since the price (a trip-type switch clears
+    // the return): nothing is paid or booked — priced again, then the rider
+    // confirms the new figure.
+    if (kept == null && _tripType == 'Round Trip' && _selectedVehicle != null) {
+      final problem = scheduleProblem(_departureDateTime, _returnDateTime, roundTrip: true);
+      final selV = _vehicles.firstWhere((v) => v['name'] == _selectedVehicle, orElse: () => <String, dynamic>{});
+      if (problem != null || selV['rtSchedule'] != _scheduleKey) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          key: const ValueKey('os-dates-repriced'),
+          content: Text(problem ?? 'Prices updated for your dates. Check the fare and confirm again.'.tr),
+          duration: const Duration(seconds: 6),
+        ));
+        if (problem == null) await _loadOutstationFares();
+        return;
+      }
     }
     num? payable;
     if (kept == null && _selectedVehicle != null) {
@@ -1971,4 +2104,40 @@ String? roundTripLimitLine(num? kmLimit, num? days, num? extraKmRate) {
   return extra > 0
       ? '{km} km/day included · extra ₹{n}/km'.trf({'km': perDay, 'n': extra.toStringAsFixed(0)})
       : '{km} km/day included'.trf({'km': perDay});
+}
+
+/// The most days a round trip is priced for (goraadmin lib/round-trip MAX_RT_DAYS).
+const int kMaxRoundTripDays = 30;
+
+/// A round trip's days, counted as the server counts them
+/// (goraadmin lib/round-trip roundTripDays): the calendar days in India from
+/// the day it leaves to the day it returns, both included, at most
+/// [kMaxRoundTripDays]. Null without both dates or with a return that is not
+/// after the departure.
+int? roundTripDaysOf(DateTime? departure, DateTime? ret) {
+  if (departure == null || ret == null || !ret.isAfter(departure)) return null;
+  const ist = Duration(minutes: 330);
+  int day(DateTime d) => d.toUtc().add(ist).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+  final n = day(ret) - day(departure) + 1;
+  return n < 1 ? 1 : (n > kMaxRoundTripDays ? kMaxRoundTripDays : n);
+}
+
+/// "Round trip of 3 days" — how the schedule and the trip summary say it.
+String roundTripDaysLine(int days) =>
+    days == 1 ? 'Round trip of 1 day'.tr : 'Round trip of {n} days'.trf({'n': days});
+
+/// Why the schedule cannot be confirmed as it is, or null. A round trip's
+/// days come from both dates, so a return needs a departure (the quote and
+/// the booking are then priced on the same days), after it, within
+/// [kMaxRoundTripDays].
+String? scheduleProblem(DateTime? departure, DateTime? ret, {required bool roundTrip}) {
+  if (!roundTrip || ret == null) return null;
+  if (departure == null) return 'Choose when you leave as well'.tr;
+  if (!ret.isAfter(departure)) return 'The return must be after you leave'.tr;
+  const ist = Duration(minutes: 330);
+  int day(DateTime d) => d.toUtc().add(ist).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+  if (day(ret) - day(departure) + 1 > kMaxRoundTripDays) {
+    return 'A round trip can be at most {n} days'.trf({'n': kMaxRoundTripDays});
+  }
+  return null;
 }

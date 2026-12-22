@@ -36,6 +36,11 @@ class RideChatScreen extends StatefulWidget {
   /// The driver's phone for the call button in the bar; none, no button.
   final String phone;
   const RideChatScreen({super.key, required this.rideId, this.otherName = 'Driver', this.phone = ''});
+
+  /// The rides whose chat is on screen now: a driver's message pushed while
+  /// it is needs no banner (PushService.showForeground).
+  static final Set<String> open = {};
+
   @override
   State<RideChatScreen> createState() => _RideChatScreenState();
 }
@@ -77,6 +82,7 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
   @override
   void initState() {
     super.initState();
+    RideChatScreen.open.add(widget.rideId);
     WidgetsBinding.instance.addObserver(this);
     _controller.addListener(_onText);
     ChatBlockStore.isBlocked(widget.rideId).then((b) {
@@ -115,6 +121,7 @@ class _RideChatScreenState extends State<RideChatScreen> with WidgetsBindingObse
 
   @override
   void dispose() {
+    RideChatScreen.open.remove(widget.rideId);
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _recordTick?.cancel();
