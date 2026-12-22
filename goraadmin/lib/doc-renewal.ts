@@ -178,6 +178,8 @@ export async function approveRenewal(driverId: string, type: string, now = new D
   if (!d) return { status: 404, code: 'NOT_FOUND', error: 'Driver not found' }
   const r = renewalOf(d, type)
   if (!r) return { status: 404, code: 'NO_RENEWAL', error: 'There is no renewal of this document to approve.' }
+  // A rejected renewal stays rejected: the captain sends a new one (2026-12-22 review).
+  if (r.status !== 'pending') return { status: 409, code: 'RENEWAL_NOT_PENDING', error: 'This renewal was already decided.' }
   const day = expiryDay(r.expiryDate)
   if (!day || !r.frontUrl) return { status: 409, code: 'BAD_RENEWAL', error: 'This renewal is incomplete. Reject it so the captain sends it again.' }
   const t: any = await DocumentType.findOne({ key: type }).lean()
@@ -218,7 +220,7 @@ export async function approveRenewal(driverId: string, type: string, now = new D
   }
   // Only the renewal that was read (a captain sending a new one meanwhile is not approved unseen).
   const res = await Driver.updateOne(
-    { _id: d._id, docRenewals: { $elemMatch: { type, uploadedAt: r.uploadedAt } } },
+    { _id: d._id, docRenewals: { $elemMatch: { type, uploadedAt: r.uploadedAt, status: 'pending' } } },
     { $set: set, $pull: { docRenewals: { type } } },
     updateVehicle ? { arrayFilters: [{ 'v._id': active._id }] } : {},
   )

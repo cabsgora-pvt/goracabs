@@ -14,7 +14,7 @@ import { requireAdmin } from '@/lib/auth'
 import { requireAdminPassword } from '@/lib/admin-password'
 import { auditAdmin } from '@/lib/admin-audit'
 import { cancelRide } from '@/lib/refunds'
-import { refundSummaryFor, adminRefundRide, extraKmWaivable } from '@/lib/ride-admin-refund'
+import { refundSummaryFor, adminRefundRide, adminRefundMade, extraKmWaivable } from '@/lib/ride-admin-refund'
 import { tripKmView } from '@/lib/trip-km'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
 import { driverMsg } from '@/lib/driver-i18n'
@@ -109,14 +109,21 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const waive = action === 'waive_extra_km'
     let amount = Number(b.amount)
     let before: any = null
+    const key = String(b.key || '')
+    const refundKey = waive && key ? `xkm-${key}` : key
     if (waive) {
       before = await Ride.findById(params.id).select('rtExtraKm rtExtraKmCharge rtExtraKmWaived rtGpsKm rtIncludedKm').lean()
       if (!before) return notFound()
-      if (!(extraKmWaivable(before) > 0)) return NextResponse.json({ error: 'This ride has no extra km charge left to waive', code: 'NO_EXTRA_KM', refundable: 0 }, { status: 409 })
-      if (b.amount == null || b.amount === '') amount = extraKmWaivable(before)
+      // The same request again (its answer was lost): answered as a duplicate
+      // by adminRefundRide, even when this waive used up the whole charge.
+      const made = await adminRefundMade(params.id, refundKey)
+      if (made != null) amount = made
+      else {
+        if (!(extraKmWaivable(before) > 0)) return NextResponse.json({ error: 'This ride has no extra km charge left to waive', code: 'NO_EXTRA_KM', refundable: 0 }, { status: 409 })
+        if (b.amount == null || b.amount === '') amount = extraKmWaivable(before)
+      }
     }
-    const key = String(b.key || '')
-    const out = await adminRefundRide(params.id, { amount, reason: String(b.reason || ''), key: waive && key ? `xkm-${key}` : key, extraKm: waive })
+    const out = await adminRefundRide(params.id, { amount, reason: String(b.reason || ''), key: refundKey, extraKm: waive })
     if (!out.ok) return NextResponse.json({ error: out.error, code: out.code, ...(out.refundable != null ? { refundable: out.refundable } : {}) }, { status: out.status })
     const what = waive ? 'extra km waive' : 'refund'
     await auditAdmin(req, admin, waive ? (out.duplicate ? 'ride.extra_km_waive.duplicate' : 'ride.extra_km_waive') : (out.duplicate ? 'ride.refund.duplicate' : 'ride.refund'), {

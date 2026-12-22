@@ -105,6 +105,15 @@ export function extraKmWaivable(ride: any): number {
   return Math.max(0, r2((Number(ride?.rtExtraKmCharge) || 0) - (Number(ride?.rtExtraKmWaived) || 0)))
 }
 
+const adminRefundRef = (rideId: string, key: string) => `refund:${rideId}:admin:${key}`
+
+/** ₹ an earlier admin refund with this request key credited, or null (lets a repeat answer duplicate). */
+export async function adminRefundMade(rideId: string, key: string): Promise<number | null> {
+  if (!key) return null
+  const prev: any = await WalletTransaction.findOne({ ref: adminRefundRef(rideId, key) }).select('amount').lean()
+  return prev ? Number(prev.amount) : null
+}
+
 /**
  * opts.extraKm: the refund waives (part of) the round trip extra km charge —
  * also capped at extraKmWaivable, checked under the same lease, and added to
@@ -119,7 +128,7 @@ export async function adminRefundRide(rideId: string, opts: { amount: number; re
   const amount = r2(Number(opts.amount))
   if (!(amount > 0)) return { ok: false, status: 400, error: 'Amount must be more than ₹0', code: 'BAD_AMOUNT' }
 
-  const ref = `refund:${rideId}:admin:${key}`
+  const ref = adminRefundRef(rideId, key)
   const token = `admin-refund:${rideId}:${key}`
   const dup = async (): Promise<AdminRefundResult | null> => {
     const prev: any = await WalletTransaction.findOne({ ref }).select('amount balanceAfter').lean()

@@ -632,7 +632,8 @@ if (process.env.MUTATE === '1') {
         v = await addVeh(`03-04-${Y}`)
         check('C8 vehicle add: 03-04 is day first → 3 April', v.s === 201 && (await storedDay(v.plate)) === `${Y}-04-03`, S({ s: v.s, d: await storedDay(v.plate) }))
         v = await addVeh(dmy(istDay(0)))
-        check('C8 vehicle add: expiring today (IST) → still valid, added', v.s === 201 && (await storedDay(v.plate)) === istDay(0), S({ s: v.s, j: v.j.error, d: await storedDay(v.plate) }))
+        // Orange round (bfd68f90): an expiry of today (IST) is already expired, everywhere.
+        check('C8 vehicle add: expiring today (IST) → 400 DOCS_REQUIRED insurance (orange rule)', refused(v), S({ s: v.s, j: v.j, d: await storedDay(v.plate) }))
         v = await addVeh(`${Y}-06-15`)
         check('C8 vehicle add: yyyy-MM-dd still read', v.s === 201 && (await storedDay(v.plate)) === `${Y}-06-15`, S({ s: v.s, d: await storedDay(v.plate) }))
         v = await addVeh(dmy(istDay(-1)))

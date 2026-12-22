@@ -68,7 +68,10 @@ const MUTATIONS = [
   ['10 waive not recorded', 'lib/ride-admin-refund.ts', '...(opts.extraKm ? { rtExtraKmWaived: amount } : {})', '...({})', 'waive'],
   ['17 old apps escalated again', 'lib/ride-check.ts', 'if (!res.modifiedCount || !review || !ticket) continue', 'if (!res.modifiedCount || !review) continue', 'ridecheck'],
   ['17 account capability ignored', 'lib/ride-check.ts', 'return versionAtLeast(ride?.riderAppVersion, RIDE_CHECK_MIN_RIDER_APP) || !!user?.rideCheckCapableAt', 'return versionAtLeast(ride?.riderAppVersion, RIDE_CHECK_MIN_RIDER_APP)', 'ridecheck'],
-  ['17 unanswered deviation dropped', 'lib/ride-check.ts', "return c?.kind === 'deviation' && c?.driverAnswer !== 'ok'", 'return false', 'ridecheck'],
+  ['12 repeated full waive says nothing left', 'app/api/rides/[id]/admin/route.ts', '      if (made != null) amount = made\n      else {', '      if (false) amount = made\n      else {', 'waive'],
+  ['19 stuck unconfirmed records starve the sweep', 'lib/prepay.ts', "      $or: [{ leaseAt: null }, { leaseAt: { $lt: lease } }],\n    }).sort({ leaseAt: 1, createdAt: 1 })", '    })', 'prepay'],
+  ['17 unanswered deviation dropped', 'lib/ride-check.ts', "if (c?.kind === 'deviation') return c?.driverAnswer !== 'ok'", "if (c?.kind === 'deviation') return false", 'ridecheck'],
+  ['17 long stop nobody answered closed silently', 'lib/ride-check.ts', '  return !c?.driverAnswer\n}', '  return false\n}', 'ridecheck'],
   ['17 ride GET ignores x-app-version', 'app/api/rides/[id]/route.ts', 'if (isRider) await noteRiderApp(req, asUser.id, ride)', '', 'ridecheck'],
   ['17 answer does not mark capable', 'lib/ride-check.ts', "if (res && side === 'rider') await markRideCheckCapable(res.riderId, now)", '', 'ridecheck'],
   ['17 auto-share does not mark capable', 'app/api/user/auto-share/route.ts', '    await markRideCheckCapable(a.id)\n', '', 'ridecheck'],
@@ -487,9 +490,13 @@ async function testWaive(adm) {
   r = await http('POST', URL(w1), adm, { action: 'waive_extra_km', amount: 100, reason, key: k1 }, PWD)
   user = await User.findById(u._id).lean()
   check('10 waive: same key again → duplicate, nothing more credited', r.s === 200 && r.j.duplicate === true && user.walletBalance === 100, S(r))
-  r = await http('POST', URL(w1), adm, { action: 'waive_extra_km', reason, key: key() }, PWD)
+  const kRest = key()
+  r = await http('POST', URL(w1), adm, { action: 'waive_extra_km', reason, key: kRest }, PWD)
   ride = await Ride.findById(w1).lean(); user = await User.findById(u._id).lean()
   check('10 waive with no amount: the rest (₹200)', r.s === 200 && r.j.amount === 200 && user.walletBalance === 300 && ride.rtExtraKmWaived === 300, S(r))
+  r = await http('POST', URL(w1), adm, { action: 'waive_extra_km', reason, key: kRest }, PWD)
+  user = await User.findById(u._id).lean()
+  check('10 the full waive sent again (answer lost): duplicate, not "nothing left", nothing more credited', r.s === 200 && r.j.duplicate === true && r.j.amount === 200 && user.walletBalance === 300, S(r))
   r = await http('POST', URL(w1), adm, { action: 'waive_extra_km', reason, key: key() }, PWD)
   check('10 waive: nothing left → 409 NO_EXTRA_KM', r.s === 409 && r.j.code === 'NO_EXTRA_KM', S(r))
   r = await http('POST', URL(w1), adm, { action: 'refund', amount: 50, reason: 'goodwill refund', key: key() }, PWD)
@@ -520,26 +527,28 @@ async function testRideCheck() {
     rideCheckOpenAt: at, createdAt: at, updatedAt: at, ...extra,
   })).insertedId
   const A = await mk(uOld, 'long_stop')
+  const A2 = await mk(uOld, 'long_stop', {}, { driverAnswer: 'ok' })
   const B = await mk(uOld, 'deviation')
   const C = await mk(uOld, 'deviation', {}, { driverAnswer: 'ok' })
-  const D = await mk(uCap, 'long_stop')
-  const E = await mk(uOld, 'long_stop', { riderAppVersion: '1.8.3' })
-  const F = await mk(uOld, 'long_stop', { riderAppVersion: '1.8.2' })
+  const D = await mk(uCap, 'long_stop', {}, { driverAnswer: 'ok' })
+  const E = await mk(uOld, 'long_stop', { riderAppVersion: '1.8.3' }, { driverAnswer: 'ok' })
+  const F = await mk(uOld, 'long_stop', { riderAppVersion: '1.8.2' }, { driverAnswer: 'ok' })
   const n = await RC.escalateUnansweredChecks(50, T)
   const state = async id => {
     const r = await Ride.findById(id).lean()
     return { tickets: await SupportTicket.countDocuments({ rideId: id }), skipped: r.rideChecks[0].reviewSkipped || null, reviewAt: !!r.rideChecks[0].reviewAt, needsReview: r.needsReview === true, open: !!r.rideCheckOpenAt }
   }
-  const sA = await state(A), sB = await state(B), sC = await state(C), sD = await state(D), sE = await state(E), sF = await state(F)
+  const sA = await state(A), sA2 = await state(A2), sB = await state(B), sC = await state(C), sD = await state(D), sE = await state(E), sF = await state(F)
   const skip = s => s.tickets === 0 && s.skipped === 'rider_app_cannot_answer' && s.reviewAt && !s.needsReview && !s.open
   const esc = s => s.tickets === 1 && s.skipped === null && s.reviewAt && s.needsReview && !s.open
-  check('17 old app, long stop: no ticket, marked rider_app_cannot_answer', skip(sA), S(sA))
+  check('17 old app, long stop nobody answered (captain silent too): ticket', esc(sA), S(sA))
+  check('17 old app, long stop the captain answered OK: no ticket, marked rider_app_cannot_answer', skip(sA2), S(sA2))
   check('17 old app, deviation the captain did not answer: still a ticket', esc(sB), S(sB))
   check('17 old app, deviation the captain answered OK: no ticket', skip(sC), S(sC))
-  check('17 rider known able to answer (account): ticket', esc(sD), S(sD))
-  check('17 ride says app 1.8.3: ticket', esc(sE), S(sE))
-  check('17 ride says app 1.8.2: no ticket', skip(sF), S(sF))
-  check('17 escalation count = the 3 tickets', n === 3, `n=${n}`)
+  check('17 rider known able to answer (account), captain said OK: still a ticket', esc(sD), S(sD))
+  check('17 ride says app 1.8.3, captain said OK: still a ticket', esc(sE), S(sE))
+  check('17 ride says app 1.8.2, captain answered OK: no ticket', skip(sF), S(sF))
+  check('17 escalation count = the 4 tickets', n === 4, `n=${n}`)
 
   // How the server learns the rider's app can answer.
   const mkLive = async (u, extra = {}) => (await Ride.collection.insertOne({
@@ -641,6 +650,21 @@ async function testPrepay() {
   out = await sweep()
   row = await RazorpayPrepay.findOne({ paymentId: 'pay_orange1222_e' }).lean()
   check('19 claimed by a booking that never finished: state review, nothing credited', row.state === 'review' && (await wallet()) === 800, S({ out, row }))
+
+  // Records Razorpay cannot confirm take turns: they never starve a real orphan.
+  for (const k of ['f1', 'f2', 'f3']) {
+    orders[`order_orange1222_${k}`] = 'fail'
+    await prepay.recordVerifiedPrepayment(String(u._id), `order_orange1222_${k}`, `pay_orange1222_${k}`)
+    await RazorpayPrepay.collection.updateOne({ paymentId: `pay_orange1222_${k}` }, { $set: { createdAt: new Date(T0 - 10 * MIN) } })
+  }
+  orders.order_orange1222_g = order('order_orange1222_g', 250)
+  await prepay.recordVerifiedPrepayment(String(u._id), 'order_orange1222_g', 'pay_orange1222_g')
+  await backdate('pay_orange1222_g')
+  const T1 = T0 + 40 * MIN
+  await prepay.sweepOrphanPrepayments(3, T1)
+  out = await prepay.sweepOrphanPrepayments(3, T1 + 1000)
+  row = await RazorpayPrepay.findOne({ paymentId: 'pay_orange1222_g' }).lean()
+  check('19 three unconfirmed records filling the batch (limit 3) do not starve a real orphan: refunded on the next sweep', row.state === 'refunded' && (await wallet()) === 1050, S({ out, row }))
 }
 
 // ── 20: OTP send ─────────────────────────────────────────────────────────────

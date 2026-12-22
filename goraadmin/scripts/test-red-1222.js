@@ -37,6 +37,7 @@ for (const k of ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY', 'ETA_M
 // ── mutation mode ────────────────────────────────────────────────────────────
 const MUTATIONS = [
   // [name, file, from, to]
+  ['R2 a rejected renewal can be approved', 'lib/doc-renewal.ts', "  if (r.status !== 'pending') return", '  if (false) return'],
   ['R2 list ignores the 30-day window', 'lib/doc-renewal.ts', '(daysLeft as number) <= RENEW_WINDOW_DAYS', '(daysLeft as number) <= 365'],
   ['R2 expiry before the current one accepted', 'lib/doc-renewal.ts', ' || (doc.expiry && day <= doc.expiry)', ''],
   ['R2 back photo not required', 'app/api/auth/driver/documents/renewals/route.ts', 'if (c.doc.needsBack) return', 'if (false) return'],
@@ -340,6 +341,10 @@ async function testRenewals(admin) {
   check('reject: the captain is told the reason', !!pn2 && /not accepted: Photo is blurred\. Upload it again\./.test(pn2.message), S(pn2))
   r = await http('POST', A2, at, { type: PERMIT, action: 'reject', reason: 'again' })
   check('reject again → 409 RENEWAL_NOT_PENDING', r.s === 409 && r.j.code === 'RENEWAL_NOT_PENDING', S(r))
+  r = await http('POST', A2, at, { type: PERMIT, action: 'approve' })
+  const keptRej = await Driver.findById(d2._id).lean()
+  check('approve a rejected renewal (direct API) → 409 RENEWAL_NOT_PENDING, document unchanged', r.s === 409 && r.j.code === 'RENEWAL_NOT_PENDING'
+    && (keptRej.docRenewals || []).some(x => x.type === PERMIT && x.status === 'rejected'), S(r))
   const audit = await AdminAudit.findOne({ action: 'driver.document_renewal', target: `driver:${d2._id}` }).lean()
   check("audit row 'driver.document_renewal'", !!audit && /Rejected Red1222 Permit renewal/.test(audit.summary || ''), S(audit))
   let rv = await http('GET', '/api/review?tab=renewals&limit=200', at)

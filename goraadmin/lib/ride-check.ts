@@ -30,7 +30,9 @@ import { stepRideCheck, checkNeedsReview, RIDE_CHECK, type RideCheckIncident, ty
 //      rider has answered a check / opened a 1.8.3-only screen
 //      (User.rideCheckCapableAt, markRideCheckCapable). For any other rider an
 //      unanswered check still goes to review when it is a route deviation the
-//      captain did not answer 'ok' to; the rest are closed with
+//      captain did not answer 'ok' to, or a long stop the captain did not
+//      answer at all (no one answered — not closed silently); the rest are
+//      closed with
 //      reviewSkipped 'rider_app_cannot_answer' (kept on the ride for the
 //      admin). Either side's 'help' still opens a ticket at once.
 // Off (settings.rideCheck.enabled false): no new checks; open ones still go
@@ -169,11 +171,14 @@ export function riderCanAnswer(ride: any, user: any): boolean {
 
 /**
  * An unanswered check goes to review: always when the rider could have
- * answered; otherwise only a route deviation the captain did not call 'ok'.
+ * answered; otherwise a route deviation the captain did not call 'ok', or a
+ * long stop the captain did not answer at all (nobody in the car said
+ * anything — never closed silently; 2026-12-22 review).
  */
 export function unansweredNeedsTicket(c: any, riderCould: boolean): boolean {
   if (riderCould) return true
-  return c?.kind === 'deviation' && c?.driverAnswer !== 'ok'
+  if (c?.kind === 'deviation') return c?.driverAnswer !== 'ok'
+  return !c?.driverAnswer
 }
 
 /** Checks the rider left unanswered → admin review. Returns how many. */

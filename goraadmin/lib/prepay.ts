@@ -454,9 +454,13 @@ export async function sweepOrphanPrepayments(limit = 50, nowMs = Date.now()): Pr
     }
 
     const lease = new Date(nowMs - 60_000)
+    // Not the ones another sweep holds right now, and the longest-untried
+    // first: records Razorpay cannot confirm yet (amount 0) take turns and
+    // never fill every slot ahead of a real orphan (2026-12-22 review).
     const open: any[] = await RazorpayPrepay.find({
       state: 'open', createdAt: { $lt: new Date(nowMs - ORPHAN_ONLINE_MS) },
-    }).select('_id').limit(limit).lean()
+      $or: [{ leaseAt: null }, { leaseAt: { $lt: lease } }],
+    }).sort({ leaseAt: 1, createdAt: 1 }).select('_id').limit(limit).lean()
     for (const o of open) {
       try {
         const doc: any = await RazorpayPrepay.findOneAndUpdate(
