@@ -172,8 +172,8 @@ void main() {
     final pub = File('pubspec.yaml').readAsStringSync();
     final m = RegExp(r'^version:\s*([0-9.]+)\+(\d+)\s*$', multiLine: true).firstMatch(pub)!;
     expect(m.group(1), appVersion);
-    expect(appVersion, '1.7.5');
-    expect(int.parse(m.group(2)!), 27, reason: '1.7.5 is build 27 (1.7.4 was 26)');
+    expect(appVersion, '1.7.6');
+    expect(int.parse(m.group(2)!), 28, reason: '1.7.6 is build 28 (1.7.5 was 27)');
   });
 
   // ── 1. Sessions ───────────────────────────────────────────────────────────
