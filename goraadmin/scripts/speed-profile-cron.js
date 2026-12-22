@@ -10,15 +10,16 @@
 // to DEFAULT_SPEED_KMPH (22) on every single request. Peak-hour and 3am ETAs
 // were identical, and every line of the learner was dead code.
 //
-// PM2 runs this on a schedule (see ecosystem.config.js → goraadmin-speed-cron).
+// A systemd timer runs this daily at 03:15 UTC (deploy/systemd/gora-speed-cron.*;
+// it was a PM2 cron_restart app until 2026-12-22).
 // The job is a full recompute, not an append, so running it twice is harmless.
 //
-// Exits non-zero on failure so `pm2 logs` and the exit code both show it.
+// Exits non-zero on failure so `journalctl -u gora-speed-cron` and the exit code show it.
 // ─────────────────────────────────────────────────────────────────────────────
 const path = require('path')
 const fs = require('fs')
 
-// PM2 does not load .env.local for us, and the app itself is the only other
+// Neither systemd nor PM2 loads .env.local for us, and the app itself is the only other
 // reader of these values — so parse it here rather than duplicating config.
 function loadEnvLocal() {
   const file = path.join(__dirname, '..', '.env.local')
