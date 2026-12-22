@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
     const [total, drivers, byStatus] = await Promise.all([
       Driver.countDocuments(query),
       Driver.find(query)
-        .select('-faceSignature -bankDetails -bankAccounts -walletRechargeRefs -documents -zoneHistory -recentRejectsAt -zoneAutoCandidate')
+        .select('-faceSignature -bankDetails -bankAccounts -walletRechargeRefs -documents -docRenewals -zoneHistory -recentRejectsAt -zoneAutoCandidate')
         .sort({ createdAt: -1, _id: 1 })
         .skip(skip)
         .limit(limit)

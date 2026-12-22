@@ -281,6 +281,7 @@ export async function cancelRide(rideId: any, by: string, reason?: string): Prom
       {
         $set: {
           status: 'cancelled',
+          cancelledAt: new Date(),
           cancelledBy: by,
           cancellationReason: reason || '',
           cancellationFee,

@@ -65,16 +65,21 @@ export async function expiringDocTypes(): Promise<any[]> {
   return DocumentType.find({ isActive: true, required: { $ne: false }, needsExpiry: true }).sort({ order: 1 }).lean()
 }
 
+/** Does the document type `t` apply to this driver (a vehicle document not
+ *  for a driver-only account; the type's vehicle types)? */
+export function docTypeAppliesToDriver(driver: any, t: any): boolean {
+  if (isVehicleDoc(t) && driver?.driverOnly === true) return false
+  return appliesTo(t, driver?.selectedVehicleTypeName || driver?.vehicleType || null)
+}
+
 /** Every applicable document with an expiry: { type, name, expiry (day) }. */
 export function docExpiries(driver: any, types: any[]): ExpiredDoc[] {
   const out: ExpiredDoc[] = []
-  const vehicleType = driver?.selectedVehicleTypeName || driver?.vehicleType || null
   const active = Array.isArray(driver?.vehicles)
     ? driver.vehicles.find((v: any) => String(v?._id) === String(driver.activeVehicleId || '')) : null
   for (const t of types) {
     const vehicleDoc = isVehicleDoc(t)
-    if (vehicleDoc && driver?.driverOnly === true) continue
-    if (!appliesTo(t, vehicleType)) continue
+    if (!docTypeAppliesToDriver(driver, t)) continue
     let day: string | null = null
     if (vehicleDoc && Array.isArray(active?.documents)) {
       const vd = active.documents.find((x: any) => x && String(x.type) === t.key)
@@ -95,6 +100,16 @@ export function expiredDocs(driver: any, types: any[], now = Date.now()): Expire
 }
 
 const DRIVER_FIELDS = 'status documents vehicles activeVehicleId selectedVehicleTypeName vehicleType driverOnly docsExpired docReminders isDemo'
+
+/** Recomputes and stores Driver.docsExpired now (unset when nothing is
+ *  expired) — after an admin approved a renewed document. Returns the list. */
+export async function refreshDocsExpired(driverId: any, now = Date.now()): Promise<ExpiredDoc[]> {
+  const d: any = await Driver.findById(driverId).select(DRIVER_FIELDS).lean()
+  if (!d) return []
+  const docs = expiredDocs(d, await expiringDocTypes(), now)
+  await storeExpired(d, docs)
+  return docs
+}
 
 /**
  * The online gate (auth/driver/online): the expired documents of this driver,

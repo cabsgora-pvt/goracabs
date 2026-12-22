@@ -9,6 +9,8 @@ const DocumentSchema = new Schema({
   status: { type: String, enum: ['pending', 'verified', 'rejected'], default: 'pending' },
   expiryDate: String,    // insurance expiry (yyyy-MM-dd)
   uploadedAt: Date,
+  // When an admin approved a renewed copy (lib/doc-renewal approveRenewal).
+  verifiedAt: Date,
 })
 // One of the driver's vehicles (My vehicles in the driver app, lib/driver-vehicles).
 // Dispatch never reads this list: the ACTIVE vehicle is copied into the flat
@@ -233,6 +235,26 @@ const DriverSchema = new Schema({
     default: undefined,
   },
   docReminders: { type: [String], default: undefined },
+  // R2 (red fix 2026-12-22): a renewed copy of an expired / expiring document
+  // the captain sent from the app (POST /api/auth/driver/documents/renewals,
+  // lib/doc-renewal), one per document type, waiting for an admin. Kept apart
+  // from documents[] so nothing that reads the verified documents (approval,
+  // expiry, the ID card) ever sees an unchecked copy. Approve moves it into
+  // documents[] (and the active vehicle's copy) and removes it; reject keeps it
+  // with status 'rejected' and the reason until the captain sends another.
+  // The images are the captain's private KYC uploads (/api/files/…).
+  docRenewals: {
+    type: [{
+      type: { type: String }, name: String, number: String,
+      frontUrl: String, backUrl: String,
+      expiryDate: String,          // the new expiry day, yyyy-MM-dd (IST)
+      status: { type: String, enum: ['pending', 'rejected'], default: 'pending' },
+      reason: String,              // why an admin did not accept it
+      uploadedAt: Date, reviewedAt: Date,
+      _id: false,
+    }],
+    default: undefined,
+  },
   // D8 (batch 2026-12-16): the IST day ('YYYY-MM-DD') on which this driver
   // reached the admin's daily cancel limit (lib/cancel-limit) — offline and out
   // of dispatch until the next IST day.
@@ -309,5 +331,7 @@ DriverSchema.index({ status: 1, createdAt: -1 })
 DriverSchema.index({ isOnline: 1, status: 1, locationUpdatedAt: -1 })
 // "Is this plate on another account?" (lib/driver-vehicles findPlateOwner).
 DriverSchema.index({ 'vehicles.registrationNumber': 1 })
+// Pending document renewals (admin alerts poll + Needs review page).
+DriverSchema.index({ 'docRenewals.status': 1 }, { sparse: true })
 if (process.env.NODE_ENV !== 'production' && mongoose.models.Driver) mongoose.deleteModel('Driver')
 export default mongoose.models.Driver || mongoose.model('Driver', DriverSchema)

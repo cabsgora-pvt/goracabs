@@ -228,6 +228,107 @@ function VehicleCheckCard({ driver, check, types, onSaved, onToast }: {
  * active one is what dispatch uses. Support can delete one (audited) — never
  * the last, and the active one not during a ride (another becomes active).
  */
+/** R2: renewed documents the captain sent from the app (lib/doc-renewal),
+ *  waiting for an admin. Approve makes the renewed copy the document (and the
+ *  active vehicle's copy); reject asks the captain to send it again. */
+function DocRenewalsCard({ driver, onChanged, onToast }: {
+  driver: any; onChanged: () => void; onToast: (msg: string, type: 'success' | 'error') => void
+}) {
+  const [approve, setApprove] = useState<any | null>(null)
+  const [reject, setReject] = useState<any | null>(null)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const list: any[] = Array.isArray(driver?.docRenewals) ? driver.docRenewals : []
+  if (!list.length) return null
+  const send = async (r: any, action: 'approve' | 'reject', why = '') => {
+    setBusy(true)
+    try {
+      const res = await fetch(`/api/drivers/${driver._id}/documents/renewals`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: r.type, action, ...(why ? { reason: why } : {}) }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { onToast(d.error || 'Failed', 'error'); return false }
+      onToast(action === 'approve'
+        ? `${d.name || r.name} renewal approved${(d.docsExpired || []).length ? ` — still expired: ${d.docsExpired.map((x: any) => x.name).join(', ')}` : ''}`
+        : `${d.name || r.name} renewal rejected`, action === 'approve' ? 'success' : 'error')
+      onChanged()
+      return true
+    } finally { setBusy(false) }
+  }
+  const current = (type: string) => {
+    const exp = (driver.docsExpired || []).find((x: any) => x.type === type)
+    const doc = (driver.documents || []).find((x: any) => x.type === type)
+    return { expiry: exp?.expiry || doc?.expiryDate || '', number: doc?.number || '', expired: !!exp }
+  }
+  return (
+    <div className="bg-white rounded-xl border border-amber-200 shadow-sm p-5">
+      <h3 className="font-semibold text-gray-800 mb-1 flex items-center gap-2"><CalendarClock className="w-4 h-4 text-amber-600" /> Document renewals</h3>
+      <p className="text-xs text-gray-500 mb-4">Renewed copies the captain sent from the app. Check the photos and the new expiry date. Until you approve, the old document stays as it is{(driver.docsExpired || []).length ? ' and the captain cannot go online' : ''}.</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {list.map((r: any) => {
+          const cur = current(r.type)
+          return (
+            <div key={r.type} className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className={r.backUrl ? 'grid grid-cols-2 gap-px bg-gray-100' : ''}>
+                {[{ label: 'Front', url: r.frontUrl }, ...(r.backUrl ? [{ label: 'Back', url: r.backUrl }] : [])].map((img: any, i: number) => (
+                  <a key={i} href={img.url} target="_blank" rel="noopener noreferrer" className="block relative">
+                    <img src={img.url} alt={`${r.name} ${img.label} (renewal)`} className="w-full h-32 object-cover bg-gray-100" />
+                    <span className="absolute bottom-0 left-0 bg-black/50 text-white text-[9px] px-1 rounded-tr">{img.label}</span>
+                  </a>
+                ))}
+              </div>
+              <div className="p-3 space-y-1 text-xs">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium text-gray-800">{r.name || r.type}</p>
+                  <Badge status={r.status === 'rejected' ? 'rejected' : 'pending'} />
+                </div>
+                <p className="text-gray-500">New expiry: <span className="font-semibold text-gray-800">{r.expiryDate || '—'}</span>
+                  {cur.expiry && <> · now <span className={cur.expired ? 'text-red-600 font-medium' : 'text-gray-700'}>{cur.expiry}{cur.expired ? ' (expired)' : ''}</span></>}</p>
+                <p className="text-gray-500">Number: <span className="font-medium text-gray-700">{r.number || (cur.number ? `${cur.number} (unchanged)` : '—')}</span></p>
+                <p className="text-gray-500">Sent: {fmtIst(r.uploadedAt)}</p>
+                {r.status === 'rejected' && <p className="text-red-600">Rejected{r.reason ? `: ${r.reason}` : ''} — waiting for the captain to send it again.</p>}
+                {r.status === 'pending' && (
+                  <div className="flex gap-2 pt-2">
+                    <button type="button" disabled={busy} onClick={() => setApprove(r)}
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-green-600 text-white hover:bg-green-700 disabled:opacity-50">
+                      <CheckCircle className="w-3.5 h-3.5" /> Approve</button>
+                    <button type="button" disabled={busy} onClick={() => { setReason(''); setReject(r) }}
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 disabled:opacity-50">
+                      <XCircle className="w-3.5 h-3.5" /> Reject</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {approve && (
+        <ConfirmDialog title={`Approve ${approve.name} renewal`} tone="primary" confirmLabel="Approve"
+          message={<>The renewed copy becomes the captain&apos;s {approve.name}, verified, valid until <strong>{approve.expiryDate}</strong>. Check the photos match that date first.</>}
+          onClose={() => setApprove(null)}
+          onConfirm={async () => { if (await send(approve, 'approve')) setApprove(null) }} />
+      )}
+      {reject && (
+        <Modal title={`Reject ${reject.name} renewal`} onClose={() => !busy && setReject(null)} size="sm">
+          <div className="space-y-3">
+            <p className="text-sm text-gray-600">The captain is told the reason and asked to upload it again.</p>
+            <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} maxLength={300} aria-label="Reason"
+              placeholder="Reason, e.g. photo is blurred / expiry date does not match"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setReject(null)} disabled={busy} className="px-4 py-2 border rounded-lg text-sm">Cancel</button>
+              <button type="button" disabled={busy || !reason.trim()}
+                onClick={async () => { if (await send(reject, 'reject', reason.trim())) setReject(null) }}
+                className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50">{busy ? 'Working…' : 'Reject'}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
 function VehiclesCard({ driverId, vehicles, onChanged, onToast }: {
   driverId: string
   vehicles: any[]
@@ -1106,6 +1207,9 @@ export default function DriverDetailPage() {
                 </table>
               </div>
             </div>
+
+            {/* R2: renewed documents waiting for a decision */}
+            <DocRenewalsCard driver={driver} onChanged={fetchDriver} onToast={(msg, type) => setToast({ msg, type })} />
 
             {/* Documents */}
             <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">

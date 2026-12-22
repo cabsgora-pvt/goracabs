@@ -10,8 +10,8 @@ import { financeTotals, istRange, completedMatch, PAID, FARE_EXPR } from '@/lib/
 // Rides count by completedAt, for totalFare, and only when the payment was
 // collected (lib/finance.ts). Existing fields kept (netRevenue = commission −
 // ride franchise share, as before); platformNet is Gora's whole net:
-// commission + subscriptions + cancellation fees kept − both franchise shares
-// − refunds on completed rides.
+// commission + subscriptions + cancellation fees collected − the drivers'
+// share of those fees − both franchise shares − refunds on completed rides.
 export async function GET(req: NextRequest) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
@@ -63,13 +63,16 @@ export async function GET(req: NextRequest) {
       subscriptionRevenue: t.subscriptionRevenue,
       subscriptionCount: t.subscriptionCount,
       subscriptionFranchiseShare: t.subscriptionFranchiseShare,
-      cancellationFeesCollected: t.cancellationFeesCollected,
+      cancellationFeesCollected: t.cancellationFeesCollected,   // prepaid part kept + wallet part
+      cancellationFeesPrepaid: t.cancellationFeesPrepaid,
+      cancellationFeesWallet: t.cancellationFeesWallet,
+      cancellationFeesToDrivers: t.cancellationFeesToDrivers,   // drivers' share (off platformNet)
       cancellationFeesCharged: t.cancellationFeesCharged,
       refunds: t.refunds,
       refundsOnCompletedRides: t.refundsOnCompletedRides,
       couponCost: t.couponCost,               // Gora-funded coupons on paid rides (already off netCollectedRevenue and platformNet)
       netCollectedRevenue: t.netCollectedRevenue,
-      platformNet: t.platformNet,               // + subscriptions + cancellation fees kept − their franchise share − refunds on completed rides
+      platformNet: t.platformNet,               // + subscriptions + cancellation fees collected − drivers' share of them − franchise shares − refunds on completed rides
       range: { from: range.from || null, to: range.to || null, timezone: 'Asia/Kolkata' },
       zoneId: zoneId || null,
     })

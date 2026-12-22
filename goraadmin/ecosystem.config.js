@@ -47,42 +47,14 @@ module.exports = {
       error_file: '/var/log/goraadmin-speed-cron-error.log',
       out_file: '/var/log/goraadmin-speed-cron-out.log',
     },
-    // ── Scheduled every minute: due push notifications + dispatch sweep ───────
-    // scripts/cron-ping.js POSTs the endpoint with x-cron-secret and exits; PM2
-    // starts it again on the next tick (same one-shot pattern as above).
-    // REQUIRES: CRON_SECRET=<long random string> in the server's .env.local —
-    // the app and the pinger both read it from there. Without it the pinger
-    // refuses to run and the routes reject the call.
-    // /api/cron/dispatch returning 404 (not deployed yet) is tolerated.
-    {
-      name: 'goraadmin-cron-notifications',
-      cwd: '/var/www/goraadmin/goraadmin',
-      script: 'scripts/cron-ping.js',
-      args: '/api/cron/notifications',
-      instances: 1,
-      exec_mode: 'fork',
-      autorestart: false,
-      cron_restart: '* * * * *',
-      env: { NODE_ENV: 'production', CRON_TARGET_URL: 'http://127.0.0.1:3000' },
-      log_date_format: 'YYYY-MM-DD HH:mm:ss',
-      error_file: '/var/log/goraadmin-cron-error.log',
-      out_file: '/var/log/goraadmin-cron-out.log',
-    },
-    {
-      name: 'goraadmin-cron-dispatch',
-      cwd: '/var/www/goraadmin/goraadmin',
-      script: 'scripts/cron-ping.js',
-      args: '/api/cron/dispatch',
-      instances: 1,
-      exec_mode: 'fork',
-      autorestart: false,
-      cron_restart: '* * * * *',
-      // 4 pings per run, 15 s apart → the dispatch sweeps every 15 s (offers
-      // lapse after 20 s; once a minute let them sit up to 80 s).
-      env: { NODE_ENV: 'production', CRON_TARGET_URL: 'http://127.0.0.1:3000', CRON_REPEAT: '4', CRON_EVERY_SEC: '15' },
-      log_date_format: 'YYYY-MM-DD HH:mm:ss',
-      error_file: '/var/log/goraadmin-cron-error.log',
-      out_file: '/var/log/goraadmin-cron-out.log',
-    },
+    // ── Every minute: due push notifications + dispatch sweep ─────────────────
+    // NOT run by PM2 any more. PM2 7's per-minute cron_restart silently stopped
+    // re-arming on prod (dispatch last ran 2026-12-19, notifications 2026-12-20;
+    // pm2.log "stale exit event ignored"), and /api/health showed cron "stale".
+    // They are systemd timers now: deploy/systemd/gora-cron-*.{service,timer}
+    // (install: copy to /etc/systemd/system, `systemctl daemon-reload`,
+    // `systemctl enable --now gora-cron-dispatch.timer gora-cron-notifications.timer`).
+    // A oneshot service never overlaps itself, and timers survive reboots.
+    // Do not add goraadmin-cron-* apps back here — both would run.
   ],
 }

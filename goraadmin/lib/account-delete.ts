@@ -101,6 +101,9 @@ export async function softDeleteAccount(
       vehicleNumber: '', vehicleRegistrationNumber: '', vehicleClaimAttempts: '',
       currentLat: '', currentLng: '', currentHeading: '', locationUpdatedAt: '',
       zoneAutoCandidate: '', zoneDwell: '', zoneSwitchAsk: '', zoneSwitchDeclined: '',
+      // R2: renewed document copies waiting for an admin (their image files
+      // are this account's private uploads, removed below).
+      docRenewals: '',
     })
   } else {
     Object.assign(set, { savedPlaces: { home: null, work: null } })

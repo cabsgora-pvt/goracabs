@@ -1,0 +1,9 @@
+[Unit]
+Description=Every minute: Gora dispatch sweep (4 pings, 15 s apart)
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

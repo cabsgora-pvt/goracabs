@@ -11,8 +11,13 @@
 //     online payment are reported separately as pending.
 //   • Subscription revenue = DriverSubscription.price, by purchase time.
 //   • Cancellation fees collected = the part of a prepaid booking kept when the
-//     rider cancelled (lib/refunds.ts keeps min(fee, prepaid)); a fee on a ride
-//     with nothing prepaid is only charged on paper (cancellationFeesCharged).
+//     rider cancelled (cancellationFee; lib/refunds.ts keeps min(fee, prepaid))
+//     + the part taken from the rider's wallet (cancellationFeeWallet,
+//     lib/cancel-fee — on rides whose cancellationFee is 0). What drivers were
+//     paid out of those fees (cancellationDriverCredit) is Gora's cost:
+//     cancellationFeesToDrivers comes off platformNet. A cancelled ride counts
+//     in the period it was cancelled (cancelledAt; updatedAt on rides cancelled
+//     before cancelledAt existed — cancelledInWindow).
 //   • Refunds = wallet credits with source 'refund'. Only refunds of money
 //     from a COMPLETED ride reduce collected revenue (refundsOnCompletedRides);
 //     refunds of prepaid bookings / duplicate online payments return money that
@@ -80,6 +85,14 @@ export function completedMatch(range?: Range, extra: any = {}): any {
   return m
 }
 
+/** $match part: rides cancelled within `w` (a {$gte,$lt} filter) — by
+ *  cancelledAt, or by updatedAt on rides cancelled before cancelledAt existed
+ *  (any later write to such a ride moves it, as before). {} when no window. */
+export function cancelledInWindow(w: any): any {
+  if (!w) return {}
+  return { $or: [{ cancelledAt: w }, { cancelledAt: null, updatedAt: w }] }
+}
+
 export const PAID = { paymentStatus: 'paid' }
 export const UNPAID = { paymentStatus: { $ne: 'paid' } }
 
@@ -98,13 +111,16 @@ export type FinanceTotals = {
   subscriptionCount: number
   subscriptionRevenue: number
   subscriptionFranchiseShare: number
-  cancellationFeesCharged: number
-  cancellationFeesCollected: number
+  cancellationFeesCharged: number  // recorded as charged on cancelled rides (prepaid part + wallet part)
+  cancellationFeesCollected: number // actually collected: prepaid part kept + wallet part
+  cancellationFeesPrepaid: number   // …of which kept from prepaid bookings
+  cancellationFeesWallet: number    // …of which taken from riders' wallets
+  cancellationFeesToDrivers: number // drivers' share paid out of those fees (Gora's cost)
   refunds: number
   refundsOnCompletedRides: number
   couponCost: number               // Gora-funded discounts on paid rides
   netCollectedRevenue: number      // collectedRevenue − refundsOnCompletedRides − couponCost
-  platformNet: number              // Gora's own: commission + subs + fees − franchise − refunds on completed rides − couponCost
+  platformNet: number              // Gora's own: commission + subs + fees collected − fees paid to drivers − franchise − refunds on completed rides − couponCost
 }
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
@@ -147,23 +163,34 @@ export async function financeTotals(range?: Range, opts: { zoneId?: string } = {
       { $match: { ...(w ? { createdAt: w } : {}), ...z } },
       { $group: { _id: null, n: { $sum: 1 }, revenue: { $sum: { $ifNull: ['$price', 0] } }, franchise: { $sum: { $ifNull: ['$franchiseShare.amount', 0] } } } },
     ]),
-    // A cancelled ride has no cancelledAt; updatedAt is when it was cancelled
-    // (the refund sweep touches it right after).
+    // Cancelled rides with a fee kept from a prepayment, taken from the
+    // rider's wallet, or paid to the driver — in the period they were
+    // cancelled (cancelledAt, else updatedAt on older rides).
     Ride.aggregate([
-      { $match: { status: 'cancelled', cancellationFee: { $gt: 0 }, isDemo: { $ne: true }, ...(w ? { updatedAt: w } : {}), ...z } },
+      {
+        $match: {
+          status: 'cancelled', isDemo: { $ne: true }, ...z,
+          $and: [
+            { $or: [{ cancellationFee: { $gt: 0 } }, { cancellationFeeWallet: { $gt: 0 } }, { cancellationDriverCredit: { $gt: 0 } }] },
+            ...(w ? [cancelledInWindow(w)] : []),
+          ],
+        },
+      },
       {
         $group: {
           _id: null,
-          charged: { $sum: '$cancellationFee' },
-          collected: {
+          charged: { $sum: { $add: [{ $ifNull: ['$cancellationFee', 0] }, { $ifNull: ['$cancellationFeeWallet', 0] }] } },
+          prepaid: {
             $sum: {
               $cond: [
                 { $ne: ['$cancelledFromStatus', 'ongoing'] },
-                { $min: ['$cancellationFee', { $ifNull: ['$prepaidAmount', 0] }] },
+                { $min: [{ $ifNull: ['$cancellationFee', 0] }, { $ifNull: ['$prepaidAmount', 0] }] },
                 0,
               ],
             },
           },
+          wallet: { $sum: { $ifNull: ['$cancellationFeeWallet', 0] } },
+          toDrivers: { $sum: { $ifNull: ['$cancellationDriverCredit', 0] } },
         },
       },
     ]),
@@ -197,7 +224,10 @@ export async function financeTotals(range?: Range, opts: { zoneId?: string } = {
   const rideFranchiseShare = round2(r.franchise)
   const subscriptionRevenue = round2(s.revenue)
   const subscriptionFranchiseShare = round2(s.franchise)
-  const cancellationFeesCollected = round2(c.collected)
+  const cancellationFeesPrepaid = round2(c.prepaid)
+  const cancellationFeesWallet = round2(c.wallet)
+  const cancellationFeesCollected = round2((c.prepaid || 0) + (c.wallet || 0))
+  const cancellationFeesToDrivers = round2(c.toDrivers)
   const couponCost = round2(r.coupon)
   return {
     completedRides: r.n || 0,
@@ -216,10 +246,13 @@ export async function financeTotals(range?: Range, opts: { zoneId?: string } = {
     subscriptionFranchiseShare,
     cancellationFeesCharged: round2(c.charged),
     cancellationFeesCollected,
+    cancellationFeesPrepaid,
+    cancellationFeesWallet,
+    cancellationFeesToDrivers,
     refunds: round2(refunds),
     refundsOnCompletedRides: round2(refundsOnCompletedRides),
     couponCost,
     netCollectedRevenue: round2(collectedRevenue - refundsOnCompletedRides - couponCost),
-    platformNet: round2(commission - rideFranchiseShare + subscriptionRevenue - subscriptionFranchiseShare + cancellationFeesCollected - refundsOnCompletedRides - couponCost),
+    platformNet: round2(commission - rideFranchiseShare + subscriptionRevenue - subscriptionFranchiseShare + cancellationFeesCollected - cancellationFeesToDrivers - refundsOnCompletedRides - couponCost),
   }
 }

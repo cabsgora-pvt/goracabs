@@ -12,12 +12,13 @@ import { requireAdmin } from '@/lib/auth'
 import { auditAdmin } from '@/lib/admin-audit'
 import { parsePaging } from '@/lib/list-params'
 import { ORPHAN_HORIZON_MS, ORPHAN_ONLINE_MS, refundOrphanWalletDebit } from '@/lib/prepay'
+import { pendingRenewals, pendingRenewalCount } from '@/lib/doc-renewal'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // "Needs review" queue for the admin panel (app/(dashboard)/review).
 //
-// GET ?tab=rides|cod|refunds|withdrawals&page&limit
-//   ← { counts: { rides, cod, refunds, withdrawals }, tab, page, limit, total, rows,
+// GET ?tab=rides|cod|refunds|withdrawals|renewals&page&limit
+//   ← { counts: { rides, cod, refunds, withdrawals, renewals }, tab, page, limit, total, rows,
 //       orphans?, orphanTotal? (refunds tab) }
 //   rides       — needsReview = true (stuck, rider reports, refund_stuck, …)
 //   cod         — delivery COD still owed by the driver (codPendingRemittance
@@ -27,6 +28,10 @@ import { ORPHAN_HORIZON_MS, ORPHAN_ONLINE_MS, refundOrphanWalletDebit } from '@/
 //                 prepayments the automatic sweep does not touch (ref '' older
 //                 than ORPHAN_HORIZON_MS, or parked as 'orphan-review')
 //   withdrawals — pending withdrawals to a bank account added/changed recently
+//   renewals    — captains' document renewals waiting for an admin (R2,
+//                 lib/doc-renewal): { driverId, driverName, driverPhone,
+//                 zoneName, type, name, expiryDate, uploadedAt }, oldest first.
+//                 Approve / reject on the driver's page.
 //
 // POST (password re-entry, audited):
 //   { action: 'cod_settled', rideId, note? }    record only — no wallet moves
@@ -36,7 +41,7 @@ import { ORPHAN_HORIZON_MS, ORPHAN_ONLINE_MS, refundOrphanWalletDebit } from '@/
 // Every action is idempotent: a repeat answers { already: true } and changes nothing.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const TABS = ['rides', 'cod', 'refunds', 'withdrawals'] as const
+const TABS = ['rides', 'cod', 'refunds', 'withdrawals', 'renewals'] as const
 
 const ridesFilter = () => ({ needsReview: true })
 const codFilter = () => ({ codPendingRemittance: { $gt: 0 }, codRemittedAt: null })
@@ -65,14 +70,15 @@ export async function GET(req: NextRequest) {
     const { page, limit, skip } = parsePaging(sp, 50)
     const now = Date.now()
 
-    const [rides, cod, refundRides, orphans, withdrawals] = await Promise.all([
+    const [rides, cod, refundRides, orphans, withdrawals, renewals] = await Promise.all([
       Ride.countDocuments(ridesFilter()),
       Ride.countDocuments(codFilter()),
       Ride.countDocuments(refundRidesFilter()),
       WalletTransaction.countDocuments(orphanFilter(now)),
       Withdrawal.countDocuments(withdrawalsFilter()),
+      pendingRenewalCount(),
     ])
-    const counts = { rides, cod, refunds: refundRides + orphans, withdrawals }
+    const counts = { rides, cod, refunds: refundRides + orphans, withdrawals, renewals }
     const out: any = { counts, tab, page, limit }
 
     if (tab === 'rides') {
@@ -103,6 +109,10 @@ export async function GET(req: NextRequest) {
           nearbyUnlinkedRides: near.map(r => ({ _id: r._id, status: r.status })),
         }
       }))
+    } else if (tab === 'renewals') {
+      const p = await pendingRenewals(limit, skip)
+      out.total = p.total
+      out.rows = p.rows
     } else {
       out.total = withdrawals
       const rows: any[] = await Withdrawal.find(withdrawalsFilter()).sort({ createdAt: 1 }).skip(skip).limit(limit).lean()

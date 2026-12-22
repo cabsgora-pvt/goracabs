@@ -15,13 +15,14 @@ const inr = (n: any) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocal
 
 // The period figures, each with what it means (api/finance/reports, lib/finance).
 const FIGURES: { key: string; label: string; help: string; tone?: string }[] = [
-  { key: 'platformNet', label: 'Platform net (Gora keeps)', tone: 'text-green-700', help: 'Commission + Captain Passes + cancellation fees kept − franchise shares − refunds on completed rides − coupon cost.' },
+  { key: 'platformNet', label: 'Platform net (Gora keeps)', tone: 'text-green-700', help: 'Commission + Captain Passes + cancellation fees collected − cancellation fees paid to drivers − franchise shares − refunds on completed rides − coupon cost.' },
   { key: 'grossRevenue', label: 'Gross revenue (collected)', help: 'Fares of completed rides whose payment was collected.' },
   { key: 'commission', label: 'Ride commission', help: 'Commission on collected rides, before the franchise share.' },
   { key: 'driverPayout', label: 'Driver payout', help: 'Driver earnings on collected rides.' },
   { key: 'pendingRevenue', label: 'Pending (completed, unpaid)', tone: 'text-amber-700', help: 'Completed rides still waiting for payment — not yet in revenue.' },
   { key: 'subscriptionRevenue', label: 'Captain Pass revenue', help: 'Captain Passes (driver subscriptions) bought in the period (by purchase time).' },
-  { key: 'cancellationFeesCollected', label: 'Cancellation fees kept', help: 'The part of a prepaid booking kept when the rider cancelled.' },
+  { key: 'cancellationFeesCollected', label: 'Cancellation fees collected', help: "Fees riders paid for cancelling after a driver accepted: kept from a prepaid booking or taken from the rider's wallet. Counted on the day the ride was cancelled." },
+  { key: 'cancellationFeesToDrivers', label: 'Cancellation fees paid to drivers', tone: 'text-red-600', help: "The drivers' share of those fees (fee − commission), credited to their wallets. Comes off platform net." },
   { key: 'refunds', label: 'Refunds', tone: 'text-red-600', help: 'Wallet refunds credited. Only refunds of completed-ride money reduce platform net.' },
   { key: 'couponCost', label: 'Coupon cost', tone: 'text-red-600', help: 'Gora-funded coupon discounts on collected rides.' },
   { key: 'franchiseShare', label: 'Franchise share (rides)', help: "Zone admins' part of ride commission." },

@@ -853,12 +853,15 @@ export function driverMaySee(ride: any, driverId: string): boolean {
 }
 
 // ── Review queue (admins) ────────────────────────────────────────────────────
-/** Opens a support ticket so an admin sees a ride that needs a person. Best-effort. */
+/** Opens a support ticket so an admin sees a ride that needs a person. Best-effort.
+ *  Staff only (R3): it names the rider (userId, role 'user') for the admin's
+ *  links, but riders and drivers never see it (lib/support-ticket-view). */
 export async function openReviewTicket(ride: any, subject: string, text: string, priority: 'medium' | 'high' = 'high'): Promise<void> {
   try {
     await SupportTicket.create({
       userId: ride.riderId || undefined,
       role: 'user',
+      staffOnly: true,
       userName: ride.riderName || 'Rider',
       subject: subject.slice(0, 200),
       category: 'ride_review',
@@ -971,6 +974,7 @@ export async function expireIfNoDriver(rideId: any, now: Date = new Date()): Pro
     {
       $set: {
         status: 'cancelled',
+        cancelledAt: now,
         cancelledBy: 'system',
         cancellationReason: NO_DRIVER.REASON,
         cancellationFee: 0,
@@ -1021,7 +1025,7 @@ export async function expirePrepaidUnlinked(limit = 25, now: Date = new Date()):
         { _id: r._id, ...filter },
         {
           $set: {
-            status: 'cancelled', cancelledBy: 'system', cancellationReason: NO_DRIVER.REASON, cancellationFee: 0,
+            status: 'cancelled', cancelledAt: now, cancelledBy: 'system', cancellationReason: NO_DRIVER.REASON, cancellationFee: 0,
             awaitingPayment: false, offeredTo: null, cancelledFromStatus: 'pending',
             refundPending: true, refundReview: 'prepay_unlinked',
             needsReview: true, needsReviewAt: now, reviewReason: 'prepay_unlinked_no_driver',

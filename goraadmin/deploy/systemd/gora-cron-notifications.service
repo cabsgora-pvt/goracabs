@@ -1,0 +1,10 @@
+[Unit]
+Description=Gora due push notifications
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/www/goraadmin/goraadmin
+Environment=NODE_ENV=production CRON_TARGET_URL=http://127.0.0.1:3000 
+ExecStart=/usr/bin/node scripts/cron-ping.js /api/cron/notifications
+TimeoutStartSec=75

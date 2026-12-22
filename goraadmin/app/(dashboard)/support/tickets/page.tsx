@@ -218,6 +218,9 @@ export default function TicketsPage() {
               <span className="text-xs text-gray-500">Created {fmt(viewTicket.createdAt)}</span>
             </div>
             <Linked t={viewTicket} />
+            {(viewTicket.staffOnly === true || viewTicket.category === 'ride_review') && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">Internal ticket opened by the system. The rider and driver do not see it, and a reply here is a note for staff only — call them to reach them.</p>
+            )}
             {viewTicket.category === 'lost_item' && <LostItemPanel t={viewTicket} />}
             {Array.isArray(viewTicket.attachments) && viewTicket.attachments.length > 0 && (
               <div>

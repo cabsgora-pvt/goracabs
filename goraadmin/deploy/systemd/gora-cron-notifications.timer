@@ -1,0 +1,9 @@
+[Unit]
+Description=Every minute: Gora due push notifications
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

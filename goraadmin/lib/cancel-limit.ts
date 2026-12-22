@@ -6,8 +6,9 @@
 // offered rides, and cannot go online again until the next IST day.
 //
 // A driver cancel is recorded one of two ways, never both for one cancel:
-//   • the ride itself: status 'cancelled', cancelledBy 'driver', driverId
-//     (updatedAt is the cancel time — Ride has no cancelledAt);
+//   • the ride itself: status 'cancelled', cancelledBy 'driver', driverId,
+//     cancelledAt (rides cancelled before that field existed: updatedAt —
+//     lib/finance cancelledInWindow);
 //   • a driverCancels[] entry {driverId, by:'driver', at} when the cancel sent
 //     the ride back to dispatch (lib/redispatch).
 // Demo (Play review) drivers are never limited.
@@ -16,7 +17,7 @@ import mongoose from 'mongoose'
 import Ride from '@/models/Ride'
 import Driver from '@/models/Driver'
 import { safetySettings } from './safety-settings'
-import { istMidnight, IST_MS } from './finance'
+import { istMidnight, IST_MS, cancelledInWindow } from './finance'
 
 export const CANCEL_LIMIT = 'CANCEL_LIMIT'
 
@@ -32,7 +33,7 @@ export async function driverCancelsToday(driverId: any, nowMs = Date.now()): Pro
   const sid = String(driverId)   // driverCancels[].driverId is stored as a String
   const since = istMidnight(0, nowMs)
   const [direct, redispatched] = await Promise.all([
-    Ride.countDocuments({ driverId: id, status: 'cancelled', cancelledBy: 'driver', updatedAt: { $gte: since } }),
+    Ride.countDocuments({ driverId: id, status: 'cancelled', cancelledBy: 'driver', ...cancelledInWindow({ $gte: since }) }),
     Ride.aggregate([
       { $match: { driverCancels: { $elemMatch: { driverId: sid, by: 'driver', at: { $gte: since } } } } },
       { $unwind: '$driverCancels' },

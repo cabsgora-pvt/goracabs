@@ -10,15 +10,17 @@ import { rideCode } from '@/lib/ride-code'
 
 // Everything that waits for an admin, in one place (GET /api/review):
 // flagged rides, COD a driver still owes, refunds that could not run on their
-// own, and withdrawals to a recently changed bank account. Actions that touch
+// own, withdrawals to a recently changed bank account, and captains' document
+// renewals (approved / rejected on the driver's page). Actions that touch
 // money ask for the admin password (components/settings-password-guard) and
 // are written to the audit log by the server.
-type Tab = 'rides' | 'cod' | 'refunds' | 'withdrawals'
+type Tab = 'rides' | 'cod' | 'refunds' | 'withdrawals' | 'renewals'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'rides', label: 'Flagged rides' },
   { key: 'cod', label: 'COD pending remittance' },
   { key: 'refunds', label: 'Refund problems' },
   { key: 'withdrawals', label: 'Withdrawals (bank changed)' },
+  { key: 'renewals', label: 'Document renewals' },
 ]
 
 type Act = { kind: 'resolve' | 'cod_settled' | 'refund_handled' | 'orphan_refund'; id: string; title: string; detail: string }
@@ -254,6 +256,28 @@ export default function ReviewPage() {
                     <td className={`${td} text-xs`}>{w.bankName || '—'}<div className="text-gray-500">{w.accountHolderName}</div></td>
                     <td className={`${td} font-mono text-xs`}>{w.accountNumber}</td>
                     <td className={td}><Link href="/finance/withdrawals" className={`${btn} bg-primary text-white inline-block`}>Open withdrawals</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {tab === 'renewals' && (
+          <div className="bg-white rounded-xl border overflow-x-auto">
+            <div className="px-4 py-3 border-b text-xs text-gray-500">Captains who sent a renewed copy of an expired or expiring document. A captain with an expired document cannot go online until you approve the renewal. Open the captain to see the photos and approve or reject.</div>
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50"><tr>
+                {['Sent', 'Captain', 'Document', 'New expiry', ''].map(h => <th key={h} className={th}>{h}</th>)}
+              </tr></thead>
+              <tbody className="divide-y divide-gray-50">
+                {rows.length === 0 ? empty(5, 'renewals to check') : rows.map(r => (
+                  <tr key={`${r.driverId}:${r.type}`} className="hover:bg-gray-50">
+                    <td className={`${td} text-xs whitespace-nowrap`}>{fmt(r.uploadedAt)}</td>
+                    <td className={`${td} text-xs`}>{r.driverName || '—'}<div className="text-gray-500">{r.driverPhone}{r.zoneName ? ` · ${r.zoneName}` : ''}</div></td>
+                    <td className={`${td} font-medium`}>{r.name}</td>
+                    <td className={`${td} text-xs`}>{r.expiryDate || '—'}</td>
+                    <td className={td}><Link href={`/drivers/${r.driverId}`} className={`${btn} bg-primary text-white inline-block`}>Open captain</Link></td>
                   </tr>
                 ))}
               </tbody>

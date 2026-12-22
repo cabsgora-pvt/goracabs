@@ -7,6 +7,7 @@ import { requireAdmin } from '@/lib/auth'
 import { auditAdmin } from '@/lib/admin-audit'
 import PushNotification from '@/models/PushNotification'
 import { pushToDriverAsync, pushToUserAsync } from '@/lib/push'
+import { isStaffTicket } from '@/lib/support-ticket-view'
 
 const STATUSES = ['open', 'in_progress', 'resolved', 'closed']
 
@@ -29,6 +30,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 // 'support_reply' — hidden from the admin broadcast list) and a push.
 async function notifyReply(ticket: any, message: string) {
   try {
+    // A ticket the system opened for staff (R3) names the rider only for the
+    // admin's links: a reply there is an internal note, never sent to them.
+    if (isStaffTicket(ticket)) return
     const isDriver = ticket.role === 'driver'
     const to = isDriver ? ticket.driverId : ticket.userId
     if (!to) return

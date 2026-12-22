@@ -51,6 +51,9 @@ export async function GET(req: NextRequest) {
         // 'lost_item': a rider's lost-item report — the app opens its card
         // for rideId (lib/lost-item).
         ...(n.source === 'lost_item' && n.rideId ? { source: 'lost_item', rideId: String(n.rideId) } : {}),
+        // 'doc_expiry': a document expiry reminder or renewal verdict
+        // (lib/doc-expiry, lib/doc-renewal) — the app opens Documents.
+        ...(n.source === 'doc_expiry' ? { source: 'doc_expiry' } : {}),
       })),
     })
   } catch (e: any) {

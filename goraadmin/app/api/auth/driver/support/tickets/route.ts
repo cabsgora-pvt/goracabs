@@ -6,19 +6,21 @@ import SupportTicket from '@/models/SupportTicket'
 import { requireDriverAuth } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { cleanTicketAttachments } from '@/lib/support-attachments'
+import { NOT_STAFF_TICKET, driverTicketView } from '@/lib/support-ticket-view'
 
 export async function OPTIONS() { return corsOptions() }
 
 // GET → driver's own tickets. Not tickets a RIDER raised that name this
 // driver (a lost-item report, lib/lost-item: role 'user' with driverId) — those
-// are answered on the ride (/rides/:id/lost-item) and stay the rider's.
+// are answered on the ride (/rides/:id/lost-item) and stay the rider's —
+// nor a ticket the system opened for staff, nor the system's notes (R3).
 export async function GET(req: NextRequest) {
   try {
     const payload = requireDriverAuth(req)
     if (!payload) return withCors({ error: 'Unauthorized' }, 401)
     await connectDB()
-    const tickets = await SupportTicket.find({ driverId: payload.id, role: { $ne: 'user' } }).sort({ updatedAt: -1 }).limit(50).lean()
-    return withCors({ tickets })
+    const tickets = await SupportTicket.find({ driverId: payload.id, role: { $ne: 'user' } }).and([NOT_STAFF_TICKET]).sort({ updatedAt: -1 }).limit(50).lean()
+    return withCors({ tickets: tickets.map(driverTicketView) })
   } catch (e: any) {
     console.error('[api/auth/driver/support/tickets]', e)
     return withCors({ error: e.message || 'Failed' }, 500)

@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
       subscriptionRevenue: all.subscriptionRevenue,
       subscriptionFranchiseShare: all.subscriptionFranchiseShare,
       cancellationFeesCollected: all.cancellationFeesCollected,
+      cancellationFeesToDrivers: all.cancellationFeesToDrivers,
       refunds: all.refunds,
       refundsOnCompletedRides: all.refundsOnCompletedRides,
       couponCost: all.couponCost,

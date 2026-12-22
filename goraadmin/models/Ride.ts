@@ -269,6 +269,11 @@ const RideSchema = new Schema({
   completedAt: Date,
   cancelledBy: String,
   cancellationReason: String,
+  // When the ride became cancelled (lib/refunds cancelRide, lib/dispatch
+  // expireIfNoDriver / expirePrepaidUnlinked). Rides cancelled before this
+  // field existed have none: readers fall back to updatedAt (lib/finance
+  // cancelledInWindow).
+  cancelledAt: Date,
   // ── Mid-ride face re-check (random, once per ride) ──
   faceVerifyDueAt: Date,                 // when the next poll should demand a check; set lazily on first poll
   faceVerifyTriggered: { type: Boolean, default: false }, // already asked for one this ride — don't ask twice

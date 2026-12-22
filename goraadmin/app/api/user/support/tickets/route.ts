@@ -8,7 +8,7 @@ import SupportTicket from '@/models/SupportTicket'
 import { requireActiveRider, activeDenied } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
-import { ticketView, TICKET_LIMITS, TICKET_CATEGORIES } from '@/lib/support-ticket-view'
+import { ticketView, TICKET_LIMITS, TICKET_CATEGORIES, NOT_STAFF_TICKET } from '@/lib/support-ticket-view'
 import { cleanTicketAttachments } from '@/lib/support-attachments'
 
 export async function OPTIONS() { return corsOptions() }
@@ -17,12 +17,13 @@ export async function OPTIONS() { return corsOptions() }
 // show three hard-coded tickets and its "Submit Ticket" created nothing —
 // it only showed a success message, so riders' complaints never reached the
 // admin. Mirrors the driver's /auth/driver/support/tickets.
-// GET → { tickets: [...] } the rider's own, newest activity first.
+// GET → { tickets: [...] } the rider's own, newest activity first — never a
+// ticket the system opened for staff about one of their rides (R3).
 export async function GET(req: NextRequest) {
   try {
     const a = await requireActiveRider(req); if (!a.ok) return activeDenied(a)
     await connectDB()
-    const rows: any[] = await SupportTicket.find({ userId: a.id, role: 'user' }).sort({ updatedAt: -1 }).limit(50).lean()
+    const rows: any[] = await SupportTicket.find({ userId: a.id, role: 'user', ...NOT_STAFF_TICKET }).sort({ updatedAt: -1 }).limit(50).lean()
     return withCors({ tickets: rows.map(ticketView) })
   } catch (err) {
     console.error('[api/user/support/tickets]', err)

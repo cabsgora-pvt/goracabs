@@ -9,6 +9,7 @@ import Withdrawal from '@/models/Withdrawal'
 import AccountRequest from '@/models/AccountRequest'
 import Ride from '@/models/Ride'
 import Settings from '@/models/Settings'
+import { pendingRenewalCount, pendingRenewals } from '@/lib/doc-renewal'
 
 // GET — what needs an admin now, for the topbar bell, the SOS banner and the
 // sidebar badges (one poll, every 10 s while the tab is visible). Counts plus
@@ -36,6 +37,9 @@ export async function GET(req: NextRequest) {
       SOSAlert.countDocuments({ status: { $in: SOS_OPEN_STATUSES }, escalated: false }),
       Settings.findOne({ key: 'global' }).select('smsCapHit').lean(),
     ])
+    // R2: captains' document renewals waiting for an admin — counted in the
+    // Needs review badge (its Renewals tab) and listed in the bell.
+    const [renewalCount, renewalRows] = await Promise.all([pendingRenewalCount(), pendingRenewals(3)])
     const capHit: any = (smsCap as any)?.smsCapHit
     const capRecent = capHit?.at && Date.now() - new Date(capHit.at).getTime() < 24 * 3600e3
     const items = [
@@ -51,9 +55,11 @@ export async function GET(req: NextRequest) {
         text: `Withdrawal ₹${Math.round(w.amount || 0).toLocaleString('en-IN')} — ${w.driverName || 'driver'}` })),
       ...requests.map((r: any) => ({ kind: 'request', id: String(r._id), at: r.createdAt, href: '/account-requests',
         text: `${r.kind === 'delete' ? 'Account deletion' : 'Zone change'} request — ${r.name || ''}` })),
+      ...renewalRows.rows.map((r: any) => ({ kind: 'doc_renewal', id: `renewal:${r.driverId}:${r.type}:${new Date(r.uploadedAt || 0).getTime()}`, at: r.uploadedAt, href: `/drivers/${r.driverId}`,
+        text: `Document renewal to check: ${r.name} — ${r.driverName || r.driverPhone || 'captain'}` })),
     ]
     return NextResponse.json({
-      counts: { sosActive, sosAcknowledged, ticketsOpen, driversPending, withdrawalsPending, accountRequests, needsReview, sosNotEscalated, smsCapHit: capRecent ? 1 : 0 },
+      counts: { sosActive, sosAcknowledged, ticketsOpen, driversPending, withdrawalsPending, accountRequests, needsReview: needsReview + renewalCount, docRenewals: renewalCount, sosNotEscalated, smsCapHit: capRecent ? 1 : 0 },
       items,
       at: new Date(),
     }, { headers: { 'Cache-Control': 'no-store' } })

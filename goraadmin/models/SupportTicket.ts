@@ -41,6 +41,12 @@ const TicketSchema = new Schema({
   // ticket is resolved or closed, so a new report can be made; a closed
   // ticket the rider re-opens by replying does not get it back.
   openKey: { type: String, default: undefined },
+  // A ticket the system opened for staff (lib/dispatch openReviewTicket:
+  // RideCheck, chat reports, refund problems…). It names the ride's rider in
+  // userId so the admin can link to them, but the rider never sees it — nor
+  // does the driver (lib/support-ticket-view OWN_TICKET). Older staff tickets
+  // without the flag are recognised by their category 'ride_review'.
+  staffOnly: { type: Boolean, default: undefined },
 }, { timestamps: true })
 TicketSchema.index({ status: 1 })
 TicketSchema.index({ openKey: 1 }, { unique: true, partialFilterExpression: { openKey: { $type: 'string' } } })

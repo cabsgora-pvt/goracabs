@@ -6,17 +6,18 @@ import SupportTicket from '@/models/SupportTicket'
 import { requireActiveRider, activeDenied } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { limitHit } from '@/lib/rate-limit'
-import { ticketView, TICKET_LIMITS } from '@/lib/support-ticket-view'
+import { ticketView, TICKET_LIMITS, NOT_STAFF_TICKET } from '@/lib/support-ticket-view'
 
 export async function OPTIONS() { return corsOptions() }
 
-// GET → { ticket } one of the rider's own tickets, with its messages.
+// GET → { ticket } one of the rider's own tickets, with its messages (never a
+// staff ticket about their ride, nor the system's notes — R3).
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const a = await requireActiveRider(req); if (!a.ok) return activeDenied(a)
     if (!mongoose.isValidObjectId(params.id)) return withCors({ error: 'Ticket not found' }, 404)
     await connectDB()
-    const t: any = await SupportTicket.findOne({ _id: params.id, userId: a.id, role: 'user' }).lean()
+    const t: any = await SupportTicket.findOne({ _id: params.id, userId: a.id, role: 'user', ...NOT_STAFF_TICKET }).lean()
     if (!t) return withCors({ error: 'Ticket not found' }, 404)
     return withCors({ ticket: ticketView(t) })
   } catch (err) {
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
     await connectDB()
     const t: any = await SupportTicket.findOneAndUpdate(
-      { _id: params.id, userId: a.id, role: 'user' },
+      { _id: params.id, userId: a.id, role: 'user', ...NOT_STAFF_TICKET },
       { $push: { messages: { sender: 'user', message, sentAt: new Date() } } },
       { returnDocument: 'after' },
     )
