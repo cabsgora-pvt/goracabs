@@ -428,4 +428,7 @@ const Map<String, String> hiAccount = {
   'Too many OTP requests. Try again in {time}.': 'बहुत ज़्यादा OTP अनुरोध हुए। {time} में फिर से कोशिश करें।',
   '{n} sec': '{n} सेकंड',
   '{n} min': '{n} मिनट',
+  // Analysis 3 (2026-12-23): a ticket from a trip names the ride.
+  'About your ride': 'आपकी राइड के बारे में',
+  'About your ride on {date}': '{date} की आपकी राइड के बारे में',
 };
