@@ -95,14 +95,19 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
         final amt = (t['amount'] as num?) ?? 0;
         final credit = amt >= 0;
         final kind = t['type']?.toString() ?? '';
+        final rupees = amt.abs().toStringAsFixed(0);
+        // Live test 2026-12-23: a 0% commission row read as a green "+₹0".
+        // A row that shows as ₹0 moved nothing: neutral, no sign.
+        final zero = rupees == '0';
         return WalletTransaction(
           id: t['_id']?.toString() ?? '',
           type: _prettyType(kind),
           description: walletDescription((t['description'] ?? '').toString()),
-          amount: '${credit ? '+' : '-'}₹${amt.abs().toStringAsFixed(0)}',
+          amount: zero ? '₹0' : '${credit ? '+' : '-'}₹$rupees',
           date: _fmtDate(t['createdAt']?.toString()),
           isCredit: credit,
           kind: kind,
+          isZero: zero,
         );
       }).toList();
       emit(WalletLoaded(balance, txns));

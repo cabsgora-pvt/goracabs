@@ -24,8 +24,19 @@ DateTime? parseDate(String? s) {
   return DateTime.tryParse(t); // yyyy-MM-dd or full ISO
 }
 
-/// Show a brand-themed date picker.
+/// Takes the keyboard down for good before a picker or another page opens.
+///
+/// `FocusScope.of(context).unfocus()` is not enough: it unfocuses the page's
+/// focus scope, but the scope still remembers its text field, and when the
+/// picker (or the pushed page) closes, the page's route hands focus back to
+/// that field — the keyboard came up again over the form (Add vehicle, live
+/// test 2026-12-23). Unfocusing the focused field itself clears that memory.
+void dismissKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
+/// Show a brand-themed date picker. The keyboard goes down first and stays
+/// down when the picker closes ([dismissKeyboard]).
 Future<DateTime?> pickDate(BuildContext context, {DateTime? initial, DateTime? first, DateTime? last}) {
+  dismissKeyboard();
   final now = DateTime.now();
   return showDatePicker(
     context: context,

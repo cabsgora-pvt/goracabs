@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/widgets/date_field.dart' show dismissKeyboard;
 import '../../widgets/captain_ui/captain_ui.dart';
 import 'widgets/reg_motion.dart';
 import 'widgets/reg_step_scaffold.dart';
@@ -127,6 +128,10 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
   /// One vehicle document: number, expiry, front (+ back) photo — the
   /// registration's document page and its private uploads.
   Future<void> _openDoc(DocSpec spec) async {
+    // Live test 2026-12-23: coming back from the document page gave the last
+    // text field (registration number) the keyboard back, covering the
+    // documents. Dropped for good before the page opens (dismissKeyboard).
+    dismissKeyboard();
     final result = await Navigator.push<DocData>(
       context,
       MaterialPageRoute(

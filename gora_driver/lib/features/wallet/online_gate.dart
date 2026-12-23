@@ -10,6 +10,10 @@ import 'widgets/add_balance_sheet.dart';
 /// → 409):
 ///   LOW_WALLET    {error, minWallet, walletBalance, service} — the wallet is
 ///                 below the minimum of every service the driver takes
+///   LOW_WALLET    {walletBlocked: true, minWallet: -max, maxNegativeWallet,
+///                 walletBalance, amountNeeded, service, error} — the wallet
+///                 is below the admin's −₹max limit (goraadmin
+///                 lib/driver-gates.ts walletBlockProblem)
 ///   PASS_REQUIRED {error} — only Captain Pass drivers may go online now
 class OnlineGate {
   static const lowWallet = 'LOW_WALLET';
@@ -21,7 +25,23 @@ class OnlineGate {
   final num? walletBalance;
   /// The service key the minimum is for ('taxi', 'delivery' …).
   final String service;
-  const OnlineGate({required this.code, this.error = '', this.minWallet, this.walletBalance, this.service = ''});
+  /// The wallet is below the admin's negative limit (−₹[maxNegativeWallet]),
+  /// not under a service's minimum: minWallet is then that negative limit.
+  final bool walletBlocked;
+  /// walletBlocked: the limit, as a positive number (500 for −₹500).
+  final num? maxNegativeWallet;
+  /// walletBlocked: what the server says has to be added to go online.
+  final num? amountNeeded;
+  const OnlineGate({
+    required this.code,
+    this.error = '',
+    this.minWallet,
+    this.walletBalance,
+    this.service = '',
+    this.walletBlocked = false,
+    this.maxNegativeWallet,
+    this.amountNeeded,
+  });
 
   /// The refusal in a reply, or null when the reply is something else.
   static OnlineGate? fromResponse(Map<String, dynamic> res) {
@@ -34,6 +54,9 @@ class OnlineGate {
       minWallet: n(res['minWallet']),
       walletBalance: n(res['walletBalance']),
       service: (res['service'] ?? '').toString(),
+      walletBlocked: res['walletBlocked'] == true,
+      maxNegativeWallet: n(res['maxNegativeWallet']),
+      amountNeeded: n(res['amountNeeded']),
     );
   }
 
@@ -41,24 +64,58 @@ class OnlineGate {
 
   /// The rupees still missing to reach the minimum (null when unknown).
   int? get shortfall {
+    if (walletBlocked) return blockedNeed;
     final m = minWallet, b = walletBalance;
     if (m == null || b == null) return null;
     final s = (m - b).ceil();
     return s > 0 ? s : null;
   }
 
+  /// walletBlocked: the limit as a positive number — maxNegativeWallet, else
+  /// the negative minWallet the server sends with it.
+  num? get _blockLimit => (maxNegativeWallet ?? minWallet)?.abs();
+
+  /// walletBlocked: the rupees to add to get back to −₹limit — the server's
+  /// amountNeeded, else worked out from the limit and the balance.
+  int? get blockedNeed {
+    final need = amountNeeded;
+    if (need != null) return need > 0 ? need.ceil() : null;
+    final m = _blockLimit, b = walletBalance;
+    if (m == null || b == null) return null;
+    final s = (-m - b).ceil();
+    return s > 0 ? s : null;
+  }
+
+  static String _rupees(num v) => v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
+
   /// "Keep at least ₹200 in your wallet for Taxi rides. Your balance: ₹50"
-  String get lowWalletText => 'Keep at least ₹{min} in your wallet for {service} rides. Your balance: ₹{bal}'.trf({
-        'min': (minWallet ?? 0).toStringAsFixed(0),
-        'service': passServiceName(service.isEmpty ? 'taxi' : service),
-        'bal': (walletBalance ?? 0).toStringAsFixed(0),
-      });
+  ///
+  /// A wallet below the admin's negative limit (walletBlocked) has no
+  /// "minimum" to keep — the old line read "Keep at least ₹-500 …". It says
+  /// "Your wallet is below the allowed -₹500. Add ₹150 to go online.",
+  /// written on the phone in the captain's language.
+  String get lowWalletText {
+    if (walletBlocked) {
+      final limit = _blockLimit, need = blockedNeed;
+      if (limit != null && need != null) {
+        return 'Your wallet is below the allowed -₹{max}. Add ₹{need} to go online.'
+            .trf({'max': _rupees(limit), 'need': need});
+      }
+      return error.isNotEmpty ? error : 'Add balance to go online'.tr;
+    }
+    return 'Keep at least ₹{min} in your wallet for {service} rides. Your balance: ₹{bal}'.trf({
+      'min': (minWallet ?? 0).toStringAsFixed(0),
+      'service': passServiceName(service.isEmpty ? 'taxi' : service),
+      'bal': (walletBalance ?? 0).toStringAsFixed(0),
+    });
+  }
 
   @override
   bool operator ==(Object other) =>
-      other is OnlineGate && other.code == code && other.minWallet == minWallet && other.walletBalance == walletBalance && other.service == service;
+      other is OnlineGate && other.code == code && other.minWallet == minWallet && other.walletBalance == walletBalance && other.service == service &&
+      other.walletBlocked == walletBlocked && other.maxNegativeWallet == maxNegativeWallet && other.amountNeeded == amountNeeded;
   @override
-  int get hashCode => Object.hash(code, minWallet, walletBalance, service);
+  int get hashCode => Object.hash(code, minWallet, walletBalance, service, walletBlocked, maxNegativeWallet, amountNeeded);
 }
 
 /// The sheet for a refused GO. Low wallet: "Add balance" opens the add-balance

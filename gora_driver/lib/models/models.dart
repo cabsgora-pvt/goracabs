@@ -618,7 +618,10 @@ class WalletTransaction {
   /// The server's own type ('recharge', 'ride_earning', 'commission' …):
   /// [type] is its label in the app's language. Drives the filters and icons.
   final String kind;
-  const WalletTransaction({required this.id, required this.type, required this.description, required this.amount, required this.date, required this.isCredit, this.kind = ''});
+  /// Rounds to ₹0 (a 0% commission row under Captain Pass): nothing came in
+  /// or went out, so it is shown neutral — grey "₹0", never green "+₹0".
+  final bool isZero;
+  const WalletTransaction({required this.id, required this.type, required this.description, required this.amount, required this.date, required this.isCredit, this.kind = '', this.isZero = false});
 }
 
 class NotificationModel {

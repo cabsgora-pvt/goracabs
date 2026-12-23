@@ -2053,6 +2053,7 @@
  "Your wallet balance is low. Please recharge to continue": "थांरो वॉलेट बैलेंस कम है। जारी राखण सारू रिचार्ज करो",
  "Your wallet balance is too low. Recharge to accept rides.": "वॉलेट बैलेंस घणो कम है। राइड लेवण सारू रिचार्ज करो।",
  "Your wallet has a balance. Tick the box to confirm it will be lost.": "थांरे वॉलेट में बैलेंस है। ओ खतम हो जावेलो, इणरी पुष्टि सारू बॉक्स माथे टिक करो।",
+ "Your wallet is below the allowed -₹{max}. Add ₹{need} to go online.": "थांरो वॉलेट बैलेंस तय सीमा -₹{max} सूं नीचे है। ऑनलाइन होवण सारू ₹{need} जोड़ो।",
  "Your wallet is negative, so cash rides are paused. Recharge to take cash rides.": "वॉलेट माइनस में है, ईं सारू कैश राइड बंद है। कैश राइड सारू रिचार्ज करो।",
  "Your withdrawals": "थांरी निकासी",
  "Your zone changed to {zone}": "थांरो ज़ोन बदलर {zone} हो ग्यो",

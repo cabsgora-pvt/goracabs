@@ -2053,6 +2053,7 @@
  "Your wallet balance is low. Please recharge to continue": "તમારું વૉલેટ બેલેન્સ ઓછું છે. ચાલુ રાખવા રિચાર્જ કરો",
  "Your wallet balance is too low. Recharge to accept rides.": "વૉલેટ બેલેન્સ બહુ ઓછું છે. રાઇડ સ્વીકારવા રિચાર્જ કરો.",
  "Your wallet has a balance. Tick the box to confirm it will be lost.": "તમારા વૉલેટમાં બેલેન્સ છે. તે જતું રહેશે તેની પુષ્ટિ માટે બૉક્સ પર ટિક કરો.",
+ "Your wallet is below the allowed -₹{max}. Add ₹{need} to go online.": "તમારું વૉલેટ બેલેન્સ મંજૂર મર્યાદા -₹{max} થી નીચે છે. ઑનલાઇન થવા માટે ₹{need} ઉમેરો.",
  "Your wallet is negative, so cash rides are paused. Recharge to take cash rides.": "વૉલેટ માઇનસમાં છે, તેથી રોકડ રાઇડ બંધ છે. રોકડ રાઇડ લેવા રિચાર્જ કરો.",
  "Your withdrawals": "તમારા ઉપાડ",
  "Your zone changed to {zone}": "તમારો ઝોન બદલાઈને {zone} થયો",

@@ -380,7 +380,8 @@ class _TxnRow extends StatelessWidget {
   const _TxnRow({required this.txn});
   @override
   Widget build(BuildContext context) {
-    final c = txn.isCredit ? AppColors.green : AppColors.red;
+    // A ₹0 row (a 0% commission) is neither money in nor out: grey.
+    final c = txn.isZero ? Cap.muted : (txn.isCredit ? AppColors.green : AppColors.red);
     return Padding(
       key: ValueKey('wallet_txn_${txn.id}'),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

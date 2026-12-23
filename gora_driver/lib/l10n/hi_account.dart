@@ -493,6 +493,9 @@ const Map<String, String> hiAccount = {
       'Gora ने कैप्टन पास रोक दिया है — इसके वापस चालू होने तक आपकी राइड पर कमीशन लगेगा।',
   'Keep at least ₹{min} in your wallet for {service} rides. Your balance: ₹{bal}':
       '{service} राइड के लिए वॉलेट में कम से कम ₹{min} रखें। आपका बैलेंस: ₹{bal}',
+  // Live test 2026-12-23: GO refused because the wallet is below the admin's negative limit.
+  'Your wallet is below the allowed -₹{max}. Add ₹{need} to go online.':
+      'आपका वॉलेट बैलेंस तय सीमा -₹{max} से नीचे है। ऑनलाइन होने के लिए ₹{need} जोड़ें।',
   'Add balance to go online': 'ऑनलाइन होने के लिए बैलेंस जोड़ें',
   'Only Captain Pass drivers can take rides now': 'अभी सिर्फ़ कैप्टन पास वाले ड्राइवर राइड ले सकते हैं',
   'Get a Captain Pass to go online and start getting rides.': 'ऑनलाइन होकर राइड पाने के लिए कैप्टन पास लें।',

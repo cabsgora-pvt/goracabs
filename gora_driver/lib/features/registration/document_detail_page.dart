@@ -190,6 +190,9 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
   void dispose() { _number.dispose(); super.dispose(); }
 
   Future<void> _pick(bool front) async {
+    // The number field does not take the keyboard back when the camera /
+    // gallery sheet closes (see dismissKeyboard).
+    dismissKeyboard();
     // Camera first: a document is usually photographed there and then. The
     // gallery is still offered for a photo already taken.
     final source = await pickPhotoSource(context);
@@ -281,6 +284,9 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
   }
 
   Future<void> _pickExpiry() async {
+    // Live test 2026-12-23: closing the picker gave the number field the
+    // keyboard back, over the form. pickDate drops it for good first
+    // (dismissKeyboard).
     final now = DateTime.now();
     // Only a date the server takes: after today (item 21), and for a renewal
     // after the old expiry too.
