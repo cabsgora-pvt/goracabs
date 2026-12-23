@@ -35,6 +35,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const recentRides = await Ride.find({ riderId: params.id }).sort({ createdAt: -1 }).limit(10).lean()
     // All completed, paid rides — not just the 10 shown.
     const totalSpent = await riderTotalSpent(params.id)
+    // "Total rides": counted from the rides (User.totalRides was never kept up to date).
+    ;(user as any).totalRides = await Ride.countDocuments({ riderId: (user as any)._id, status: 'completed' })
     return NextResponse.json({ user, recentRides, totalSpent })
   } catch (error: any) {
     console.error('[api/users/[id]]', error)

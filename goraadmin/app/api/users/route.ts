@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import User from '@/models/User'
+import Ride from '@/models/Ride'
 import { guardAdmin } from '@/lib/admin-guard'
 import { parsePaging, escapeRegex } from '@/lib/list-params'
 import { pick, validateAccountEdit } from '@/lib/admin-account'
@@ -48,6 +49,14 @@ export async function GET(req: NextRequest) {
     ])
     const counts: Record<string, number> = { all: 0, newToday }
     for (const b of byStatus) { counts[b._id || 'active'] = (counts[b._id || 'active'] || 0) + b.n; counts.all += b.n }
+    // "Rides": each rider's completed rides, counted from the rides themselves
+    // (User.totalRides was never kept up to date, so it read 0 for everyone).
+    const done: any[] = users.length ? await Ride.aggregate([
+      { $match: { riderId: { $in: users.map((u: any) => u._id) }, status: 'completed' } },
+      { $group: { _id: '$riderId', n: { $sum: 1 } } },
+    ]) : []
+    const doneBy = new Map(done.map(d => [String(d._id), d.n]))
+    for (const u of users as any[]) u.totalRides = doneBy.get(String(u._id)) || 0
 
     return NextResponse.json({ users, total, page, limit, counts })
   } catch (error: any) {
