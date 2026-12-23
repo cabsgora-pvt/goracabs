@@ -55,6 +55,11 @@ num rideCouponDiscount(Map<String, dynamic> ride) => _n(ride['couponDiscount']);
 /// nothing to say. From the server's settlement: a wallet ride the server
 /// debited (`riderWalletDebit`), one switched to cash because the wallet was
 /// short (`paymentSwitchedToCash`), or a cash ride.
+///
+/// A cash ride the server marked paid is one the captain finished with
+/// "Collect Fare": the cash is already in their hand, so it is "Paid", never
+/// "Please pay" (a plain cash collect sets no `cashCollectedAt`; only the
+/// switched-to-cash collect does).
 String? paymentOutcome(Map<String, dynamic> ride) {
   final rupee = String.fromCharCode(0x20B9);
   final due = rideAmountDue(ride);
@@ -70,6 +75,9 @@ String? paymentOutcome(Map<String, dynamic> ride) {
   if (mode == 'online' && ride['paymentStatus'] == 'paid') {
     return due > 0 ? 'Paid {amount} online.'.trf({'amount': money(due)}) : 'Paid online.'.tr;
   }
-  if ((mode == 'cash' || mode == 'cod') && due > 0) return 'Please pay {amount} in cash to your driver.'.trf({'amount': money(due)});
+  if (mode == 'cash' || mode == 'cod') {
+    if (ride['paymentStatus'] == 'paid') return due > 0 ? 'Paid {amount} in cash to your driver.'.trf({'amount': money(due)}) : null;
+    if (due > 0) return 'Please pay {amount} in cash to your driver.'.trf({'amount': money(due)});
+  }
   return null;
 }

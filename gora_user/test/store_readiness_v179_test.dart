@@ -506,10 +506,10 @@ void main() {
       expect(File('lib/main.dart').readAsStringSync(), contains('SystemChrome.setPreferredOrientations(kRiderOrientations)'));
     });
 
-    // Bumped since: 1.8.0+24 (fix round s2), 1.8.1+25 (push + Google sign-in), 1.8.2+26 (batch 2026-12-16), 1.8.3+27 (RideCheck, lost item, auto-share, extra km), 1.8.4+28 (orange round), 1.8.5+29 (review 2 red), 1.8.6+30 (review 2 rest), now 1.8.7+31 (analysis 3: scheduled rides, ride tickets, bill push, wallet confirm). The build number only grows.
-    test('version 1.8.7+31', () {
-      expect(kAppVersion, '1.8.7');
-      expect(File('pubspec.yaml').readAsStringSync(), contains('\nversion: 1.8.7+31\n'));
+    // Bumped since: 1.8.0+24 (fix round s2), 1.8.1+25 (push + Google sign-in), 1.8.2+26 (batch 2026-12-16), 1.8.3+27 (RideCheck, lost item, auto-share, extra km), 1.8.4+28 (orange round), 1.8.5+29 (review 2 red), 1.8.6+30 (review 2 rest), 1.8.7+31 (analysis 3: scheduled rides, ride tickets, bill push, wallet confirm), now 1.8.8+32 (live-test fixes: paid cash, pickup wording). The build number only grows.
+    test('version 1.8.8+32', () {
+      expect(kAppVersion, '1.8.8');
+      expect(File('pubspec.yaml').readAsStringSync(), contains('\nversion: 1.8.8+32\n'));
     });
   });
 

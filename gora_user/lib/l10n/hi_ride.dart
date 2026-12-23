@@ -1368,7 +1368,7 @@ const Map<String, String> hiRide = {
       'आपका भुगतान आख़िरकार हो गया, लेकिन ट्रिप बुक नहीं हुई। पैसे लगभग 30 मिनट में आपके गोरा वॉलेट में वापस आ जाएँगे।',
   // ── Analysis 3 (2026-12-23): a ride accepted days ahead ──
   'Captain assigned': 'कैप्टन तय हो गया',
-  'Pickup at {time}': 'पिकअप: {time}',
+  'Pickup: {time}': 'पिकअप: {time}',
   'Live tracking starts an hour before pickup.': 'लाइव ट्रैकिंग पिकअप से एक घंटा पहले शुरू होगी।',
   // Outstation / parcel: an unnamed home pin, as home shows it (hiHome).
   'Pinned location': 'पिन की गई लोकेशन',

@@ -2726,7 +2726,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
               Icon(Icons.event_available_rounded, color: RideUi.accent(context), size: 28),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Pickup at {time}'.trf({'time': _formatWhen(at)}),
+                Text('Pickup: {time}'.trf({'time': _formatWhen(at)}),
                   key: const ValueKey('scheduled-pickup-at'),
                   style: RideUi.body(context, size: 16, weight: FontWeight.w800)),
                 const SizedBox(height: 2),

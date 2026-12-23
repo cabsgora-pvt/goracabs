@@ -34,7 +34,7 @@ import 'late_pay_fare_freeze_push_sos_test.dart' show pumpFor, push, pushApp, pu
 // Analysis 3, 2026-12-23 (rider 1.8.7+31):
 //  1  A ride booked for later that a captain accepted days ahead showed "Driver
 //     on the way" with an ETA, and asked Google Directions (billed) every 30 s.
-//     Until an hour before pickup it is now "Captain assigned · Pickup at …":
+//     Until an hour before pickup it is now "Captain assigned · Pickup: …":
 //     the captain, PIN, call / chat and cancel, no ETA, no Directions, no
 //     driver-location polling. The live panel takes over by itself.
 //  2  Support tickets opened from a trip were never tied to it: the ride id
@@ -265,7 +265,7 @@ void main() {
       expect(scheduledPickupAhead(null, now: now), isNull);
     });
 
-    testWidgets('two days ahead: "Captain assigned · Pickup at …", the captain, call, chat and cancel; no ETA, no Directions',
+    testWidgets('two days ahead: "Captain assigned · Pickup: …", the captain, call, chat and cancel; no ETA, no Directions',
         (tester) async {
       final log = <ApiCall>[];
       final at = DateTime.now().add(const Duration(days: 2));
@@ -273,7 +273,7 @@ void main() {
       expect(overflows, isEmpty);
       expect(find.text('Captain assigned'), findsOneWidget);
       expect(find.byKey(const ValueKey('scheduled-assigned')), findsOneWidget);
-      expect(tester.widget<Text>(find.byKey(const ValueKey('scheduled-pickup-at'))).data, startsWith('Pickup at '));
+      expect(tester.widget<Text>(find.byKey(const ValueKey('scheduled-pickup-at'))).data, startsWith('Pickup: '));
       expect(find.text('Live tracking starts an hour before pickup.'), findsOneWidget);
       expect(find.text('Driver on the way'), findsNothing, reason: 'the captain is not on the way days ahead');
       expect(find.byKey(const ValueKey('driver-away')), findsNothing);

@@ -562,9 +562,13 @@ class _HomeScreenState extends State<HomeScreen>
       final dr = r['driver'] is Map ? Map<String, dynamic>.from(r['driver'] as Map) : null;
       final photo = '${dr?['profilePicUrl'] ?? ''}';
       // What happened to the money, never a "please pay" about a cash trip
-      // that is long over (the driver took the cash when it ended).
+      // that is long over (the driver took the cash when it ended). A cash
+      // trip the server marked paid reads "Paid ₹X in cash" (paymentOutcome);
+      // a wallet trip switched to cash says so only once the cash was taken.
       final cash = const {'cash', 'cod'}.contains('${r['paymentMode'] ?? ''}');
-      final paidCash = r['paymentSwitchedToCash'] == true && r['cashCollectedAt'] != null;
+      final paidCash = r['paymentSwitchedToCash'] == true
+          ? r['cashCollectedAt'] != null
+          : r['paymentStatus'] == 'paid';
       Navigator.push(context, MaterialPageRoute(builder: (_) => RatingScreen(
         driverName: '${dr?['name'] ?? r['driverName'] ?? 'Driver'.tr}',
         vehicleName: '${r['vehicleType'] ?? ''}',

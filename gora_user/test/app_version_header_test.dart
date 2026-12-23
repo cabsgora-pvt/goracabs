@@ -29,7 +29,7 @@ void main() {
     DeviceId.debugSet('dev-1');
   });
 
-  test('kAppVersion is pubspec\'s version name (1.8.7 in 1.8.7+31)', () {
+  test('kAppVersion is pubspec\'s version name (1.8.8 in 1.8.8+32)', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     final name = RegExp(r'^version:\s*([0-9.]+)\+\d+\s*$', multiLine: true).firstMatch(pubspec)!.group(1);
     expect(kAppVersion, name);
