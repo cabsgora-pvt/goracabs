@@ -5,7 +5,7 @@ import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
 import Zone from '@/models/Zone'
 import AccountRequest from '@/models/AccountRequest'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireDriverSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { DELETE_REASONS, publicRequest } from '@/lib/account-requests'
 import { deletionInfo, createDeletionRequest } from '@/lib/account-deletion'
@@ -20,8 +20,16 @@ export async function OPTIONS() { return corsOptions() }
 //        driver with dues may still ask; it is processed once they are cleared.
 //      { kind: 'zone_change', toZoneId, note? }   — the admin approves the move
 // DELETE ?id= → withdraw a pending request
+// All three need a live session (B3): a token from before logout / sign-in on
+// another phone gets 401 SESSION_REVOKED. A blocked driver may still use them
+// (deletion stays possible); a deleted account gets 403 ACCOUNT_DELETED.
+async function sessionOf(req: NextRequest) {
+  const s = await requireDriverSession(req)
+  return s.ok ? { p: s.payload, denied: null } : { p: null, denied: withCors({ error: s.error, code: s.code }, s.status) }
+}
+
 export async function GET(req: NextRequest) {
-  const p: any = requireDriverAuth(req); if (!p) return withCors({ error: 'Unauthorized' }, 401)
+  const { p, denied } = await sessionOf(req); if (denied) return denied
   await connectDB()
   const rows = await AccountRequest.find({ userType: 'driver', userId: p.id }).sort({ createdAt: -1 }).limit(10).lean()
   return withCors({ reasons: DELETE_REASONS, requests: rows.map(publicRequest), deletion: await deletionInfo('driver', p.id) })
@@ -29,7 +37,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const p: any = requireDriverAuth(req); if (!p) return withCors({ error: 'Unauthorized' }, 401)
+    const { p, denied } = await sessionOf(req); if (denied) return denied
     const b = await req.json().catch(() => ({}))
     await connectDB()
     const d: any = await Driver.findById(p.id).select('name phone status zoneId zoneName').lean()
@@ -64,7 +72,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const p: any = requireDriverAuth(req); if (!p) return withCors({ error: 'Unauthorized' }, 401)
+  const { p, denied } = await sessionOf(req); if (denied) return denied
   const id = req.nextUrl.searchParams.get('id') || ''
   await connectDB()
   const r = await AccountRequest.findOneAndUpdate({ _id: id, userType: 'driver', userId: p.id, status: 'pending' },

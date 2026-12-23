@@ -8,6 +8,7 @@ import { requireRiderSession, requireActiveDriver } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { reverseGeocode } from '@/lib/geocode'
 import { pushToUserAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -126,12 +127,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (!ride) return explain(params.id, who.id, clientRef)
 
       // The rider hears about each toll as it is added, not first on the bill.
-      pushToUserAsync(ride.riderId, {
-        title: 'Toll added to your trip',
-        body: `₹${amount}${entry.place ? ` at ${entry.place}` : ''}. You pay tolls to your driver. Tap to view or report it.`,
-        channelId: 'ride_updates',
-        data: { type: 'toll_added', rideId: String(ride._id), amount: String(amount) },
-      })
+      pushToUserAsync(ride.riderId, riderMsg(
+        { key: 'toll.title' },
+        entry.place ? { key: 'toll.bodyPlace', params: { amount, place: entry.place } } : { key: 'toll.body', params: { amount } },
+        { channelId: 'ride_updates', data: { type: 'toll_added', rideId: String(ride._id), amount: String(amount) } },
+      ))
       return body(ride)
     }
 

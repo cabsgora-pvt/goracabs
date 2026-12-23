@@ -119,7 +119,7 @@ export default function TrackPage() {
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', fontFamily: 'Inter, sans-serif' }}>
       <div style={{ padding: '14px 20px', background: '#1976D2', color: 'white' }}>
         <div style={{ fontSize: 12, opacity: 0.85 }}>Live trip — Gora Cabs</div>
-        <div style={{ fontWeight: 700, fontSize: 16 }}>{ride.riderName} is on a ride</div>
+        <div style={{ fontWeight: 700, fontSize: 16 }}>{ride.riderName ? `${ride.riderName} is on a ride` : 'A Gora ride in progress'}</div>
         <div style={{ fontSize: 13, opacity: 0.9, marginTop: 2 }}>Status: <b style={{ textTransform: 'capitalize' }}>{ride.status}</b></div>
       </div>
       <div id="track-map" style={{ flex: 1, minHeight: 360 }} />

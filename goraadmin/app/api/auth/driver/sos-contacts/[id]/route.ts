@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import SOSContact from '@/models/SOSContact'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireDriverSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -12,9 +12,10 @@ export async function OPTIONS() { return corsOptions() }
 // admin/control-room numbers cannot be removed from the app at all.
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
-    const driverId = String((payload as any).id)
+    // A live session (B5): 401 SESSION_REVOKED for a logged-out token.
+    const s = await requireDriverSession(req)
+    if (!s.ok) return withCors({ error: s.error, code: s.code }, s.status)
+    const driverId = s.id
 
     await connectDB()
     const res = await SOSContact.findOneAndUpdate(

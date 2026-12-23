@@ -29,6 +29,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import Ride from '@/models/Ride'
 import { pushToUserAsync } from './push'
+import { riderMsg } from './rider-i18n'
 import { safetySettings } from './safety-settings'
 
 export const MAX_REASSIGN = 3
@@ -42,6 +43,9 @@ const UNSET_ON_REDISPATCH = [
   'predictedEtaMin', 'pickupCrowKm', 'etaMinPerKm', 'etaFactorSource', 'etaPredictedAt',
   'actualPickupMin', 'etaErrorMin', 'observedMinPerKm',
   'faceVerifyDueAt', 'arrivedFarKm', 'arrivedUnverified',
+  // B16: the trip the cancelling captain would have finished first (batch
+  // D11) is theirs, not the next captain's.
+  'afterRideId',
 ]
 
 /**
@@ -100,12 +104,10 @@ export async function redispatchRide(
 
   if (opts.by === 'driver') await noteRedispatchCancels(updated._id).catch(() => {})
 
-  pushToUserAsync(updated.riderId, {
-    title: 'Finding you another captain',
-    body: 'Your captain cancelled. Finding you another captain.',
+  pushToUserAsync(updated.riderId, riderMsg({ key: 'redispatch.title' }, { key: 'redispatch.body' }, {
     channelId: 'ride_updates',
     data: { type: 'ride_reassigned', rideId: String(updated._id) },
-  })
+  }))
 
   if (ladderOpen) { try { await offerNext(String(updated._id)) } catch (e) { console.error('[redispatch] offer failed', e) } }
   return { reassigned: true, ride: updated }

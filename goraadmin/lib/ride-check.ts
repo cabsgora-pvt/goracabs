@@ -5,6 +5,7 @@ import User from '@/models/User'
 import { safetySettings } from '@/lib/safety-settings'
 import { openReviewTicket } from '@/lib/dispatch'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 import { driverMsg } from '@/lib/driver-i18n'
 import { stepRideCheck, checkNeedsReview, RIDE_CHECK, type RideCheckIncident, type RideCheckTrack } from '@/lib/ride-safety-rules'
 
@@ -53,14 +54,11 @@ function fixOf(d: any): { lat: number; lng: number; at: Date } | null {
 
 /** The rider's push for a check. */
 export function riderCheckPush(kind: string, rideId: string, checkId: string) {
-  return {
-    title: 'Is everything OK?',
-    body: kind === 'deviation'
-      ? 'Your ride seems to be going a different way. Tap to tell us you are OK, or get help.'
-      : 'Your ride has been stopped for a while. Tap to tell us you are OK, or get help.',
+  // English title / body as before; pushToUser sends the rider's language (lib/rider-i18n).
+  return riderMsg({ key: 'check.title' }, { key: kind === 'deviation' ? 'check.deviation' : 'check.longStop' }, {
     channelId: 'ride_updates',
     data: { type: 'ride_check', rideId, checkId, kind },
-  }
+  })
 }
 
 /** The driver's push for a check (the driver app says "ride", never "trip"). */

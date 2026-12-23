@@ -40,6 +40,9 @@ const UserSchema = new Schema({
   // a 1.8.3-only screen, or an x-app-version header (lib/ride-check).
   rideCheckCapableAt: Date,
   fcmPlatform: String,   // 'android' | 'ios', with fcmToken (C10)
+  // The rider app's language for push texts (lib/rider-i18n, B25), sent with
+  // POST /api/auth/user/fcm-token { language }. Unset = English.
+  appLanguage: { type: String, enum: ['en', 'hi', 'gu', 'mr', 'pa', 'bn', 'raj'] },
   // Up to 5 distinct app install ids (x-device-id), the newest last (C11):
   // one referral / one once-per-rider coupon per device.
   deviceIds: { type: [String], default: undefined },

@@ -7,12 +7,12 @@ import { holdOf, holdMessage } from '@/lib/account-hold'
 import { maybeAutoSwitchZone } from '@/lib/zone-auto'
 import { isTeleport } from '@/lib/geo-guard'
 import { vehicleOnlineProblem } from '@/lib/driver-vehicles'
-import { onlinePlanProblem, onlineWalletProblem } from '@/lib/driver-gates'
+import { onlinePlanProblem, onlineWalletProblem, walletBlockProblem } from '@/lib/driver-gates'
 import { withCors, corsOptions } from '@/lib/cors'
 import { mockLocationRefusal } from '@/lib/mock-location'
 import { expiredDocsRefusal } from '@/lib/doc-expiry'
 import { cancelLimitRefusal } from '@/lib/cancel-limit'
-import { busyRideFilter } from '@/lib/dispatch'
+import { busyRideFilter, cachedGlobalSettings } from '@/lib/dispatch'
 import Ride from '@/models/Ride'
 
 export async function OPTIONS() { return corsOptions() }
@@ -79,6 +79,9 @@ export async function POST(req: NextRequest) {
       if (pp) return withCors(pp, 409)
       const wp = gd ? await onlineWalletProblem(gd) : null
       if (wp) return withCors(wp, 409)
+      // B7: below the wallet block no ride can be accepted — not online either.
+      const wb = gd ? walletBlockProblem(gd, await cachedGlobalSettings()) : null
+      if (wb) return withCors(wb, 409)
       // C8: an expired document keeps the driver offline (drivers.blockOnExpiredDocs).
       const ex = await expiredDocsRefusal(payload.id)
       if (ex) return withCors(ex, 409)

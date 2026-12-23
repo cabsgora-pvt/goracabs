@@ -1,5 +1,6 @@
 import Upload from '@/models/Upload'
 import { PRIVATE_PREFIX } from '@/lib/private-files'
+import { uploadPath } from '@/lib/ride-view'
 
 export const MAX_TICKET_ATTACHMENTS = 3
 const NAME_RE = /^[0-9]{10,16}-[0-9a-f]{12}\.(png|jpe?g|webp|gif)$/i
@@ -17,7 +18,10 @@ export async function cleanTicketAttachments(raw: any, owner: { type: 'rider' | 
   if (raw.length > MAX_TICKET_ATTACHMENTS) return { error: `At most ${MAX_TICKET_ATTACHMENTS} screenshots` }
   const urls: string[] = []
   for (const v of raw) {
-    const url = String(v ?? '').trim()
+    // A full url (https://<host>/api/files/<name>, as the apps build it) is
+    // read as its path (lib/ride-view uploadPath); only the path is checked
+    // and kept (2026-12-23: only the relative form was accepted).
+    const url = uploadPath(String(v ?? '').trim()) || ''
     const name = url.startsWith(PRIVATE_PREFIX) ? url.slice(PRIVATE_PREFIX.length)
       : url.startsWith('/uploads/') ? url.slice('/uploads/'.length) : ''
     if (!NAME_RE.test(name)) return { error: 'Attach screenshots uploaded from the app' }

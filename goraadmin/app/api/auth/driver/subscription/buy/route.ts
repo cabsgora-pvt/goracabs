@@ -40,21 +40,25 @@ export async function POST(req: NextRequest) {
     if (!auth.ok) return withCors({ error: auth.error, code: auth.code }, auth.status)
     const payload = { id: auth.id }
 
-    // No new pass while the admin has Captain Pass switched off.
-    if (!(await planRules()).captainPass) return withCors({ error: 'Captain Pass is not available right now.', code: 'PASS_OFF' }, 409)
-
     const { planId, orderId, paymentId, signature, expectedTotal } = await req.json().catch(() => ({}))
     if (!planId || !mongoose.isValidObjectId(String(planId))) return withCors({ error: 'planId required' }, 400)
+    const paidViaGateway = !!(orderId || paymentId || signature)
+
+    // No new WALLET purchase while the admin has Captain Pass switched off or
+    // the plan is inactive. B21: a Razorpay payment already taken is applied
+    // as the webhook applies it (lib/payment-credit applySubscriptionFromOrder:
+    // the plan must exist; pass switch and plan status do not matter) — the
+    // driver paid for it before the switch.
+    if (!paidViaGateway && !(await planRules()).captainPass) return withCors({ error: 'Captain Pass is not available right now.', code: 'PASS_OFF' }, 409)
 
     await connectDB()
     const plan: any = await SubscriptionPlan.findById(planId).lean()
-    if (!plan || !plan.isActive) return withCors({ error: 'Plan not available' }, 404)
+    if (!plan || (!paidViaGateway && !plan.isActive)) return withCors({ error: 'Plan not available' }, 404)
 
     const exists = await Driver.exists({ _id: payload.id })
     if (!exists) return withCors({ error: 'Driver not found' }, 404)
 
     const price = Math.max(0, Number(plan.price) || 0)
-    const paidViaGateway = !!(orderId || paymentId || signature)
     let charge: PassCharge
 
     if (paidViaGateway) {

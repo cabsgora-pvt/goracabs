@@ -153,6 +153,15 @@ export async function adminRefundRide(rideId: string, opts: { amount: number; re
     const sum = await refundSummaryFor(leased)
     if (sum.blocked) return { ok: false, status: 409, error: sum.blocked, code: 'NOT_REFUNDABLE', refundable: sum.refundable }
     if (opts.extraKm) {
+      // B10: the extra km sits in a prepaid ride's shortfall the rider has
+      // not paid yet — nothing of it was paid, so there is nothing to give
+      // back. Collect (or the rider pays) the shortfall first.
+      if (leased.prepaidShortfall && leased.paymentStatus !== 'paid') {
+        return {
+          ok: false, status: 409, code: 'SHORTFALL_UNPAID', refundable: 0,
+          error: `The rider has not paid the ₹${r2(Number(leased.amountDue) || 0)} still due on this ride (it includes the extra km). Waive only after it is paid.`,
+        }
+      }
       const left = extraKmWaivable(leased)
       if (!(left > 0)) return { ok: false, status: 409, code: 'NO_EXTRA_KM', refundable: 0, error: 'This ride has no extra km charge left to waive' }
       if (amount > left + 0.001) {

@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import SOSContact from '@/models/SOSContact'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireDriverSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 
 export async function OPTIONS() { return corsOptions() }
@@ -19,9 +19,10 @@ export async function OPTIONS() { return corsOptions() }
 //   • the driver's own contacts (addedBy 'driver') → theirs to add and remove
 export async function GET(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
-    const driverId = String((payload as any).id)
+    // A live session (B5): 401 SESSION_REVOKED for a logged-out token.
+    const s = await requireDriverSession(req)
+    if (!s.ok) return withCors({ error: s.error, code: s.code }, s.status)
+    const driverId = s.id
 
     await connectDB()
     const rows: any[] = await SOSContact.find({
@@ -51,9 +52,10 @@ export async function GET(req: NextRequest) {
 // POST { name, phone, relation } → add one of the driver's own contacts.
 export async function POST(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
-    const driverId = String((payload as any).id)
+    // A live session (B5): 401 SESSION_REVOKED for a logged-out token.
+    const s = await requireDriverSession(req)
+    if (!s.ok) return withCors({ error: s.error, code: s.code }, s.status)
+    const driverId = s.id
 
     const b = await req.json()
     const name = (b.name || '').toString().trim()

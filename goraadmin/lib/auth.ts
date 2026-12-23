@@ -179,6 +179,21 @@ export async function requireActiveDriver(req: NextRequest): Promise<ActiveResul
   return checkActive('driver', requireDriverAuth(req))
 }
 
+/** Driver counterpart of riderSessionLive (B3/B5): the driver token, an
+ *  account that exists and is not deleted, and a current session (logout,
+ *  sign-in on another phone, block and delete bump tokenVersion). A blocked
+ *  driver still passes — they may still ask for account deletion, read their
+ *  requests and keep push registered; money routes use requireActiveDriver. */
+export async function requireDriverSession(req: NextRequest): Promise<ActiveResult> {
+  const p: any = requireDriverAuth(req)
+  if (!p?.id) return UNAUTH
+  const a = await loadAccount('driver', String(p.id))
+  if (!a.exists) return UNAUTH
+  if (a.status === 'deleted') return DENY.ACCOUNT_DELETED
+  if (!tvMatches(p, a.tv)) return DENY.SESSION_REVOKED
+  return { ok: true, id: String(p.id), payload: p, status: a.status, tv: a.tv }
+}
+
 /** JSON response for a denied requireActive* result. `code` tells the app why:
  *  ACCOUNT_BLOCKED / ACCOUNT_DELETED (403) or SESSION_REVOKED / UNAUTHORIZED (401). */
 export function activeDenied(a: ActiveDenied) {
@@ -228,6 +243,14 @@ export async function requireAdmin(req: NextRequest): Promise<any | null> {
   const a = await loadAccount('admin', String(p.id))
   if (!a.exists || !tvMatches(p, a.tv)) return null
   return p
+}
+
+/** Is this admin account still at token version `tv` (B19: a zone admin
+ *  impersonation token ends when the super admin who opened it logs out)? */
+export async function adminTokenLive(id: string, tv: unknown): Promise<boolean> {
+  if (!id) return false
+  const a = await loadAccount('admin', String(id))
+  return a.exists && tvMatches({ tv }, a.tv)
 }
 
 /** Same as requireAdmin (kept for the routes that already call it). */

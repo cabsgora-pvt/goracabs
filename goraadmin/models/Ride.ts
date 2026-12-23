@@ -27,7 +27,11 @@ const RideSchema = new Schema({
   // reachedNoFix: marked reached without the driver's location (an older driver
   // app) — its waiting is not billed. reachedDistanceM: how far from the stop
   // the driver was when they marked it (POST /rides/:id/stop).
-  stops: { type: [{ address: String, lat: Number, lng: Number, reachedAt: Date, waitStartedAt: Date, waitMinutes: { type: Number, default: 0 }, done: { type: Boolean, default: false }, reachedNoFix: Boolean, reachedDistanceM: Number, billedWaitMinutes: Number, waitCapped: Boolean }], default: undefined },
+  // B9: nearTracked — reached with a location, so location pings keep
+  // lastNearAt (the last time the driver was within 250 m of it, lib/stop-wait);
+  // leftStopEarly / waitEndedAt / resumeDistanceM — resumed from far away, the
+  // wait was billed only up to waitEndedAt.
+  stops: { type: [{ address: String, lat: Number, lng: Number, reachedAt: Date, waitStartedAt: Date, waitMinutes: { type: Number, default: 0 }, done: { type: Boolean, default: false }, reachedNoFix: Boolean, reachedDistanceM: Number, billedWaitMinutes: Number, waitCapped: Boolean, nearTracked: Boolean, lastNearAt: Date, waitEndedAt: Date, leftStopEarly: Boolean, resumeDistanceM: Number }], default: undefined },
   currentStopIndex: { type: Number, default: 0 },     // which stop the driver is heading to / waiting at
   isWaitingAtStop: { type: Boolean, default: false },
   waitingChargeTotal: { type: Number, default: 0 },   // accumulated wait charge across stops

@@ -66,6 +66,7 @@ import Transaction from '@/models/Transaction'
 import WalletTransaction from '@/models/WalletTransaction'
 import { commissionPercentFor, franchiseShareFor } from './commission'
 import { chargedAtBooking } from './prepay'
+import { paiseInc, snapPaise } from './paise'
 import { distanceKm } from './geo'
 import { roundTripExtra } from './round-trip'
 import { rewardReferralAfterRide } from './referral'
@@ -218,12 +219,15 @@ async function failpoint(name: string, rideId: any): Promise<void> {
  */
 async function driverMove(rideId: any, driverId: any, step: string, inc: Record<string, number>): Promise<{ applied: boolean; balance?: number }> {
   const key = stepKey(rideId, step)
+  // B23: in whole paise (lib/paise) — the figures are sums of 2-decimal parts.
   const u: any = await Driver.findOneAndUpdate(
     { _id: driverId, settleRefs: { $ne: key } },
-    { $inc: inc, $push: { settleRefs: { $each: [key], $slice: -SETTLE_REFS_KEEP } } },
+    { $inc: paiseInc(inc), $push: { settleRefs: { $each: [key], $slice: -SETTLE_REFS_KEEP } } },
     { returnDocument: 'after' },
-  ).select('walletBalance').lean()
-  return u ? { applied: true, balance: u.walletBalance } : { applied: false }
+  ).select('walletBalance totalEarnings').lean()
+  if (!u) return { applied: false }
+  if ('totalEarnings' in inc) await snapPaise(Driver, u._id, 'totalEarnings', u.totalEarnings)
+  return { applied: true, balance: await snapPaise(Driver, u._id, 'walletBalance', u.walletBalance) }
 }
 
 /** A resumed step whose money moved but whose ledger row the crash lost. */
@@ -296,7 +300,7 @@ async function afterPaid(rideId: any): Promise<void> {
   const r: any = await Ride.findOne({ _id: rideId, status: 'completed', paymentStatus: 'paid' }).lean()
   if (!r || r.settleSteps?.payouts) return
   try { await rewardReferralAfterRide(r.riderId) } catch (e) { console.error('[settle] referral reward failed', e) }
-  try { await payIncentivesAfterRide(r.driverId) } catch (e) { console.error('[settle] incentive payout failed', e) }
+  try { await payIncentivesAfterRide(r.driverId, r.completedAt ? new Date(r.completedAt) : new Date()) } catch (e) { console.error('[settle] incentive payout failed', e) }
   // Rides completed before settleFig existed had their fleet share taken at
   // completion already.
   const F: Fig | undefined = r.settleFig
@@ -393,6 +397,7 @@ async function runCompletionSteps(ride: any, opts: { repair?: boolean; walletAft
           { _id: ride.riderId, walletBalance: { $gte: F.amountDue }, walletRechargeRefs: { $ne: key } },
           { $inc: { walletBalance: -F.amountDue }, $push: { walletRechargeRefs: key } }, { returnDocument: 'after' },
         ).select('walletBalance').lean()
+        if (u) u.walletBalance = await snapPaise(User, u._id, 'walletBalance', u.walletBalance)
         if (!u && await User.exists({ _id: ride.riderId, walletRechargeRefs: key })) {
           // /wallet/pay already took it (and wrote its own WalletTransaction),
           // or an earlier run of these steps did.
@@ -470,6 +475,24 @@ export const ENDED_AWAY_FROM_DROP_M = 1000
 /** The stored driver fix counts as the end position when no fix came with the request and it is this fresh. */
 const END_FIX_FRESH_MS = 10 * 60_000
 
+/** The service's own finishing step still to come, or null (B2). */
+export function jobNotFinished(ride: any): { error: string; code: string; phase: string } | null {
+  const service = String(ride?.service || 'taxi')
+  if (service === 'delivery') {
+    const phase = String(ride.deliveryPhase || 'pending')
+    if (!['delivered', 'returned', 'failed'].includes(phase)) {
+      return { error: 'Mark the parcel delivered (or returned) before completing this trip.', code: 'DELIVERY_NOT_FINISHED', phase }
+    }
+  } else if (service === 'rental') {
+    const phase = String(ride.rentalPhase || 'pending')
+    if (phase !== 'completed') return { error: 'End the rental before completing this trip.', code: 'RENTAL_NOT_ENDED', phase }
+  } else if (service === 'hire_driver') {
+    const phase = String(ride.hirePhase || 'pending')
+    if (phase !== 'completed') return { error: 'End the hire before completing this trip.', code: 'HIRE_NOT_ENDED', phase }
+  }
+  return null
+}
+
 export async function completeRide(rideId: string, actor: Actor, attempt = 0, opts: { endFix?: { lat: number; lng: number } | null } = {}): Promise<SettleResult> {
   const ride: any = await Ride.findById(rideId).lean()
   if (!ride) return { status: 404, body: { error: 'Ride not found' } }
@@ -493,6 +516,13 @@ export async function completeRide(rideId: string, actor: Actor, attempt = 0, op
     return { status: 400, body: { error: `Ride is ${ride.status}; only an ongoing ride can be completed`, code: 'notOngoing', rideStatus: ride.status } }
   }
   if (!ride.driverId) return { status: 400, body: { error: 'Ride has no driver' } }
+  // A rental / hire / parcel is ended by its own step first (rental end, hire
+  // end, parcel delivered or returned), which records the final fare. Before
+  // that the bill is not known, so only the admin override may complete it.
+  if (actor.kind !== 'admin') {
+    const unfinished = jobNotFinished(ride)
+    if (unfinished) return { status: 409, body: unfinished }
+  }
 
   const driver: any = await Driver.findById(ride.driverId).lean()
   const commissionPercent = await commissionPercentFor(driver, ride)
@@ -688,6 +718,7 @@ async function settleCod(rideId: string): Promise<{ amount: number; balance?: nu
           { $inc: { walletBalance: -take } }, { returnDocument: 'after' },
         ).select('walletBalance').lean()
         if (!updated) continue
+        updated.walletBalance = await snapPaise(Driver, updated._id, 'walletBalance', updated.walletBalance)
         credited = take
         balance = updated.walletBalance
         await Transaction.create({
@@ -701,6 +732,7 @@ async function settleCod(rideId: string): Promise<{ amount: number; balance?: nu
     }
     if (credited > 0 && ride.riderId) {
       const u: any = await User.findByIdAndUpdate(ride.riderId, { $inc: { walletBalance: credited } }, { returnDocument: 'after' }).select('walletBalance').lean()
+      if (u) u.walletBalance = await snapPaise(User, u._id, 'walletBalance', u.walletBalance)
       if (u) {
         await WalletTransaction.create({
           userId: ride.riderId, type: 'credit', amount: credited, balanceAfter: u.walletBalance || 0,
@@ -738,6 +770,7 @@ export async function refundRidePayment(riderId: any, paymentId: string, amount:
     { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: token } }, { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!u) return 0
+  u.walletBalance = await snapPaise(User, u._id, 'walletBalance', u.walletBalance)
   await WalletTransaction.create({
     userId: riderId, type: 'credit', amount, balanceAfter: u.walletBalance || 0,
     note: why, source: 'refund', ref: `refund:ridepay:${paymentId}`,
@@ -760,6 +793,7 @@ async function refundOnlineExcess(ride: any, op: any): Promise<number> {
     { $inc: { walletBalance: excess }, $push: { walletRechargeRefs: token } }, { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!u) return 0
+  u.walletBalance = await snapPaise(User, u._id, 'walletBalance', u.walletBalance)
   await WalletTransaction.create({
     userId: ride.riderId, type: 'credit', amount: excess, balanceAfter: u.walletBalance || 0,
     note: `Refund: you paid ₹${excess} more than this ride cost`, source: 'refund', ref: `refund:ridepay-excess:${op.paymentId}`,
@@ -962,6 +996,7 @@ export async function payRideFromWallet(rideId: string, userId: string, note = '
     { _id: userId, walletBalance: { $gte: amt }, walletRechargeRefs: { $ne: claimKey } },
     { $inc: { walletBalance: -amt }, $push: { walletRechargeRefs: claimKey } }, { returnDocument: 'after' },
   ).select('walletBalance').lean()
+  if (updated) updated.walletBalance = await snapPaise(User, updated._id, 'walletBalance', updated.walletBalance)
   if (!updated) {
     const u: any = await User.findById(userId).select('walletBalance walletRechargeRefs').lean()
     if (!u) return { status: 404, body: { error: 'User not found' } }
@@ -994,6 +1029,7 @@ export async function payRideFromWallet(rideId: string, userId: string, note = '
     }
     // Settled some other way in between: give this debit straight back.
     const back: any = await User.findByIdAndUpdate(userId, { $inc: { walletBalance: amt } }, { returnDocument: 'after' }).select('walletBalance').lean()
+    if (back) back.walletBalance = await snapPaise(User, back._id, 'walletBalance', back.walletBalance)
     await WalletTransaction.updateOne({ _id: row._id }, { $set: { ref: `void:${rideId}` } })
     await WalletTransaction.create({
       userId, type: 'credit', amount: amt, balanceAfter: back?.walletBalance || 0,

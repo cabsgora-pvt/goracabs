@@ -6,9 +6,11 @@ import { requireActiveDriver } from '@/lib/auth'
 import { ETA_CONFIG } from '@/lib/eta'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 import Driver from '@/models/Driver'
 import { distanceKm } from '@/lib/geo'
 import { mockLocationRefusal } from '@/lib/mock-location'
+import { isScheduledRide } from '@/lib/dispatch'
 
 /** The driver may mark "arrived" only this close to the pickup (metres). */
 const ARRIVE_MAX_M = 100
@@ -53,7 +55,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     await connectDB()
     const existing: any = await Ride.findById(params.id)
-      .select('status driverId arrivedAt acceptedAt predictedEtaMin pickupCrowKm pickupLat pickupLng')
+      .select('status driverId arrivedAt acceptedAt predictedEtaMin pickupCrowKm pickupLat pickupLng createdAt scheduledAt departureAt hireStartAt afterRideId')
       .lean()
     if (!existing) return withCors({ error: 'Ride not found' }, 404)
 
@@ -116,7 +118,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       }
     }
 
-    if (existing.acceptedAt) {
+    // B15: only a ride the driver set off for when they accepted measures the
+    // pickup. A booking for later (accepted hours ahead) or a ride queued
+    // behind another trip (afterRideId: the drive only starts once that trip
+    // ends) would teach the ETA model nonsense minutes per km.
+    if (existing.acceptedAt && !isScheduledRide(existing) && !existing.afterRideId) {
       const actualMin = (arrivedAt.getTime() - new Date(existing.acceptedAt).getTime()) / 60000
       // Discard nonsense samples (clock skew, a driver who forgot to tap
       // "arrived" for an hour) so they cannot poison the learned profile.
@@ -161,14 +167,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     // The one notification a rider genuinely needs to see with the app closed:
     // the captain is outside and the waiting clock is about to start.
-    pushToUserAsync(ride.riderId, {
-      title: 'Your driver has arrived',
-      body: ride.driverName
-        ? `${ride.driverName} is waiting at your pickup point`
-        : 'Your captain is waiting at the pickup point',
-      channelId: 'ride_updates',
-      data: { type: 'driver_arrived', rideId: String(ride._id), otp: String(ride.otp || '') },
-    })
+    pushToUserAsync(ride.riderId, riderMsg(
+      { key: 'arrived.title' },
+      ride.driverName ? { key: 'arrived.body', params: { name: ride.driverName } } : { key: 'arrived.bodyNoName' },
+      { channelId: 'ride_updates', data: { type: 'driver_arrived', rideId: String(ride._id), otp: String(ride.otp || '') } },
+    ))
 
     return withCors({
       success: true,

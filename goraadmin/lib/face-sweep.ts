@@ -2,6 +2,7 @@ import Ride from '@/models/Ride'
 import FaceVerification from '@/models/FaceVerification'
 import { cancelRide } from '@/lib/refunds'
 import { pushToUserAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 
 // Resolves pending face checks whose deadline has passed, as no_response.
 // Hooked into the face-check poll, the location ping (the foreground service
@@ -28,12 +29,10 @@ export async function cancelForFailedFaceCheck(rideId: any): Promise<boolean> {
     if (!cur || !['pending', 'accepted', 'arrived'].includes(cur.status)) return false
     const out: any = await cancelRide(String(rideId), 'system', 'face_verification_failed')
     if (out?.ride && !out.alreadyCancelled) {
-      pushToUserAsync(out.ride.riderId, {
-        title: 'Ride cancelled',
-        body: 'Your driver could not complete a safety check, so this ride was cancelled. Any amount paid is refunded.',
+      pushToUserAsync(out.ride.riderId, riderMsg({ key: 'cancel.title' }, { key: 'cancel.faceCheck' }, {
         channelId: 'ride_updates',
         data: { type: 'ride_cancelled', rideId: String(out.ride._id), cancelledBy: 'system', reason: 'face_verification_failed' },
-      })
+      }))
       return true
     }
   } catch (e) { console.error('[face-sweep] cancel failed', e) }

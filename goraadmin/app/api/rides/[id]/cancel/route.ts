@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 import { driverMsg } from '@/lib/driver-i18n'
 import { guardRideActor, guardAdmin } from '@/lib/admin-guard'
 import { cancelRide } from '@/lib/refunds'
@@ -89,12 +90,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         ))
       }
     } else {
-      pushToUserAsync(ride.riderId, {
-        title: 'Ride cancelled',
-        body: reason ? `Your ride was cancelled: ${reason}` : 'Your ride was cancelled',
-        channelId: 'ride_updates',
-        data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: String(by) },
-      })
+      pushToUserAsync(ride.riderId, riderMsg(
+        { key: 'cancel.title' },
+        reason ? { key: 'cancel.bodyReason', params: { reason } } : { key: 'cancel.body' },
+        { channelId: 'ride_updates', data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: String(by) } },
+      ))
     }
 
     const cl = by === 'driver' && ride.driverId ? await cancelLimitAfter(ride.driverId) : {}

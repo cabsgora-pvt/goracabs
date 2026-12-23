@@ -17,6 +17,7 @@ import { cancelRide } from '@/lib/refunds'
 import { refundSummaryFor, adminRefundRide, adminRefundMade, extraKmWaivable } from '@/lib/ride-admin-refund'
 import { tripKmView } from '@/lib/trip-km'
 import { pushToUserAsync, pushToDriverAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 import { driverMsg } from '@/lib/driver-i18n'
 import { chatView } from '@/lib/ride-chat'
 
@@ -94,10 +95,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         details: { reason, fromStatus: before.status, refundedAmount: out.refundedAmount, refundReview: out.review },
       })
       const ride = out.ride
-      pushToUserAsync(ride.riderId, {
-        title: 'Ride cancelled', body: `Your ride was cancelled by Gora support: ${reason}`, channelId: 'ride_updates',
+      pushToUserAsync(ride.riderId, riderMsg({ key: 'cancel.title' }, { key: 'cancel.byAdmin', params: { reason } }, {
+        channelId: 'ride_updates',
         data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'admin' },
-      })
+      }))
       if (ride.driverId) pushToDriverAsync(ride.driverId, driverMsg(
         { key: 'cancel.title' }, { key: 'cancel.byAdmin', params: { reason } },
         { channelId: 'ride_updates', data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'admin' } },
@@ -138,10 +139,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     })
     if (!out.duplicate) {
       const ride: any = await Ride.findById(params.id).select('riderId').lean()
-      if (ride?.riderId) pushToUserAsync(ride.riderId, {
-        title: 'Refund added to your wallet', body: `₹${out.amount} was refunded to your Gora wallet.`, channelId: 'payments',
+      if (ride?.riderId) pushToUserAsync(ride.riderId, riderMsg({ key: 'refund.title' }, { key: 'refund.body', params: { amount: out.amount } }, {
+        channelId: 'payments',
         data: { type: 'wallet_refund', rideId: params.id },
-      })
+      }))
     }
     return NextResponse.json({ success: true, amount: out.amount, balance: out.balance, duplicate: !!out.duplicate, refund: out.summary })
   } catch (e: any) {

@@ -28,6 +28,7 @@ import User from '@/models/User'
 import WalletTransaction from '@/models/WalletTransaction'
 import RazorpayPrepay from '@/models/RazorpayPrepay'
 import { verifyRazorpaySignature, fetchRazorpayOrder } from './razorpay'
+import { snapPaise } from './paise'
 
 /** How far back a wallet debit may be and still count as this booking's. */
 export const PREPAY_WALLET_WINDOW_MS = 10 * 60 * 1000
@@ -185,6 +186,7 @@ async function credit(riderId: string, amount: number, token: string, txRef: str
     { returnDocument: 'after' },
   ).select('walletBalance').lean()
   if (!user) return null
+  user.walletBalance = await snapPaise(User, user._id, 'walletBalance', user.walletBalance)
   await WalletTransaction.create({
     userId: riderId, type: 'credit', amount, balanceAfter: user.walletBalance || 0,
     note, source: 'refund', ref: txRef,

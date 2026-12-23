@@ -25,6 +25,7 @@ import DriverSubscription from '@/models/DriverSubscription'
 import { settleOnlinePayment, refundRidePayment } from './settlement'
 import { franchiseShareFor, passServicesOf, passValidIn } from './commission'
 import { passCharge, passChargeOfOrder, type PassCharge } from './captain-pass'
+import { snapPaise } from './paise'
 
 export type Applied = { status: number; body: any }
 
@@ -40,6 +41,7 @@ export async function creditRiderTopUp(userId: string, paymentId: string, amount
     { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: paymentId } },
     { returnDocument: 'after' },
   ).select('walletBalance').lean()
+  if (updated) updated.walletBalance = await snapPaise(User, updated._id, 'walletBalance', updated.walletBalance)
   if (!updated) {
     const u: any = await User.findById(userId).select('walletBalance').lean()
     if (!u) return { status: 404, body: { error: 'User not found' } }
@@ -131,6 +133,7 @@ export async function creditDriverRecharge(driverId: string, paymentId: string, 
     { $inc: { walletBalance: amount }, $push: { walletRechargeRefs: paymentId } },
     { returnDocument: 'after' },
   ).select('walletBalance').lean()
+  if (updated) updated.walletBalance = await snapPaise(Driver, updated._id, 'walletBalance', updated.walletBalance)
   if (!updated) {
     const d: any = await Driver.findById(driverId).select('walletBalance').lean()
     if (!d) return { status: 404, body: { error: 'Driver not found' } }
@@ -220,6 +223,7 @@ export async function applyDriverSubscription(driverId: string, plan: any, payme
     }
     updated = await Driver.findOneAndUpdate(filter, update, { returnDocument: 'after' })
       .select('walletBalance zoneId subscriptionCommissionPercent').lean()
+    if (updated && !paidViaGateway) updated.walletBalance = await snapPaise(Driver, updated._id, 'walletBalance', updated.walletBalance)
   }
 
   if (!updated) {

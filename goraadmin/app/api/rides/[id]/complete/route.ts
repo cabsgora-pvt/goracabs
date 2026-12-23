@@ -8,6 +8,7 @@ import { completeRide, type Actor } from '@/lib/settlement'
 import { guardAdmin } from '@/lib/admin-guard'
 import { mockLocationRefusal } from '@/lib/mock-location'
 import { pushToUserAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 import Ride from '@/models/Ride'
 
 /** A usable lat/lng pair from the request, or null. */
@@ -69,12 +70,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (out.status === 200 && actor.kind !== 'rider') {
       const r: any = await Ride.findById(params.id).select('riderId').lean()
       if (r?.riderId) {
-        pushToUserAsync(r.riderId, {
-          title: 'Trip completed',
-          body: 'Thanks for riding with Gora. Tap to see your bill.',
+        pushToUserAsync(r.riderId, riderMsg({ key: 'complete.title' }, { key: 'complete.body' }, {
           channelId: 'ride_updates',
           data: { type: 'ride_completed', rideId: String(params.id) },
-        })
+        }))
       }
     }
     if (actor.kind === 'rider' && out.body && typeof out.body === 'object') {

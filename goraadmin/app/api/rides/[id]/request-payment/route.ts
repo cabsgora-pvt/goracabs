@@ -5,6 +5,7 @@ import { connectDB } from '@/lib/mongodb'
 import Ride from '@/models/Ride'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 import { requireActiveDriver } from '@/lib/auth'
 import { riderAmountDue } from '@/lib/settlement'
 
@@ -34,6 +35,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return withCors({ error: `Ride is ${cur.status}; payment can be requested only for an ongoing or completed ride` }, 400)
     }
     if (cur.paymentStatus === 'paid') return withCors({ error: 'This ride is already paid', code: 'alreadyPaid' }, 400)
+    // B20: only a ride the rider pays online — or a completed prepaid ride's
+    // unpaid shortfall. A cash / wallet ride would otherwise be flipped to
+    // "awaiting payment" with a Pay button the rider must not use.
+    const shortfallDue = cur.status === 'completed' && cur.prepaidShortfall === true
+    if (cur.paymentMode !== 'online' && !shortfallDue) {
+      return withCors({ error: 'This ride is not paid online. Collect the fare as shown in the app.', code: 'NOT_ONLINE', paymentMode: cur.paymentMode || 'cash' }, 409)
+    }
 
     // A completed ride already has its settled figure; an ongoing one gets the
     // current figure (recomputed again when it completes).
@@ -47,12 +55,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     // The driver is standing there waiting to be paid, so this one is worth a
     // high-priority push rather than waiting for the rider's next poll.
-    pushToUserAsync(ride.riderId, {
-      title: 'Payment requested',
-      body: `Please pay ₹${due} for your ride`,
+    pushToUserAsync(ride.riderId, riderMsg({ key: 'pay.title' }, { key: 'pay.body', params: { amount: due } }, {
       channelId: 'ride_updates',
       data: { type: 'payment_requested', rideId: String(ride._id), amount: String(due) },
-    })
+    }))
 
     return withCors({ success: true, awaitingPayment: true, amountDue: due })
   } catch (error: any) {

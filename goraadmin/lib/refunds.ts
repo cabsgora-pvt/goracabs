@@ -49,6 +49,7 @@ import { settleOnlinePayment, isSplitShareDebit } from './settlement'
 export { isSplitShareDebit }
 import Driver from '@/models/Driver'
 import Transaction from '@/models/Transaction'
+import { paiseInc, snapPaise } from './paise'
 import { cancelFeePlan, settleCancellationFee, type FeePlan } from './cancel-fee'
 
 /** Lease on a ride's refund work, so two concurrent runners do not both pay. */
@@ -148,6 +149,7 @@ export async function settleCancelRefunds(rideId: any): Promise<number> {
       { $inc: { walletBalance: it.amount }, $push: { walletRechargeRefs: it.ref } },
       { returnDocument: 'after' },
     ).select('walletBalance').lean()
+    if (user) user.walletBalance = await snapPaise(User, user._id, 'walletBalance', user.walletBalance)
     let balanceAfter: number
     if (user) {
       balanceAfter = user.walletBalance || 0
@@ -205,7 +207,11 @@ async function reverseSplitCredit(ride: any, sp: any): Promise<void> {
   )
   if (!claimed.modifiedCount || !(credit > 0) || !driverId) return
   const d: any = await Driver.findByIdAndUpdate(driverId,
-    { $inc: { walletBalance: -credit, totalEarnings: -credit } }, { returnDocument: 'after' }).select('walletBalance').lean()
+    { $inc: paiseInc({ walletBalance: -credit, totalEarnings: -credit }) }, { returnDocument: 'after' }).select('walletBalance totalEarnings').lean()
+  if (d) {
+    await snapPaise(Driver, d._id, 'totalEarnings', d.totalEarnings)
+    d.walletBalance = await snapPaise(Driver, d._id, 'walletBalance', d.walletBalance)
+  }
   await Transaction.create({
     driverId, rideId: ride._id, type: 'split_reversal', amount: -credit, paymentMode: 'wallet',
     description: `Split-fare share from ${sp.name || 'a co-rider'} returned to them: ride cancelled`,

@@ -8,6 +8,7 @@ import { requireActiveDriver } from '@/lib/auth'
 import Driver from '@/models/Driver'
 import { distanceKm } from '@/lib/geo'
 import { faresPolicy } from '@/lib/fares-policy'
+import { stopWaitEndMs } from '@/lib/stop-wait'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -36,6 +37,12 @@ function fixOf(lat: unknown, lng: unknown): { lat: number; lng: number } | null 
 // 400 { code: 'TOO_FAR_FROM_STOP', distanceM, maxM }.
 // Without a location (older driver apps): the stop is still recorded, but
 // marked reachedNoFix and its waiting is NOT billed (waitingBilled: false).
+// B9: one stop at a time — 'reached' while another stop of the ride is still
+// waiting → 409 STOP_WAITING_ELSEWHERE { waitingIndex }. A stop reached with a
+// location keeps the last time the driver was within 250 m of it (location
+// pings, lib/stop-wait); 'resume' { index, lat?, lng? } from farther away
+// (that fix or a ping < 2 min old) bills the wait only up to that time plus
+// one ping interval (the response then has leftStopEarly: true).
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     // Blocked / deleted / signed-out drivers are refused, like accept/start/complete.
@@ -64,6 +71,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     if (b.action === 'reached') {
       if (stop.reachedAt) return withCors({ error: 'Already at this stop', code: 'STOP_ALREADY_REACHED' }, 409)
+      const waitingIndex = ride.stops.findIndex((s: any, i: number) => i !== idx && s?.reachedAt && !s.done)
+      if (waitingIndex >= 0) {
+        return withCors({ error: 'Resume from the stop you are waiting at first.', code: 'STOP_WAITING_ELSEWHERE', waitingIndex }, 409)
+      }
       const sent = fixOf(b?.lat, b?.lng)
       if (!sent) {
         stop.reachedNoFix = true
@@ -82,6 +93,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             }, 400)
           }
           stop.reachedDistanceM = m
+          stop.nearTracked = true
+          stop.lastNearAt = now
         }
       }
       stop.reachedAt = now
@@ -93,7 +106,25 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       // Compute waited minutes beyond free wait → charge (none for a stop
       // marked reached without the driver's location)
       if (stop.waitStartedAt) {
-        const mins = (now.getTime() - new Date(stop.waitStartedAt).getTime()) / 60000
+        // B9: resumed from far away → the wait ends when they left (lib/stop-wait).
+        let endMs = now.getTime()
+        const target = stop.nearTracked && !stop.reachedNoFix ? fixOf(stop.lat, stop.lng) : null
+        if (target) {
+          const fixes: { lat: number; lng: number }[] = []
+          const sent = fixOf(b?.lat, b?.lng)
+          if (sent) fixes.push(sent)
+          const drv: any = await Driver.findById(d.id).select('currentLat currentLng locationUpdatedAt').lean()
+          const pinged = fixOf(drv?.currentLat, drv?.currentLng)
+          if (pinged && drv?.locationUpdatedAt && now.getTime() - new Date(drv.locationUpdatedAt).getTime() < STOP_FIX_FRESH_MS) fixes.push(pinged)
+          const dists = fixes.map(f => Math.round(distanceKm(f, target) * 1000))
+          endMs = stopWaitEndMs(stop, dists, now.getTime())
+          if (endMs < now.getTime()) {
+            stop.leftStopEarly = true
+            stop.waitEndedAt = new Date(endMs)
+            stop.resumeDistanceM = Math.min(...dists)
+          }
+        }
+        const mins = (endMs - new Date(stop.waitStartedAt).getTime()) / 60000
         stop.waitMinutes = +mins.toFixed(1)
         let billable = stop.reachedNoFix ? 0 : Math.max(0, Math.ceil(mins - FREE_WAIT_MIN))
         // settings.fares.stopWaitMaxMinutes (lib/fares-policy, 0 = no limit):
@@ -117,7 +148,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // Saved only if this stop is still in the state read above, so a double
     // tap cannot add the wait charge twice.
     const guard: any = { _id: ride._id, status: 'ongoing', [`stops.${idx}.done`]: { $ne: true } }
-    if (b.action === 'reached') guard[`stops.${idx}.reachedAt`] = null
+    if (b.action === 'reached') {
+      // Not reached yet. (`= null` matched always: on a path with an array
+      // index MongoDB also reads the index as a field of each element.)
+      guard[`stops.${idx}.reachedAt`] = { $not: { $type: 'date' } }
+      // …and no other stop started waiting meanwhile (B9).
+      guard.stops = { $not: { $elemMatch: { reachedAt: { $ne: null }, done: { $ne: true } } } }
+    }
     const res = await Ride.updateOne(guard, { $set: {
       stops: ride.stops.map((s: any) => (s?.toObject ? s.toObject() : s)), isWaitingAtStop: ride.isWaitingAtStop,
       currentStopIndex: ride.currentStopIndex, waitingChargeTotal: ride.waitingChargeTotal,
@@ -130,6 +167,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       waitingChargeTotal: ride.waitingChargeTotal,
       freeWaitMin: FREE_WAIT_MIN,
       waitingBilled: !stop.reachedNoFix,
+      ...(stop.leftStopEarly ? { leftStopEarly: true, waitEndedAt: stop.waitEndedAt } : {}),
     })
   } catch (e: any) {
     console.error('[api/rides/[id]/stop]', e)

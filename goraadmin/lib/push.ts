@@ -22,6 +22,7 @@ import crypto from 'crypto'
 import { connectDB } from './mongodb'
 import Settings from '@/models/Settings'
 import { renderDriverText, type DriverPushText } from './driver-i18n'
+import { renderRiderText, type RiderPushText } from './rider-i18n'
 
 type PushMessage = {
   title: string
@@ -44,6 +45,11 @@ type PushMessage = {
    * driver's app language instead of the English `title` / `body` above.
    */
   i18n?: { title: DriverPushText; body: DriverPushText }
+  /**
+   * Rider texts (lib/rider-i18n, B25): pushToUser sends title / body in the
+   * rider's app language (User.appLanguage) instead of the English ones.
+   */
+  riderI18n?: { title: RiderPushText; body: RiderPushText }
 }
 
 type Creds = { projectId: string; clientEmail: string; privateKey: string }
@@ -290,7 +296,7 @@ async function pushToDoc(
   if (!id) return 'skipped'
   try {
     await connectDB()
-    const doc: any = await Model.findById(id).select(msg.i18n ? 'fcmToken appLanguage' : 'fcmToken').lean()
+    const doc: any = await Model.findById(id).select(msg.i18n || msg.riderI18n ? 'fcmToken appLanguage' : 'fcmToken').lean()
     const token = doc?.fcmToken
     if (!token) return 'skipped'
     const result = await sendPush(token, localised(msg, doc?.appLanguage))
@@ -306,8 +312,13 @@ async function pushToDoc(
   }
 }
 
-/** `msg` with its captain texts rendered in `lang` (English when unset). */
+/** `msg` with its captain (i18n) or rider (riderI18n) texts rendered in
+ *  `lang` (English when unset). */
 export function localised(msg: PushMessage, lang: string | null | undefined): PushMessage {
+  if (msg.riderI18n) {
+    const { riderI18n, ...plain } = msg
+    return { ...plain, title: renderRiderText(lang, riderI18n.title), body: renderRiderText(lang, riderI18n.body) }
+  }
   if (!msg.i18n) return msg
   const { i18n, ...rest } = msg
   return { ...rest, title: renderDriverText(lang, i18n.title), body: renderDriverText(lang, i18n.body) }

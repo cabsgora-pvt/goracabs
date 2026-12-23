@@ -67,8 +67,11 @@ export async function driverIncentives(driverId: any, now = new Date()): Promise
     .map(r => {
       const period = r.period || 'day'
       const from = periodStart(period, now)
+      const to = periodEnd(period, now)
       const windowed = rides.filter(ride => {
-        if (!ride.completedAt || new Date(ride.completedAt) < from) return false
+        // The period containing `now` only (B13: `now` may be a past ride's
+        // completion time, so later rides must not count in it).
+        if (!ride.completedAt || new Date(ride.completedAt) < from || new Date(ride.completedAt) >= to) return false
         if (r.service && ride.service !== r.service) return false
         if (r.vehicleTypeName && ride.vehicleType !== r.vehicleTypeName) return false
         if (r.zoneId && String(ride.zoneId || '') !== String(r.zoneId)) return false
@@ -102,8 +105,12 @@ export async function driverIncentives(driverId: any, now = new Date()): Promise
     })
 }
 
-/** After a completed ride: pay every rule this driver has just reached. */
-export async function payIncentivesAfterRide(driverId: any, now = new Date()): Promise<number> {
+/** After a completed ride: pay every rule this driver has just reached.
+ *  B13: `at` is the ride's completion time — an online ride paid after its
+ *  period ended (completed 23:58, paid 00:02) counts in, and pays, the period
+ *  it was completed in. */
+export async function payIncentivesAfterRide(driverId: any, at: Date = new Date()): Promise<number> {
+  const now = at && !Number.isNaN(new Date(at).getTime()) ? new Date(at) : new Date()
   if (!driverId) return 0
   // C8: no incentive payouts to reviewer demo drivers.
   if (await Driver.exists({ _id: driverId, isDemo: true })) return 0
@@ -112,7 +119,7 @@ export async function payIncentivesAfterRide(driverId: any, now = new Date()): P
     if (!it.achieved || it.paid || !(it.reward > 0)) continue
     const amount = Math.round(it.reward)
     try {
-      await IncentivePayout.create({ driverId, ruleId: it.id, title: it.title, periodStart: periodStart(it.period, now), amount, paidAt: now })
+      await IncentivePayout.create({ driverId, ruleId: it.id, title: it.title, periodStart: periodStart(it.period, now), amount, paidAt: new Date() })
     } catch (e: any) {
       if (e?.code === 11000) continue   // already paid this period (a racing completion)
       throw e

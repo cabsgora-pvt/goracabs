@@ -31,6 +31,7 @@ import Driver from '@/models/Driver'
 import { rideDueAt } from '@/lib/dispatch'
 import { pushToDriverAsync, pushToUserAsync } from '@/lib/push'
 import { driverMsg, type DriverTextKey } from '@/lib/driver-i18n'
+import { riderMsg, type RiderPushText } from '@/lib/rider-i18n'
 
 export const RIDE_REMINDER = {
   /** Minutes before pickup the reminders go out. */
@@ -96,19 +97,21 @@ export function pickupArea(address: any): string {
 }
 
 /** The rider's reminder. `driver`: the assigned captain (name, vehicle). */
-export function riderReminderText(ride: any, driver: any | null): { title: string; body: string } {
-  const at = reminderTime(rideDueAt(ride))
+// English title / body as before; pushToUser sends them in the rider's app
+// language (lib/rider-i18n, B25). Time, name and vehicle as they are.
+export function riderReminderText(ride: any, driver: any | null) {
+  const time = reminderTime(rideDueAt(ride))
   const svc = String(ride?.service || 'taxi')
-  const title = svc === 'delivery' ? `Your parcel pickup is at ${at}`
-    : svc === 'hire_driver' ? `Your driver is booked for ${at}`
-    : `Your ride is at ${at}`
+  const title: RiderPushText = svc === 'delivery' ? { key: 'reminder.titleParcel', params: { time } }
+    : svc === 'hire_driver' ? { key: 'reminder.titleHire', params: { time } }
+    : { key: 'reminder.titleRide', params: { time } }
   const name = String(driver?.name || ride?.driverName || '').trim()
   if (ride?.status === 'accepted' && name) {
     const vehicle = svc === 'hire_driver' ? ''
       : [driver?.vehicleModel, driver?.vehicleNumber || driver?.vehicleRegistrationNumber].map(v => String(v || '').trim()).filter(Boolean).join(' ')
-    return { title, body: `Captain ${name}${vehicle ? ` · ${vehicle}` : ''} is assigned. Please be ready at the pickup.` }
+    return riderMsg(title, { key: 'reminder.bodyAssigned', params: { name: `${name}${vehicle ? ` · ${vehicle}` : ''}` } })
   }
-  return { title, body: "We're arranging a captain for you. You'll see their details as soon as one is assigned." }
+  return riderMsg(title, { key: 'reminder.bodyArranging' })
 }
 
 /** The assigned captain's reminder ("ride", never "trip", in driver English). */

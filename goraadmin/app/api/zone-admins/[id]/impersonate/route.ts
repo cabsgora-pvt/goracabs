@@ -16,10 +16,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   await connectDB()
   const a: any = await ZoneAdmin.findById(params.id).select('name tokenVersion').lean()
   if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const by = (await requireAdmin(req))?.email || 'super admin'
+  const me: any = await requireAdmin(req)
+  const by = me?.email || 'super admin'
   await logZoneActivity(a._id, { type: 'super_admin', id: '', name: by }, 'admin.view_as')
   const res = NextResponse.json({ success: true, url: '/zone-panel' })
-  res.cookies.set(ZONE_ADMIN_COOKIE, signZoneAdminToken(String(a._id), { impersonatedBy: by, tv: a.tokenVersion }), {
+  // B19: tied to the super admin's own session — their logout (tokenVersion)
+  // ends this one too (guardZoneAdmin).
+  res.cookies.set(ZONE_ADMIN_COOKIE, signZoneAdminToken(String(a._id), { impersonatedBy: by, tv: a.tokenVersion, impAdminId: String(me?.id || ''), impAdminTv: Number(me?.tv) || 0 }), {
     httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 2 * 3600,
   })
   return res

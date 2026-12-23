@@ -82,6 +82,28 @@ export async function onlineWalletProblem(driver: any) {
   }
 }
 
+/**
+ * B7: the wallet block (global settings driverApp: on unless
+ * walletBlockEnabled is false, at -maxNegativeWallet, default ₹500) — below
+ * it no ride can be accepted (lib/dispatch driverEligibleFor WALLET_BLOCKED),
+ * so going online is refused too. Same shape as onlineWalletProblem
+ * (LOW_WALLET, which captain apps already handle); minWallet is the negative
+ * floor, amountNeeded the whole rupees to add to reach it, walletBalance
+ * (whole rupees) and maxNegativeWallet (the positive limit) for newer apps.
+ */
+export function walletBlockProblem(driver: any, settings: any) {
+  const da = settings?.driverApp || {}
+  const maxNeg = Math.abs(Number(da.maxNegativeWallet ?? 500))
+  if (da.walletBlockEnabled === false || !Number.isFinite(maxNeg)) return null
+  const bal = Number(driver?.walletBalance) || 0
+  if (bal >= -maxNeg) return null
+  return {
+    code: 'LOW_WALLET', walletBlocked: true, minWallet: -maxNeg, maxNegativeWallet: maxNeg, walletBalance: Math.round(bal),
+    amountNeeded: Math.ceil(-maxNeg - bal), service: driverTakes(driver)[0] || 'taxi',
+    error: `Your wallet balance is ₹${Math.round(bal)}, below the allowed -₹${maxNeg}. Add at least ₹${Math.ceil(-maxNeg - bal)} to go online.`,
+  }
+}
+
 /** One ride: refused when the driver's wallet is under its service's minimum. */
 export async function rideWalletProblem(driver: any, ride: any) {
   await warmServiceWalletMins()

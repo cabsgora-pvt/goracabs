@@ -6,7 +6,7 @@ import Driver from '@/models/Driver'
 import { uiPhaseFor, waitingSecondsFor } from '@/lib/ride-phase'
 import User from '@/models/User'
 import { rentalExtras, hireExtras } from '@/lib/ride-extras'
-import { requireAuth, requireDriverAuth, isAdminPayload, riderSessionLive } from '@/lib/auth'
+import { requireAuth, requireDriverAuth, isAdminPayload, riderSessionLive, requireAdmin } from '@/lib/auth'
 import { expireIfNoDriver, driverEligibleFor, cachedGlobalSettings } from '@/lib/dispatch'
 import { driverSafeRide, riderSafeRide, withoutPhones, ACTIVE_STATUSES } from '@/lib/ride-view'
 import mongoose from 'mongoose'
@@ -22,6 +22,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     let asUser = requireAuth(req) as any
     // A rider token whose session was revoked (logged out / blocked) reads nothing.
     if (asUser?.type === 'user' && !(await riderSessionLive(asUser))) asUser = null
+    // B18: an admin token after logout (tokenVersion moved on) reads nothing either.
+    if (isAdminPayload(asUser) && !(await requireAdmin(req))) asUser = null
     const asDriver = requireDriverAuth(req) as any
     if (!asUser?.id && !asDriver?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 

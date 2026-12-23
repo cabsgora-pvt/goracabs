@@ -8,6 +8,9 @@ export const DRIVER_RIDE_FIELDS = [
   'driverEarning', 'commissionAmount', 'commissionPercent', 'paymentMode', 'paymentStatus',
   'riderRating', 'driverRating', 'driverReview', 'tollCharge', 'autoToll', 'parkingCharge', 'parkingLines', 'waitingChargeTotal',
   'cancelledBy', 'cancellationReason', 'cancellationFee', 'cancelledFromStatus',
+  // B12: the part of a cancellation fee taken from the rider's wallet, and
+  // what the captain was credited out of the fee (lib/cancel-fee).
+  'cancellationFeeWallet', 'cancellationDriverCredit',
   'createdAt', 'acceptedAt', 'arrivedAt', 'startedAt', 'completedAt', 'scheduledAt', 'departureAt', 'returnAt', 'updatedAt',
   // Driver app 1.5.3: full ride detail for every service + the invoice.
   'stops', 'multiStops', 'deliveryStops', 'rentalStops',

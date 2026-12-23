@@ -7,6 +7,7 @@ import Upload from '@/models/Upload'
 import { appliesTo } from './doc-types'
 import { expiryDay, expiryEnd } from './doc-expiry'
 import { PRIVATE_PREFIX } from './private-files'
+import { uploadPath } from './ride-view'
 
 export type VehicleDoc = { type: string; name: string; frontUrl: string; backUrl?: string; number?: string; expiry?: Date | null }
 
@@ -18,13 +19,23 @@ export async function requiredVehicleDocs(vehicleTypeName: string): Promise<any[
 
 const NAME_RE = /^[0-9]{10,16}-[0-9a-f]{12}\.(png|jpe?g|webp|gif|pdf)$/i
 
-/** Is `url` this driver's own uploaded image / PDF? */
-async function ownUpload(url: string, driverId: string): Promise<boolean> {
-  const name = url.startsWith(PRIVATE_PREFIX) ? url.slice(PRIVATE_PREFIX.length) : url.startsWith('/uploads/') ? url.slice('/uploads/'.length) : ''
-  if (!NAME_RE.test(name)) return false
+/**
+ * `url` as this driver's own uploaded image / PDF: its relative path
+ * (/api/files/<name> or /uploads/<name>), or null when it is not one. The
+ * captain app sends the FULL url (AppConfig.imageUrl: https://<host>/api/files/
+ * <name>); only the path is checked and kept (lib/ride-view uploadPath), so a
+ * foreign host is never stored (2026-12-23: a full url was refused, so every
+ * vehicle added with its own documents failed with DOCS_REQUIRED).
+ */
+async function ownUpload(url: string, driverId: string): Promise<string | null> {
+  const path = uploadPath(url)
+  if (!path) return null
+  const name = path.startsWith(PRIVATE_PREFIX) ? path.slice(PRIVATE_PREFIX.length) : path.startsWith('/uploads/') ? path.slice('/uploads/'.length) : ''
+  if (!NAME_RE.test(name)) return null
   const up: any = await Upload.findOne({ name }).select('ownerType ownerId mime').lean()
-  return !!up && up.ownerType === 'driver' && String(up.ownerId) === String(driverId)
+  const ok = !!up && up.ownerType === 'driver' && String(up.ownerId) === String(driverId)
     && /^(image\/|application\/pdf)/.test(String(up.mime || ''))
+  return ok ? path : null
 }
 
 /**
@@ -42,11 +53,18 @@ export async function checkVehicleDocs(raw: any, vehicleTypeName: string, driver
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
   for (const t of required) {
     const p = posted.find(x => String(x?.type || '') === t.key)
-    const frontUrl = String(p?.frontUrl ?? p?.url ?? '').trim()
-    const backUrl = String(p?.backUrl ?? '').trim()
+    let frontUrl = String(p?.frontUrl ?? p?.url ?? '').trim()
+    let backUrl = String(p?.backUrl ?? '').trim()
     const number = String(p?.number ?? '').trim().slice(0, 40)
-    let ok = !!p && !!frontUrl && await ownUpload(frontUrl, driverId)
-    if (ok && t.needsBack) ok = !!backUrl && await ownUpload(backUrl, driverId)
+    // Stored as the relative path the check normalised it to.
+    const front = p && frontUrl ? await ownUpload(frontUrl, driverId) : null
+    let ok = !!front
+    if (front) frontUrl = front
+    if (ok && t.needsBack) {
+      const back = backUrl ? await ownUpload(backUrl, driverId) : null
+      ok = !!back
+      if (back) backUrl = back
+    }
     if (ok && t.needsNumber !== false) ok = number.length >= 3
     let expiry: Date | null = null
     if (ok && t.needsExpiry) {

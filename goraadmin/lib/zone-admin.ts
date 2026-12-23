@@ -10,6 +10,7 @@ import ZonePlan from '@/models/ZonePlan'
 import { nextSeq } from '@/models/Counter'
 import { FEATURE_KEYS, GRACE_DAYS, type ZoneFeature } from '@/lib/zone-features'
 import { FRANCHISE_OFF_MESSAGE, isFranchiseMode } from '@/lib/franchise'
+import { adminTokenLive } from '@/lib/auth'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Zone admin (franchise) auth.
@@ -29,7 +30,9 @@ export const ZONE_ADMIN_COOKIE = 'zone_admin_token'
 // else the zone admin); guardZoneAdmin refuses a token whose tv is not the
 // current one. Tokens from before this had no tv: read as 0, so they keep
 // working until the first logout / password reset.
-export function signZoneAdminToken(id: string, extra: { staffId?: string; impersonatedBy?: string; tv?: number } = {}) {
+// An impersonation token ("Login as zone admin") also carries the super
+// admin's id and tokenVersion (impAdminId / impAdminTv, B19).
+export function signZoneAdminToken(id: string, extra: { staffId?: string; impersonatedBy?: string; tv?: number; impAdminId?: string; impAdminTv?: number } = {}) {
   const { tv, ...rest } = extra
   return jwt.sign({ id, type: 'zone_admin', ...rest, tv: Number(tv) || 0 }, JWT_SECRET, { expiresIn: extra.impersonatedBy ? '2h' : '7d' })
 }
@@ -111,6 +114,12 @@ export async function guardZoneAdmin(
   if (!admin) return deny(401, 'Unauthorized')
   // Logged out / password reset since this token was signed (tokenVersion).
   if (!payload.staffId && (Number(admin.tokenVersion) || 0) !== tv) return deny(401, 'Unauthorized')
+  // B19: a super admin's "Login as zone admin" lasts only while their own
+  // session does (their logout bumps their tokenVersion). Impersonation
+  // tokens from before this carry no admin id and are refused.
+  if (payload.impersonatedBy && !(payload.impAdminId && await adminTokenLive(String(payload.impAdminId), payload.impAdminTv))) {
+    return deny(401, 'Unauthorized')
+  }
   const state = accessState(admin)
   if (state !== 'active' && state !== 'grace') return deny(403, ACCESS_MESSAGE[state], { access: state })
 

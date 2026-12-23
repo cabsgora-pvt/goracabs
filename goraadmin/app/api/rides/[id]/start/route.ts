@@ -11,6 +11,7 @@ import { mockLocationRefusal } from '@/lib/mock-location'
 import { pickupFacePass, FACE_CHECK_REQUIRED } from '@/lib/face-pickup'
 import { safetySettings } from '@/lib/safety-settings'
 import { pushToUserAsync } from '@/lib/push'
+import { riderMsg } from '@/lib/rider-i18n'
 import { autoShareRideAsync } from '@/lib/trip-share'
 
 export async function OPTIONS() { return corsOptions() }
@@ -130,12 +131,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return withCors({ success: true, repeated: true })
     }
     // C10: the rider's "trip started" push.
-    pushToUserAsync(ride.riderId, {
-      title: 'Your trip has started',
-      body: 'Have a safe ride!',
+    pushToUserAsync(ride.riderId, riderMsg({ key: 'start.title' }, { key: 'start.body' }, {
       channelId: 'ride_updates',
       data: { type: 'ride_started', rideId: String(ride._id) },
-    })
+    }))
     // The rider's "Share my rides automatically" (lib/trip-share): the live
     // link to their trusted contacts, in the background.
     autoShareRideAsync(ride._id)

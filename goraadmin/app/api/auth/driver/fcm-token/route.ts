@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest } from 'next/server'
 import { connectDB } from '@/lib/mongodb'
 import Driver from '@/models/Driver'
-import { requireDriverAuth } from '@/lib/auth'
+import { requireDriverSession } from '@/lib/auth'
 import { withCors, corsOptions } from '@/lib/cors'
 import { cleanDriverLang } from '@/lib/driver-i18n'
 
@@ -23,8 +23,12 @@ export async function OPTIONS() {
 // when none was accepted); 400 when there is neither a token nor a language.
 export async function POST(req: NextRequest) {
   try {
-    const payload = requireDriverAuth(req)
-    if (!payload) return withCors({ error: 'Unauthorized' }, 401)
+    // A live session (B5): a logged-out token gets 401 SESSION_REVOKED and
+    // cannot re-attach this phone to the account. Blocked captains may still
+    // register (they get account notices).
+    const s = await requireDriverSession(req)
+    if (!s.ok) return withCors({ error: s.error, code: s.code }, s.status)
+    const payload = s.payload
 
     const b = await req.json().catch(() => null)
     const token = typeof b?.token === 'string' ? b.token.trim() : ''

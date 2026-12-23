@@ -12,6 +12,7 @@ import { sweepOverdueFaceVerification } from '@/lib/face-sweep'
 import { isTeleport, tooSoonToStore, GEO_GUARD } from '@/lib/geo-guard'
 import { mockLocationRefusal } from '@/lib/mock-location'
 import { trackRoundTripKm, noteRoundTripRefused } from '@/lib/trip-km'
+import { trackStopNear } from '@/lib/stop-wait'
 
 export async function OPTIONS() { return corsOptions() }
 
@@ -69,6 +70,8 @@ export async function POST(req: NextRequest) {
     // Set offline by the stale-online sweep (no location for 15 min): this
     // ping brings them back (lib/dispatch STALE_ONLINE).
     const backOnline = await restoreAutoOffline(String(payload.id)).catch(() => false)
+    // B9: waiting at a stop of a multi-stop ride — still near it? (lib/stop-wait)
+    await trackStopNear(String(payload.id), la, ln, new Date(update.locationUpdatedAt)).catch(e => console.error('[location] stop near', e?.message || e))
     // Drivers on automatic zone follow their position (see lib/zone-auto):
     // switched only after fixes inside the new zone spanning >= 5 min (lib/zone-auto).
     await maybeAutoSwitchZone(String(payload.id), la, ln, prev).catch(() => null)

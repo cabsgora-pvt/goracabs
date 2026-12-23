@@ -159,8 +159,10 @@ function ended(ride: any, already = true) {
 }
 
 function respond(ride: any, alreadyStarted: boolean, pendingExtension: any, extra: Record<string, any> = {}) {
-  // Cash-in-hand at the end of the job — the final fare, overtime included.
-  const amountDue = ride.hirePhase === 'completed' && ride.paymentMode === 'cash' ? (ride.totalFare || 0) : 0
+  // Cash-in-hand at the end of the job — the final fare, overtime included,
+  // less the rider's coupon (B22: the same figure /complete settles on,
+  // lib/settlement cashDueFor; it used to be the fare before the coupon).
+  const amountDue = ride.hirePhase === 'completed' && ride.paymentMode === 'cash' ? cashDueFor(ride) : 0
   const liveHire = hireExtras(ride)
   return withCors({
     success: true,

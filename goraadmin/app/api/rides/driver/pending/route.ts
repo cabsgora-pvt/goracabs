@@ -7,7 +7,7 @@ import User from '@/models/User'
 import { requireActiveDriver } from '@/lib/auth'
 import { getEtaFactor, crowKm, predictEtaMin, displayRoadKm } from '@/lib/eta'
 import { demoSide } from '@/lib/review-access'
-import { driverIsBusy, backToBackTrip, backToBackFits, type B2bTrip, driverEligibleFor, cachedGlobalSettings, kickDispatchSweeps, rideDueAt, rideIsOpenForDispatch, isAdvanceService, NO_DRIVER, activeServiceAllows } from '@/lib/dispatch'
+import { driverIsBusy, backToBackTrip, backToBackFits, type B2bTrip, driverEligibleFor, cachedGlobalSettings, kickDispatchSweeps, rideDueAt, rideIsOpenForDispatch, visibilityLeadMs, isAdvanceService, NO_DRIVER, activeServiceAllows } from '@/lib/dispatch'
 import { holdOf } from '@/lib/account-hold'
 import { warmVehicleTiers, rideTypesFor } from '@/lib/vehicle-tiers'
 import { istYmd } from '@/lib/cancel-limit'
@@ -70,6 +70,9 @@ export async function GET(req: NextRequest) {
         rides: [],
         walletBlocked: true,
         reason: `Low wallet balance (₹${Math.round(driver.walletBalance || 0)}). Please recharge to receive ride requests.`,
+        // Numbers for newer captain apps (the sentence above stays as old apps show it).
+        walletBalance: Math.round(driver.walletBalance || 0),
+        maxNegativeWallet: maxNeg,
       })
     }
 
@@ -125,13 +128,21 @@ export async function GET(req: NextRequest) {
     // due time is recent or ahead (filtered to SCHEDULE_LEAD_MIN below).
     const now = new Date()
     const since = new Date(now.getTime() - 15 * 60 * 1000)
+    // B14: a booking not open yet (due beyond its service's visibilityLeadMs:
+    // 30 min, outstation / rental / hire 48 h) is left out by the query
+    // itself, so far-off bookings cannot fill the FEED_SCAN_LIMIT newest rows
+    // and push open requests out. rideIsOpenForDispatch below is the same rule.
+    const openBranches = branches.map(br => {
+      const notAfter = { $not: { $gt: new Date(now.getTime() + visibilityLeadMs({ service: typeof br.service === 'string' ? br.service : 'taxi' })) } }
+      return { ...br, scheduledAt: notAfter, departureAt: notAfter, hireStartAt: notAfter }
+    })
     const query: any = {
       status: 'pending',
       rejectedBy: { $ne: driverId },
       // C8: demo drivers see only demo rides, real drivers never see one.
       isDemo: demoSide(driver.isDemo),
       $and: [
-        { $or: branches },
+        { $or: openBranches },
         // redispatchedAt: back in dispatch after its driver cancelled (lib/redispatch).
         { $or: [{ createdAt: { $gte: since } }, { scheduledAt: { $gte: since } }, { departureAt: { $gte: since } }, { hireStartAt: { $gte: since } }, { redispatchedAt: { $gte: since } }] },
       ],

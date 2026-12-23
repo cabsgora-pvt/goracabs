@@ -9,6 +9,7 @@ import { rideTypesFor } from '@/lib/vehicle-tiers'
 import { withCors, corsOptions } from '@/lib/cors'
 import { pushToUserAsync } from '@/lib/push'
 import { driverIsBusy, backToBackTrip, backToBackFits, driverEligibleFor, cachedGlobalSettings, acquireAcceptLease, releaseAcceptLease, recordDriverEvent, overlappingBooking, rideDueAt } from '@/lib/dispatch'
+import { riderAcceptedMsg } from '@/lib/accept-push'
 import { driverSafeRide, newShareToken } from '@/lib/ride-view'
 import { settleGoHome, goHomeConfigFrom } from '@/lib/go-home'
 
@@ -174,18 +175,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // Tell the rider a captain is on the way. Their screen polls every 3 s, so
     // this is not the only path — but it is the one that works with the app
     // backgrounded, which polling never does.
-    pushToUserAsync(ride.riderId, {
-      title: 'Driver on the way',
-      body: predictedEtaMin != null
-        ? `${driver.name || 'Your captain'} arrives in about ${predictedEtaMin} min`
-        : `${driver.name || 'Your captain'} has accepted your ride`,
-      channelId: 'ride_updates',
-      data: {
-        type: 'ride_accepted',
-        rideId: String(ride._id),
-        ...(predictedEtaMin != null ? { etaMin: String(predictedEtaMin) } : {}),
-      },
-    })
+    // In the rider's app language; a booking for more than an hour ahead says
+    // when the captain will come, not an ETA (lib/accept-push, B25 / B26).
+    pushToUserAsync(ride.riderId, riderAcceptedMsg(ride, driver.name, predictedEtaMin))
 
     // The pickup and drop OTPs are the rider's to read out; GET /rides/:id
     // withholds them from drivers, so this must too.

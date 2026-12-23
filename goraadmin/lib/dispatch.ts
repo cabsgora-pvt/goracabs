@@ -27,6 +27,7 @@ import {
 } from './eta'
 import { sendPushAsync, pushToUserAsync, pushToDriverAsync } from './push'
 import { dt, driverMsg } from './driver-i18n'
+import { riderMsg } from './rider-i18n'
 import { cachedSafety, safetySettings } from './safety-settings'
 import { istYmd } from './cancel-limit'
 import { sweepRedispatchCancels } from './redispatch'
@@ -35,7 +36,10 @@ import { releasePromoForRide } from './promo'
 import { chargedAtBooking } from './prepay'
 import { holdOf, holdMessage } from './account-hold'
 import Settings from '@/models/Settings'
-import { onlinePlanProblem, rideWalletProblem, serviceWalletMin, warmServiceWalletMins } from './driver-gates'
+import { onlinePlanProblem, onlineWalletProblem, rideWalletProblem, serviceWalletMin, warmServiceWalletMins, walletBlockProblem } from './driver-gates'
+import { vehicleOnlineProblem } from './driver-vehicles'
+import { expiredDocsRefusal } from './doc-expiry'
+import { cancelLimitRefusal } from './cancel-limit'
 import { goHomeAllows, goHomeConfigFrom, GO_HOME_SERVICE_FIELDS } from './go-home'
 
 export const DISPATCH = {
@@ -302,7 +306,58 @@ export function activeServiceAllows(driver: any, service: any): boolean {
   return !a || a === serviceKeyOf(service)
 }
 
-export function driverFilterFor(ride: any): Record<string, any> {
+/**
+ * The lowest wallet balance driverEligibleFor lets take this ride, or null when
+ * any balance may (B7): the wallet block (settings.driverApp: on unless
+ * walletBlockEnabled is false, at -maxNegativeWallet, default 500), the
+ * service's minimum wallet, and a non-negative wallet for cash rides. A
+ * missing balance counts as 0 there, so it passes any floor at or below 0.
+ */
+export function walletFloorFor(ride: any, settings?: any): number | null {
+  const floors: number[] = []
+  const da = settings?.driverApp || {}
+  const maxNeg = Math.abs(Number(da.maxNegativeWallet ?? 500))
+  if (da.walletBlockEnabled !== false && Number.isFinite(maxNeg)) floors.push(-maxNeg)
+  const minWallet = serviceWalletMin(ride?.service)
+  if (minWallet > 0) floors.push(minWallet)
+  if (ride?.paymentMode === 'cash') floors.push(0)
+  return floors.length ? Math.max(...floors) : null
+}
+
+/** Mongo condition for walletFloorFor (null: none). */
+function walletFloorRule(floor: number | null): Record<string, any> | null {
+  if (floor == null) return null
+  return floor <= 0
+    ? { $or: [{ walletBalance: { $gte: floor } }, { walletBalance: null }] }
+    : { walletBalance: { $gte: floor } }
+}
+
+/**
+ * A lat/lng box holding every point within `km` (crow-flies, lib/geo's
+ * haversine) of `p`, with a margin; null when it would span a pole or the
+ * antimeridian (then no box is used). B27: a filter on it drops only drivers
+ * the ranking would drop anyway.
+ */
+export function boxAround(p: { lat: number; lng: number }, km: number): Record<string, any> | null {
+  if (!Number.isFinite(p?.lat) || !Number.isFinite(p?.lng) || !(km > 0)) return null
+  const R = 6371
+  const d = (km * 1.05 + 0.5) / R                 // angular radius, with margin
+  const lat = (p.lat * Math.PI) / 180
+  const minLat = lat - d, maxLat = lat + d
+  if (minLat <= -Math.PI / 2 || maxLat >= Math.PI / 2) return null
+  const s = Math.sin(d) / Math.cos(lat)
+  if (!(s < 1)) return null
+  const dLng = Math.asin(s)
+  const minLng = ((p.lng * Math.PI) / 180) - dLng, maxLng = ((p.lng * Math.PI) / 180) + dLng
+  if (minLng <= -Math.PI || maxLng >= Math.PI) return null
+  const deg = (r: number) => (r * 180) / Math.PI
+  return {
+    currentLat: { $gte: deg(minLat), $lte: deg(maxLat) },
+    currentLng: { $gte: deg(minLng), $lte: deg(maxLng) },
+  }
+}
+
+export function driverFilterFor(ride: any, settings?: any): Record<string, any> {
   // Vehicle: the booked type, or a higher tier of the same category whose
   // driver opted in to lower-tier rides (lib/vehicle-tiers). Under $and so a
   // caller's own $or can never overwrite it. Call warmVehicleTiers() first.
@@ -321,11 +376,11 @@ export function driverFilterFor(ride: any): Record<string, any> {
   // Batch D8: a driver who reached today's cancel limit (lib/cancel-limit).
   if (cachedSafety().drivers.maxCancelsPerDay > 0) filter.cancelBlockedDay = { $ne: istYmd() }
   if (ride.zoneId) filter.zoneId = String(ride.zoneId)
-  // Cash rides need a non-negative wallet; a service may also need a minimum
-  // (lib/driver-gates — warmServiceWalletMins() first).
-  const minWallet = serviceWalletMin(ride.service)
-  if (minWallet > 0) filter.walletBalance = { $gte: minWallet }
-  else if (ride.paymentMode === 'cash') filter.walletBalance = { $gte: 0 }
+  // Wallet: the same floor as accept (walletFloorFor — the wallet block, the
+  // service minimum, cash needs >= 0). warmServiceWalletMins() first; pass
+  // the global settings (cachedGlobalSettings) for the wallet block.
+  const wallet = walletFloorRule(walletFloorFor(ride, settings))
+  if (wallet) filter.$and.push(wallet)
   return filter
 }
 
@@ -377,13 +432,14 @@ export async function femalePoolExists(ride: any): Promise<boolean> {
     await warmVehicleTiers()
     await warmServiceWalletMins()
     await safetySettings()
-    const drivers: any[] = await Driver.find(availableDriverFilter({ ...driverFilterFor(ride), gender: 'female' }))
+    const settings = await cachedGlobalSettings()
+    const drivers: any[] = await Driver.find(availableDriverFilter({ ...driverFilterFor(ride, settings), gender: 'female' }))
       .select(`currentLat currentLng goHome ${GO_HOME_SERVICE_FIELDS}`).limit(50).lean()
     const rejected = new Set((ride.rejectedBy || []).map(String))
     const lapsed = lapsedOfferees(ride)
     const pickup = { lat: ride.pickupLat, lng: ride.pickupLng }
     // A female captain on Go Home whose way this ride is not cannot take it.
-    const gh = goHomeConfigFrom(await cachedGlobalSettings())
+    const gh = goHomeConfigFrom(settings)
     const scheduled = isScheduledRide(ride)
     const near = drivers.filter(d => !rejected.has(String(d._id)) && !lapsed.has(String(d._id))
       && crowKm(pickup, { lat: d.currentLat, lng: d.currentLng }) <= ETA_CONFIG.MAX_PICKUP_RADIUS_KM
@@ -442,6 +498,12 @@ export async function driverEligibleFor(
     return { status: 403, code: 'DOCS_EXPIRED', error: 'A document has expired. Upload the renewed document to take rides.', docs: driver.docsExpired }
   }
   if (!driver.isOnline) return { status: 403, code: 'OFFLINE', error: 'Go online to accept rides' }
+  // B8: blocked for the day by the cancel limit (lib/cancel-limit) — the same
+  // rule dispatch's filter applies (driverFilterFor).
+  if (driver.isDemo !== true && driver.cancelBlockedDay && driver.cancelBlockedDay === istYmd(now.getTime())
+      && (await safetySettings()).drivers.maxCancelsPerDay > 0) {
+    return { status: 403, code: 'CANCEL_LIMIT', error: 'You reached today\'s cancel limit. You can take rides again tomorrow.', cancelLimit: true }
+  }
 
   const da = ctx.settings?.driverApp || {}
   const maxNeg = Math.abs(Number(da.maxNegativeWallet ?? 500))
@@ -608,8 +670,11 @@ export async function recordDriverEvent(driverId: any, kind: DriverEvent): Promi
   return {}
 }
 
-/** Ranked, still-eligible candidates for a ride (nearest-by-ETA first). */
-export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
+/** Ranked, still-eligible candidates for a ride (nearest-by-ETA first).
+ *  `exclude`: drivers already offered it (offerNext) — left out BEFORE a tier
+ *  (female-only, preferences) counts as non-empty, so a tier holding only
+ *  them falls through to the next one (B24) instead of closing the ladder. */
+export async function candidatesFor(ride: any, exclude?: Set<string>): Promise<DriverCandidate[]> {
   if (ride.pickupLat == null || ride.pickupLng == null) return []
   const pickup = { lat: ride.pickupLat, lng: ride.pickupLng }
   const now = new Date()
@@ -620,11 +685,20 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
   await warmVehicleTiers()
   await warmServiceWalletMins()
   await safetySettings()
-  const filter = { ...driverFilterFor(ride), offerCooldownUntil: { $not: { $gt: now } } }
+  const globalSettings = await cachedGlobalSettings()
+  const filter: Record<string, any> = { ...driverFilterFor(ride, globalSettings), offerCooldownUntil: { $not: { $gt: now } } }
 
   // Instant rides: the same pickup-ETA cap accept applies (driverEligibleFor).
-  const globalSettings = await cachedGlobalSettings()
   const bounds = dispatchBoundsFor(ride, globalSettings)
+  // B27: only drivers who could be ranked at all are read. rankCandidates
+  // drops anyone farther than maxRadiusKm (crow-flies); a back-to-back captain
+  // is within B2B.FINISH_KM of their drop, which is within
+  // B2B.DROP_TO_PICKUP_KM of this pickup, so within their sum of it (triangle
+  // inequality). A box around the pickup holding the larger radius therefore
+  // never changes who is ranked; it only stops reading every online driver of
+  // the zone.
+  const box = boxAround(pickup, Math.max(bounds.maxRadiusKm ?? ETA_CONFIG.MAX_PICKUP_RADIUS_KM, B2B.FINISH_KM + B2B.DROP_TO_PICKUP_KM))
+  if (box) filter.$and = [...(filter.$and || []), box]
   // Go Home (lib/go-home): a driver whose mode is on is offered this ride only
   // when its drop takes them towards their place (same rule as accept).
   const goHome = goHomeConfigFrom(globalSettings)
@@ -638,7 +712,7 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
         .lean() as Promise<any[]>,
     ])
 
-    const skip = new Set<string>([...(ride.rejectedBy || []).map(String), ...lapsedOfferees(ride, now)])
+    const skip = new Set<string>([...(ride.rejectedBy || []).map(String), ...lapsedOfferees(ride, now), ...(exclude || [])])
     const eligible = (drivers as any[]).filter(d => !skip.has(String(d._id)) && goHomeAllows(d, ride, goHome, scheduled, now))
     // Busy drivers (see BUSY) are removed outright rather than handed to
     // rankCandidates, which would keep one finishing a trip nearby as a chained
@@ -653,9 +727,11 @@ export async function candidatesFor(ride: any): Promise<DriverCandidate[]> {
     if (busy.size && b2bRideKind(ride) && (await safetySettings()).dispatch.backToBack) {
       const maxMin = bounds.maxEtaMin ?? ETA_CONFIG.MAX_ETA_MIN
       const chained: DriverCandidate[] = []
-      for (const d of eligible) {
-        if (!busy.has(String(d._id))) continue
-        const trip = await backToBackTrip(d, undefined, now)
+      const busyOnes = eligible.filter(d => busy.has(String(d._id)))
+      // One lookup per busy captain, in parallel; read back in list order.
+      const trips = await Promise.all(busyOnes.map(d => backToBackTrip(d, undefined, now)))
+      for (let i = 0; i < busyOnes.length; i++) {
+        const d = busyOnes[i], trip = trips[i]
         if (!trip || !backToBackFits(trip, ride)) continue
         const [c] = rankCandidates([{ ...d, currentLat: trip.dropLat, currentLng: trip.dropLng }], pickup, factor, new Map(), bounds)
         if (!c) continue
@@ -739,7 +815,7 @@ export async function offerNext(rideId: string, expect?: { offeredTo: any }): Pr
     ...(ride.offeredHistory || []).map(String),
     ...(ride.offeredTo ? [String(ride.offeredTo)] : []),
   ])
-  const next = (await candidatesFor(ride)).find(c => !already.has(c.id))
+  const next = (await candidatesFor(ride, already)).find(c => !already.has(c.id))
   if (!next) {
     await Ride.updateOne(guard, { $set: { offeredTo: null, offerRound: DISPATCH.MAX_ROUNDS }, $unset: { offerExpiresAt: 1 } })
     return null
@@ -962,12 +1038,10 @@ export async function expireIfNoDriver(rideId: any, now: Date = new Date()): Pro
     if (flagged) {
       await openReviewTicket(flagged, `Prepaid ${flagged.service} booking has no driver`,
         `No driver accepted this prepaid ${flagged.service} booking (₹${flagged.prepaidAmount || 0}) by ${NO_DRIVER.ADVANCE_GRACE_MIN} min after its start time. It was NOT cancelled. Arrange a driver, or cancel and refund it.`)
-      pushToUserAsync(flagged.riderId, {
-        title: 'Still arranging your driver',
-        body: 'We have not found a driver yet. Our team is on it and will contact you shortly.',
+      pushToUserAsync(flagged.riderId, riderMsg({ key: 'review.title' }, { key: 'review.body' }, {
         channelId: 'ride_updates',
         data: { type: 'ride_needs_review', rideId: String(flagged._id) },
-      })
+      }))
     }
     return false
   }
@@ -995,12 +1069,11 @@ export async function expireIfNoDriver(rideId: any, now: Date = new Date()): Pro
   ).select('_id riderId').lean()
   if (!ride) return false
 
-  pushToUserAsync(ride.riderId, {
-    title: 'No driver found',
-    body: NO_DRIVER.MESSAGE,
+  // NO_DRIVER.MESSAGE in English (rider-i18n 'noDriver.body' is the same text).
+  pushToUserAsync(ride.riderId, riderMsg({ key: 'noDriver.title' }, { key: 'noDriver.body' }, {
     channelId: 'ride_updates',
     data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'system', reason: NO_DRIVER.REASON },
-  })
+  }))
 
   await settleCancelRefunds(ride._id).catch(e => console.error('[dispatch] no-driver refund failed', e))
   await releaseRidePromo(ride._id)
@@ -1039,12 +1112,10 @@ export async function expirePrepaidUnlinked(limit = 25, now: Date = new Date()):
       ).select('_id riderId riderName service').lean()
       if (!ride) continue
       closed++
-      pushToUserAsync(ride.riderId, {
-        title: 'No driver found',
-        body: 'No driver was available. Our team will refund your payment shortly.',
+      pushToUserAsync(ride.riderId, riderMsg({ key: 'noDriver.title' }, { key: 'noDriver.refundSoon' }, {
         channelId: 'ride_updates',
         data: { type: 'ride_cancelled', rideId: String(ride._id), cancelledBy: 'system', reason: NO_DRIVER.REASON },
-      })
+      }))
       await openReviewTicket(ride, 'Refund needed: unlinked prepayment, no driver',
         'This booking was charged upfront but the payment could not be linked to it, and no driver took it. It was cancelled; refund the rider manually.')
       await settleCancelRefunds(ride._id).catch(() => 0)
@@ -1179,16 +1250,30 @@ export async function sweepStaleOnlineDrivers(limit = 200, now: Date = new Date(
   return n
 }
 
-/** A location ping from an auto-offlined driver: back online (see STALE_ONLINE). */
+/** A location ping from an auto-offlined driver: back online (see STALE_ONLINE).
+ *  B8: only when going online by hand would be allowed too (the checks of
+ *  POST /auth/driver/online: approved account, vehicle share, Captain Pass /
+ *  commission mode, service wallet minimum, wallet block, expired documents,
+ *  today's cancel limit). Otherwise the captain stays offline and the app's
+ *  own go-online button shows the reason. */
 export async function restoreAutoOffline(driverId: string): Promise<boolean> {
-  const res = await Driver.updateOne(
-    {
-      _id: driverId, isOnline: false,
-      autoOfflineAt: { $gte: new Date(Date.now() - STALE_ONLINE.RESTORE_WITHIN_MIN * 60_000) },
-      faceVerificationRequired: { $ne: true }, 'accountHold.active': { $ne: true },
-    },
-    { $set: { isOnline: true }, $unset: { autoOfflineAt: 1 } },
-  )
+  const restorable: Record<string, any> = {
+    _id: driverId, isOnline: false, status: 'approved',
+    autoOfflineAt: { $gte: new Date(Date.now() - STALE_ONLINE.RESTORE_WITHIN_MIN * 60_000) },
+    faceVerificationRequired: { $ne: true }, 'accountHold.active': { $ne: true },
+  }
+  // Cheap first: most pings come from captains who are simply online.
+  const d: any = await Driver.findOne(restorable)
+    .select('vehicles activeVehicleId vehicleRegistrationNumber vehicleNumber walletBalance activeService driverOnly allowTaxi acceptsTaxi acceptsRental allowRental acceptsOutstation allowOutstation acceptsDelivery allowDelivery acceptsHireDriver allowHireDriver subscriptionActive subscriptionExpiresAt zoneId subscriptionZoneId isDemo')
+    .lean()
+  if (!d) return false
+  if (await vehicleOnlineProblem(d)) return false
+  if (await onlinePlanProblem(d)) return false
+  if (await onlineWalletProblem(d)) return false
+  if (walletBlockProblem(d, await cachedGlobalSettings())) return false
+  if (await expiredDocsRefusal(driverId)) return false
+  if (await cancelLimitRefusal(driverId)) return false
+  const res = await Driver.updateOne(restorable, { $set: { isOnline: true }, $unset: { autoOfflineAt: 1 } })
   return res.modifiedCount > 0
 }
 
