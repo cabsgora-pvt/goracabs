@@ -79,7 +79,7 @@ const MUTATIONS = [
   ['C8 vehicle past expiry accepted', 'lib/vehicle-docs.ts', 'ok = !!day && expiryEnd(day) >= Date.now()', 'ok = !!day', 'c8'],
   ['C8 reminder title says the step', 'lib/doc-expiry.ts', '  const left = daysUntil(doc.expiry, now)\n', '  const left = days\n', 'c8'],
   ['C9 report after 48 h', 'app/api/rides/[id]/cash-not-paid/route.ts', '    if (!ended || Date.now() - ended > REPORT_WINDOW_MS) {', '    if (!ended) {', 'c9'],
-  ['C10 platform not saved', 'app/api/auth/user/fcm-token/route.ts', 'platform ? { $set: { fcmToken: token, fcmPlatform: platform } }', 'platform ? { $set: { fcmToken: token } }', 'c10'],
+  ['C10 platform not saved', 'app/api/auth/user/fcm-token/route.ts', '...(platform ? { fcmPlatform: platform } : {})', '...({})', 'c10'],
   ['C10 no started push', 'app/api/rides/[id]/start/route.ts', "data: { type: 'ride_started', rideId: String(ride._id) },", "data: { rideId: String(ride._id) },", 'c10'],
   ['C11 referral device check skipped', 'app/api/auth/user/register/route.ts', '(await deviceReferralUsed(req, payload.id))', 'false', 'c11'],
   ['C11 coupon device check skipped (book)', 'app/api/rides/book/route.ts', '{ service, riderId })\n      // C11: a once-per-rider coupon is also once per phone.\n      if (promo.applied && (promo.perRiderLimit || 1) <= 1 && (await deviceCouponUsed(req, riderId, promo.code))) {', '{ service, riderId })\n      // C11: a once-per-rider coupon is also once per phone.\n      if (false) {', 'c11'],
@@ -695,7 +695,9 @@ if (process.env.MUTATE === '1') {
       const src = f => fs.readFileSync(ROOT + f, 'utf8')
       check('C10 pushes: started, completed, reassigned, accepted, arrived, cancelled, chat', /type: 'ride_started'/.test(src('app/api/rides/[id]/start/route.ts'))
         && /type: 'ride_completed'/.test(src('app/api/rides/[id]/complete/route.ts')) && /type: 'ride_reassigned'/.test(src('lib/redispatch.ts'))
-        && /type: 'ride_accepted'/.test(src('app/api/rides/[id]/accept/route.ts')) && /type: 'driver_arrived'/.test(src('app/api/rides/[id]/arrived/route.ts'))
+        // The accept push is built in lib/accept-push (B25 / B26, 2026-12-23).
+        && /type: 'ride_accepted'/.test(src('lib/accept-push.ts')) && /pushToUserAsync\(ride\.riderId, riderAcceptedMsg\(/.test(src('app/api/rides/[id]/accept/route.ts'))
+        && /type: 'driver_arrived'/.test(src('app/api/rides/[id]/arrived/route.ts'))
         && /pushToUserAsync/.test(src('app/api/rides/[id]/cancel/route.ts')) && /pushTo/.test(src('lib/ride-chat.ts')))
     }
 
