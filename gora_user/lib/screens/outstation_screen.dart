@@ -179,7 +179,8 @@ class _OutstationScreenState extends State<OutstationScreen>
         final addr = await ApiService.reverseGeocode(lat, lng);
         if (!mounted) return;
         if (_fromLat == lat && _fromLng == lng && _fromController.text.isEmpty) {
-          setState(() => _fromController.text = addr.isNotEmpty ? addr : 'Pinned location');
+          // Shown in the rider's language; sent in English (fromForServer, in the booking).
+          setState(() => _fromController.text = addr.isNotEmpty ? addr : 'Pinned location'.tr);
         }
       }
       if (!mounted) return;
@@ -876,9 +877,12 @@ class _OutstationScreenState extends State<OutstationScreen>
     // The quoted fare in full: the server validates the coupon (only its code
     // is sent) and takes the discount off.
     num fareNow() => (isRoundTrip ? selVehicle['roundTripFare'] : selVehicle['oneWayFare']) as num? ?? 0;
+    // An unnamed home pin: the English placeholder to the server, never its
+    // translation (as the rental screen does); the pin is in pickupLat/Lng.
+    String fromForServer() => _fromController.text == 'Pinned location'.tr ? 'Pinned location' : _fromController.text;
     Map<String, dynamic> body() => {
         'clientRequestId': clientRequestId,
-        'pickupAddress': _fromController.text,
+        'pickupAddress': fromForServer(),
         'dropAddress': _toController.text,
         'pickupLat': _fromLat, 'pickupLng': _fromLng,
         'dropLat': _toLat, 'dropLng': _toLng,
@@ -891,7 +895,7 @@ class _OutstationScreenState extends State<OutstationScreen>
         'duration': _durationMin,
         // The towns, not the addresses: these label the trip "Gurugram → Jaipur"
         // on the ride screens, the driver's request and the admin list.
-        'cityFrom': cityOf(_fromController.text),
+        'cityFrom': cityOf(fromForServer()),
         'cityTo': cityOf(_toController.text),
         'departureAt': _departureDateTime?.toUtc().toIso8601String(),
         'returnAt': isRoundTrip ? _returnDateTime?.toUtc().toIso8601String() : null,

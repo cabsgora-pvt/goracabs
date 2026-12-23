@@ -475,7 +475,7 @@ void main() {
       // Unknown, or nothing to open: just the app.
       for (final d in <Map<String, dynamic>>[
         {'type': 'broadcast', 'id': 'n1'},
-        {'type': 'ride_completed', 'rideId': 'r1'},
+        // ride_completed opens its bill now (an3_1223 test, item 3).
         {'type': 'ride_cancelled', 'rideId': 'r1'},
         {'type': 'wallet_refund', 'rideId': 'r1'},
         {'type': 'something_new', 'rideId': 'r1'},

@@ -69,6 +69,18 @@ class _HireDriverScreenState extends State<HireDriverScreen> with WidgetsBinding
   // The booked hire is tracked on ActiveRideScreen (see _confirmHire), so this
   // screen holds no live ride state.
 
+  /// What the pickup field shows for a pin home had no name for, when the
+  /// address lookup finds none either (in the rider's language on screen).
+  static const kPinnedLabel = 'Pinned location';
+
+  /// The pickup text as sent to the server: the address, or for an unnamed
+  /// pin the English placeholder, never its translation — as the rental
+  /// screen does. There is no shared "coordinates as text" helper; the
+  /// server has the pin itself in pickupLat / pickupLng, which is what the
+  /// captain navigates to.
+  String get _pickupForServer =>
+      _pickupCtrl.text == kPinnedLabel.tr ? kPinnedLabel : _pickupCtrl.text;
+
   int get _totalHours {
     if (_startAt == null || _endAt == null) return 0;
     final h = _endAt!.difference(_startAt!).inMinutes / 60;
@@ -116,7 +128,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> with WidgetsBinding
         final addr = await ApiService.reverseGeocode(pinLat, pinLng);
         if (!mounted) return;
         if (_pickupLat == pinLat && _pickupLng == pinLng && _pickupCtrl.text.isEmpty) {
-          setState(() => _pickupCtrl.text = addr.isNotEmpty ? addr : 'Pinned location');
+          setState(() => _pickupCtrl.text = addr.isNotEmpty ? addr : kPinnedLabel.tr);
         }
       }
       if (mounted && _totalHours > 0) _loadFares();
@@ -285,7 +297,7 @@ class _HireDriverScreenState extends State<HireDriverScreen> with WidgetsBinding
 
     Map<String, dynamic> body() => {
         'clientRequestId': clientRequestId,
-        'pickupAddress': _pickupCtrl.text, 'dropAddress': _dropCtrl.text,
+        'pickupAddress': _pickupForServer, 'dropAddress': _dropCtrl.text,
         'pickupLat': _pickupLat, 'pickupLng': _pickupLng,
         'dropLat': _dropLat ?? _pickupLat, 'dropLng': _dropLng ?? _pickupLng,
         'service': 'hire_driver', 'vehicleType': _selectedVehicle,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -676,10 +678,23 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
   String? _fieldError;
   TopupGateway _gateway = TopupGateway.checking;
   String _method = kTopupMethods.first.key;
+  // A top-up Razorpay may have taken is being confirmed with Gora
+  // (PaymentService.walletTopUpWait). Add stays off until the wallet has it,
+  // Gora settles it, or PaymentService.walletConfirmTimeout passes: it used
+  // to come back at once under "please do not pay again", and a second tap
+  // paid twice. Also when this sheet is closed and opened again.
+  bool _confirming = false;
+  Timer? _confirmTimer;
+  bool _checkingConfirm = false;
 
   @override
   void initState() {
     super.initState();
+    if (PaymentService.walletTopUpWait != null) {
+      _confirming = true;
+      _startConfirmTimer();
+      _checkConfirm();
+    }
     final q = widget.quickAmount;
     if (q != null && q > 0) {
       if (amounts.contains('$q')) {
@@ -733,7 +748,44 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
   }
 
   @override
-  void dispose() { _customAmountController.dispose(); super.dispose(); }
+  void dispose() {
+    _confirmTimer?.cancel();
+    _customAmountController.dispose();
+    super.dispose();
+  }
+
+  void _startConfirmTimer() {
+    _confirmTimer?.cancel();
+    _confirmTimer = Timer.periodic(PaymentService.walletConfirmEvery, (_) => _checkConfirm());
+  }
+
+  /// One look at the top-up being confirmed ([PaymentService.checkWalletTopUp]).
+  Future<void> _checkConfirm() async {
+    if (_checkingConfirm || !mounted) return;
+    _checkingConfirm = true;
+    final amount = PaymentService.walletTopUpWait?.amount;
+    try {
+      final c = await PaymentService.checkWalletTopUp();
+      if (!mounted || c == WalletTopUpCheck.waiting) return;
+      _confirmTimer?.cancel();
+      _confirmTimer = null;
+      final messenger = ScaffoldMessenger.of(context);
+      if (c == WalletTopUpCheck.credited) {
+        messenger.showSnackBar(SnackBar(content: Text('₹{n} added to wallet'.trf({'n': amount is num ? amount.round() : ''}))));
+        Navigator.pop(context, true);
+        return;
+      }
+      setState(() => _confirming = false);
+      if (c == WalletTopUpCheck.failed) {
+        messenger.showSnackBar(SnackBar(content: Text('Payment could not be confirmed'.tr)));
+      } else if (c == WalletTopUpCheck.timedOut) {
+        // Not settled yet: the kept proof is still sent again later.
+        messenger.showSnackBar(SnackBar(content: Text(checkoutFailureMessage(CheckoutFailure.unknown))));
+      }
+    } finally {
+      _checkingConfirm = false;
+    }
+  }
 
   String get _amountText => _customAmountController.text.trim().isNotEmpty
       ? _customAmountController.text.trim()
@@ -743,6 +795,7 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
       'You can still pay for rides in cash.').tr;
 
   Future<void> _add() async {
+    if (_confirming) return;
     final problem = _limits.check(_amountText);
     if (problem != null) {
       setState(() => _fieldError = problem);
@@ -778,6 +831,11 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
       if (res.success) {
         messenger.showSnackBar(SnackBar(content: Text('₹{n} added to wallet'.trf({'n': amt}))));
         Navigator.pop(context, true);
+      } else if (res.confirming) {
+        // Razorpay may have it: no second payment until Gora says.
+        setState(() { _busy = false; _confirming = true; });
+        _startConfirmTimer();
+        messenger.showSnackBar(SnackBar(content: Text(res.error?.tr ?? PaymentService.confirmingLater.tr)));
       } else {
         setState(() => _busy = false);
         messenger.showSnackBar(SnackBar(content: Text(res.error?.tr ?? 'Payment failed'.tr)));
@@ -932,9 +990,29 @@ class _AddMoneySheetState extends State<AddMoneySheet> {
             ],
           ],
           const SizedBox(height: 16),
+          if (_confirming) ...[
+            Container(
+              key: const ValueKey('topup-confirming'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Premium.tint(context, AppTheme.primaryBlue),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2)),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Confirming your payment…'.tr, style: Premium.body(context, size: 14, weight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(PaymentService.confirmingLater.tr, style: Premium.label(context, size: 12.5)),
+                ])),
+              ]),
+            ),
+            const SizedBox(height: 12),
+          ],
           ElevatedButton(
             key: const ValueKey('wallet-topup-add'),
-            onPressed: _busy ? null : _add,
+            onPressed: _busy || _confirming ? null : _add,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.primaryBlue, minimumSize: const Size(double.infinity, 50),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

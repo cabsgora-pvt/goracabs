@@ -490,9 +490,16 @@ class ApiService {
   static Future<Map<String, dynamic>> googleSignIn(String idToken, {Map<String, String>? consent}) =>
       post('/auth/user/google', {'idToken': idToken, 'consent': ?consent});
 
-  /// This phone's push token, so ride updates reach a closed app.
-  static Future<Map<String, dynamic>> saveFcmToken(String token, String platform) =>
-      post('/auth/user/fcm-token', {'token': token, 'platform': platform}, auth: true);
+  /// This phone's push token, so ride updates reach a closed app, and
+  /// [language]: the app's language ('en' | 'hi' | 'gu' | 'mr' | 'pa' | 'bn'
+  /// | 'raj'), so the server sends pushes in it. An older server ignores the
+  /// extra field.
+  static Future<Map<String, dynamic>> saveFcmToken(String token, String platform, {String? language}) =>
+      post('/auth/user/fcm-token', {
+        'token': token,
+        'platform': platform,
+        if (language != null && language.isNotEmpty) 'language': language,
+      }, auth: true);
 
   static Future<Map<String, dynamic>> register({
     required String name,

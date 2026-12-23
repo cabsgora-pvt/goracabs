@@ -32,6 +32,8 @@ class SignOutCleanup {
     await PushService.unregister();
     await ApiService.clearToken();
     if (clearPaymentProofs) await PendingPaymentProofs.clear();
+    // A top-up being confirmed belongs to the account signing out.
+    PaymentService.walletTopUpWait = null;
     await PendingCoupon.clear();
     await HiddenRecents.save(const []);
     ApiService.resetConfigCaches();

@@ -10,6 +10,7 @@ import 'package:customer_app/services/foreground_push.dart';
 import 'package:customer_app/services/google_auth.dart';
 import 'package:customer_app/services/push_service.dart';
 import 'package:customer_app/services/location_service.dart';
+import 'package:customer_app/services/payment_service.dart';
 import 'package:customer_app/services/permission_gate.dart';
 import 'package:customer_app/services/session_guard.dart';
 import 'package:customer_app/services/session_refresh.dart';
@@ -64,6 +65,10 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     // The Google button is Android-only; tests that cover it switch it on.
     GoogleAuth.available = false;
     GoogleAuth.debugIdToken = null;
+    // No wallet top-up left "being confirmed" by another test (Add Money
+    // would open with Add off), and no payment state carried over.
+    PaymentService.debugReset();
+    PushService.debugReset();
   });
   await testMain();
 }

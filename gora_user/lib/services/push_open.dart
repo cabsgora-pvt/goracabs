@@ -25,6 +25,12 @@ class PushTarget {
 /// "Your ride is at 7:30 PM", the same screen home's "Upcoming trip" card
 /// opens) and the ride's progress (app/api/rides/[id]: accept, arrived, start,
 /// request-payment, toll; lib/redispatch: a new captain is being found).
+///
+/// ride_completed (app/api/rides/[id]/complete: "Trip completed — Tap to see
+/// your bill") opens the ride's screen too: that is the app's bill flow. An
+/// online ride still to pay shows its payment panel with "Pay"; a settled one
+/// closes into its bill (rental / hire / outstation, a parcel's) and the
+/// rating screen with what was paid. It used to open nothing.
 const kRidePushTypes = {
   'ride_reminder',
   'ride_accepted',
@@ -33,6 +39,7 @@ const kRidePushTypes = {
   'ride_reassigned',
   'payment_requested',
   'toll_added',
+  'ride_completed',
 };
 
 /// The screen a push's data asks for, or null to just open the app:
@@ -45,8 +52,8 @@ const kRidePushTypes = {
 ///     (lib/ride-chat notifyChat): that ride's chat;
 ///   • lost_item {ticketId} (lib/lost-item) and support_reply {ticketId}
 ///     (app/api/support/tickets/[id]) — the ticket.
-/// Anything else (a broadcast, a ride that ended or was cancelled, a wallet
-/// refund) opens nothing more than the app.
+/// Anything else (a broadcast, a ride that was cancelled, a wallet refund)
+/// opens nothing more than the app.
 PushTarget? pushTargetFor(Map<String, dynamic> data) {
   final type = '${data['type'] ?? ''}';
   PushTarget? to(String kind, String key) {

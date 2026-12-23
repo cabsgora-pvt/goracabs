@@ -212,7 +212,8 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
         final addr = await ApiService.reverseGeocode(pinLat, pinLng);
         if (!mounted) return;
         if (_pLat == pinLat && _pLng == pinLng && _pickupCtrl.text.isEmpty) {
-          setState(() => _pickupCtrl.text = addr.isNotEmpty ? addr : 'Pinned location');
+          // Shown in the rider's language; sent in English (below, the booking).
+          setState(() => _pickupCtrl.text = addr.isNotEmpty ? addr : 'Pinned location'.tr);
         }
       }
       _loadFares();
@@ -380,7 +381,9 @@ class _ParcelBookingScreenState extends State<ParcelBookingScreen>
     final senderName = user.name.trim();
     final senderPhone = indianMobile(user.phone) ?? user.phone.trim();
     final body = <String, dynamic>{
-      'pickupAddress': _pickupCtrl.text, 'dropAddress': _dropCtrl.text,
+      // An unnamed home pin: the English placeholder, never its translation.
+      'pickupAddress': _pickupCtrl.text == 'Pinned location'.tr ? 'Pinned location' : _pickupCtrl.text,
+      'dropAddress': _dropCtrl.text,
       'pickupLat': estimate['pickupLat'], 'pickupLng': estimate['pickupLng'],
       'dropLat': estimate['dropLat'], 'dropLng': estimate['dropLng'],
       'service': 'delivery', 'vehicleType': vehicleName,

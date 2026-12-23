@@ -83,7 +83,13 @@ class PaymentResult {
   final String? signature;
   /// Why the checkout ended without a payment, when it did.
   final CheckoutFailure? failure;
-  const PaymentResult(this.success, {this.error, this.balance, this.paymentId, this.orderId, this.signature, this.failure});
+  /// Razorpay may have the money and Gora has not confirmed it yet: verify
+  /// got no final answer (the proof is kept and sent again), or the checkout
+  /// closed without its answer (one that still comes is verified —
+  /// [PaymentService.lateCheckoutSuccess]). Not a failure to pay again over.
+  final bool confirming;
+  const PaymentResult(this.success,
+      {this.error, this.balance, this.paymentId, this.orderId, this.signature, this.failure, this.confirming = false});
 
   /// What /rides/book needs to tie an upfront online payment to the ride.
   Map<String, String>? get bookingProof => (paymentId ?? '').isNotEmpty && (orderId ?? '').isNotEmpty && (signature ?? '').isNotEmpty
@@ -266,6 +272,40 @@ String lateSuccessMessage(String purpose, String? rideId, Map<String, dynamic> v
   return accepted ? kLatePaymentConfirmed.tr : PaymentService.confirmingLater.tr;
 }
 
+/// A wallet top-up Razorpay may have taken that Gora has not confirmed yet
+/// ([PaymentResult.confirming]). While it is set, Add Money stays off — in the
+/// sheet that started it and in any sheet opened after it — so the rider is
+/// not led into paying twice. [paymentId] is null while the checkout's own
+/// answer is still outstanding (it closed as "unknown").
+class WalletTopUpWait {
+  final String orderId;
+  String? paymentId;
+  final num amount;
+  final DateTime since;
+  WalletTopUpWait({required this.orderId, this.paymentId, required this.amount, required this.since});
+}
+
+/// How a [WalletTopUpWait] stands after [PaymentService.checkWalletTopUp].
+enum WalletTopUpCheck {
+  /// Nothing is being waited for.
+  none,
+
+  /// Still not known: Add stays off.
+  waiting,
+
+  /// The wallet has the money (verify accepted it, or the wallet shows the
+  /// credit for this payment).
+  credited,
+
+  /// Gora settled it without a credit (verify refused it for good), or there
+  /// is nothing left to confirm: Add comes back.
+  failed,
+
+  /// [PaymentService.walletConfirmTimeout] passed with no answer: Add comes
+  /// back, with "check before paying again".
+  timedOut,
+}
+
 /// The outcome of paying an online ride (POST /payment/razorpay/verify with
 /// purpose 'ride' and the ride id).
 class RidePaymentResult {
@@ -338,6 +378,79 @@ class PaymentService {
   /// verified for the right thing ([lateCheckoutSuccess]).
   static final Map<String, ({String purpose, String? rideId})> _awaiting = {};
 
+  /// Final verify answers for kept proofs, by payment id: accepted (true) or
+  /// refused for good (false). Read by [checkWalletTopUp].
+  static final Map<String, bool> _proofOutcomes = {};
+
+  static void _noteOutcome(String paymentId, Map<String, dynamic> v) {
+    if (paymentId.isEmpty || !verifyIsFinal(v)) return;
+    _proofOutcomes[paymentId] = v['success'] == true || v['alreadyCredited'] == true || v['alreadyProcessed'] == true;
+    if (_proofOutcomes.length > 20) _proofOutcomes.remove(_proofOutcomes.keys.first);
+  }
+
+  /// The wallet top-up being confirmed, if any ([WalletTopUpWait]).
+  static WalletTopUpWait? walletTopUpWait;
+
+  /// How long Add Money stays off for a top-up being confirmed. The kept
+  /// proof is still sent again after that (next start / resume); the rider is
+  /// told to check the wallet before paying again.
+  static Duration walletConfirmTimeout = const Duration(minutes: 2);
+
+  /// How often the sheet asks again while it waits ([checkWalletTopUp]).
+  static const walletConfirmEvery = Duration(seconds: 10);
+
+  /// Tests: no top-up being confirmed, no checkout answer outstanding and no
+  /// verify outcome remembered from another test.
+  @visibleForTesting
+  static void debugReset() {
+    walletTopUpWait = null;
+    _awaiting.clear();
+    _proofOutcomes.clear();
+  }
+
+  /// One step of waiting for [walletTopUpWait]: the kept proof is sent again
+  /// (the confirm call), then the wallet is read for the credit of this
+  /// payment (WalletTransaction.ref = the Razorpay payment id — what the
+  /// Razorpay webhook credits too). Clears the wait once it is settled, or
+  /// after [walletConfirmTimeout]. Never throws.
+  static Future<WalletTopUpCheck> checkWalletTopUp({DateTime? now}) async {
+    final w = walletTopUpWait;
+    if (w == null) return WalletTopUpCheck.none;
+    WalletTopUpCheck done(WalletTopUpCheck c) {
+      if (identical(walletTopUpWait, w)) walletTopUpWait = null;
+      return c;
+    }
+
+    try {
+      await retryPendingProofs();
+      final pid = w.paymentId;
+      if (pid != null && pid.isNotEmpty) {
+        final outcome = _proofOutcomes[pid];
+        if (outcome != null) return done(outcome ? WalletTopUpCheck.credited : WalletTopUpCheck.failed);
+        final wallet = await ApiService.getWallet();
+        final txns = wallet['transactions'];
+        if (txns is List && txns.any((t) => t is Map && '${t['ref'] ?? ''}' == pid)) {
+          return done(WalletTopUpCheck.credited);
+        }
+      }
+      // Nothing left to confirm: no checkout answer outstanding and no proof
+      // kept for it (dropped as too old, or removed by another device's run).
+      if (!await _walletStillPending(w)) return done(WalletTopUpCheck.failed);
+    } catch (_) {
+      // Asked again on the next tick.
+    }
+    if ((now ?? DateTime.now()).difference(w.since) >= walletConfirmTimeout) return done(WalletTopUpCheck.timedOut);
+    return WalletTopUpCheck.waiting;
+  }
+
+  static Future<bool> _walletStillPending(WalletTopUpWait w) async {
+    if (_awaiting[w.orderId]?.purpose == 'wallet') return true;
+    final proofs = await PendingPaymentProofs.load();
+    return proofs.any((p) =>
+        '${p['purpose'] ?? 'wallet'}' == 'wallet' &&
+        ((w.paymentId != null && '${p['paymentId'] ?? ''}' == w.paymentId) || '${p['orderId'] ?? ''}' == w.orderId));
+  }
+
   /// A success the checkout reported after the payment had already ended as
   /// [CheckoutFailure.unknown] (the watchdog gave up while the checkout was
   /// still open). Razorpay has the money: the proof is kept and verified like
@@ -357,8 +470,12 @@ class PaymentService {
         'purpose': purpose,
         'rideId': ?what?.rideId,
       };
+      // A top-up being waited for has its payment now.
+      final w = walletTopUpWait;
+      if (w != null && w.orderId == orderId) w.paymentId = out.paymentId;
       await PendingPaymentProofs.add(proof);
       final v = await _verify(proof);
+      _noteOutcome('${proof['paymentId']}', v);
       if (verifyIsFinal(v)) await PendingPaymentProofs.remove('${proof['paymentId']}');
       message = lateSuccessMessage(purpose, what?.rideId, v);
     } catch (_) {}
@@ -419,6 +536,7 @@ class PaymentService {
           continue;
         }
         final v = await _verify(p);
+        _noteOutcome(id, v);
         if (verifyIsFinal(v)) {
           await PendingPaymentProofs.remove(id);
           if (v['success'] == true || v['alreadyCredited'] == true || v['alreadyProcessed'] == true) settled++;
@@ -541,7 +659,7 @@ class PaymentService {
 
   /// Creates an order, runs the checkout, and verifies it with the server.
   /// Returns the order error, the checkout outcome, and the verify answer.
-  static Future<({String? orderError, CheckoutOutcome? checkout, Map<String, dynamic>? verify})> _pay({
+  static Future<({String? orderError, CheckoutOutcome? checkout, Map<String, dynamic>? verify, String? orderId})> _pay({
     required num amount,
     required String purpose,
     String? rideId,
@@ -556,10 +674,10 @@ class PaymentService {
     } catch (_) {
       // No answer (a weak network): no order, so no money moved. Said, never
       // thrown — a throw here ended the outstation payment with no word.
-      return (orderError: kPaymentStartUnreachable.tr, checkout: null, verify: null);
+      return (orderError: kPaymentStartUnreachable.tr, checkout: null, verify: null, orderId: null);
     }
     if (order['orderId'] == null) {
-      return (orderError: order['error']?.toString() ?? 'Could not start payment'.tr, checkout: null, verify: null);
+      return (orderError: order['error']?.toString() ?? 'Could not start payment'.tr, checkout: null, verify: null, orderId: null);
     }
     final orderId = order['orderId'].toString();
     // Until the checkout answers: what this order pays for, should its success
@@ -568,7 +686,7 @@ class PaymentService {
     final out = await openCheckout(checkoutOptions(order,
         contact: contact, email: email, description: description, method: method));
     if (out.failure != CheckoutFailure.unknown) _awaiting.remove(orderId);
-    if (!out.success) return (orderError: null, checkout: out, verify: null);
+    if (!out.success) return (orderError: null, checkout: out, verify: null, orderId: orderId);
     // Razorpay has the money now. Kept before verify is even sent, so a
     // verify lost on the way is sent again at the next start / resume.
     final proof = <String, dynamic>{
@@ -581,7 +699,7 @@ class PaymentService {
     await PendingPaymentProofs.add(proof);
     final verify = await _verify(proof);
     if (verifyIsFinal(verify)) await PendingPaymentProofs.remove('${proof['paymentId']}');
-    return (orderError: null, checkout: out, verify: verify);
+    return (orderError: null, checkout: out, verify: verify, orderId: orderId);
   }
 
   /// What the rider reads when the payment could not even start: Gora did not
@@ -601,12 +719,23 @@ class PaymentService {
         method: method);
     if (r.orderError != null) return PaymentResult(false, error: r.orderError);
     final out = r.checkout!;
-    if (!out.success) return PaymentResult(false, error: out.message, failure: out.failure);
+    if (!out.success) {
+      // Closed without its answer: Razorpay may have the money, and an answer
+      // that still comes is verified (lateCheckoutSuccess). Add waits.
+      final unknown = out.failure == CheckoutFailure.unknown && (r.orderId ?? '').isNotEmpty;
+      if (unknown) walletTopUpWait = WalletTopUpWait(orderId: r.orderId!, amount: amount, since: DateTime.now());
+      return PaymentResult(false, error: out.message, failure: out.failure, confirming: unknown, orderId: r.orderId);
+    }
     final v = r.verify!;
     if (v['success'] == true) {
       return PaymentResult(true, balance: v['balance'] as num?, paymentId: out.paymentId, orderId: out.orderId, signature: out.signature);
     }
-    return PaymentResult(false, error: verifyIsFinal(v) ? (v['error']?.toString() ?? 'Verification failed'.tr) : confirmingLater.tr);
+    if (verifyIsFinal(v)) return PaymentResult(false, error: v['error']?.toString() ?? 'Verification failed'.tr);
+    // Razorpay took it; Gora has not confirmed it yet. The proof is kept and
+    // sent again — and Add waits for it (checkWalletTopUp).
+    walletTopUpWait = WalletTopUpWait(
+        orderId: out.orderId ?? r.orderId ?? '', paymentId: out.paymentId, amount: amount, since: DateTime.now());
+    return PaymentResult(false, error: confirmingLater.tr, confirming: true, paymentId: out.paymentId, orderId: out.orderId ?? r.orderId);
   }
 
   /// Pays an online ride. The order names the ride and the server charges its

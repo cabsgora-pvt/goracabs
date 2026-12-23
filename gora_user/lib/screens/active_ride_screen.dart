@@ -1327,12 +1327,25 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
         duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
   }
 
+  /// A ride booked for later that a captain has already accepted, with the
+  /// pickup still more than [kLiveTrackingLead] away: its pickup time, else
+  /// null. The sheet then shows "Captain assigned" with the pickup time, and
+  /// nothing is tracked — no ETA, no Directions call, no driver on the map.
+  /// Re-read on every build, so the live panel takes over by itself.
+  DateTime? get _scheduledAhead {
+    if (const {'payment', 'arrived', 'ongoing'}.contains(_phase)) return null;
+    return scheduledPickupAhead(_ride);
+  }
+
   // Position only — no billed calls, safe to run often.
   Future<void> _loc() async {
     if (_locInFlight) return;
     // No driver to place before one accepts; the server answers null then too.
     final st = (_ride?['status'] ?? '').toString();
     if (_ride == null || !(st == 'accepted' || st == 'arrived' || st == 'ongoing')) return;
+    // Accepted days ahead: where the captain is now says nothing about the
+    // pickup (and is not the rider's to watch yet).
+    if (_scheduledAhead != null) return;
     _locInFlight = true;
     try {
       final res = await ApiService.getDriverLocation(widget.rideId);
@@ -1433,6 +1446,9 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       // pickup: the ETA is not shown then, and each call is a billed Directions
       // request for a route a few metres long.
       if (from == null || _ride == null || key == null || _phase == 'arrived') return;
+      // A ride accepted days ahead: no ETA to show, so no billed call either
+      // (it used to make one every 30 s for as long as the screen was open).
+      if (_scheduledAhead != null) return;
       final destLat = _ride!['${key}Lat'] as num?;
       final destLng = _ride!['${key}Lng'] as num?;
       if (destLat == null || destLng == null) return;
@@ -1633,13 +1649,25 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
       onPaymentChanged: _onPaymentChanged,
       onRefresh: _refreshRide,
       onShare: () { final r = _ride; if (r != null) _shareTrip(r); },
-      onSupport: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportScreen())),
+      // A ticket from here is tied to this ride.
+      onSupport: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SupportScreen(
+        rideId: widget.rideId,
+        rideAt: _rideDateIso(_ride),
+      ))),
       onCancel: _cancel,
     ));
     _detailsRoute = route;
     Navigator.push(context, route).whenComplete(() {
       if (identical(_detailsRoute, route)) _detailsRoute = null;
     });
+  }
+
+  /// When the ride is (or was) for a support ticket's "About your ride on …":
+  /// the booked pickup time of a ride booked for later, else when it was booked.
+  static String? _rideDateIso(Map<String, dynamic>? r) {
+    if (r == null) return null;
+    final at = rideStartsAt(r) ?? DateTime.tryParse('${r['createdAt'] ?? ''}');
+    return at?.toUtc().toIso8601String();
   }
 
   /// The server took a new payment method: show it at once, then read the
@@ -2680,6 +2708,47 @@ class _ActiveRideScreenState extends State<ActiveRideScreen>
           _cancelButton(),
         ];
 
+      // Booked for later and a captain has taken it, but the pickup is still
+      // more than an hour off. "Driver on the way" with an ETA was wrong for
+      // days: the captain is not on the way yet. The captain, the PIN, call,
+      // chat and cancel stay; the live panel takes over an hour before pickup
+      // (or the moment the captain arrives / starts).
+      case 'assigned' when _scheduledAhead != null:
+        final at = _scheduledAhead!;
+        return [
+          _handle(),
+          _title('Captain assigned'.tr),
+          const SizedBox(height: 14),
+          RideTile(
+            key: const ValueKey('scheduled-assigned'),
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              Icon(Icons.event_available_rounded, color: RideUi.accent(context), size: 28),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Pickup at {time}'.trf({'time': _formatWhen(at)}),
+                  key: const ValueKey('scheduled-pickup-at'),
+                  style: RideUi.body(context, size: 16, weight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text('Live tracking starts an hour before pickup.'.tr,
+                  style: RideUi.caption(context, size: 12.5)),
+              ])),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          if (r['otpLocked'] == true) _otpLocked()
+          else if (otp.isNotEmpty) parcel
+              ? _otpRow(otp, label: 'Pickup PIN — give it to the driver when they collect'.tr)
+              : _otpRow(otp),
+          const SizedBox(height: 12),
+          if (dr != null) _driverCard(r, dr, pic),
+          const SizedBox(height: 8),
+          if (svc == 'outstation') ..._outstation(r),
+          ..._addresses(r),
+          _tripDetailsRow(r),
+          _cancelButton(),
+        ];
+
       // Nothing to show but reassurance and a way out.
       case 'finding':
         // What the server says this ride will cost, after the coupon IT
@@ -3206,6 +3275,22 @@ CameraUpdate? frameRoute(List<LatLng> pts, {double padding = 56}) {
     return CameraUpdate.newLatLngZoom(pts.last, kFrameCloseZoom);
   }
   return CameraUpdate.newLatLngBounds(b, padding);
+}
+
+/// How long before a scheduled pickup live tracking (the ETA, the captain on
+/// the map, the 30 s Directions call) starts for a ride a captain has already
+/// accepted.
+const Duration kLiveTrackingLead = Duration(minutes: 60);
+
+/// The pickup time of [r] when it is a ride booked for later (scheduledAt /
+/// departureAt / hireStartAt) that a captain has accepted and whose pickup is
+/// still more than [kLiveTrackingLead] away by the server's clock; else null.
+/// Arrived, under way or paying is never "ahead".
+DateTime? scheduledPickupAhead(Map<String, dynamic>? r, {DateTime? now}) {
+  if (r == null || (r['status'] ?? '').toString() != 'accepted') return null;
+  final at = rideStartsAt(r);
+  if (at == null) return null;
+  return at.difference(now ?? ApiService.serverNow()) > kLiveTrackingLead ? at : null;
 }
 
 /// The driver's live extension request on a rental or a hire, or null.

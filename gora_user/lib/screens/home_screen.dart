@@ -1332,7 +1332,12 @@ class _HomeScreenState extends State<HomeScreen>
     final r = _activeRide!;
     final status = (r['status'] ?? '').toString();
     final svc = (r['service'] ?? 'taxi').toString();
-    final label = switch (status) {
+    // A trip the driver has ended that the rider still pays in the app (an
+    // online ride, the rest of a prepaid one): "Payment due" and "Pay now".
+    // It said "Active ride" with a green "Live" — for a trip that was over.
+    // The tap opens the ride screen, which is where it is paid.
+    final payDue = riderMustPay(r);
+    final label = payDue ? 'Payment due'.tr : switch (status) {
       'pending' => 'Finding your driver…'.tr,
       'accepted' => 'Driver on the way'.tr,
       'arrived' => 'Driver has arrived'.tr,
@@ -1358,6 +1363,7 @@ class _HomeScreenState extends State<HomeScreen>
     else { svcAsset = 'assets/images/texi2-bluebg.webp'; svcIcon = Icons.directions_car; }
     final rideId = (r['_id'] ?? r['id'] ?? '').toString();
     return Material(
+      key: const ValueKey('active-ride-banner'),
       color: RideUi.navy,
       borderRadius: BorderRadius.circular(RideUi.radius),
       child: InkWell(
@@ -1388,9 +1394,14 @@ class _HomeScreenState extends State<HomeScreen>
             Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.circle, size: 7, color: Color(0xFF16A34A)),
+                if (payDue)
+                  const Icon(Icons.payments_outlined, size: 14, color: RideUi.navy)
+                else
+                  const Icon(Icons.circle, size: 7, color: Color(0xFF16A34A)),
                 const SizedBox(width: 5),
-                Text('Live'.tr, style: const TextStyle(color: RideUi.navy, fontWeight: FontWeight.w800, fontSize: 12)),
+                Text(payDue ? 'Pay now'.tr : 'Live'.tr,
+                    key: const ValueKey('active-ride-banner-chip'),
+                    style: const TextStyle(color: RideUi.navy, fontWeight: FontWeight.w800, fontSize: 12)),
               ])),
           ]),
         ),

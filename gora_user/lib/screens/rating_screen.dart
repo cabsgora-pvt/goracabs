@@ -68,8 +68,6 @@ class _RatingScreenState extends State<RatingScreen> {
   // The rating is on its way: Submit is off, so a second tap cannot send it
   // twice.
   bool _submitting = false;
-  // The last try did not reach Gora or was refused: "Skip for now" shows.
-  bool _failed = false;
 
   Future<void> _submit() async {
     if (_submitting || selectedRating == 0) return;
@@ -98,10 +96,7 @@ class _RatingScreenState extends State<RatingScreen> {
       } else if (res['offline'] == true || res['error'] != null) {
         // It used to go home as if sent, and the rating was lost. The rider
         // stays, with what they wrote, and can send it again (or skip).
-        setState(() {
-          _submitting = false;
-          _failed = true;
-        });
+        setState(() => _submitting = false);
         final msg = res['offline'] == true
             ? ApiService.offlineMessage.tr
             : 'Could not send your rating: {error}'.trf({'error': res['error'].toString().tr});
@@ -286,7 +281,11 @@ class _RatingScreenState extends State<RatingScreen> {
                   label: _submitting ? 'Sending…'.tr : 'Submit Rating'.tr,
                   onPressed: selectedRating == 0 || _submitting ? null : _submit,
                 ),
-                if (_failed && !_submitting)
+                // Always there (it used to appear only after a failed send):
+                // rating is never a toll on the next booking. Home asks about
+                // a ride once (RatingPrompts.mark, when this screen opened),
+                // so skipping does not bring it back.
+                if (!_submitting)
                   TextButton(
                     key: const ValueKey('rating-skip'),
                     onPressed: _goHome,

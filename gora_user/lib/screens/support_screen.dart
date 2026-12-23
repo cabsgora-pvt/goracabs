@@ -13,7 +13,13 @@ import '../utils/call_util.dart';
 import '../l10n/l10n.dart';
 
 class SupportScreen extends StatefulWidget {
-  const SupportScreen({super.key});
+  /// The ride this help is about, when opened from a trip (its Trip details,
+  /// or the live ride's): a new ticket from here is tied to it, so support
+  /// sees which ride it is (the server checks the ride is the rider's).
+  final String? rideId;
+  /// When that ride was (ISO), for "About your ride on 23 Dec".
+  final String? rideAt;
+  const SupportScreen({super.key, this.rideId, this.rideAt});
 
   @override
   State<SupportScreen> createState() => _SupportScreenState();
@@ -83,7 +89,8 @@ class _SupportScreenState extends State<SupportScreen> {
             'Report an issue or complaint'.tr,
             Icons.support_agent,
             Colors.blue,
-            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateTicketScreen())),
+            () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => CreateTicketScreen(rideId: widget.rideId, rideAt: widget.rideAt))),
           ),
           const SizedBox(height: 12),
           _buildQuickActionCard(
@@ -92,7 +99,8 @@ class _SupportScreenState extends State<SupportScreen> {
             'View your support requests'.tr,
             Icons.confirmation_number,
             Colors.orange,
-            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTicketsScreen())),
+            () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => MyTicketsScreen(rideId: widget.rideId, rideAt: widget.rideAt))),
           ),
           const SizedBox(height: 12),
           _buildQuickActionCard(
@@ -143,7 +151,8 @@ class _SupportScreenState extends State<SupportScreen> {
           const SizedBox(height: 10),
           _buildContactCard(context, Icons.chat_bubble, 'Chat with support'.tr, 'Replies in My Tickets'.tr,
               id: 'Chat with support',
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTicketsScreen()))),
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => MyTicketsScreen(rideId: widget.rideId, rideAt: widget.rideAt)))),
         ],
       ),
     );
@@ -271,10 +280,20 @@ class _SupportScreenState extends State<SupportScreen> {
 class CreateTicketScreen extends StatefulWidget {
   /// The ride the problem is about, when opened from a trip.
   final String? rideId;
-  const CreateTicketScreen({super.key, this.rideId});
+  /// When that ride was (ISO), shown as "About your ride on 23 Dec".
+  final String? rideAt;
+  const CreateTicketScreen({super.key, this.rideId, this.rideAt});
 
   @override
   State<CreateTicketScreen> createState() => _CreateTicketScreenState();
+}
+
+/// "23 Dec 2026" for a ride's ISO time, or null when it is not a time.
+String? ticketRideDate(String? iso) {
+  final d = DateTime.tryParse((iso ?? '').trim())?.toLocal();
+  if (d == null) return null;
+  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${d.day} ${m[d.month - 1].tr} ${d.year}';
 }
 
 /// Ticket category shown to the rider → the key the server stores.
@@ -480,6 +499,23 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (_rideLine() case final line?) ...[
+                  Container(
+                    key: const ValueKey('ticket-ride'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Premium.tint(context, AppTheme.primaryBlue),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(children: [
+                      Icon(Icons.local_taxi_rounded, size: 18, color: Premium.accent(context)),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(line, style: Premium.body(context, size: 13.5, weight: FontWeight.w700))),
+                    ]),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 Text('Category'.tr, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
@@ -542,6 +578,13 @@ class _CreateTicketScreenState extends State<CreateTicketScreen> {
         ),
       ]),
     );
+  }
+
+  /// "About your ride on 23 Dec 2026" when the ticket is tied to a ride.
+  String? _rideLine() {
+    if ((widget.rideId ?? '').trim().isEmpty) return null;
+    final date = ticketRideDate(widget.rideAt);
+    return date == null ? 'About your ride'.tr : 'About your ride on {date}'.trf({'date': date});
   }
 
   /// "Screenshots (optional)": up to 3 thumbnails, each with ×, an upload
@@ -844,7 +887,10 @@ String _ticketDate(dynamic v) {
 /// The rider's own tickets from the server. Used to show three hard-coded
 /// sample tickets ("#TKT1234 Driver was rude" …) to every rider.
 class MyTicketsScreen extends StatefulWidget {
-  const MyTicketsScreen({super.key});
+  /// Opened from a trip's help: a new ticket from here is tied to that ride.
+  final String? rideId;
+  final String? rideAt;
+  const MyTicketsScreen({super.key, this.rideId, this.rideAt});
 
   @override
   State<MyTicketsScreen> createState() => _MyTicketsScreenState();
@@ -879,7 +925,8 @@ class _MyTicketsScreenState extends State<MyTicketsScreen> {
   }
 
   Future<void> _newTicket() async {
-    final sent = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const CreateTicketScreen()));
+    final sent = await Navigator.push<bool>(context, MaterialPageRoute(
+        builder: (_) => CreateTicketScreen(rideId: widget.rideId, rideAt: widget.rideAt)));
     if (sent == true) _load();
   }
 

@@ -157,8 +157,13 @@ class TripDetailScreen extends StatelessWidget {
 
         // Same actions as the trip's row in "Your trips"
         _card(context, Wrap(spacing: 8, runSpacing: 8, children: [
+          // A ticket from here is tied to this trip (rideId), so support sees
+          // which ride it is about.
           _action(context, const ValueKey('trip-help'), Icons.support_agent, 'Help with this trip'.tr, () =>
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportScreen()))),
+              Navigator.push(context, MaterialPageRoute(builder: (_) => SupportScreen(
+                rideId: (ride['id'] ?? '').toString().isEmpty ? null : ride['id'].toString(),
+                rideAt: (ride['createdAt'] ?? '').toString(),
+              )))),
           if (!receipt.isCancelled)
             _action(context, const ValueKey('trip-invoice'), Icons.receipt_long_outlined, 'Invoice'.tr, () =>
                 Navigator.push(context, MaterialPageRoute(builder: (_) => InvoiceScreen(ride: ride)))),

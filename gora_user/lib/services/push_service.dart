@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
+import '../l10n/l10n.dart';
 import '../screens/ride_chat_screen.dart' show RideChatScreen;
 import 'api_service.dart';
 import 'foreground_push.dart';
@@ -39,7 +41,14 @@ class PushService {
   PushService._();
 
   static bool _ready = false;
+  // The token the server has, and the language it was sent with.
   static String? _sent;
+  static String? _sentLang;
+
+  /// This phone's FCM token. Replaceable in tests (no Firebase there).
+  @visibleForTesting
+  static Future<String?> Function() currentToken = _firebaseToken;
+  static Future<String?> _firebaseToken() => FirebaseMessaging.instance.getToken();
 
   /// Off under flutter_test (no Firebase there).
   static bool enabled = !kIsWeb && Platform.isAndroid;
@@ -57,6 +66,7 @@ class PushService {
       // A push with the app open: Android shows nothing itself, so the app does.
       FirebaseMessaging.onMessage.listen(showForeground);
       _ready = true;
+      watchLanguage();
     } catch (e) {
       debugPrint('[push] init failed: $e');
     }
@@ -72,7 +82,7 @@ class PushService {
     if (!_ready) return;
     try {
       PushPermission.want(force: ask);
-      final t = await FirebaseMessaging.instance.getToken();
+      final t = await currentToken();
       if (t != null && t.isNotEmpty) await _send(t);
       // Opened from a push while the app was closed: once signed in, go
       // there (PushOpen waits for home).
@@ -109,16 +119,49 @@ class PushService {
     ForegroundPush.show(title: title, body: body, onTap: () => openFromTap(data));
   }
 
+  static bool _watching = false;
+
+  /// From now on a language change in the app ([L10n.set]) re-sends the
+  /// token with the new language. Once (from [init]).
+  @visibleForTesting
+  static void watchLanguage() {
+    if (_watching) return;
+    _watching = true;
+    L10n.instance.addListener(() => unawaited(languageChanged()));
+  }
+
+  /// The rider picked another language: the server gets the current token
+  /// again with it, so the next pushes come in that language. Never throws.
+  @visibleForTesting
+  static Future<void> languageChanged() async {
+    try {
+      final t = await currentToken();
+      if (t != null && t.isNotEmpty) await _send(t);
+    } catch (_) {}
+  }
+
   static Future<void> _send(String token) async {
-    if (token == _sent) return;
+    final lang = pushLanguageCode(L10n.code);
+    if (token == _sent && lang == _sentLang) return;
     final session = await ApiService.getToken();
     if (session == null || session.isEmpty) return; // signed out: nothing to tie it to
     try {
-      final r = await ApiService.saveFcmToken(token, 'android');
-      if (r['success'] == true) _sent = token;
+      final r = await ApiService.saveFcmToken(token, 'android', language: lang);
+      if (r['success'] == true) {
+        _sent = token;
+        _sentLang = lang;
+      }
     } catch (_) {
       // Offline: the next foreground tries again.
     }
+  }
+
+  /// Tests: forget what was sent and use Firebase's token again.
+  @visibleForTesting
+  static void debugReset() {
+    _sent = null;
+    _sentLang = null;
+    currentToken = _firebaseToken;
   }
 
   /// Sign-out: this phone stops receiving the old account's notifications.
@@ -126,12 +169,19 @@ class PushService {
   /// the account on its next send; the next sign-in gets a new one.
   static Future<void> unregister() async {
     _sent = null;
+    _sentLang = null;
     if (!_ready) return;
     try {
       await FirebaseMessaging.instance.deleteToken();
     } catch (_) {}
   }
 }
+
+/// The language code the server takes for pushes (POST /auth/user/fcm-token
+/// `language`) for the app's [appCode] (L10n.code): the same seven codes —
+/// Rajasthani is 'raj' — and English for anything else.
+String pushLanguageCode(String appCode) =>
+    const {'en', 'hi', 'gu', 'mr', 'pa', 'bn', 'raj'}.contains(appCode) ? appCode : 'en';
 
 /// The live-ride page a "trip_share" push points to — only Gora's own
 /// `/track/<token>` page, never any other address a payload might carry.
