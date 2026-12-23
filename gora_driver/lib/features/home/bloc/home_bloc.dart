@@ -5,8 +5,10 @@ import 'package:equatable/equatable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../models/models.dart';
 import '../../../services/active_ride.dart';
+import '../../../services/app_update.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_service.dart';
+import '../../../services/offline_retry.dart';
 import '../../../services/online_seen.dart';
 import '../../../services/ride_alert_service.dart';
 import '../../../l10n/l10n.dart';
@@ -47,6 +49,10 @@ class ResumeCheckEvent extends HomeEvent {
   ResumeCheckEvent({this.away = Duration.zero});
   @override List<Object?> get props => [away];
 }
+
+/// an3-1223 item 1: a required app update took the captain offline (the
+/// server told, the online service stopped — AppUpdate): offline here too.
+class UpdateOfflineEvent extends HomeEvent {}
 
 /// Item 13: a ride screen opened ([open]), or the last one closed.
 class RideScreensEvent extends HomeEvent {
@@ -172,6 +178,14 @@ class ActiveRideBlockedState extends HomeState {
 class PreciseLocationNeededState extends HomeState {
   final int seq;
   PreciseLocationNeededState({this.seq = 0});
+  @override List<Object?> get props => [seq];
+}
+
+/// an3-1223 item 1: offline for a required update (the update screen covers
+/// the app; nothing else to say).
+class UpdateOfflineState extends HomeState {
+  final int seq;
+  UpdateOfflineState({this.seq = 0});
   @override List<Object?> get props => [seq];
 }
 
@@ -327,17 +341,60 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     on<ServerOfflineEvent>(_onServerOffline);
     on<ResumeCheckEvent>(_onResumeCheck);
     on<RideScreensEvent>(_onRideScreens);
+    on<UpdateOfflineEvent>(_onUpdateOffline);
     _rideScreens.addListener(_rideScreensChanged);
+    AppUpdate.wentOffline.addListener(_updateWentOffline);
   }
 
   void _rideScreensChanged() {
     if (!isClosed) add(RideScreensEvent(_rideScreens.value));
   }
 
+  void _updateWentOffline() {
+    if (!isClosed) add(UpdateOfflineEvent());
+  }
+
   @override
   Future<void> close() {
     _rideScreens.removeListener(_rideScreensChanged);
+    AppUpdate.wentOffline.removeListener(_updateWentOffline);
     return super.close();
+  }
+
+  /// an3-1223 item 1: AppUpdate already told the server and stopped the
+  /// service; the home screen stops saying online.
+  void _onUpdateOffline(UpdateOfflineEvent e, Emitter emit) {
+    if (!isOnline && !_keptForRide) return;
+    isOnline = false;
+    _keptForRide = false;
+    emit(UpdateOfflineState(seq: ++_failSeq));
+  }
+
+  /// an3-1223 item 1: the required-update screen came up while going online
+  /// (a restore on opening the app, or a toggle in flight) — the GO may have
+  /// reached the server after AppUpdate's "offline". Offline again, the
+  /// server too; nothing else to say (the update screen covers the app).
+  /// True when it did.
+  Future<bool> _offlineForUpdate(Emitter emit) async {
+    if (!AppUpdate.wall.value) return false;
+    await _tellOffline();
+    await _goOfflineLocally();
+    _keptForRide = false;
+    emit(UpdateOfflineState(seq: ++_failSeq));
+    return true;
+  }
+
+  /// Tells the server "offline". an3-1223 item 11c: when it does not get
+  /// there (no connection, a timeout, a 5xx) it is told again in the
+  /// background until it does ([OfflineRetry]) — the captain is offline
+  /// here at once either way. The reply; empty when none came.
+  static Future<Map<String, dynamic>> _tellOffline() async {
+    Map<String, dynamic>? res;
+    try {
+      res = await DriverApiService.setOnline(false);
+    } catch (_) {}
+    OfflineRetry.note(res);
+    return res ?? const {};
   }
 
   // ── Item 13: a ride's location is never stopped by an online gate ─────────
@@ -374,7 +431,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       await _trackRide();
     } else if (on == false && _keptForRide && !_rideScreens.value) {
       _keptForRide = false;
-      try { await DriverApiService.setOnline(false); } catch (_) {}
+      await _tellOffline();
       try { await RideAlertService.stop(); } catch (_) {}
     }
   }
@@ -397,7 +454,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   /// Online too long ago to restore: offline here and on the server, said once.
   Future<void> _restoreExpired(Emitter emit) async {
     await _goOfflineLocally();
-    try { await DriverApiService.setOnline(false); } catch (_) {}
+    await _tellOffline();
     emit(OnlineRestoreExpiredState(seq: ++_failSeq));
   }
 
@@ -443,7 +500,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   /// later position cannot bring them back behind a screen that says offline,
   /// and the captain is told why, with Go online.
   Future<void> _offlineByServer(Emitter emit, ServerOnline s) async {
-    try { await DriverApiService.setOnline(false); } catch (_) {}
+    await _tellOffline();
     final text = s.cancelLimit ? cancelLimitOfflineText : s.auto ? appClosedOfflineText : serverOfflineText;
     emit(ServerOfflineState(text.tr, seq: ++_failSeq, appClosed: s.auto && !s.cancelLimit));
   }
@@ -453,7 +510,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     if (!isOnline || toggling.value) return;
     // Told to the server too, so a later position cannot put the driver back
     // online behind a screen that says offline.
-    try { await DriverApiService.setOnline(false); } catch (_) {}
+    await _tellOffline();
     await _goOfflineLocally();
     emit(ServerOfflineState((e.cancelLimit ? cancelLimitOfflineText : e.auto ? serverOfflineAutoText : serverOfflineText).tr, seq: ++_failSeq));
   }
@@ -524,13 +581,20 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   }
 
   Future<void> _restoreOnline(Emitter emit) async {
+    // an3-1223 item 1: not back online behind the required-update screen.
+    if (AppUpdate.wall.value) {
+      await _goOfflineLocally();
+      emit(UpdateOfflineState(seq: ++_failSeq));
+      return;
+    }
+    await OfflineRetry.stop();
     try {
       final pos = await LocationService.getCurrentLocation();
       // Fix 1: the location became "Approximate" meanwhile — nothing to
       // dispatch on. Offline (the server too), and the way to fix it.
       if (await LocationService.isApproximate()) {
         await _goOfflineLocally();
-        try { await DriverApiService.setOnline(false); } catch (_) {}
+        await _tellOffline();
         emit(PreciseLocationNeededState(seq: ++_failSeq));
         return;
       }
@@ -583,11 +647,12 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     if (!await _startService()) {
       // No alerts could arrive: say so instead of showing "online".
       await _goOfflineLocally();
-      try { await DriverApiService.setOnline(false); } catch (_) {}
+      await _tellOffline();
       emit(GoOnlineFailedState(RideAlertService.lastStartFailure ?? goOnlineNoServiceText, seq: ++_failSeq,
           code: _startFailureCode()));
       return;
     }
+    if (await _offlineForUpdate(emit)) return;
     // Restored: online as of now (the service serves "online" again).
     _keptForRide = false;
     await OnlineSeen.touch(force: true);
@@ -632,6 +697,8 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         emit(GoOnlineFailedState(notificationsOffText, seq: ++_failSeq, code: notificationsOffCode));
         return;
       }
+      // 11c: an "offline" still being retried must not land after this GO.
+      await OfflineRetry.stop();
       try {
         // No fix yet → send none. A made-up point (this used to be Ahmedabad)
         // put the driver in another city for dispatch until the first ping.
@@ -686,12 +753,13 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       // The online service is what delivers requests while minimised, and it
       // cannot run without location permission: no service, no "online".
       if (!await _startService()) {
-        try { await DriverApiService.setOnline(false); } catch (_) {}
+        await _tellOffline();
         await _goOfflineLocally();
         emit(GoOnlineFailedState(RideAlertService.lastStartFailure ?? goOnlineNoServiceText, seq: ++_failSeq,
           code: _startFailureCode()));
         return;
       }
+      if (await _offlineForUpdate(emit)) return;
     } else {
       // C6: not during a ride (at the pickup, under way, or accepted and due
       // within the hour) — the rider is waiting for this driver. A booking
@@ -702,8 +770,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         emit(ActiveRideBlockedState(seq: ++_failSeq));
         return;
       }
-      Map<String, dynamic> res = const {};
-      try { res = await DriverApiService.setOnline(false); } catch (_) {}
+      final res = await _tellOffline();
       if (isActiveRideRefusal(res)) {
         emit(ActiveRideBlockedState(seq: ++_failSeq));
         return;

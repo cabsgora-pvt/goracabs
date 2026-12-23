@@ -80,8 +80,14 @@ class _IncentivePageState extends State<IncentivePage> {
     setState(() { _loading = true; _error = null; });
     try {
       final res = await DriverApiService.getIncentives();
-      final raw = (res['incentives'] as List?) ?? const [];
       if (!mounted) return;
+      // an3-1223 item 9: a refused / failed reply (a 5xx, a proxy page) is
+      // not "no incentives running" — say it could not load, with Retry.
+      if (res['error'] != null) {
+        setState(() { _loading = false; _error = 'Could not load incentives'.tr; });
+        return;
+      }
+      final raw = (res['incentives'] as List?) ?? const [];
       setState(() {
         _items = raw.map((e) {
           final m = Map<String, dynamic>.from(e as Map);

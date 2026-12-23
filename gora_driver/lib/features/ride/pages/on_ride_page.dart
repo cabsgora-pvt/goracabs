@@ -736,27 +736,39 @@ class _OnRideViewState extends State<_OnRideView> {
     }
   }
 
+  // an3-1223 item 3: a timeout / dropped connection throws from
+  // updatePhase. It used to leave _stepBusy set, so the round trip's swipes
+  // (reached the destination, starting back) and the night halt button
+  // stayed disabled for the rest of the trip. Handled like _stopAction.
   Future<void> _setLeg(String leg) async {
     setState(() => _stepBusy = true);
-    final res = await DriverApiService.updatePhase(r.id, {'phase': leg});
+    Map<String, dynamic> res;
+    try {
+      res = await DriverApiService.updatePhase(r.id, {'phase': leg});
+    } catch (_) {
+      res = {'error': 'No connection'.tr};
+    } finally {
+      if (mounted) setState(() => _stepBusy = false);
+    }
     if (!mounted) return;
-    setState(() {
-      _stepBusy = false;
-      if (res['error'] == null) _leg = leg;
-    });
-    if (res['error'] != null) _fail('Could not update the ride'.tr, res['error']);
+    if (res['error'] == null) setState(() => _leg = leg);
+    if (res['error'] != null) _fail('Could not update the ride'.tr, rideActionError(res));
   }
 
   Future<void> _confirmNightHalt() async {
     setState(() => _stepBusy = true);
-    final res = await DriverApiService.updatePhase(r.id, {'confirmNightHalt': true});
+    Map<String, dynamic> res;
+    try {
+      res = await DriverApiService.updatePhase(r.id, {'confirmNightHalt': true});
+    } catch (_) {
+      res = {'error': 'No connection'.tr};
+    } finally {
+      if (mounted) setState(() => _stepBusy = false);
+    }
     if (!mounted) return;
-    setState(() {
-      _stepBusy = false;
-      if (res['error'] == null) _nightHaltConfirmed = true;
-    });
+    if (res['error'] == null) setState(() => _nightHaltConfirmed = true);
     if (res['error'] != null) {
-      _fail('Could not confirm the night halt'.tr, res['error']);
+      _fail('Could not confirm the night halt'.tr, rideActionError(res));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Night halt confirmed'.tr), backgroundColor: AppColors.green));

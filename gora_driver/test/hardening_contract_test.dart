@@ -315,7 +315,9 @@ void main() {
       expect(feedBlockFrom({'rides': [], 'busy': true})!.kind, 'busy');
       final w = feedBlockFrom({'rides': [], 'walletBlocked': true, 'reason': 'Low wallet balance (₹-600).'})!;
       expect(w.kind, 'walletBlocked');
-      expect(w.message, 'Low wallet balance (₹-600).');
+      // an3-1223 item 7: built on the phone (in the captain's language) from
+      // the balance in the server's sentence.
+      expect(w.message, 'Low wallet balance (₹-600). Recharge your wallet to receive ride requests.');
     });
 
     test('a feed row without phones still makes a request; scheduledAt is read', () {

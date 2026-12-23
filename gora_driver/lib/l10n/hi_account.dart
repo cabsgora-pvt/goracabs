@@ -643,4 +643,7 @@ const Map<String, String> hiAccount = {
   'These photos could not be used. Please take them again and send.': 'ये फ़ोटो इस्तेमाल नहीं हो सकीं। कृपया दोबारा फ़ोटो लेकर भेजें।',
   'Too many tries. Please wait a while and try again.': 'बहुत बार कोशिश हो गई। थोड़ी देर रुककर फिर कोशिश करें।',
   'Could not send the renewal. Please try again.': 'रिन्यूअल नहीं भेजा जा सका। कृपया फिर कोशिश करें।',
+  // an3-1223 item 11b: a renewal sent for a document that has not expired yet.
+  'Sent for review. Your current document is valid until it expires, so you can keep taking rides meanwhile.':
+      'जांच के लिए भेज दिया। आपका मौजूदा डॉक्यूमेंट एक्सपायरी की तारीख तक मान्य है, तब तक आप राइड लेते रह सकते हैं।',
 };

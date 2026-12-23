@@ -105,11 +105,15 @@ List<FareLine> fareLinesOf(RideRecord r, {bool english = false}) {
 
 /// What a cancelled ride shows: the fare that was quoted and the
 /// cancellation fee the rider was charged (it is not the driver's earning).
+/// an3-1223 item 5: the captain's share of that fee
+/// (cancellationDriverCredit, credited to the wallet) is "Your earning" —
+/// one line, never alongside an older server's driverEarning as well.
 List<FareLine> cancelledLines(RideRecord r, {bool english = false}) {
   final en = english;
+  final earning = r.cancellationDriverCredit > 0 ? r.cancellationDriverCredit : r.driverEarning;
   return [
       if (r.fare > 0) FareLine(_t('Quoted fare', en), r.fare, FareLineKind.info),
       if (r.cancellationFee > 0) FareLine(_t('Cancellation fee (rider)', en), r.cancellationFee, FareLineKind.info),
-      if (r.driverEarning > 0) FareLine(_t('Your earning', en), r.driverEarning, FareLineKind.earning),
+      if (earning > 0) FareLine(_t('Your earning', en), earning, FareLineKind.earning),
     ];
 }

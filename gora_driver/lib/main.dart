@@ -6,6 +6,7 @@ import 'core/theme/app_theme.dart';
 import 'features/ride/widgets/ride_shell.dart' show RideShell;
 import 'l10n/l10n.dart';
 import 'services/alert_launch.dart';
+import 'services/app_update.dart';
 import 'services/location_service.dart';
 import 'services/map_start.dart';
 import 'services/push_service.dart';
@@ -39,6 +40,9 @@ void main() async {
   // closing reach the background task too (it must not ring a dismissed
   // request, and sends the position every tick during a ride).
   RideAlertService.wireApp(tripOpen: RideShell.openNotifier);
+  // A required update waits for the ride screens (and a settlement) to close
+  // before it covers the app (an3-1223 item 1).
+  AppUpdate.wireRides(RideShell.openNotifier);
   // The phone's location settings open only after the driver is told why.
   LocationService.explainSettings = explainLocationSettings;
   // …and Android's own location prompt only after what it is used for.

@@ -30,9 +30,7 @@ FeedBlock? feedBlockFrom(Map<String, dynamic> res) {
         'No ride requests while your account is on hold. Please contact support.'.tr);
   }
   if (res['walletBlocked'] == true) {
-    final reason = (res['reason'] ?? '').toString();
-    return FeedBlock('walletBlocked', 'Wallet balance too low'.tr,
-        reason.isNotEmpty ? reason : 'Recharge your wallet to receive ride requests.'.tr);
+    return FeedBlock('walletBlocked', 'Wallet balance too low'.tr, walletBlockedText(res));
   }
   if (res['offline'] == true) {
     return FeedBlock('offline', 'You are offline on the server'.tr,
@@ -48,6 +46,40 @@ FeedBlock? feedBlockFrom(Map<String, dynamic> res) {
         '{why}. Open requests are still shown.'.trf({'why': cooldownText(until)}));
   }
   return null;
+}
+
+num? _num(Object? v) => v is num ? v : num.tryParse('${v ?? ''}'.replaceAll(',', '').trim());
+
+String _rupees(num v) => v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
+
+/// The balance in the server's own sentence: "Low wallet balance (₹-650).
+/// Please recharge to receive ride requests." (goraadmin
+/// rides/driver/pending). Null when the text is not that sentence.
+num? _balanceInReason(String reason) {
+  final m = RegExp(r'^Low wallet balance \(₹\s*(-?[\d,]+(?:\.\d+)?)\)').firstMatch(reason.trim());
+  return m == null ? null : _num(m.group(1));
+}
+
+/// an3-1223 item 7: the low-wallet line, written on the phone in the
+/// captain's language. The feed's `reason` is English; shown as the server
+/// wrote it only when no balance can be read from the reply.
+///
+/// The balance is the feed's walletBalance when it sends one, else the
+/// figure in its own English sentence; the limit (requests stop below
+/// −₹limit) is its maxNegativeWallet, when it sends one.
+String walletBlockedText(Map<String, dynamic> res) {
+  final reason = (res['reason'] ?? '').toString().trim();
+  final balance = _num(res['walletBalance']) ?? _balanceInReason(reason);
+  final limit = _num(res['maxNegativeWallet']);
+  if (balance != null && limit != null) {
+    return 'Low wallet balance (₹{balance}). Ride requests stop below ₹-{limit}. Recharge your wallet to receive ride requests.'
+        .trf({'balance': _rupees(balance), 'limit': _rupees(limit.abs())});
+  }
+  if (balance != null) {
+    return 'Low wallet balance (₹{balance}). Recharge your wallet to receive ride requests.'
+        .trf({'balance': _rupees(balance)});
+  }
+  return reason.isNotEmpty ? reason : 'Recharge your wallet to receive ride requests.'.tr;
 }
 
 /// offerCooldownUntil in a feed / reject reply, while it is still ahead.

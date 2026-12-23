@@ -7,6 +7,12 @@ import '../l10n/l10n.dart';
 /// Sits over every screen (MaterialApp.builder). A required update covers the
 /// app with a screen that cannot be closed; an optional one is a banner at the
 /// bottom with "Update" and a close button.
+///
+/// an3-1223 item 1: a required update during a ride (a ride screen open, a
+/// ride being settled, or one in progress on the server) does not cover the
+/// app: a banner that cannot be closed says to finish the ride, then update;
+/// the screen comes up once the ride is over ([AppUpdate.wall] — which also
+/// takes the captain offline first).
 class UpdateGate extends StatelessWidget {
   final Widget child;
   const UpdateGate({super.key, required this.child});
@@ -22,11 +28,23 @@ class UpdateGate extends StatelessWidget {
     valueListenable: AppUpdate.notice,
     builder: (context, n, _) {
       if (n.level == UpdateLevel.required) {
-        return Stack(children: [
-          // Kept mounted underneath (no state is lost), but unreachable.
-          ExcludeSemantics(child: AbsorbPointer(child: child)),
-          Positioned.fill(child: _RequiredUpdate(notice: n)),
-        ]);
+        return ValueListenableBuilder<bool>(
+          valueListenable: AppUpdate.wall,
+          builder: (context, wall, _) {
+            if (!wall) {
+              // A ride or its settlement is on: finish it first.
+              return Column(children: [
+                Expanded(child: MediaQuery.removePadding(context: context, removeBottom: true, child: child)),
+                const _RideUpdateBanner(),
+              ]);
+            }
+            return Stack(children: [
+              // Kept mounted underneath (no state is lost), but unreachable.
+              ExcludeSemantics(child: AbsorbPointer(child: child)),
+              Positioned.fill(child: _RequiredUpdate(notice: n)),
+            ]);
+          },
+        );
       }
       if (n.level == UpdateLevel.optional) {
         return Column(children: [
@@ -75,6 +93,31 @@ class _RequiredUpdate extends StatelessWidget {
             ),
           ),
           ],
+        ]),
+      ),
+    ),
+  );
+}
+
+/// "Update required — finish this ride, then update." No button and no
+/// close: installing now would end the app mid-ride.
+class _RideUpdateBanner extends StatelessWidget {
+  const _RideUpdateBanner();
+  @override
+  Widget build(BuildContext context) => Material(
+    key: const ValueKey('update_after_ride_banner'),
+    color: const Color(0xFFB45309),
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Row(children: [
+          const Icon(Icons.system_update_rounded, color: Colors.white, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(rideUpdateText.tr, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ),
         ]),
       ),
     ),

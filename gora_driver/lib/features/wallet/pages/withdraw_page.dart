@@ -97,7 +97,9 @@ class WithdrawalItem {
       note: (j['note'] ?? '').toString(),
       payoutRef: (j['payoutRef'] ?? '').toString(),
       held: j['holdPlaced'] == true && j['holdReleased'] != true,
-      method: (j['method'] ?? '').toString(),
+      // an3-1223 item 8: the server stores it as payoutMethod (goraadmin
+      // withdraw route); `method` is only what the app sends when asking.
+      method: (j['payoutMethod'] ?? j['method'] ?? '').toString(),
     );
   }
 

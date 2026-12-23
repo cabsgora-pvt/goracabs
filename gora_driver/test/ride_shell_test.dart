@@ -467,7 +467,8 @@ void main() {
           override: (req) async => req.url.path.endsWith('/phase')
               ? http.Response(jsonEncode({'error': 'Ride not found'}), 404) : null);
       await act(() => swipe(tester, 'Swipe at your destination'));
-      expect(find.text('Could not update the ride: Ride not found'), findsOneWidget);
+      // In the captain's language, as the stops are (an3-1223 item 3).
+      expect(find.text('Could not update the ride: This ride could not be found.'), findsOneWidget);
       expect(find.text('Swipe at your destination'), findsOneWidget);
       await teardown(tester);
     });

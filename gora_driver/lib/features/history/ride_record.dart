@@ -90,6 +90,16 @@ class RideRecord {
   num get commissionPercent => _n('commissionPercent');
   num get driverEarning => _n('driverEarning');
   num get cancellationFee => _n('cancellationFee');
+  /// an3-1223 item 5: the captain's share of a cancellation fee the rider
+  /// paid (server lib/cancel-fee: the fee less Gora's commission, credited
+  /// to the wallet). 0 when none.
+  num get cancellationDriverCredit => _n('cancellationDriverCredit');
+  /// What a cancelled ride earned the captain: the cancellation credit, else
+  /// the ride's own driverEarning (an older server); 0 for any other ride.
+  num get cancelEarning {
+    if (!isCancelled) return 0;
+    return cancellationDriverCredit > 0 ? cancellationDriverCredit : driverEarning;
+  }
   num get amountDue => _n('amountDue');
   /// The ride's own final amount for rental / hire / parcel (with extras).
   num get serviceFinal => switch (service) {

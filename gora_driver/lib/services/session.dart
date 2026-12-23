@@ -9,6 +9,7 @@ import 'active_ride.dart';
 import 'app_update.dart';
 import 'driver_api_service.dart';
 import 'location_guard.dart';
+import 'offline_retry.dart';
 import 'online_seen.dart';
 import 'push_open.dart';
 import 'push_service.dart';
@@ -161,6 +162,8 @@ class Session {
     unawaited(maybeRefresh());
     unawaited(AppUpdate.check());
     unawaited(registerPush());
+    // an3-1223 item 11c: an "offline" the server has not heard yet.
+    unawaited(OfflineRetry.retryNow());
     try {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool('driver_online') == true && await DriverApiService.getToken() != null) {
@@ -264,6 +267,8 @@ class Session {
     // with the home screen when login replaces it; taken down here too, so it
     // never outlives the session (no navigator yet, a background end).
     try { await RideAlertService.stop(); } catch (_) {}
+    // No "offline" retried for a session that is over.
+    unawaited(OfflineRetry.stop());
     try { ScreenAwake.set(false); } catch (_) {}
     // This phone stops getting the old account's chat and account news, and
     // a tapped push still waiting for home is not opened for the next one.

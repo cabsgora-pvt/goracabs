@@ -84,6 +84,14 @@ class DocSpec {
   }
 }
 
+/// The fewest characters a vehicle document's number may have (goraadmin
+/// lib/vehicle-docs checkVehicleDocs: `number.length >= 3`).
+const vehicleDocNumberMin = 3;
+
+/// "The RC Book Number must be at least 3 characters."
+String docNumberTooShortText(String numberLabel, int min) =>
+    'The {field} must be at least {n} characters.'.trf({'field': numberLabel.tr, 'n': min});
+
 // Data collected for one document.
 class DocData {
   String number;
@@ -123,8 +131,12 @@ class DocumentDetailPage extends StatefulWidget {
   /// error to show — or null once sent (the caller then moves on). The button
   /// spins meanwhile and cannot be pressed twice.
   final Future<String?> Function(DocData data)? onSubmit;
+  /// The fewest characters the number may have (an3-1223 item 11a): a
+  /// vehicle's papers on Add vehicle need [vehicleDocNumberMin] — the server
+  /// lists a shorter one as missing (goraadmin lib/vehicle-docs).
+  final int minNumberLength;
   const DocumentDetailPage({super.key, required this.spec, required this.initial, this.showSteps = true,
-      this.minExpiry, this.saveLabel, this.subtitle, this.onSubmit});
+      this.minExpiry, this.saveLabel, this.subtitle, this.onSubmit, this.minNumberLength = 1});
 
   /// Tests: stands in for the camera / gallery (widget tests have no
   /// image_picker plugin). Null in the app.
@@ -291,6 +303,9 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     if (_sending) return;
     final s = widget.spec;
     if (s.needsNumber && _number.text.trim().isEmpty) return _err('Please enter the {field}'.trf({'field': s.numberLabel.tr}));
+    if (s.needsNumber && _number.text.trim().length < widget.minNumberLength) {
+      return _err(docNumberTooShortText(s.numberLabel, widget.minNumberLength));
+    }
     if ((_frontUrl ?? '').isEmpty) return _err('Please upload the photo: {side}'.trf({'side': s.frontLabel.tr}));
     if (s.needsBack && (_backUrl ?? '').isEmpty) return _err('Please upload the photo: {side}'.trf({'side': s.backLabel.tr}));
     if (s.needsExpiry && _expiry == null) return _err('Please select the expiry date'.tr);

@@ -414,4 +414,10 @@ const Map<String, String> hiReg = {
       '{name}: एक्सपायरी की तारीख आज की है या निकल चुकी है। रिन्यू हुआ डॉक्यूमेंट उसकी नई एक्सपायरी की तारीख के साथ अपलोड करें।',
   'These documents have already expired: {names}. Upload the renewed documents with their new expiry dates.':
       'ये डॉक्यूमेंट एक्सपायर हो चुके हैं: {names}। रिन्यू हुए डॉक्यूमेंट उनकी नई एक्सपायरी की तारीख के साथ अपलोड करें।',
+  // an3-1223 items 10 / 11a.
+  'Could not load the vehicle types. Check your internet and try again.':
+      'गाड़ियों के प्रकार लोड नहीं हुए। इंटरनेट चेक करें और फिर कोशिश करें।',
+  'Could not load the document list. Check your internet and try again.':
+      'डॉक्यूमेंट की लिस्ट लोड नहीं हुई। इंटरनेट चेक करें और फिर कोशिश करें।',
+  'The {field} must be at least {n} characters.': '{field} कम से कम {n} अक्षरों का होना चाहिए।',
 };

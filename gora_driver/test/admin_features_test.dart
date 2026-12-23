@@ -164,19 +164,37 @@ void main() {
       expect(find.text('Complete all required documents to continue'), findsOneWidget);
     });
 
-    testWidgets('list call fails → the built-in five, all required', (tester) async {
+    // an3-1223 item 10: a failed list call used to fall back to the built-in
+    // five without a word — which may not be the list the server asks for at
+    // submit. It now says so, with Retry, and nothing can be submitted.
+    testWidgets('list call fails → an error with Retry, not the built-in five; Retry loads the list', (tester) async {
       phone(tester);
-      api = (r) => _is(r, 'GET', '/document-types') ? http.Response('<html>502</html>', 502) : null;
+      var fail = true;
+      api = (r) => _is(r, 'GET', '/document-types')
+          ? (fail
+              ? http.Response('<html>502</html>', 502)
+              : _json({'documents': [
+                  {'key': 'aadhaar', 'name': 'Aadhaar Card', 'numberLabel': 'Aadhaar Number', 'required': true},
+                ]}))
+          : null;
       await withApi(() async {
         await tester.pumpWidget(app(const DocumentUploadPage()));
         await pumpFor(tester);
       });
+      expect(find.byKey(const ValueKey('doc_types_failed')), findsOneWidget);
+      expect(find.text('Could not load the document list. Check your internet and try again.'), findsOneWidget);
       for (final n in ['Aadhaar Card', 'PAN Card', 'RC Book', 'Vehicle Insurance', 'Driving License']) {
-        expect(find.text(n), findsOneWidget);
+        expect(find.text(n), findsNothing, reason: 'no silent built-in list');
       }
-      expect(find.text('Required'), findsNWidgets(5));
-      expect(find.text('Optional'), findsNothing);
-      expect(find.text('0 of 5 required uploaded'), findsOneWidget);
+      expect(find.text('Required'), findsNothing);
+      fail = false;
+      await withApi(() async {
+        await tester.tap(find.byKey(const ValueKey('doc_types_retry')));
+        await pumpFor(tester);
+      });
+      expect(find.byKey(const ValueKey('doc_types_failed')), findsNothing);
+      expect(find.text('Aadhaar Card'), findsOneWidget);
+      expect(find.text('0 of 1 required uploaded'), findsOneWidget);
     });
 
     testWidgets('only optional documents: can continue, and unfilled ones are not sent', (tester) async {

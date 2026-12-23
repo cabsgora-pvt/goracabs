@@ -207,4 +207,11 @@ const Map<String, String> hiHome = {
   'Sharing your location for your ride. Go online in the app to get new ride requests.':
       'आपकी राइड के लिए लोकेशन भेजी जा रही है। नई राइड रिक्वेस्ट पाने के लिए ऐप में ऑनलाइन जाएं।',
   'Open Gora Captain and go online to get ride requests.': 'राइड रिक्वेस्ट पाने के लिए Gora Captain खोलें और ऑनलाइन जाएं।',
+  // an3-1223 item 1: a required update during a ride.
+  'Update required — finish this ride, then update.': 'अपडेट ज़रूरी है — यह राइड पूरी करें, फिर अपडेट करें।',
+  // an3-1223 item 7: the low-wallet line, written on the phone.
+  'Low wallet balance (₹{balance}). Ride requests stop below ₹-{limit}. Recharge your wallet to receive ride requests.':
+      'वॉलेट बैलेंस कम है (₹{balance})। बैलेंस ₹-{limit} से नीचे जाने पर राइड रिक्वेस्ट आनी बंद हो जाती हैं। राइड रिक्वेस्ट पाने के लिए वॉलेट रिचार्ज करें।',
+  'Low wallet balance (₹{balance}). Recharge your wallet to receive ride requests.':
+      'वॉलेट बैलेंस कम है (₹{balance})। राइड रिक्वेस्ट पाने के लिए वॉलेट रिचार्ज करें।',
 };

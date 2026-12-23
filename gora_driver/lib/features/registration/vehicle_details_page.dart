@@ -130,7 +130,10 @@ class _VehicleDetailsPageState extends State<VehicleDetailsPage> {
     final result = await Navigator.push<DocData>(
       context,
       MaterialPageRoute(
-        builder: (_) => DocumentDetailPage(spec: spec, initial: (_docs[spec.key] ?? DocData()).copy(), showSteps: false),
+        // an3-1223 item 11a: the server refuses a vehicle paper's number
+        // under 3 characters (it lists the document as missing).
+        builder: (_) => DocumentDetailPage(spec: spec, initial: (_docs[spec.key] ?? DocData()).copy(), showSteps: false,
+            minNumberLength: vehicleDocNumberMin),
       ),
     );
     if (result == null || !mounted) return;

@@ -158,8 +158,13 @@ class RideHistoryCard extends StatelessWidget {
     final r = ride;
     final outcome = r.outcome;
     final color = outcomeColor(outcome);
-    final earned = r.isCompleted && r.driverEarning > 0;
-    final amount = earned ? r.driverEarning : (r.isCompleted ? r.totalFare : r.fare);
+    // an3-1223 item 5: a cancelled ride the captain was paid for (their share
+    // of the rider's cancellation fee) shows that, as earned.
+    final cancelPaid = r.isCancelled && r.cancelEarning > 0;
+    final earned = (r.isCompleted && r.driverEarning > 0) || cancelPaid;
+    final amount = cancelPaid
+        ? r.cancelEarning
+        : earned ? r.driverEarning : (r.isCompleted ? r.totalFare : r.fare);
     return CapCard(
       key: ValueKey('ride_${r.id}'),
       padding: const EdgeInsets.all(14),
@@ -183,8 +188,9 @@ class RideHistoryCard extends StatelessWidget {
           const SizedBox(width: 8),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text(amount > 0 ? rupees(amount) : '—',
-                style: Cap.body(size: 16, weight: FontWeight.w900, color: r.isCancelled ? Cap.muted : null)
-                    .copyWith(decoration: r.isCancelled && amount > 0 ? TextDecoration.lineThrough : null)),
+                key: ValueKey('ride_amount_${r.id}'),
+                style: Cap.body(size: 16, weight: FontWeight.w900, color: r.isCancelled && !cancelPaid ? Cap.muted : null)
+                    .copyWith(decoration: r.isCancelled && !cancelPaid && amount > 0 ? TextDecoration.lineThrough : null)),
             if (earned) Text('Earned'.tr, style: Cap.caption(size: 11)),
           ]),
         ]),

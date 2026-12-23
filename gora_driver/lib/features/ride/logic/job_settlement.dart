@@ -5,6 +5,7 @@ import '../../../l10n/l10n.dart';
 import '../../../models/models.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../services/location_guard.dart' show mockLocationText;
+import '../../../services/settling.dart';
 import '../../history/ride_fare_lines.dart' show rtExtraKmLabel;
 import '../../history/ride_record.dart' show RideRecord;
 import '../pages/collect_fare_page.dart';
@@ -349,7 +350,15 @@ RideCompletionArgs _withRoundTripLines(RideCompletionArgs inv, Map<String, dynam
 /// [cashCollected]: the cash was already taken (from a rental / hire / parcel
 /// bill) — not asked for again. [tollsInHand]: tolls collected together with
 /// the fare (a cash trip). Returns the invoice, or null when settlement failed.
+///
+/// Counted in [Settling] while it runs (an3-1223 item 1): a required app
+/// update waits for it before it covers the app.
 Future<RideCompletionArgs?> settleForInvoice(BuildContext context, RideRequestModel ride,
+        {num tollCollected = 0, bool cashCollected = false, num tollsInHand = 0}) =>
+    Settling.during(() => _settleForInvoice(context, ride,
+        tollCollected: tollCollected, cashCollected: cashCollected, tollsInHand: tollsInHand));
+
+Future<RideCompletionArgs?> _settleForInvoice(BuildContext context, RideRequestModel ride,
     {num tollCollected = 0, bool cashCollected = false, num tollsInHand = 0}) async {
   // Bug 6: taken before /complete is sent. Once the server has settled the
   // ride, what the captain must collect is shown through it even if the

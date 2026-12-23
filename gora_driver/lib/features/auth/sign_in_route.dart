@@ -50,8 +50,13 @@ Future<void> completeDriverSignIn(
     ));
   }
 
+  // an3-1223 item 6: rejected, but part-way through resubmitting — that step.
+  final signedIn = result['driver'] is Map ? Map<String, dynamic>.from(result['driver'] as Map) : null;
+  final resubmit = result['isRejected'] == true ? rejectedResumeStepFor(signedIn) : null;
   if (result['isApproved'] == true || result['isApproved'] == 'true') {
     nav.pushNamedAndRemoveUntil(HomePage.route, (_) => false);
+  } else if (resubmit != null) {
+    openRegistrationStep(nav, resubmit, phone: phone, driver: signedIn);
   } else if (result['isRejected'] == true) {
     final reason = result['rejectionReason'] as String? ?? 'Your application was rejected.'.tr;
     nav.pushNamedAndRemoveUntil(

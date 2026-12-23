@@ -168,19 +168,31 @@ class _HireProgressPageState extends State<HireProgressPage> {
     // Priced before this screen opened: the helper reads the bill from the server.
     if (_priced && _endResponse == null) {
       setState(() => _ending = true);
-      await finishPricedJob(context, widget.ride);
-      if (mounted) setState(() => _ending = false);
+      try {
+        await finishPricedJob(context, widget.ride);
+      } finally {
+        if (mounted) setState(() => _ending = false);
+      }
       return;
     }
 
     if (_endResponse == null) {
       setState(() => _ending = true);
-      final res = await DriverApiService.hireAction(widget.ride.id, {'action': 'end'});
+      // an3-1223 item 2: a timeout / dropped connection throws here. It used
+      // to leave _ending set — the End swipe stayed disabled for good.
+      Map<String, dynamic> res;
+      try {
+        res = await DriverApiService.hireAction(widget.ride.id, {'action': 'end'});
+      } catch (_) {
+        res = {'error': 'No connection — try again'.tr};
+      } finally {
+        if (mounted) setState(() => _ending = false);
+      }
       if (!mounted) return;
-      setState(() => _ending = false);
       if (res['error'] != null) {
+        // In the captain's language (the server's codes / known lines).
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res['error'].toString()), backgroundColor: AppColors.red));
+          SnackBar(content: Text(rideActionError(res)), backgroundColor: AppColors.red));
         return;
       }
       _tick?.cancel(); _ping?.cancel(); _clock.stop();

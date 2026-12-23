@@ -9,6 +9,14 @@ import '../../../widgets/captain_ui/captain_ui.dart';
 import '../../registration/document_detail_page.dart';
 import '../document_renewal.dart';
 
+/// The line once a renewal is sent (an3-1223 item 11b). Only an expired
+/// document keeps the captain offline until Gora approves the new one; one
+/// that has not expired yet still counts meanwhile — "you can go online once
+/// Gora approves it" told a captain who was online anyway that they were not.
+String renewalSentText(RenewalDoc d) => d.expired
+    ? 'Sent for review. You can go online once Gora approves it.'.tr
+    : 'Sent for review. Your current document is valid until it expires, so you can keep taking rides meanwhile.'.tr;
+
 /// R2: send a renewed copy of an expired / expiring document.
 ///
 /// The registration KYC form ([DocumentDetailPage]: camera / gallery, private
@@ -106,7 +114,8 @@ class _RenewDocumentPageState extends State<RenewDocumentPage> {
               const SizedBox(height: 18),
               Text('Renewal sent'.tr, textAlign: TextAlign.center, style: Cap.body(size: 20, weight: FontWeight.w900)),
               const SizedBox(height: 10),
-              Text('Sent for review. You can go online once Gora approves it.'.tr,
+              Text(renewalSentText(widget.doc),
+                  key: const ValueKey('renewal_sent_text'),
                   textAlign: TextAlign.center, style: Cap.body(size: 14.5).copyWith(height: 1.4)),
               const SizedBox(height: 28),
               FilledButton(

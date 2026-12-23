@@ -55,6 +55,9 @@ class VehicleSelectionPage extends StatefulWidget {
 class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
   List<VehicleCategory> _categories = [];
   bool _loading = true;
+  /// an3-1223 item 10: the list could not be loaded (no connection, a
+  /// refused reply) — said so, with Retry, not "No vehicle types available".
+  bool _loadFailed = false;
   Map<String, dynamic>? _selected;
   /// The category whose tiers are listed (level 2), or null for the grid.
   String? _openKey;
@@ -79,8 +82,9 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
   }
 
   Future<void> _loadVehicleTypes() async {
+    if (_loadFailed) setState(() { _loadFailed = false; _loading = true; });
     try {
-      final types = await DriverApiService.getVehicleTypes();
+      final types = await DriverApiService.getVehicleTypes(strict: true);
       // Every ACTIVE vehicle type, whatever services it offers. This used to
       // keep only types offering 'taxi', so a delivery-only type (Mini Truck)
       // could never be picked and delivery drivers could not register.
@@ -100,7 +104,7 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
         if (cats.length == 1 && !cats.single.isSingle && families.isNotEmpty) _openKey = cats.single.key;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _loadFailed = true; });
     }
   }
 
@@ -238,6 +242,21 @@ class _VehicleSelectionPageState extends State<VehicleSelectionPage> {
               ],
             ]),
           ),
+      ];
+    }
+    if (_loadFailed) {
+      return [
+        CapEmpty(
+          key: const ValueKey('vehicle_types_failed'),
+          icon: Icons.cloud_off_rounded,
+          title: 'Could not load the vehicle types. Check your internet and try again.'.tr,
+          action: OutlinedButton.icon(
+            key: const ValueKey('vehicle_types_retry'),
+            onPressed: _loadVehicleTypes,
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text('Retry'.tr),
+          ),
+        ),
       ];
     }
     if (_categories.isEmpty) {

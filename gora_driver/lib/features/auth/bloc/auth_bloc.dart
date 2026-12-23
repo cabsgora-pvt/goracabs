@@ -81,6 +81,24 @@ ResumeStep? resumeStepFor(Map<String, dynamic>? driver) {
   }
 }
 
+/// an3-1223 item 6: where a REJECTED captain who has started resubmitting
+/// picks up again — null while they have not (the Rejection page then).
+///
+/// A rejection leaves registrationStep at 'submitted' (goraadmin
+/// drivers/[id]/reject sets only status). "Fix and resubmit" starts at
+/// personal details, whose save moves the step to 'vehicle'; the vehicle
+/// moves it to 'documents', the documents to 'bank' — while status stays
+/// 'rejected' until the application is submitted again (status 'pending').
+/// So a rejected captain at 'vehicle' / 'documents' / 'bank' is part-way
+/// through resubmitting and resumes at that step, instead of landing on the
+/// Rejection page (and starting over) each time the app opens.
+ResumeStep? rejectedResumeStepFor(Map<String, dynamic>? driver) {
+  if (driver == null || (driver['status'] ?? '').toString() != 'rejected') return null;
+  const resubmitting = {'face', 'vehicle', 'documents', 'bank'};
+  if (!resubmitting.contains((driver['registrationStep'] ?? '').toString())) return null;
+  return resumeStepFor(driver);
+}
+
 class RejectionState extends AuthState {
   final String reason;
   final Map<String, dynamic>? driver;
@@ -118,8 +136,13 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         if (driverData != null) {
           final status = driverData['status'] as String?;
           final regStep = driverData['registrationStep'] as String?;
+          final resubmit = rejectedResumeStepFor(driverData);
           if (status == 'approved') {
             emit(AuthenticatedState(DriverModel.fromApi(driverData)));
+            return;
+          } else if (resubmit != null) {
+            // Rejected, and part-way through resubmitting: that step.
+            emit(RegistrationResumeState(resubmit, driverData));
             return;
           } else if (status == 'rejected') {
             emit(RejectionState(

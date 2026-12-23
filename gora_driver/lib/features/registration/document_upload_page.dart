@@ -146,21 +146,30 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
     return (driverOnly: false, vehicleType: t);
   }
 
+  /// an3-1223 item 10: the admin's document list could not be loaded (no
+  /// connection, a refused reply). Said so, with Retry — it used to fall back
+  /// to the five built-in documents without a word, which may not be the
+  /// list the server then asks for at submit.
+  bool _specsFailed = false;
+
   Future<void> _loadSpecs() async {
-    var specs = kDefaultDocSpecs;
+    if (_specsFailed) setState(() { _specsFailed = false; _loadingSpecs = true; });
+    List<DocSpec>? specs;
     try {
       final who = await _whose();
       _driverOnly = who.driverOnly;
-      specs = docSpecsFromApi(
-        await DriverApiService.getDocumentTypes(vehicleType: who.vehicleType, driverOnly: who.driverOnly),
-        vehicleType: who.vehicleType,
-        driverOnly: who.driverOnly,
-      );
-    } catch (_) {
-      if (_driverOnly) specs = docSpecsFromApi(const {}, driverOnly: true);
-    }
+      final res = await DriverApiService.getDocumentTypes(vehicleType: who.vehicleType, driverOnly: who.driverOnly);
+      // A reply that is a refusal / failure is not "the built-in list".
+      if (res['error'] == null) {
+        specs = docSpecsFromApi(res, vehicleType: who.vehicleType, driverOnly: who.driverOnly);
+      }
+    } catch (_) {}
     if (!mounted) return;
-    setState(() { _specs = specs; _loadingSpecs = false; });
+    setState(() {
+      if (specs != null) _specs = specs;
+      _specsFailed = specs == null;
+      _loadingSpecs = false;
+    });
   }
 
   /// Hire a Driver: no vehicle documents.
@@ -268,11 +277,11 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
       subtitle: _driverOnly
           ? 'Hire a Driver: only your own documents, no vehicle papers.'.tr
           : 'Clear, uncropped photos help us approve you faster.'.tr,
-      heroExtra: _progressCard(total),
+      heroExtra: _specsFailed ? null : _progressCard(total),
       bottom: RegCta(
         label: _allComplete ? 'Submit documents'.tr : 'Complete all required documents to continue'.tr,
         loading: _submitting,
-        onPressed: _allComplete && !_loadingSpecs ? _submit : null,
+        onPressed: _allComplete && !_loadingSpecs && !_specsFailed ? _submit : null,
       ),
       children: [
         if (_error != null)
@@ -286,7 +295,19 @@ class _DocumentUploadPageState extends State<DocumentUploadPage> {
               text: _error!,
             ),
           ),
-        if (_loadingSpecs)
+        if (_specsFailed && !_loadingSpecs)
+          CapEmpty(
+            key: const ValueKey('doc_types_failed'),
+            icon: Icons.cloud_off_rounded,
+            title: 'Could not load the document list. Check your internet and try again.'.tr,
+            action: OutlinedButton.icon(
+              key: const ValueKey('doc_types_retry'),
+              onPressed: _loadSpecs,
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text('Retry'.tr),
+            ),
+          )
+        else if (_loadingSpecs)
           // Static placeholders in the shape of the cards (no spinner).
           for (var i = 0; i < 3; i++)
             Container(

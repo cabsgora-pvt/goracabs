@@ -8,7 +8,6 @@ import '../../account/pages/sos_page.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/driver_provider.dart';
 import '../../../services/driver_api_service.dart';
-import '../../../services/location_service.dart';
 import '../../../services/support_contact.dart';
 import '../../../utils/call_util.dart';
 import '../../../widgets/captain_ui/captain_ui.dart';
@@ -71,10 +70,9 @@ class _EmergencyActionsPageState extends State<EmergencyActionsPage> {
   Future<void> _raiseAlert() async {
     final dp = context.read<DriverProvider>();
     double? lat, lng;
-    try {
-      final pos = await LocationService.getCurrentLocation();
-      if (pos != null) { lat = pos.latitude; lng = pos.longitude; }
-    } catch (_) {}
+    // At most sosLocationWait for a fix: the alert goes without one after.
+    final pos = await sosPosition();
+    if (pos != null) { lat = pos.latitude; lng = pos.longitude; }
     var outcome = SosOutcome.failed;
     try {
       final res = await DriverApiService.sendSosAlert({

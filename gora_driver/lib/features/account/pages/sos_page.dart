@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart' show Position;
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../services/driver_api_service.dart';
@@ -25,6 +26,20 @@ String sosOutcomeText(SosOutcome o) => switch (o) {
 
 /// Before an SOS: what it does — no promise of a call back.
 const sosConfirmText = 'Your live location will be sent to Gora with this alert. For immediate help, call 112.';
+
+/// The longest an SOS waits for the phone's position before it is sent
+/// without one (an3-1223 item 4).
+const sosLocationWait = Duration(seconds: 12);
+
+/// The phone's position for an SOS: null when there is none within
+/// [sosLocationWait], or the lookup failed. Never throws.
+Future<Position?> sosPosition({Duration wait = sosLocationWait}) async {
+  try {
+    return await LocationService.getCurrentLocation().timeout(wait, onTimeout: () => null);
+  } catch (_) {
+    return null;
+  }
+}
 
 // Emergency contacts.
 //
@@ -158,17 +173,24 @@ class _SosPageState extends State<SosPage> {
     if (confirmed != true) return;
 
     setState(() => _sending = true);
-    final pos = await LocationService.getCurrentLocation();
-    final res = await DriverApiService.sendSosAlert({
-      'triggeredBy': 'driver',
-      'lat': pos?.latitude,
-      'lng': pos?.longitude,
-    });
+    // an3-1223 item 4: a slow location fix or a dropped / timed-out request
+    // used to leave the button on "SENDING…" for good, with no 112 offered.
+    // Any throw now counts as not sent (as on EmergencyActionsPage), and the
+    // position is waited for at most [sosLocationWait].
+    final pos = await sosPosition();
+    var outcome = SosOutcome.failed;
+    try {
+      final res = await DriverApiService.sendSosAlert({
+        'triggeredBy': 'driver',
+        'lat': pos?.latitude,
+        'lng': pos?.longitude,
+      });
+      outcome = sosOutcomeOf(res);
+    } catch (_) {}
     if (!mounted) return;
     setState(() => _sending = false);
     // C4: "alerted" only when the server handed it to a person; else it is
     // only recorded, and 112 is the way to get help now.
-    final outcome = sosOutcomeOf(res);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       key: const ValueKey('sos_result'),
       content: Text(sosOutcomeText(outcome)),

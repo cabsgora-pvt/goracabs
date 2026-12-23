@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../../../core/constants/app_colors.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/models.dart' show RideRequestModel, requestMoneyOf;
+import '../../../services/app_update.dart';
 import '../../../services/driver_api_service.dart';
 import '../../../widgets/captain_ui/cap_tokens.dart';
 import '../logic/dismissed_requests.dart';
@@ -57,7 +58,7 @@ class NextRideOffer extends StatefulWidget {
   State<NextRideOffer> createState() => _NextRideOfferState();
 }
 
-class _NextRideOfferState extends State<NextRideOffer> {
+class _NextRideOfferState extends State<NextRideOffer> with WidgetsBindingObserver {
   Timer? _t;
   Timer? _tick;
   bool _polling = false;
@@ -69,7 +70,26 @@ class _NextRideOfferState extends State<NextRideOffer> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sync();
+  }
+
+  /// an3-1223 item 11d: the app is in the background (the online service
+  /// polls the feed there itself). This card's own poll — every 5 s, on top
+  /// of the service's — pauses until the app is back in front.
+  static bool get _away {
+    final s = WidgetsBinding.instance.lifecycleState;
+    return s == AppLifecycleState.paused || s == AppLifecycleState.hidden || s == AppLifecycleState.detached;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _sync();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _t?.cancel();
+      _t = null;
+    }
   }
 
   @override
@@ -81,13 +101,16 @@ class _NextRideOfferState extends State<NextRideOffer> {
   void _sync() {
     _t?.cancel();
     _t = null;
-    if (!widget.active || _queued != null) return;
+    if (!widget.active || _queued != null || _away) return;
     unawaited(_poll());
     _t = Timer.periodic(widget.every, (_) => _poll());
   }
 
   Future<void> _poll() async {
-    if (_polling || _busy || _queued != null || !mounted) return;
+    if (_polling || _busy || _queued != null || !mounted || _away) return;
+    // an3-1223 item 1: a required update waits for this trip to end — no
+    // next ride is offered on top of it.
+    if (AppUpdate.notice.value.level == UpdateLevel.required) return;
     _polling = true;
     try {
       final res = await DriverApiService.getPendingRequests();
@@ -177,6 +200,7 @@ class _NextRideOfferState extends State<NextRideOffer> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _t?.cancel();
     _tick?.cancel();
     super.dispose();

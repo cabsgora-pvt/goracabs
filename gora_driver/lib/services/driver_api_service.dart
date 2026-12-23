@@ -531,8 +531,11 @@ class DriverApiService {
   }
 
   // Vehicle types
-  static Future<List<Map<String, dynamic>>> getVehicleTypes() async {
+  /// [strict]: a refused / failed reply (a 5xx, a proxy page) throws instead
+  /// of reading as "no types" — for a screen that offers Retry.
+  static Future<List<Map<String, dynamic>>> getVehicleTypes({bool strict = false}) async {
     final res = await get('/vehicles/types');
+    if (strict && res['error'] != null) throw StateError(res['error'].toString());
     final types = res['types'] as List? ?? [];
     return types.map((t) => Map<String, dynamic>.from(t as Map)).toList();
   }
