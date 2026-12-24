@@ -32,8 +32,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const withdrawals = await Withdrawal.find({ driverId: params.id }).sort({ createdAt: -1 }).limit(10).lean()
     // Does the vehicle meet its type's rules (model year, models, rating)? Advisory.
     const vehicleCheck = vehicleCheckOf(await loadVehicleTypeLookup(), driver)
-    // The driver's vehicles (My vehicles); an older single vehicle is moved into the list here.
-    const { vehicles } = await vehiclesView(await ensureVehicles(driver))
+    // The driver's vehicles (My vehicles) with their documents and review
+    // (lib/vehicle-review); an older single vehicle is moved into the list here.
+    const { vehicles } = await vehiclesView(await ensureVehicles(driver), { admin: true })
     // Fix s2 (C5): rides this driver dropped before the trip that went back to
     // dispatch (they no longer show in this driver's ride list).
     const reassignedCancels = await Ride.countDocuments({ driverCancels: { $elemMatch: { driverId: String(params.id), by: 'driver' } } }).catch(() => 0)

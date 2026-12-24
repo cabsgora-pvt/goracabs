@@ -12,6 +12,8 @@ import { Siren, Volume2, VolumeX } from 'lucide-react'
 export type AlertCounts = {
   sosActive: number; sosAcknowledged: number; ticketsOpen: number; driversPending: number
   withdrawalsPending: number; accountRequests: number; needsReview: number
+  /** Vehicles captains added in the app, waiting for an admin (lib/vehicle-review). */
+  vehiclesToReview?: number
 }
 export type AlertItem = { kind: string; id: string; at: string; href: string; text: string }
 type State = { counts: AlertCounts | null; items: AlertItem[]; error: boolean }

@@ -54,6 +54,9 @@ export async function GET(req: NextRequest) {
         // 'doc_expiry': a document expiry reminder or renewal verdict
         // (lib/doc-expiry, lib/doc-renewal) — the app opens Documents.
         ...(n.source === 'doc_expiry' ? { source: 'doc_expiry' } : {}),
+        // 'vehicle_review': the admin approved / turned down a vehicle the
+        // captain added (lib/vehicle-review) — the app opens My vehicles.
+        ...(n.source === 'vehicle_review' ? { source: 'vehicle_review' } : {}),
       })),
     })
   } catch (e: any) {

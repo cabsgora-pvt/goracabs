@@ -107,13 +107,29 @@ export default function DriversPage() {
       {quickFilter && (
         <div className="px-6 pt-4">
           <span className="inline-flex items-center gap-2 bg-primary/10 text-primary text-xs font-semibold px-3 py-1.5 rounded-full">
-            Showing: {({ held: 'Drivers on hold', negative: 'Negative wallet' } as Record<string, string>)[quickFilter] || quickFilter}
+            Showing: {({ held: 'Drivers on hold', negative: 'Negative wallet', vehicles_review: 'Drivers with a vehicle to review' } as Record<string, string>)[quickFilter] || quickFilter}
             <button type="button" aria-label="Clear filter" onClick={() => { setPage(1); setQuickFilter(''); window.history.replaceState(null, '', window.location.pathname) }} className="hover:text-red-600">✕</button>
           </span>
         </div>
       )}
       <div className="p-6 space-y-6">
         <PageHeader title="All Drivers" subtitle="Manage approved and registered drivers" />
+
+        {/* Vehicles captains added in the app wait for their documents to be
+            checked (lib/vehicle-review): the count, the list, and a filter. */}
+        <div className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm ${counts.vehiclesToReview ? 'border-amber-200 bg-amber-50' : 'border-gray-100 bg-white'}`} data-vehicles-to-review>
+          <Car className={`w-4 h-4 ${counts.vehiclesToReview ? 'text-amber-700' : 'text-gray-400'}`} />
+          <Link href="/drivers/vehicles" className={`font-semibold ${counts.vehiclesToReview ? 'text-amber-900 hover:underline' : 'text-gray-600 hover:underline'}`}>
+            Vehicles to review ({counts.vehiclesToReview || 0})
+          </Link>
+          <span className="text-xs text-gray-500">Vehicles captains added in the app. They can use one only after you approve its documents.</span>
+          {(counts.vehiclesToReview || 0) > 0 && (
+            <button type="button" onClick={() => { setPage(1); setQuickFilter(quickFilter === 'vehicles_review' ? '' : 'vehicles_review') }}
+              className="ml-auto text-xs font-semibold text-[#405189] hover:underline">
+              {quickFilter === 'vehicles_review' ? 'Show all drivers' : 'Show only these drivers'}
+            </button>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
           <StatsCard icon={Users} label="All Drivers" value={counts.all || 0} iconColor="text-blue-600" iconBg="bg-blue-50" />

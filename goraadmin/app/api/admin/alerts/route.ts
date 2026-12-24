@@ -10,6 +10,7 @@ import AccountRequest from '@/models/AccountRequest'
 import Ride from '@/models/Ride'
 import Settings from '@/models/Settings'
 import { pendingRenewalCount, pendingRenewals } from '@/lib/doc-renewal'
+import { pendingVehicleCount, pendingVehicles } from '@/lib/vehicle-review'
 
 // GET — what needs an admin now, for the topbar bell, the SOS banner and the
 // sidebar badges (one poll, every 10 s while the tab is visible). Counts plus
@@ -39,7 +40,9 @@ export async function GET(req: NextRequest) {
     ])
     // R2: captains' document renewals waiting for an admin — counted in the
     // Needs review badge (its Renewals tab) and listed in the bell.
-    const [renewalCount, renewalRows] = await Promise.all([pendingRenewalCount(), pendingRenewals(3)])
+    // Vehicles captains added in the app, waiting for their documents to be
+    // checked (lib/vehicle-review) — the Vehicles to review page / bell.
+    const [renewalCount, renewalRows, vehicleCount, vehicleRows] = await Promise.all([pendingRenewalCount(), pendingRenewals(3), pendingVehicleCount(), pendingVehicles(3)])
     const capHit: any = (smsCap as any)?.smsCapHit
     const capRecent = capHit?.at && Date.now() - new Date(capHit.at).getTime() < 24 * 3600e3
     const items = [
@@ -57,9 +60,11 @@ export async function GET(req: NextRequest) {
         text: `${r.kind === 'delete' ? 'Account deletion' : 'Zone change'} request — ${r.name || ''}` })),
       ...renewalRows.rows.map((r: any) => ({ kind: 'doc_renewal', id: `renewal:${r.driverId}:${r.type}:${new Date(r.uploadedAt || 0).getTime()}`, at: r.uploadedAt, href: `/drivers/${r.driverId}`,
         text: `Document renewal to check: ${r.name} — ${r.driverName || r.driverPhone || 'captain'}` })),
+      ...vehicleRows.rows.map((r: any) => ({ kind: 'vehicle_review', id: `vehicle:${r.driverId}:${r.vehicleId}:${new Date(r.submittedAt || 0).getTime()}`, at: r.submittedAt, href: `/drivers/${r.driverId}`,
+        text: `Vehicle to approve: ${r.registrationNumber} (${r.vehicleTypeName || 'type ?'}) — ${r.driverName || r.driverPhone || 'captain'}` })),
     ]
     return NextResponse.json({
-      counts: { sosActive, sosAcknowledged, ticketsOpen, driversPending, withdrawalsPending, accountRequests, needsReview: needsReview + renewalCount, docRenewals: renewalCount, sosNotEscalated, smsCapHit: capRecent ? 1 : 0 },
+      counts: { sosActive, sosAcknowledged, ticketsOpen, driversPending, withdrawalsPending, accountRequests, needsReview: needsReview + renewalCount, docRenewals: renewalCount, vehiclesToReview: vehicleCount, sosNotEscalated, smsCapHit: capRecent ? 1 : 0 },
       items,
       at: new Date(),
     }, { headers: { 'Cache-Control': 'no-store' } })

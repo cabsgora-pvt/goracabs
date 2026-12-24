@@ -10,11 +10,12 @@ const ALERT_ROWS = [
   { key: 'sosActive', label: 'SOS waiting', href: '/support/sos' },
   { key: 'ticketsOpen', label: 'Open tickets', href: '/support/tickets' },
   { key: 'driversPending', label: 'Driver approvals', href: '/drivers/pending' },
+  { key: 'vehiclesToReview', label: 'Vehicles to review', href: '/drivers/vehicles' },
   { key: 'withdrawalsPending', label: 'Withdrawals', href: '/finance/withdrawals' },
   { key: 'accountRequests', label: 'Account requests', href: '/account-requests' },
   { key: 'needsReview', label: 'Needs review', href: '/review' },
 ]
-const KIND_DOT: Record<string, string> = { sos: 'bg-red-600', ticket: 'bg-orange-500', driver: 'bg-yellow-500', withdrawal: 'bg-blue-500', request: 'bg-purple-500' }
+const KIND_DOT: Record<string, string> = { sos: 'bg-red-600', ticket: 'bg-orange-500', driver: 'bg-yellow-500', vehicle_review: 'bg-amber-500', withdrawal: 'bg-blue-500', request: 'bg-purple-500' }
 function ago(at: string) {
   const s = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 1000))
   if (s < 60) return 'just now'

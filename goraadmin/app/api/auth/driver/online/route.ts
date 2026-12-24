@@ -65,11 +65,13 @@ export async function POST(req: NextRequest) {
           faceVerificationReason: existing.faceVerificationReason || 'mismatch',
         }, 403)
       }
-      // Shift taxis: a car is driven by one person at a time, and a borrowed
-      // car needs its owner's share to still be in place (lib/driver-vehicles).
+      // The active vehicle must be approved by an admin (409 VEHICLE_NOT_APPROVED
+      // {reviewStatus}); shift taxis: a car is driven by one person at a time,
+      // and a borrowed car needs its owner's share to still be in place
+      // (lib/driver-vehicles vehicleOnlineProblem).
       const vd: any = await Driver.findById(payload.id).select('vehicles activeVehicleId vehicleRegistrationNumber vehicleNumber').lean()
       const vp = vd ? await vehicleOnlineProblem(vd) : null
-      if (vp) return withCors({ error: vp.error, code: vp.code }, 409)
+      if (vp) return withCors({ error: vp.error, code: vp.code, ...(vp.reviewStatus ? { reviewStatus: vp.reviewStatus } : {}) }, 409)
       // Admin rules (lib/driver-gates): Captain Pass / commission modes, and a
       // wallet that covers at least one of the driver's services.
       const gd: any = await Driver.findById(payload.id)

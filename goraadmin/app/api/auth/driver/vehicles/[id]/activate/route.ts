@@ -13,6 +13,9 @@ export async function OPTIONS() { return corsOptions() }
 // vehicleModel / vehicleYear fields are set from it).
 //   200 { success, driver: {those fields}, ...GET /vehicles }
 //   404 NOT_FOUND · 409 ON_RIDE · 409 NOT_APPROVED · 409 TYPE_UNAVAILABLE
+//   409 VEHICLE_NOT_APPROVED { reviewStatus: 'pending'|'rejected' }  waiting for /
+//       turned down by the admin (lib/vehicle-review); `error` is plain English
+//   409 VEHICLE_SHARE_REMOVED  a shared car whose owner removed the access
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const a = await requireActiveDriver(req)
@@ -22,7 +25,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!d) return withCors({ error: 'Driver not found' }, 404)
     await ensureVehicles(d)
     const r = await activateVehicle(d, params.id)
-    if (!r.ok) return withCors({ error: r.error, code: r.code }, r.status)
+    if (!r.ok) return withCors({ error: r.error, code: r.code, ...(r.reviewStatus ? { reviewStatus: r.reviewStatus } : {}) }, r.status)
     const fresh: any = await Driver.findById(a.id)
       .select(`${VEHICLE_SELECT} acceptsDelivery`).lean()
     return withCors({

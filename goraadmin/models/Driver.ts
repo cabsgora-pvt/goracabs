@@ -16,8 +16,13 @@ const DocumentSchema = new Schema({
 // Dispatch never reads this list: the ACTIVE vehicle is copied into the flat
 // fields below (selectedVehicleTypeId/Name, vehicleType, vehicleNumber,
 // vehicleRegistrationNumber, vehicleModel, vehicleYear) whenever it changes.
-// No admin approval: a vehicle that passes the tier rules and the duplicate
-// check can be made active straight away.
+// Admin approval (2026-12-23): a vehicle the captain adds in the app is stored
+// with reviewStatus 'pending' and cannot be made active (so dispatch never
+// sees its type) until an admin approves its documents (POST
+// /api/drivers/[id]/vehicles/[vid]/review, lib/vehicle-review). A missing
+// reviewStatus means approved: every vehicle from before this step and the
+// registration vehicle (checked with the driver's own approval). A shared
+// copy (source 'shared') stores none: the owner's vehicle decides.
 const DriverVehicleSchema = new Schema({
   vehicleTypeId: String,
   vehicleTypeName: String,
@@ -36,6 +41,15 @@ const DriverVehicleSchema = new Schema({
   // The vehicle's documents, given when it was added in the app
   // (lib/vehicle-docs): [{ type, name, frontUrl, backUrl?, number?, expiry? }].
   documents: { type: Schema.Types.Mixed, default: undefined },
+  // Admin review of a vehicle added in the app (see above). reviewNote is the
+  // reject reason (cleared when the captain sends the documents again);
+  // reviewedBy the admin's e-mail ('zone:<e-mail>' for a zone admin);
+  // reviewSubmittedAt when it was last sent for review (add / re-submit).
+  reviewStatus: { type: String, enum: ['pending', 'approved', 'rejected'], default: undefined },
+  reviewNote: { type: String, default: undefined },
+  reviewedAt: { type: Date, default: undefined },
+  reviewedBy: { type: String, default: undefined },
+  reviewSubmittedAt: { type: Date, default: undefined },
 })
 const DriverSchema = new Schema({
   name: String,
@@ -336,5 +350,7 @@ DriverSchema.index({ isOnline: 1, status: 1, locationUpdatedAt: -1 })
 DriverSchema.index({ 'vehicles.registrationNumber': 1 })
 // Pending document renewals (admin alerts poll + Needs review page).
 DriverSchema.index({ 'docRenewals.status': 1 }, { sparse: true })
+// Vehicles waiting for an admin (alerts poll, Vehicles to review, lib/vehicle-review).
+DriverSchema.index({ 'vehicles.reviewStatus': 1 }, { sparse: true })
 if (process.env.NODE_ENV !== 'production' && mongoose.models.Driver) mongoose.deleteModel('Driver')
 export default mongoose.models.Driver || mongoose.model('Driver', DriverSchema)

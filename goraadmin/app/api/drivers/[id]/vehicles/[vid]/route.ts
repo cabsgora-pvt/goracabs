@@ -10,8 +10,8 @@ import { VEHICLE_SELECT, ensureVehicles, vehiclesView, deleteVehicle } from '@/l
 // DELETE → support removes one of a driver's vehicles (e.g. a plate the
 // driver does not own). Same rules as the driver app (lib/driver-vehicles
 // deleteVehicle): never the last vehicle; the active one not during a ride,
-// and another vehicle becomes active. Audited.
-//   200 { success, vehicles, activeVehicleId, … } · 404 · 409 LAST_VEHICLE / ON_RIDE
+// and another (approved) vehicle becomes active. Audited.
+//   200 { success, vehicles, activeVehicleId, … } · 404 · 409 LAST_VEHICLE / ON_RIDE / NO_APPROVED_VEHICLE
 export async function DELETE(req: NextRequest, { params }: { params: { id: string; vid: string } }) {
   try {
     const denied = await guardAdmin(req); if (denied) return denied
@@ -34,7 +34,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     const fresh: any = await Driver.findById(params.id).select(`${VEHICLE_SELECT} vehicleNumber`).lean()
     return NextResponse.json({
       success: true,
-      ...(await vehiclesView(fresh)),
+      ...(await vehiclesView(fresh, { admin: true })),
       driver: {
         selectedVehicleTypeName: fresh.selectedVehicleTypeName, vehicleType: fresh.vehicleType, vehicleNumber: fresh.vehicleNumber,
         vehicleRegistrationNumber: fresh.vehicleRegistrationNumber, vehicleModel: fresh.vehicleModel, vehicleYear: fresh.vehicleYear,

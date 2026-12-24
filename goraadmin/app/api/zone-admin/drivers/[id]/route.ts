@@ -6,6 +6,7 @@ import { guardZoneAdmin, logZoneActivity } from '@/lib/zone-admin'
 import { approvalBlocker } from '@/lib/driver-approval'
 import { bumpTokenVersion } from '@/lib/auth'
 import { onLiveRide, liveRideRefusal, unblockTarget } from '@/lib/driver-block'
+import { ensureVehicles, vehiclesView } from '@/lib/driver-vehicles'
 
 async function ownDriver(id: string, zoneIds: string[]) {
   if (!mongoose.isValidObjectId(id)) return null
@@ -15,12 +16,15 @@ async function ownDriver(id: string, zoneIds: string[]) {
   return d && d.status !== 'deleted' && zoneIds.includes(String(d.zoneId)) ? d : null
 }
 
-// GET — one driver of their zone, with documents, for review.
+// GET — one driver of their zone, with documents, for review — and their
+// vehicles (documents + admin review, lib/vehicle-review; a pending one is
+// approved / rejected at drivers/[id]/vehicles/[vid]/review).
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const g = await guardZoneAdmin(req, { feature: 'drivers' })
   if ('denied' in g) return g.denied
   const d = await ownDriver(params.id, g.zoneIds)
   if (!d) return NextResponse.json({ error: 'Driver not found in your zone' }, { status: 404 })
+  const { vehicles } = await vehiclesView(await ensureVehicles(d), { admin: true })
   return NextResponse.json({
     driver: {
       _id: d._id, name: d.name, phone: d.phone, email: d.email, status: d.status, isOnline: d.isOnline,
@@ -28,6 +32,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       profilePicUrl: d.profilePicUrl, rating: d.rating, totalRides: d.totalRides, rejectionReason: d.rejectionReason,
       documents: (d.documents || []).map((x: any) => ({ type: x.type, status: x.status, frontUrl: x.frontUrl || x.fileUrl, backUrl: x.backUrl })),
       createdAt: d.createdAt,
+      vehicles: vehicles.map(v => ({
+        id: v.id, registrationNumber: v.registrationNumber, vehicleTypeName: v.vehicleTypeName, model: v.model, year: v.year,
+        source: v.source, active: v.active, owned: v.owned, addedAt: v.addedAt, documents: v.documents,
+        reviewStatus: v.reviewStatus, reviewNote: v.reviewNote, reviewedAt: v.reviewedAt, reviewSubmittedAt: (v as any).reviewSubmittedAt ?? null,
+      })),
     },
   })
 }

@@ -6,6 +6,7 @@ import { parsePaging, escapeRegex } from '@/lib/list-params'
 import { pick, validateAccountEdit } from '@/lib/admin-account'
 import { requireAdmin } from '@/lib/auth'
 import { auditAdmin } from '@/lib/admin-audit'
+import { PENDING_VEHICLES_QUERY, pendingVehicleCount } from '@/lib/vehicle-review'
 
 // Fields an admin may set when creating a driver by hand. Everything else in
 // the body (walletBalance, status, referral and face fields, tokenVersion …)
@@ -24,9 +25,11 @@ export async function GET(req: NextRequest) {
     const query: any = {}
     if (status && status !== 'all') query.status = status
     else query.status = { $ne: 'deleted' }
-    // Dashboard links: ?filter=held (on hold / failed face check), ?filter=negative (wallet below 0)
+    // Dashboard links: ?filter=held (on hold / failed face check), ?filter=negative (wallet below 0),
+    // ?filter=vehicles_review (a vehicle added in the app waits for the admin, lib/vehicle-review)
     const filter = searchParams.get('filter') || ''
     if (filter === 'held') query.$and = [{ $or: [{ 'accountHold.active': true }, { faceVerificationRequired: true }] }]
+    if (filter === 'vehicles_review') query['vehicles.reviewStatus'] = PENDING_VEHICLES_QUERY['vehicles.reviewStatus']
     if (filter === 'negative' || searchParams.get('wallet') === 'negative') query.walletBalance = { $lt: 0 }
     // ?zoneId=<id>|none  ?online=1|0  ?vehicle=<type name>
     const and: any[] = query.$and || []
@@ -49,7 +52,7 @@ export async function GET(req: NextRequest) {
     if (and.length) query.$and = and
 
     // Status counts over every driver (not just this page) for the cards.
-    const [total, drivers, byStatus] = await Promise.all([
+    const [total, drivers, byStatus, vehiclesToReview] = await Promise.all([
       Driver.countDocuments(query),
       Driver.find(query)
         .select('-faceSignature -bankDetails -bankAccounts -walletRechargeRefs -documents -docRenewals -zoneHistory -recentRejectsAt -zoneAutoCandidate')
@@ -58,9 +61,11 @@ export async function GET(req: NextRequest) {
         .limit(limit)
         .lean(),
       Driver.aggregate([{ $match: { status: { $ne: 'deleted' } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+      pendingVehicleCount(),
     ])
     const counts: Record<string, number> = { all: 0 }
     for (const b of byStatus) { counts[b._id || 'pending'] = b.n; counts.all += b.n }
+    counts.vehiclesToReview = vehiclesToReview
 
     return NextResponse.json({ drivers, total, page, limit, counts })
   } catch (error: any) {

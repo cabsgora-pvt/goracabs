@@ -644,6 +644,10 @@ if (process.env.MUTATE === '1') {
         check('C8 vehicle add: no expiry → refused', refused(v), S(v))
         // The online gate reads the stored vehicle date as the same day (valid).
         const keep = ((await drvRow(9)).vehicles || []).find(x => x.registrationNumber === `QAS2V1${RUN}`.toUpperCase().slice(0, 15))
+        // Vehicle review (2026-12-23): a vehicle added in the app waits for an
+        // admin (reviewStatus 'pending') and cannot be driven online until
+        // approved — approve it here, as the admin would, to test the expiry.
+        await C('drivers').updateOne({ _id: D[9], 'vehicles._id': keep?._id }, { $set: { 'vehicles.$.reviewStatus': 'approved' } })
         await setDrv(9, { activeVehicleId: String(keep?._id), isOnline: false })
         r = await call('POST', '/auth/driver/online', { token: tD[9], body: { isOnline: true, lat: SPOT.lat, lng: SPOT.lng } })
         check('C8 a vehicle added with an app date is not seen as expired (online 200)', !!keep && r.s === 200 && !(await drvRow(9)).docsExpired, S(r))

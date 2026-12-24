@@ -33,6 +33,7 @@ const navSections: { title: string; items: NavItem[] }[] = [
         children: [
           { label: 'All Drivers', href: '/drivers', icon: Car },
           { label: 'Pending Approval', href: '/drivers/pending', icon: Clock },
+          { label: 'Vehicles to Review', href: '/drivers/vehicles', icon: Car },
           { label: 'Incentives', href: '/incentives', icon: Trophy },
           { label: 'Training Videos', href: '/drivers/training', icon: PlayCircle },
         ]
@@ -154,6 +155,7 @@ const BADGES: Record<string, (c: AlertCounts) => number> = {
   '/account-requests': c => c.accountRequests,
   '/review': c => c.needsReview,
   '/drivers/pending': c => c.driversPending,
+  '/drivers/vehicles': c => c.vehiclesToReview || 0,
   '/finance/withdrawals': c => c.withdrawalsPending,
   '/support/tickets': c => c.ticketsOpen,
   '/support/sos': c => c.sosActive + c.sosAcknowledged,

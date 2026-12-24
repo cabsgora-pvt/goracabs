@@ -13,12 +13,18 @@ import {
   VEHICLE_SELECT, MAX_VEHICLES, ensureVehicles, vehiclesView, normalisePlate, plateLooksValid,
   findPlateOwner, notifyClaimAttempt, onActiveRide, ownedVehicleOf,
 } from '@/lib/driver-vehicles'
+import { SENT_FOR_REVIEW_MESSAGE } from '@/lib/vehicle-review'
 
 export async function OPTIONS() { return corsOptions() }
 
 // GET → { vehicles: [{ id, vehicleTypeId, vehicleTypeName, model, year,
-//         registrationNumber, addedAt, active, vehicleType }], activeVehicleId,
+//         registrationNumber, addedAt, active, vehicleType,
+//         reviewStatus: 'pending'|'approved'|'rejected', reviewNote: string|null,
+//         reviewedAt: ISO|null }], activeVehicleId,
 //         alerts: [{ type: 'claim_attempt', registrationNumber, at }], onRide, maxVehicles }
+// reviewStatus: admin approval (lib/vehicle-review) — only an approved vehicle
+// can be made active; a missing value (older vehicles, the registration one)
+// is 'approved'; a shared copy shows the owner's vehicle's.
 // A driver from before this list existed gets their vehicle moved into it here.
 export async function GET(req: NextRequest) {
   try {
@@ -39,7 +45,10 @@ export async function GET(req: NextRequest) {
 //   documents: [{ type, frontUrl, backUrl?, number?, expiry? }] — the admin's
 //   vehicle documents for its type (lib/vehicle-docs); not for a shared car.
 //   400 DOCS_REQUIRED {missing:[{type,name}]}
-//   201 { vehicle, ...GET }                 usable at once (POST …/{id}/activate)
+//   201 { vehicle, message, ...GET }        stored as reviewStatus 'pending': usable
+//                                           (POST …/{id}/activate) once an admin approves
+//                                           its documents. A shared car follows the
+//                                           owner's vehicle (usable at once if approved).
 //   400 BAD_PLATE / BAD_MODEL / BAD_YEAR / BAD_TYPE
 //   400 VEHICLE_NOT_ELIGIBLE {problems}     the tier's rules (lib/vehicle-tiers)
 //   409 NOT_APPROVED                        only an approved driver adds vehicles
@@ -140,11 +149,15 @@ export async function POST(req: NextRequest) {
       if (vd.docs.length) documents = vd.docs
     }
 
+    // Admin approval (lib/vehicle-review): the captain's own vehicle waits for
+    // an admin to check its documents. A shared car has no review of its own:
+    // it follows the owner's vehicle (lib/driver-vehicles shareSourceOf).
+    const now = new Date()
     const v = {
       _id: new mongoose.Types.ObjectId(),
       vehicleTypeId: String(useVt._id), vehicleTypeName: useVt.name, model: useModel, year: useYear,
-      registrationNumber: plate, addedAt: new Date(), source: sharedFrom ? 'shared' : 'app',
-      ...(sharedFrom ? { sharedFrom } : {}),
+      registrationNumber: plate, addedAt: now, source: sharedFrom ? 'shared' : 'app',
+      ...(sharedFrom ? { sharedFrom } : { reviewStatus: 'pending', reviewSubmittedAt: now }),
       ...(documents ? { documents } : {}),
     }
     const res = await Driver.updateOne(
@@ -162,7 +175,13 @@ export async function POST(req: NextRequest) {
 
     const fresh: any = await Driver.findById(d._id).select(VEHICLE_SELECT).lean()
     const view = await vehiclesView(fresh)
-    return withCors({ success: true, vehicle: view.vehicles.find(x => x.id === String(v._id)), ...view }, 201)
+    const added: any = view.vehicles.find(x => x.id === String(v._id))
+    const st = added?.reviewStatus || 'pending'
+    const message = !sharedFrom ? SENT_FOR_REVIEW_MESSAGE
+      : st === 'approved' ? 'Vehicle added. You can use it now.'
+      : st === 'pending' ? "Vehicle added. Gora is still checking the owner's documents for it. You can use it once they are approved."
+      : "Vehicle added. The owner's documents for it were not approved yet. You can use it once they are."
+    return withCors({ success: true, vehicle: added, message, ...view }, 201)
   } catch (e: any) {
     console.error('[api/auth/driver/vehicles]', e)
     return withCors({ error: e.message || 'Server error' }, 500)

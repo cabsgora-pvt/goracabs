@@ -6,8 +6,12 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { Toast } from '@/components/ui/toast'
 import { zoneFetch, useZoneSession } from '@/components/zone-shell'
+import { ReviewBadge, VehicleDocs, VehicleReviewActions, fmtWhen } from '@/components/vehicle-review'
 
-const STATUS_TABS = ['', 'pending', 'approved', 'blocked', 'rejected']
+// 'vehicles': drivers with a vehicle added in the app that waits for review
+// (lib/vehicle-review) — approved / rejected in the driver's Review window.
+const STATUS_TABS = ['', 'pending', 'approved', 'blocked', 'rejected', 'vehicles']
+const TAB_LABEL: Record<string, string> = { vehicles: 'Vehicles to review' }
 
 export default function ZoneDrivers() {
   const session = useZoneSession()
@@ -67,7 +71,7 @@ export default function ZoneDrivers() {
               {STATUS_TABS.map(s => (
                 <button key={s || 'all'} type="button" onClick={() => { setTab(s); setPage(1) }}
                   className={`px-3 py-1.5 rounded text-[13px] capitalize ${tab === s ? 'bg-primary text-white' : 'bg-[#f3f6f9] text-[#495057]'}`}>
-                  {s || 'All'}{s ? ` (${meta.counts[s] || 0})` : ''}
+                  {TAB_LABEL[s] || s || 'All'}{s ? ` (${meta.counts[s] || 0})` : ''}
                 </button>
               ))}
             </div>
@@ -114,7 +118,7 @@ export default function ZoneDrivers() {
           </div>
         </div>
         <p className="text-xs text-gray-500 mt-3">
-          {session?.features.includes('drivers') ? 'You can approve, reject, block and unblock drivers in your zone. Wallet and deletion are handled by Gora.' : 'Driver approval is handled by Gora on your plan.'}
+          {session?.features.includes('drivers') ? 'You can approve, reject, block and unblock drivers in your zone, and approve the vehicles they add. Wallet and deletion are handled by Gora.' : 'Driver approval is handled by Gora on your plan.'}
         </p>
       </div>
 
@@ -146,6 +150,35 @@ export default function ZoneDrivers() {
                 </div>
               )}
             </div>
+            {Array.isArray(open.vehicles) && open.vehicles.length > 0 && (
+              <div data-zone-vehicles>
+                <p className="font-semibold mb-1">Vehicles</p>
+                <p className="text-[12px] text-gray-500 mb-2">A vehicle the captain adds in the app waits for its documents to be checked. They can use it only after it is approved.</p>
+                <div className="space-y-3">
+                  {open.vehicles.map((v: any) => (
+                    <div key={v.id} className={`border rounded p-3 ${v.reviewStatus === 'pending' ? 'border-amber-300 bg-amber-50/40' : ''}`}>
+                      <p className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold">{v.registrationNumber || '—'}</span>
+                        {v.active && <span className="text-[11px] font-semibold bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Active</span>}
+                        {v.owned !== false && <ReviewBadge status={v.reviewStatus} />}
+                        <span className="text-gray-500">{v.vehicleTypeName || '—'} · {v.model || 'model —'}{v.year ? ` · ${v.year}` : ''}</span>
+                        {v.owned === false && <span className="text-[11px] text-gray-400">shared by its owner</span>}
+                      </p>
+                      {v.reviewStatus === 'pending' && v.reviewSubmittedAt && <p className="text-[12px] text-gray-500">Sent {fmtWhen(v.reviewSubmittedAt)}</p>}
+                      {v.reviewStatus === 'rejected' && v.owned !== false && <p className="text-[12px] text-red-600">Not approved{v.reviewNote ? `: ${v.reviewNote}` : ''} — waiting for the captain to upload the documents again.</p>}
+                      {v.owned !== false && v.reviewStatus !== 'approved' && <div className="mt-2"><VehicleDocs documents={v.documents || []} size="sm" /></div>}
+                      {canManage && v.owned !== false && v.reviewStatus === 'pending' && (
+                        <div className="mt-2">
+                          <VehicleReviewActions vehicle={v} url={`/api/zone-admin/drivers/${open._id}/vehicles/${v.id}/review`} fetcher={zoneFetch}
+                            onToast={(msg, type) => setToast({ msg, type })}
+                            onDone={() => { review(open._id); load() }} />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {canManage ? (
               <div className="border-t pt-4 space-y-3">
                 <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Reason (needed to reject)"

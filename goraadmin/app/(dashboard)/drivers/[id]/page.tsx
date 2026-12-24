@@ -7,6 +7,8 @@ import { Modal } from '@/components/ui/modal'
 import { Toast } from '@/components/ui/toast'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Pager } from '@/components/ui/pager'
+import { refreshAlerts } from '@/components/admin-alerts'
+import { ReviewBadge, VehicleDocs, VehicleReviewActions, fmtWhen } from '@/components/vehicle-review'
 import {
   ArrowLeft, Phone, Car, Star, TrendingUp, DollarSign,
   CheckCircle, XCircle, Mail, MapPin, CreditCard, FileText,
@@ -222,12 +224,6 @@ function VehicleCheckCard({ driver, check, types, onSaved, onToast }: {
   )
 }
 
-/**
- * The driver's vehicles (driver app → My vehicles; lib/driver-vehicles). No
- * approval step: a vehicle the driver adds can be made active at once. The
- * active one is what dispatch uses. Support can delete one (audited) — never
- * the last, and the active one not during a ride (another becomes active).
- */
 /** R2: renewed documents the captain sent from the app (lib/doc-renewal),
  *  waiting for an admin. Approve makes the renewed copy the document (and the
  *  active vehicle's copy); reject asks the captain to send it again. */
@@ -329,6 +325,15 @@ function DocRenewalsCard({ driver, onChanged, onToast }: {
   )
 }
 
+/**
+ * The driver's vehicles (driver app → My vehicles; lib/driver-vehicles). A
+ * vehicle the captain adds in the app waits for an admin to check its
+ * documents (lib/vehicle-review): Approve / Reject here (a reject asks for the
+ * reason the captain sees). Only an approved vehicle can be made active; the
+ * active one is what dispatch uses. Approving does not switch it on — the
+ * captain chooses. Support can delete one (audited) — never the last, and the
+ * active one not during a ride (another approved one becomes active).
+ */
 function VehiclesCard({ driverId, vehicles, onChanged, onToast }: {
   driverId: string
   vehicles: any[]
@@ -347,46 +352,57 @@ function VehiclesCard({ driverId, vehicles, onChanged, onToast }: {
     } catch { onToast({ msg: 'Could not delete the vehicle', type: 'error' }) }
   }
   const fmtDate = (d?: string) => d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }) : '—'
+  const waiting = vehicles.filter(v => v.reviewStatus === 'pending').length
   return (
-    <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
-      <p className="text-sm font-semibold text-gray-800 flex items-center gap-2 mb-3">
+    <div className={`bg-white rounded-xl border shadow-sm p-4 ${waiting ? 'border-amber-200' : 'border-gray-100'}`} data-vehicles-card>
+      <p className="text-sm font-semibold text-gray-800 flex items-center gap-2 mb-1">
         <Car className="w-4 h-4" /> Vehicles <span className="text-xs font-normal text-gray-400">({vehicles.length})</span>
+        {waiting > 0 && <span className="text-[11px] font-semibold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{waiting} to review</span>}
       </p>
+      <p className="text-xs text-gray-400 mb-3">A vehicle the captain adds in the app waits for you to check its documents. They can use it only after you approve it.</p>
       {vehicles.length === 0 ? (
         <p className="text-sm text-gray-400">No vehicle added yet.</p>
       ) : (
         <div className="divide-y divide-gray-100">
           {vehicles.map(v => (
-            <div key={v.id} className="flex items-center justify-between gap-3 py-2.5" data-testid={`vehicle-${v.id}`}>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-gray-900 flex items-center gap-2 flex-wrap">
-                  <span className="font-mono tracking-wide">{v.registrationNumber || '—'}</span>
-                  {v.active && <span className="text-[11px] font-semibold bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Active</span>}
-                  {v.source === 'registration' && <span className="text-[11px] text-gray-400">from registration</span>}
-                </p>
-                <p className="text-xs text-gray-500 truncate">
-                  {v.vehicleTypeName || '—'} · {v.model || 'model —'} · {v.year ? `${v.year} model` : 'year —'} · added {fmtDate(v.addedAt)}
-                </p>
-                {Array.isArray(v.documents) && v.documents.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mt-1.5" data-vehicle-docs>
-                    {v.documents.map((doc: any) => (
-                      <span key={doc.type} className="inline-flex items-center gap-1 text-[11px] bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5">
-                        <span className="font-semibold text-gray-700">{doc.name || doc.type}</span>
-                        {doc.number && <span className="font-mono text-gray-500">{doc.number}</span>}
-                        {doc.frontUrl && <a href={doc.frontUrl} target="_blank" rel="noreferrer" className="text-[#405189] underline">{doc.backUrl ? 'front' : 'view'}</a>}
-                        {doc.backUrl && <a href={doc.backUrl} target="_blank" rel="noreferrer" className="text-[#405189] underline">back</a>}
-                        {doc.expiry && <span className="text-gray-400">exp {fmtDate(doc.expiry)}</span>}
-                      </span>
-                    ))}
-                  </div>
-                )}
+            <div key={v.id} className={`py-3 ${v.reviewStatus === 'pending' ? 'bg-amber-50/40 -mx-2 px-2 rounded-lg' : ''}`} data-testid={`vehicle-${v.id}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-gray-900 flex items-center gap-2 flex-wrap">
+                    <span className="font-mono tracking-wide">{v.registrationNumber || '—'}</span>
+                    {v.active && <span className="text-[11px] font-semibold bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Active</span>}
+                    {v.owned !== false && <ReviewBadge status={v.reviewStatus} />}
+                    {v.source === 'registration' && <span className="text-[11px] text-gray-400">from registration</span>}
+                    {v.owned === false && <span className="text-[11px] text-gray-400">shared by {v.sharedFrom?.name || 'owner'} — follows the owner&apos;s vehicle ({v.reviewStatus === 'pending' ? 'waiting for review' : v.reviewStatus === 'rejected' ? 'not approved' : 'approved'})</span>}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {v.vehicleTypeName || '—'} · {v.model || 'model —'} · {v.year ? `${v.year} model` : 'year —'} · added {fmtDate(v.addedAt)}
+                    {v.reviewStatus === 'pending' && v.reviewSubmittedAt && <> · sent {fmtWhen(v.reviewSubmittedAt)}</>}
+                  </p>
+                  {v.reviewStatus === 'rejected' && v.owned !== false && (
+                    <p className="text-xs text-red-600 mt-0.5">Not approved{v.reviewNote ? `: ${v.reviewNote}` : ''}{v.reviewedBy ? ` — ${v.reviewedBy}` : ''}{v.reviewedAt ? `, ${fmtWhen(v.reviewedAt)}` : ''}. Waiting for the captain to upload the documents again.</p>
+                  )}
+                  {v.reviewStatus === 'approved' && v.reviewedAt && v.owned !== false && (
+                    <p className="text-[11px] text-gray-400 mt-0.5">Approved{v.reviewedBy ? ` by ${v.reviewedBy}` : ''}, {fmtWhen(v.reviewedAt)}</p>
+                  )}
+                </div>
+                <button type="button" onClick={() => setConfirm(v)} disabled={vehicles.length <= 1}
+                  title={vehicles.length <= 1 ? 'The last vehicle cannot be deleted' : 'Delete vehicle'}
+                  aria-label={`Delete vehicle ${v.registrationNumber}`}
+                  className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:hover:bg-transparent shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
-              <button type="button" onClick={() => setConfirm(v)} disabled={vehicles.length <= 1}
-                title={vehicles.length <= 1 ? 'The last vehicle cannot be deleted' : 'Delete vehicle'}
-                aria-label={`Delete vehicle ${v.registrationNumber}`}
-                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:hover:bg-transparent">
-                <Trash2 className="w-4 h-4" />
-              </button>
+              {v.owned !== false && (v.reviewStatus !== 'approved' || (Array.isArray(v.documents) && v.documents.length > 0)) && (
+                <div className="mt-2"><VehicleDocs documents={v.documents || []} size={v.reviewStatus === 'pending' ? 'md' : 'sm'} /></div>
+              )}
+              {v.reviewStatus === 'pending' && v.owned !== false && (
+                <div className="mt-2">
+                  <VehicleReviewActions vehicle={v} url={`/api/drivers/${driverId}/vehicles/${v.id}/review`}
+                    onToast={(msg, type) => onToast({ msg, type })}
+                    onDone={(d) => { if (Array.isArray(d?.vehicles)) onChanged({ vehicles: d.vehicles }); else onChanged({ vehicles }); refreshAlerts() }} />
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -397,7 +413,7 @@ function VehiclesCard({ driverId, vehicles, onChanged, onToast }: {
           confirmLabel="Delete"
           message={<>
             Delete <strong>{confirm.registrationNumber}</strong> ({confirm.vehicleTypeName}{confirm.model ? `, ${confirm.model}` : ''}) from this driver&apos;s vehicles?
-            {confirm.active && <span className="block mt-1 text-gray-500">It is the active vehicle: the driver&apos;s next vehicle becomes active. Not allowed during a ride.</span>}
+            {confirm.active && <span className="block mt-1 text-gray-500">It is the active vehicle: the driver&apos;s next approved vehicle becomes active. Not allowed during a ride.</span>}
           </>}
           onConfirm={() => remove(confirm)}
           onClose={() => setConfirm(null)}
