@@ -97,6 +97,8 @@ class VehicleDocsSection extends StatelessWidget {
   /// Keys the server listed as missing (DOCS_REQUIRED).
   final Set<String> missing;
   final ValueChanged<DocSpec> onOpen;
+  /// The line under the title, translated; null: Add vehicle's.
+  final String? caption;
   const VehicleDocsSection({
     super.key,
     required this.specs,
@@ -104,6 +106,7 @@ class VehicleDocsSection extends StatelessWidget {
     required this.onOpen,
     this.loading = false,
     this.missing = const {},
+    this.caption,
   });
 
   @override
@@ -113,7 +116,7 @@ class VehicleDocsSection extends StatelessWidget {
       icon: Icons.folder_copy_rounded,
       color: RegPalette.orange,
       title: 'Vehicle documents'.tr,
-      caption: 'Needed for your own vehicle. Not needed for a car its owner has shared with you.'.tr,
+      caption: caption ?? 'Needed for your own vehicle. Not needed for a car its owner has shared with you.'.tr,
       children: [
         if (loading)
           for (var i = 0; i < 2; i++)
@@ -237,7 +240,9 @@ class VehicleDocTile extends StatelessWidget {
 /// vehicle, by name.
 class MissingDocsCard extends StatelessWidget {
   final List<MissingDoc> missing;
-  const MissingDocsCard({super.key, required this.missing});
+  /// The heading, translated; null: Add vehicle's.
+  final String? title;
+  const MissingDocsCard({super.key, required this.missing, this.title});
 
   @override
   Widget build(BuildContext context) => Container(
@@ -253,7 +258,7 @@ class MissingDocsCard extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Upload these documents to add this vehicle'.tr,
+              Text(title ?? 'Upload these documents to add this vehicle'.tr,
                   style: Cap.body(size: 14.5, weight: FontWeight.w800, color: AppColors.red)),
               const SizedBox(height: 6),
               for (final m in missing)

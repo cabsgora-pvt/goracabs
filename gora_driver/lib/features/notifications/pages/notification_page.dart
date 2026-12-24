@@ -10,6 +10,7 @@ import '../../../l10n/l10n.dart';
 import '../../../widgets/status_banners.dart' show LoadFailedView;
 import '../../history/lost_item.dart' show LostItemPage;
 import '../../account/pages/documents_page.dart' show DocumentsPage;
+import '../../vehicles/my_vehicles_page.dart' show MyVehiclesPage;
 
 class NotificationPage extends StatelessWidget {
   static const route = '/notifications';
@@ -60,11 +61,16 @@ class _NotifCard extends StatelessWidget {
   /// (lib/doc-expiry, lib/doc-renewal): opens Documents, like the push does.
   bool get _docs => notif.source == 'doc_expiry';
 
-  bool get _opens => _lostItem || _docs;
+  /// 1.7.9: a vehicle the captain added was approved / not approved
+  /// (goraadmin lib/vehicle-review): opens My vehicles, like the push does.
+  bool get _vehicles => notif.source == 'vehicle_review';
+
+  bool get _opens => _lostItem || _docs || _vehicles;
 
   Color get _typeColor {
     if (_lostItem) return AppColors.orange;
     if (_docs) return AppColors.red;
+    if (_vehicles) return Cap.accent;
     switch (notif.type) {
       case 'ride': return Cap.accent;
       case 'payment': return AppColors.green;
@@ -79,6 +85,7 @@ class _NotifCard extends StatelessWidget {
   IconData get _typeIcon {
     if (_lostItem) return Icons.luggage_rounded;
     if (_docs) return Icons.folder;
+    if (_vehicles) return Icons.directions_car_rounded;
     switch (notif.type) {
       case 'ride': return Icons.directions_car;
       case 'payment': return Icons.payment;
@@ -94,11 +101,15 @@ class _NotifCard extends StatelessWidget {
     final card = _card();
     if (!_opens) return card;
     return GestureDetector(
-      key: ValueKey(_lostItem ? 'notif_lost_item_${notif.id}' : 'notif_docs_${notif.id}'),
+      key: ValueKey(_lostItem
+          ? 'notif_lost_item_${notif.id}'
+          : _vehicles
+              ? 'notif_vehicles_${notif.id}'
+              : 'notif_docs_${notif.id}'),
       behavior: HitTestBehavior.opaque,
       onTap: () => _lostItem
           ? Navigator.of(context).push(LostItemPage.route(notif.rideId))
-          : Navigator.of(context).pushNamed(DocumentsPage.route),
+          : Navigator.of(context).pushNamed(_vehicles ? MyVehiclesPage.route : DocumentsPage.route),
       child: card,
     );
   }

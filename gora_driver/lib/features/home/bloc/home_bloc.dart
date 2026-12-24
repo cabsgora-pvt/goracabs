@@ -98,7 +98,8 @@ class GoOnlineFailedState extends HomeState {
   /// Bumped per failure, so the same reason shows again on the next try.
   final int seq;
   /// The server's refusal code when it is about the vehicle
-  /// (VEHICLE_IN_USE / VEHICLE_SHARE_REMOVED): the screen then offers My vehicles.
+  /// (VEHICLE_IN_USE / VEHICLE_SHARE_REMOVED / VEHICLE_NOT_APPROVED): the
+  /// screen then offers My vehicles.
   final String? code;
   GoOnlineFailedState(this.message, {this.seq = 0, this.code});
   @override List<Object?> get props => [message, seq, code];
@@ -242,11 +243,14 @@ const goOnlineNoServiceText =
     'You are still offline: ride alerts need location access. Allow location (and notifications) for Gora Captain, then go online again.';
 
 /// A refusal of going online that is about the vehicle, not the driver:
-/// 409 VEHICLE_IN_USE (a shared car another driver is online with right now)
-/// or VEHICLE_SHARE_REMOVED (its owner took this driver's access away).
+/// 409 VEHICLE_IN_USE (a shared car another driver is online with right now),
+/// VEHICLE_SHARE_REMOVED (its owner took this driver's access away) or
+/// VEHICLE_NOT_APPROVED (1.7.9: the active vehicle is waiting for, or was
+/// refused, Gora's approval — should not happen, as only an approved one can
+/// be set active).
 String? vehicleOnlineRefusal(Map<String, dynamic> res) {
   final c = (res['code'] ?? '').toString();
-  return c == 'VEHICLE_IN_USE' || c == 'VEHICLE_SHARE_REMOVED' ? c : null;
+  return c == 'VEHICLE_IN_USE' || c == 'VEHICLE_SHARE_REMOVED' || c == 'VEHICLE_NOT_APPROVED' ? c : null;
 }
 
 /// The line for a server refusal of going online.
@@ -264,6 +268,11 @@ String goOnlineRefusedText(Map<String, dynamic> res) {
       return own ? e : 'Another driver is online with this vehicle right now. Go online once they go offline, or switch vehicles in My vehicles.'.tr;
     case 'VEHICLE_SHARE_REMOVED':
       return own ? e : 'The owner has removed your access to this vehicle. Choose another vehicle in My vehicles.'.tr;
+    case 'VEHICLE_NOT_APPROVED':
+      // Always the phone's own words: the server's English names no plate.
+      return res['reviewStatus'] == 'rejected'
+          ? 'Your active vehicle was not approved by Gora. Open My vehicles to see why, or choose another vehicle.'.tr
+          : 'Your active vehicle is waiting for Gora\'s approval. Choose an approved vehicle in My vehicles, or go online once it is approved.'.tr;
   }
   return e.isEmpty ? 'Could not go online. Please try again.'.tr : 'Could not go online: {e}'.trf({'e': e});
 }

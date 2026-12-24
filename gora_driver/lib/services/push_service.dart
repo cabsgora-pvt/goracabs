@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/vehicles/vehicles_api.dart';
 import '../l10n/l10n.dart';
 import 'driver_api_service.dart';
 import 'push_open.dart';
@@ -20,8 +21,14 @@ String? routeForPush(Map<String, dynamic> data) {
   // (goraadmin lib/doc-expiry.ts, lib/doc-renewal.ts — both 'doc_expiry'):
   // the Documents page, where the captain renews it.
   if (t.startsWith('doc_')) return '/documents';
+  // 1.7.9: a vehicle approved / not approved (goraadmin lib/driver-vehicles.ts):
+  // My vehicles (MyVehiclesPage.route), where a rejected one is sent again.
+  if (t == vehicleReviewPush) return '/vehicles';
   return null;
 }
+
+/// The push for a vehicle's admin review: {type, vehicleId, status}.
+const vehicleReviewPush = 'vehicle_review';
 
 /// Push notifications (Firebase Cloud Messaging).
 ///
@@ -102,6 +109,8 @@ class PushService {
   static bool _initialHandled = false;
 
   static void _onForeground(RemoteMessage m) {
+    // A vehicle approved / not approved: My vehicles, if open, shows it now.
+    if ((m.data['type'] ?? '').toString() == vehicleReviewPush) VehiclesApi.reloads.value++;
     if (pushTargetFor(m.data) == null) return;
     final ctx = Session.navigatorKey.currentContext;
     final title = m.notification?.title ?? '';

@@ -207,9 +207,9 @@ void main() {
     L10n.debugSet('en');
   });
 
-  test('version 1.7.0+22, 1.7.1+23 (push + Google sign-in), 1.7.2+24 (batch), 1.7.3+25, 1.7.4+26, 1.7.5+27, 1.7.6+28, 1.7.7+29, now 1.7.8+30', () {
-    expect(appVersion, '1.7.8');
-    expect(RegExp(r'^version:\s*1\.7\.8\+30\s*$', multiLine: true).hasMatch(File('pubspec.yaml').readAsStringSync()),
+  test('version 1.7.0+22, 1.7.1+23 (push + Google sign-in), 1.7.2+24 (batch), 1.7.3+25, 1.7.4+26, 1.7.5+27, 1.7.6+28, 1.7.7+29, 1.7.8+30, now 1.7.9+31', () {
+    expect(appVersion, '1.7.9');
+    expect(RegExp(r'^version:\s*1\.7\.9\+31\s*$', multiLine: true).hasMatch(File('pubspec.yaml').readAsStringSync()),
         isTrue);
   });
 

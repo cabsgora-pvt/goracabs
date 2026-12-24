@@ -8,16 +8,20 @@ import '../../widgets/captain_ui/captain_ui.dart';
 import '../account/pages/support_page.dart';
 import '../registration/vehicle_categories.dart' show vehicleFamilyOf;
 import '../registration/vehicle_selection_page.dart';
+import 'vehicle_review.dart';
 import 'vehicles_api.dart';
 
 /// Account → My vehicles: every vehicle of the driver, the one in use marked
 /// "Active", "Set active" on the others, delete (with a confirm), and "Add
 /// vehicle" (the registration category → tier picker and details form).
 ///
-/// No admin approval: an added vehicle can be made active at once. The server
-/// refuses a switch or deleting the active vehicle during a ride, and deleting
-/// the last vehicle. A banner says when someone tried to add one of this
-/// driver's plates to another account.
+/// Admin approval (1.7.9): an added vehicle is "Approval pending" until Gora
+/// has checked its documents, and only an approved one can be set active. A
+/// rejected one says "Not approved" with the reason and offers "Upload
+/// documents again" (vehicle_review.dart). A 'vehicle_review' push reloads the
+/// list ([VehiclesApi.reloads]). The server refuses a switch or deleting the
+/// active vehicle during a ride, and deleting the last vehicle. A banner says
+/// when someone tried to add one of this driver's plates to another account.
 ///
 /// Shift taxis (one car, two drivers): an own vehicle can be shared with up to
 /// three co-drivers by mobile number, and a co-driver taken off again. A
@@ -41,7 +45,19 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
   @override
   void initState() {
     super.initState();
+    VehiclesApi.reloads.addListener(_reload);
     _load();
+  }
+
+  @override
+  void dispose() {
+    VehiclesApi.reloads.removeListener(_reload);
+    super.dispose();
+  }
+
+  /// A vehicle was approved / not approved (its push): the list again.
+  void _reload() {
+    if (mounted) _load();
   }
 
   Future<void> _load() async {
@@ -65,8 +81,10 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
     ));
   }
 
-  /// The server's message for a refusal, in the app's language when it is one we know.
-  String _refusal(Map<String, dynamic> r, String fallback) {
+  /// The server's message for a refusal, in the app's language when it is
+  /// one we know. [v]: the vehicle it is about (a shared car's rejection
+  /// reads differently).
+  String _refusal(Map<String, dynamic> r, String fallback, {MyVehicle? v}) {
     switch (r['code']) {
       case 'ON_RIDE':
         return 'You are on a ride. You can change vehicles after it ends.'.tr;
@@ -74,6 +92,8 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
         return 'You need at least one vehicle. Add another vehicle before deleting this one.'.tr;
       case 'TYPE_UNAVAILABLE':
         return 'This vehicle type is not offered right now. Contact support.'.tr;
+      case vehicleNotApprovedCode:
+        return vehicleNotApprovedText(r['reviewStatus'], owned: v?.owned ?? true);
     }
     final e = (r['error'] ?? '').toString();
     return e.isNotEmpty ? e : fallback.tr;
@@ -94,7 +114,9 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
         _toast('Now driving {plate}'.trf({'plate': formatPlate(v.registrationNumber)}));
       } else {
         setState(() => _busyId = null);
-        _toast(_refusal(r, 'Could not switch the vehicle'), error: true);
+        _toast(_refusal(r, 'Could not switch the vehicle', v: v), error: true);
+        // Not approved (after all): the list shows where it stands now.
+        if (r['code'] == vehicleNotApprovedCode) _load();
       }
     } catch (_) {
       if (mounted) {
@@ -102,6 +124,23 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
         _toast('Could not switch the vehicle'.tr, error: true);
       }
     }
+  }
+
+  /// Not approved: its documents again (filled in from before), then pending.
+  Future<void> _uploadAgain(MyVehicle v) async {
+    if (_busyId != null) return;
+    final r = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(builder: (_) => VehicleDocsResubmitPage(vehicle: v)),
+    );
+    if (r == null || !mounted) return;
+    if (r['code'] == 'VEHICLE_ALREADY_APPROVED') {
+      _toast('This vehicle is already approved.'.tr);
+      await _load();
+      return;
+    }
+    setState(() => _list = VehicleList.fromJson(r));
+    _toast('Documents sent. Gora will check them and let you know.'.tr);
   }
 
   Future<void> _delete(MyVehicle v) async {
@@ -166,9 +205,13 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
     await _load();
     if (added is Map && mounted) {
       final v = MyVehicle.fromJson(added);
-      _toast(v.owned
-          ? 'Vehicle added. Tap "Set active" to drive it.'.tr
-          : 'Vehicle added — shared by {owner}. Tap "Set active" to drive it.'.trf({'owner': ownerName(v)}));
+      // Waiting for approval: the server's message, in the app's language
+      // (its own `message` is English).
+      _toast(!v.approved
+          ? 'Sent to Gora for approval. You can use this vehicle once its documents are approved.'.tr
+          : v.owned
+              ? 'Vehicle added. Tap "Set active" to drive it.'.tr
+              : 'Vehicle added — shared by {owner}. Tap "Set active" to drive it.'.trf({'owner': ownerName(v)}));
     }
   }
 
@@ -351,6 +394,7 @@ class _MyVehiclesPageState extends State<MyVehiclesPage> {
           onDelete: () => _delete(v),
           onShare: () => _share(v),
           onUnshare: (c) => _unshare(v, c),
+          onUploadAgain: () => _uploadAgain(v),
         ),
     ];
   }
@@ -398,7 +442,7 @@ class _AlertBanner extends StatelessWidget {
 class _VehicleCard extends StatelessWidget {
   final MyVehicle v;
   final bool busy, disabled, canSwitch, canDelete;
-  final VoidCallback onActivate, onDelete, onShare;
+  final VoidCallback onActivate, onDelete, onShare, onUploadAgain;
   final ValueChanged<CoDriver> onUnshare;
   const _VehicleCard({
     super.key,
@@ -411,10 +455,13 @@ class _VehicleCard extends StatelessWidget {
     required this.onDelete,
     required this.onShare,
     required this.onUnshare,
+    required this.onUploadAgain,
   });
 
   @override
   Widget build(BuildContext context) {
+    // Pending / not approved, or a borrowed car taken back: cannot be set active.
+    final canSet = canSwitch && v.canActivate;
     final details = [
       if (v.model.isNotEmpty) v.model,
       if (v.year != null) '${v.year}',
@@ -463,6 +510,7 @@ class _VehicleCard extends StatelessWidget {
           const SizedBox(height: 10),
           _SharedBy(v: v),
         ],
+        VehicleReviewBox(v: v, enabled: !busy && !disabled, onUploadAgain: onUploadAgain),
         const SizedBox(height: 10),
         Row(children: [
           if (!v.active)
@@ -471,11 +519,12 @@ class _VehicleCard extends StatelessWidget {
                 height: 42,
                 child: OutlinedButton.icon(
                   key: ValueKey('vehicle-activate-${v.id}'),
-                  // A borrowed vehicle the owner took back cannot be driven.
-                  onPressed: busy || disabled || !canSwitch || v.accessRemoved ? null : onActivate,
+                  // Only an approved vehicle; a borrowed one the owner took
+                  // back cannot be driven.
+                  onPressed: busy || disabled || !canSet ? null : onActivate,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Cap.accent,
-                    side: BorderSide(color: canSwitch && !v.accessRemoved ? Cap.accent : Cap.divider),
+                    side: BorderSide(color: canSet ? Cap.accent : Cap.divider),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   icon: busy
@@ -485,7 +534,7 @@ class _VehicleCard extends StatelessWidget {
                 ),
               ),
             )
-          else if (v.accessRemoved)
+          else if (v.accessRemoved || !v.approved)
             Expanded(
               child: Text('Set another vehicle active to go online'.tr,
                   style: Cap.body(size: 12.5, weight: FontWeight.w700, color: AppColors.red)),

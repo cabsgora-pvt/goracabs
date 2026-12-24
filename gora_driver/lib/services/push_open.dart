@@ -6,6 +6,7 @@ import '../features/ride/pages/invoice_page.dart';
 import '../features/ride/pages/on_ride_page.dart';
 import '../features/ride/pages/review_page.dart';
 import '../features/ride/widgets/ride_shell.dart';
+import '../features/vehicles/vehicles_api.dart';
 import '../models/models.dart';
 import 'driver_api_service.dart';
 import 'push_service.dart' show routeForPush;
@@ -58,6 +59,9 @@ PushTarget? pushTargetFor(Map<String, dynamic> data) {
 class PushOpen {
   PushOpen._();
 
+  /// MyVehiclesPage.route (not imported: that page imports half the app).
+  static const _vehiclesRoute = '/vehicles';
+
   static PushTarget? _pending;
   /// The home screens on the stack now. A set, not a flag: when home is
   /// replaced by a new home, the old one's dispose comes after the new one's
@@ -108,10 +112,15 @@ class PushOpen {
     if (nav == null) return;
     switch (t.kind) {
       case 'route':
-        // Already there: its own refresh picks the change up.
+        // Already there: its own refresh picks the change up — My vehicles
+        // is told to load its list again (a vehicle approved / not approved).
         var here = false;
         nav.popUntil((r) { here = r.settings.name == t.id; return true; });
-        if (!here) nav.pushNamed(t.id);
+        if (!here) {
+          nav.pushNamed(t.id);
+        } else if (t.id == _vehiclesRoute) {
+          VehiclesApi.reloads.value++;
+        }
       case 'lost_item':
         var here = false;
         nav.popUntil((r) {

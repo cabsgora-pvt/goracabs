@@ -1,15 +1,28 @@
+import 'package:flutter/foundation.dart';
+
 import '../../services/driver_api_service.dart';
 
 /// My vehicles — the server's /api/auth/driver/vehicles (goraadmin
-/// lib/driver-vehicles.ts). No admin approval: a vehicle that passes the
-/// tier's rules and is on no other account can be made active at once.
+/// lib/driver-vehicles.ts).
+///
+/// Admin approval (1.7.9): a vehicle added here is 'pending' until a Gora
+/// admin has checked its documents; only an approved one can be made active.
+/// A rejected one says why ([MyVehicle.reviewNote]) and its documents can be
+/// sent again ([updateDocs]), which makes it pending again. A server from
+/// before approval sends no reviewStatus: every vehicle is approved there.
 class VehiclesApi {
   VehiclesApi._();
+
+  /// Bumped when the vehicle list changed on the server — a 'vehicle_review'
+  /// push (approved / not approved) tapped or received while My vehicles is
+  /// open: the page loads the list again.
+  static final reloads = ValueNotifier<int>(0);
 
   /// {vehicles: [...], activeVehicleId, alerts: [...], onRide, maxVehicles}
   static Future<Map<String, dynamic>> list() => DriverApiService.get('/auth/driver/vehicles');
 
-  /// 201 {vehicle, ...list} · 400 VEHICLE_NOT_ELIGIBLE {problems} / BAD_PLATE /
+  /// 201 {vehicle (reviewStatus 'pending'), message, ...list} · 400
+  /// VEHICLE_NOT_ELIGIBLE {problems} / BAD_PLATE /
   /// BAD_MODEL / BAD_YEAR / BAD_TYPE · 400 DOCS_REQUIRED {missing: [{type,
   /// name}]} · 409 VEHICLE_ON_OTHER_ACCOUNT / VEHICLE_ALREADY_ADDED /
   /// VEHICLE_LIMIT / NOT_APPROVED.
@@ -33,9 +46,16 @@ class VehiclesApi {
         if (documents.isNotEmpty) 'documents': documents,
       }, auth: true);
 
-  /// {driver: {the dispatch fields}, ...list} · 409 ON_RIDE / TYPE_UNAVAILABLE.
+  /// {driver: {the dispatch fields}, ...list} · 409 ON_RIDE / TYPE_UNAVAILABLE
+  /// / VEHICLE_NOT_APPROVED {reviewStatus: 'pending' | 'rejected'}.
   static Future<Map<String, dynamic>> activate(String id) =>
       DriverApiService.post('/auth/driver/vehicles/$id/activate', {}, auth: true);
+
+  /// A pending or rejected vehicle's documents sent again (same shape as
+  /// [add]'s, see vehicleDocsBody): it is pending again. 200 {...list} ·
+  /// 400 DOCS_REQUIRED {missing} · 409 VEHICLE_ALREADY_APPROVED.
+  static Future<Map<String, dynamic>> updateDocs(String id, List<Map<String, dynamic>> documents) =>
+      DriverApiService.put('/auth/driver/vehicles/$id', {'documents': documents});
 
   /// {...list} · 409 LAST_VEHICLE / ON_RIDE.
   static Future<Map<String, dynamic>> remove(String id) => DriverApiService.delete('/auth/driver/vehicles/$id');
@@ -75,6 +95,21 @@ class CoDriver {
       );
 }
 
+/// A vehicle's admin review ([MyVehicle.reviewStatus]).
+class VehicleReview {
+  VehicleReview._();
+  static const approved = 'approved';
+  static const pending = 'pending';
+  static const rejected = 'rejected';
+
+  /// The server's value: 'pending' and 'rejected' as sent; anything else —
+  /// missing (a server from before approval), null, unknown — is approved.
+  static String parse(Object? v) {
+    final s = (v ?? '').toString().trim().toLowerCase();
+    return s == pending || s == rejected ? s : approved;
+  }
+}
+
 /// One vehicle of the driver's list.
 class MyVehicle {
   final String id;
@@ -99,6 +134,15 @@ class MyVehicle {
   /// Borrowed vehicle: false once the owner removed this driver's access —
   /// it can no longer be driven (nor made active), only deleted.
   final bool shareActive;
+  /// [VehicleReview.approved] / pending / rejected. Only an approved vehicle
+  /// can be made active.
+  final String reviewStatus;
+  /// Rejected: the admin's reason ('' when none).
+  final String reviewNote;
+  final DateTime? reviewedAt;
+  /// The documents stored for it ({type, name, frontUrl, backUrl?, number?,
+  /// expiry?}) — filled in again when they are sent again.
+  final List<Map<String, dynamic>> documents;
 
   const MyVehicle({
     required this.id,
@@ -116,6 +160,10 @@ class MyVehicle {
     this.sharedFromId = '',
     this.sharedFromName = '',
     this.shareActive = true,
+    this.reviewStatus = VehicleReview.approved,
+    this.reviewNote = '',
+    this.reviewedAt,
+    this.documents = const [],
   });
 
   factory MyVehicle.fromJson(Map m) {
@@ -123,6 +171,7 @@ class MyVehicle {
     final vt = m['vehicleType'];
     final from = m['sharedFrom'];
     final withList = m['sharedWith'];
+    final docs = m['documents'];
     final owned = m['owned'] != false && from is! Map;
     return MyVehicle(
       id: (m['id'] ?? m['_id'] ?? '').toString(),
@@ -140,8 +189,19 @@ class MyVehicle {
       sharedFromId: from is Map ? (from['id'] ?? from['_id'] ?? '').toString() : '',
       sharedFromName: from is Map ? (from['name'] ?? '').toString().trim() : '',
       shareActive: owned || m['shareActive'] != false,
+      reviewStatus: VehicleReview.parse(m['reviewStatus']),
+      reviewNote: (m['reviewNote'] ?? '').toString().trim(),
+      reviewedAt: DateTime.tryParse('${m['reviewedAt'] ?? ''}'),
+      documents: docs is List ? docs.whereType<Map>().map((d) => Map<String, dynamic>.from(d)).toList() : const [],
     );
   }
+
+  bool get approved => reviewStatus == VehicleReview.approved;
+  bool get reviewPending => reviewStatus == VehicleReview.pending;
+  bool get rejected => reviewStatus == VehicleReview.rejected;
+
+  /// "Set active" works: approved, and (borrowed) still shared.
+  bool get canActivate => approved && !accessRemoved;
 
   /// What VehicleTypeImage needs: the type, or at least its name.
   Map<String, dynamic> get typeForImage => vehicleType ?? {'name': vehicleTypeName};

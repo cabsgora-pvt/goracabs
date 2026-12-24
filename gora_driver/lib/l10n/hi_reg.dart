@@ -420,4 +420,47 @@ const Map<String, String> hiReg = {
   'Could not load the document list. Check your internet and try again.':
       'डॉक्यूमेंट की लिस्ट लोड नहीं हुई। इंटरनेट चेक करें और फिर कोशिश करें।',
   'The {field} must be at least {n} characters.': '{field} कम से कम {n} अक्षरों का होना चाहिए।',
+  // ── My vehicles: admin approval of vehicles (1.7.9) ──
+  'Approval pending':
+      'अप्रूवल बाकी',
+  'Not approved':
+      'अप्रूव नहीं हुई',
+  'Reason: {reason}':
+      'कारण: {reason}',
+  'Upload the documents again to send this vehicle for approval.':
+      'इस गाड़ी को अप्रूवल के लिए भेजने के लिए डॉक्यूमेंट फिर से अपलोड करें।',
+  'You can use this vehicle once Gora approves its documents.':
+      'Gora के इस गाड़ी के डॉक्यूमेंट अप्रूव करते ही आप इसे चला सकेंगे।',
+  'Upload documents again':
+      'डॉक्यूमेंट फिर से अपलोड करें',
+  'Sent to Gora for approval. You can use this vehicle once its documents are approved.':
+      'अप्रूवल के लिए Gora को भेज दिया। डॉक्यूमेंट अप्रूव होते ही आप यह गाड़ी चला सकेंगे।',
+  'This vehicle was not approved. Upload its documents again to send it for approval.':
+      'यह गाड़ी अप्रूव नहीं हुई। इसे अप्रूवल के लिए भेजने के लिए इसके डॉक्यूमेंट फिर से अपलोड करें।',
+  'This vehicle is waiting for approval. You can use it once Gora approves its documents.':
+      'यह गाड़ी अप्रूवल का इंतज़ार कर रही है। Gora के इसके डॉक्यूमेंट अप्रूव करते ही आप इसे चला सकेंगे।',
+  'Could not send the documents. Please try again.':
+      'डॉक्यूमेंट नहीं भेजे जा सके। कृपया फिर कोशिश करें।',
+  'Could not send the documents. Check your internet and try again.':
+      'डॉक्यूमेंट नहीं भेजे जा सके। इंटरनेट चेक करें और फिर कोशिश करें।',
+  'Gora will check them again. You can use this vehicle once they are approved.':
+      'Gora इन्हें फिर से जाँचेगा। अप्रूव होते ही आप यह गाड़ी चला सकेंगे।',
+  'Send for approval':
+      'अप्रूवल के लिए भेजें',
+  'Why it was not approved':
+      'यह अप्रूव क्यों नहीं हुई',
+  'Upload these documents to send this vehicle for approval':
+      'इस गाड़ी को अप्रूवल के लिए भेजने के लिए ये डॉक्यूमेंट अपलोड करें',
+  'Change the documents Gora could not accept, then send them again.':
+      'जो डॉक्यूमेंट Gora ने नहीं माने, उन्हें बदलें, फिर दोबारा भेजें।',
+  'This vehicle is already approved.':
+      'यह गाड़ी पहले से अप्रूव है।',
+  'Documents sent. Gora will check them and let you know.':
+      'डॉक्यूमेंट भेज दिए। Gora इन्हें जाँचकर आपको बताएगा।',
+  'Your active vehicle was not approved by Gora. Open My vehicles to see why, or choose another vehicle.':
+      'आपकी चालू गाड़ी Gora ने अप्रूव नहीं की। वजह देखने के लिए "मेरी गाड़ियाँ" खोलें, या दूसरी गाड़ी चुनें।',
+  "The owner's documents for this vehicle were not approved. Ask the owner to upload them again.":
+      'इस गाड़ी के मालिक के डॉक्यूमेंट अप्रूव नहीं हुए। मालिक से उन्हें फिर से अपलोड करने को कहें।',
+  "Your active vehicle is waiting for Gora's approval. Choose an approved vehicle in My vehicles, or go online once it is approved.":
+      'आपकी चालू गाड़ी Gora के अप्रूवल का इंतज़ार कर रही है। "मेरी गाड़ियाँ" में कोई अप्रूव गाड़ी चुनें, या अप्रूव होने पर ऑनलाइन जाएँ।',
 };
