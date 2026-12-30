@@ -5,12 +5,17 @@ import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import io.flutter.embedding.android.FlutterActivity
+import androidx.activity.enableEdgeToEdge
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// FlutterFragmentActivity (a ComponentActivity) so enableEdgeToEdge() can run:
+// Android 15+ draws apps edge-to-edge anyway; this gives older Android the
+// same layout (the screens already pad for the status and navigation bars).
+class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         createPushChannels()
     }
