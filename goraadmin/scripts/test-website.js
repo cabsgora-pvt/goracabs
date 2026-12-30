@@ -138,7 +138,8 @@ const decode = s => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&q
   // Security headers still on the website
   const hh = (await get('/')).headers
   ok(/frame-ancestors 'none'/.test(hh.get('content-security-policy') || ''), 'CSP frame-ancestors on the website')
-  ok((hh.get('x-content-type-options') || '') === 'nosniff', 'nosniff on the website')
+  // nginx adds the header too, so a proxied response carries it twice ("nosniff, nosniff")
+  ok(/^nosniff(,\s*nosniff)*$/.test(hh.get('x-content-type-options') || ''), 'nosniff on the website')
 
   console.log(`\nwebsite checks against ${BASE}: ${pass} passed, ${fail} failed`)
   for (const f of failures) console.log('  FAIL', f)
