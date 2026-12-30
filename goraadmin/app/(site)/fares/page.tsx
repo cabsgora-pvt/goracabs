@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { MapPin, Calculator, Route, Receipt, ShieldCheck } from 'lucide-react'
 import { STORE } from '@/lib/site-data'
 import { loadSiteFares } from '@/lib/site-fares'
@@ -75,12 +74,9 @@ export default async function FaresPage() {
             <div className="mt-10 grid grid-cols-1 gap-14">
               {fares.cities.map(c => (
                 <div key={c.slug} id={c.slug} className="scroll-mt-20">
-                  <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="flex items-center gap-2 font-display text-2xl font-bold text-gora-ink sm:text-3xl">
-                      <MapPin className="h-6 w-6 text-gora-blue" aria-hidden />{c.name}
-                    </h2>
-                    <Link href={`/cities/${c.slug}`} className="text-sm font-semibold text-gora-blue hover:text-gora-cta">Gora in {c.name} →</Link>
-                  </div>
+                  <h2 className="mb-5 flex items-center gap-2 font-display text-2xl font-bold text-gora-ink sm:text-3xl">
+                    <MapPin className="h-6 w-6 text-gora-blue" aria-hidden />{c.name}
+                  </h2>
                   <FareTables city={c} surge={fares.surge} />
                 </div>
               ))}

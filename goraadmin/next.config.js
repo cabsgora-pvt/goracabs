@@ -29,6 +29,14 @@ const common = [
 
 const nextConfig = {
   poweredByHeader: false,
+  // The website's city pages were removed (2026-12-31); old links land on the
+  // home page / the fares page instead of a 404.
+  async redirects() {
+    return [
+      { source: '/cities', destination: '/', permanent: true },
+      { source: '/cities/:slug*', destination: '/fares', permanent: true },
+    ]
+  },
   async headers() {
     return [
       // Framing is controlled by CSP frame-ancestors only. No X-Frame-Options

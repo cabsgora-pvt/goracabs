@@ -10,7 +10,6 @@ export const NAV = [
   { href: '/fares', label: 'Fares' },
   { href: '/safety', label: 'Safety' },
   { href: '/captain', label: 'Drive with us' },
-  { href: '/cities', label: 'Cities' },
   { href: '/faq', label: 'Help' },
 ] as const
 

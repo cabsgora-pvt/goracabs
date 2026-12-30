@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { SERVICES, CITY_RIDE_STEPS } from '@/lib/site-content'
 import { activeCities, activeVehicles, captainPass, siteFaqs, rupees, SITE_URL, STORE } from '@/lib/site-data'
-import { loadSiteFares, citySlug, type CityFares } from '@/lib/site-fares'
+import { loadSiteFares } from '@/lib/site-fares'
 import { fareCheckCities } from '@/lib/site-fare-calc'
 import { pageMeta } from '@/lib/site-meta'
 import {
@@ -23,15 +23,6 @@ export const metadata = pageMeta({
 
 const SERVICE_LABEL: Record<string, string> = { taxi: 'City rides', delivery: 'Parcel', rental: 'Rental', outstation: 'Outstation' }
 
-/** What a city's rate card offers, in the app's words. */
-function offers(c: CityFares | undefined): string[] {
-  if (!c) return []
-  return [
-    c.taxi.length && 'City rides', c.delivery.length && 'Parcel', c.rental.length && 'Rental',
-    c.outstation.length && 'Outstation', c.hire.length && 'Hire driver',
-  ].filter(Boolean) as string[]
-}
-
 const BANNERS: React.ComponentProps<typeof PromoBanner>[] = [
   { href: '/cab', title: ['Shehar ki apni ride', 'Bike, Auto ya Cab'], sub: 'Fare dekho, ek tap mein book karo', chips: ['Bike', 'Auto', 'Cab'], photo: ['sedan', 'bike', 'auto'] },
   { href: '/outstation', title: ['Outstation', 'trip pe chalo'], sub: 'One-way ya round trip — shehar ke bahar, aaram se', chips: ['One-way', 'Round trip'], photo: ['suv'], badge: 'route' },
@@ -45,7 +36,6 @@ export default async function HomePage() {
   const [cities, vehicles, pass, faqs, fares] = await Promise.all([activeCities(), activeVehicles(), captainPass(), siteFaqs('rider'), loadSiteFares()])
   const cheapest = pass.plans[0]
   const checkCities = fareCheckCities(fares.cities)
-  const fareBy = new Map(fares.cities.map(c => [c.slug, c]))
   const org = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
@@ -91,7 +81,7 @@ export default async function HomePage() {
               <div className="mt-6 flex flex-wrap items-center gap-2 text-sm text-[#C9D6FF]">
                 <MapPin className="h-4 w-4" aria-hidden /> Now in
                 {cities.map(c => (
-                  <Link key={c} href={`/cities/${citySlug(c)}`} className="rounded-full bg-white/10 px-3 py-1 font-medium text-white ring-1 ring-white/15 transition hover:bg-white/20">{c}</Link>
+                  <span key={c} className="rounded-full bg-white/10 px-3 py-1 font-medium text-white ring-1 ring-white/15">{c}</span>
                 ))}
               </div>
             )}
@@ -228,36 +218,6 @@ export default async function HomePage() {
           </div>
         </div>
       </Section>
-
-      {/* ── Cities ── */}
-      {cities.length > 0 && (
-        <section className="pb-16 sm:pb-20">
-          <Container>
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <Heading eyebrow="Cities" title="Abhi in shehron mein" />
-              <TextLink href="/cities">All cities</TextLink>
-            </div>
-            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {cities.map(c => {
-                const f = fareBy.get(citySlug(c))
-                const list = offers(f)
-                return (
-                  <Link key={c} href={`/cities/${citySlug(c)}`} className="group flex items-start gap-4 rounded-3xl bg-white p-5 ring-1 ring-gray-200 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg hover:ring-gora-blue/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-gora-orange">
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gora-soft text-gora-blue transition group-hover:bg-gora-blue group-hover:text-white"><MapPin className="h-6 w-6" aria-hidden /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="font-display text-xl font-bold text-gora-ink">{c}</span>
-                        <ArrowRight className="h-4 w-4 text-gora-blue transition group-hover:translate-x-0.5" aria-hidden />
-                      </span>
-                      <span className="mt-1 block text-sm text-gora-muted">{list.length ? list.join(' · ') : 'Book in the Gora Cabs app'}</span>
-                    </span>
-                  </Link>
-                )
-              })}
-            </div>
-          </Container>
-        </section>
-      )}
 
       {/* ── Captain ── */}
       <section className="bg-gradient-to-br from-gora-orangeSoft to-white py-16 sm:py-20">

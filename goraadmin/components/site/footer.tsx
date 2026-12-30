@@ -2,14 +2,12 @@ import Link from 'next/link'
 import { Mail, Phone, MapPin } from 'lucide-react'
 import { SERVICES } from '@/lib/site-content'
 import { activeCities, siteContact, telHref } from '@/lib/site-data'
-import { citySlug } from '@/lib/site-fares'
 import { Container, PlayButton } from './ui'
 
 const COMPANY = [
   { href: '/fares', label: 'Fares' },
   { href: '/about', label: 'About us' },
   { href: '/captain', label: 'Drive with Gora' },
-  { href: '/cities', label: 'Cities' },
   { href: '/contact', label: 'Contact' },
 ]
 const HELP = [
@@ -70,9 +68,7 @@ export async function SiteFooter() {
           {cities.length > 0 && (
             <div className="md:text-right">
               <p className="font-semibold text-white">Now in</p>
-              <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 md:justify-end">
-                {cities.map(c => <Link key={c} href={`/cities/${citySlug(c)}`} className="hover:text-white">{c}</Link>)}
-              </p>
+              <p className="mt-2">{cities.join(' · ')}</p>
             </div>
           )}
         </div>

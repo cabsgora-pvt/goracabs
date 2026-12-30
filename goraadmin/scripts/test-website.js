@@ -9,7 +9,7 @@ const BASE = (process.env.BASE || 'http://127.0.0.1:3200').replace(/\/$/, '')
 
 const PAGES = [
   '/', '/bike-taxi', '/auto-rickshaw', '/cab', '/rental', '/outstation', '/parcel-delivery', '/hire-a-driver',
-  '/fares', '/captain', '/safety', '/cities', '/faq', '/about', '/contact', '/download',
+  '/fares', '/captain', '/safety', '/faq', '/about', '/contact', '/download',
   '/support', '/privacy', '/terms', '/delete-account',
 ]
 // Admin pages (and the admin's support tools) must still bounce to /login.
@@ -36,11 +36,6 @@ const decode = s => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&q
   const links = new Set()
   const images = new Set()
 
-  // One page per active city, as /cities links to them.
-  const citiesHtml = (await get('/cities')).body
-  const cityPages = Array.from(new Set(all(typeof citiesHtml === 'string' ? citiesHtml : '', /href="(\/cities\/[a-z0-9-]+)"/g)))
-  ok(cityPages.length >= 1, '/cities links to at least one city page', String(cityPages.length))
-  PAGES.push(...cityPages)
   const fareChecks = []
 
   for (const p of PAGES) {
@@ -127,7 +122,13 @@ const decode = s => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&q
     const okStatus = r.status === 200 || (l === '/admin' && r.status === 307)
     ok(okStatus, `link ${l} resolves`, `got ${r.status} ${r.location}`)
   }
-  ok(links.size >= 28, 'pages link to at least 28 internal URLs', String(links.size))
+  ok(links.size >= 25, 'pages link to at least 25 internal URLs', String(links.size))
+  // The city pages were removed: nothing links to them, old URLs redirect.
+  ok(![...links].some(l => l.startsWith('/cities')), 'no page links to /cities', [...links].filter(l => l.startsWith('/cities')).join(' '))
+  const oldCities = await get('/cities')
+  ok(oldCities.status === 308 && oldCities.location.replace(/^https?:\/\/[^/]+/, '') === '/', '/cities redirects home', `${oldCities.status} ${oldCities.location}`)
+  const oldCity = await get('/cities/jodhpur')
+  ok(oldCity.status === 308 && /\/fares$/.test(oldCity.location), '/cities/<city> redirects to /fares', `${oldCity.status} ${oldCity.location}`)
 
   // Images exist and are images
   for (const s of images) {
@@ -152,6 +153,7 @@ const decode = s => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&q
   const sm = await get('/sitemap.xml')
   ok(sm.status === 200 && PAGES.every(p => sm.body.includes(`<loc>https://goracabs.com${p === '/' ? '' : p}</loc>`) || (p === '/' && sm.body.includes('<loc>https://goracabs.com/</loc>'))), 'sitemap lists every page')
   ok(!/dashboard|login|zone-panel/.test(sm.body), 'sitemap has no admin URLs')
+  ok(!/\/cities/.test(sm.body), 'sitemap has no city pages')
   const icon = await get('/icon.png')
   ok(icon.status === 200 && /image\/png/.test(icon.ct), 'favicon /icon.png')
   const nf = await get('/no-such-page-xyz')

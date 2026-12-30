@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Website fare check vs the app's own quote. For every active city with ride
-// fares, reads the fare check on /cities/<slug> (5 km ride, its first render)
+// Website fare check vs the app's own quote. Reads the fare check on the home,
+// fares, ride and parcel pages (its first render: city, distance, parcel size)
 // and asks POST /api/fare/estimate for a trip of exactly that straight-line
 // distance from the zone's centre; the website's price must equal the app's
-// (minus any airport/station parking the test point happens to touch). Then
-// the same for the parcel fare check on /parcel-delivery.
+// (minus any airport/station parking the test point happens to touch).
 // Read-only: a fare estimate writes nothing.
 //   BASE=http://127.0.0.1:3200 node scripts/test-website-fares.js
 // MONGODB_URI comes from the environment or .env.local.
@@ -111,27 +110,32 @@ function compare(label, site, q) {
       bySlug.set(citySlug(name), z)
     }
 
+    // The first render of each page's fare check: the city it opens on, at
+    // its starting distance (and parcel size), for every vehicle it lists.
+    const PAGES = ['/', '/fares', '/bike-taxi', '/auto-rickshaw', '/cab', '/parcel-delivery']
     let checked = 0
-    for (const [slug, z] of bySlug) {
-      const rides = (z.pricing || []).filter(p => p.service === 'taxi' && p.isActive !== false)
-      const fc = await fareCheckOn(`/cities/${slug}`)
-      if (!rides.length) { ok(!fc || fc.service !== 'ride', `${slug}: no ride fare check without ride fares`); continue }
-      ok(!!fc && fc.city === slug && fc.service === 'ride', `${slug}: city page opens on its ride fares`, JSON.stringify(fc && { city: fc.city, service: fc.service }))
+    for (const page of PAGES) {
+      const fc = await fareCheckOn(page)
+      ok(!!fc, `${page} has a fare check`)
       if (!fc) continue
-      const q = await appQuote(z, 'taxi', fc.km, 0)
-      ok(!!q, `${slug}: the app quotes a ${fc.km} km ride from the zone centre`)
-      if (q) { compare(`${slug} ride ${fc.km} km`, fc.rows, q); checked++ }
+      const z = bySlug.get(fc.city)
+      ok(!!z, `${page}: opens on an active city`, fc.city)
+      if (!z) continue
+      const service = fc.service === 'parcel' ? 'delivery' : fc.service === 'ride' ? 'taxi' : null
+      ok(!!service, `${page}: opens on rides or parcels`, fc.service)
+      if (!service) continue
+      if (page === '/parcel-delivery') ok(service === 'delivery' && fc.kg > 0, '/parcel-delivery opens on parcel fares for a parcel size', JSON.stringify({ service, kg: fc.kg }))
+      const q = await appQuote(z, service, fc.km, fc.kg)
+      ok(!!q, `${page}: the app quotes a ${fc.km} km ${service} in ${fc.city}`)
+      if (!q) continue
+      // Service pages show only their own vehicles (bike page: bikes), so
+      // compare those; the home and fares pages list every vehicle.
+      const only = ['/bike-taxi', '/auto-rickshaw', '/cab'].includes(page)
+      if (only) q.vehicles = (q.vehicles || []).filter(v => v.name in fc.rows)
+      compare(`${page} ${fc.city} ${service} ${fc.km} km${fc.kg ? ` ${fc.kg} kg` : ''}`, fc.rows, q)
+      checked++
     }
-    ok(checked >= 1, 'at least one city compared', String(checked))
-
-    const pc = await fareCheckOn('/parcel-delivery')
-    if (pc) {
-      ok(pc.service === 'parcel' && pc.kg > 0, '/parcel-delivery opens on parcel fares for a parcel size', JSON.stringify({ service: pc.service, kg: pc.kg }))
-      const z = bySlug.get(pc.city)
-      const q = z && await appQuote(z, 'delivery', pc.km, pc.kg)
-      ok(!!q, `${pc.city}: the app quotes a ${pc.km} km parcel`)
-      if (q) compare(`${pc.city} parcel ${pc.km} km ${pc.kg} kg`, pc.rows, q)
-    }
+    ok(checked >= 5, 'fare checks compared', String(checked))
   } finally {
     await client.close()
   }
