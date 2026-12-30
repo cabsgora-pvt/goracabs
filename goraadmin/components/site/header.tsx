@@ -4,8 +4,10 @@ import { SERVICES } from '@/lib/site-content'
 import { STORE } from '@/lib/site-data'
 import { Container } from './ui'
 import { MobileMenu } from './mobile-menu'
+import { ServicePhoto } from './vehicle-art'
 
 export const NAV = [
+  { href: '/fares', label: 'Fares' },
   { href: '/safety', label: 'Safety' },
   { href: '/captain', label: 'Drive with us' },
   { href: '/cities', label: 'Cities' },
@@ -25,7 +27,7 @@ export function Wordmark({ dark = false }: { dark?: boolean }) {
 }
 
 export function SiteHeader() {
-  const services = SERVICES.map(s => ({ href: `/${s.slug}`, label: s.label, icon: s.icon }))
+  const services = SERVICES.map(s => ({ href: `/${s.slug}`, label: s.label, kind: s.photo[0], badge: s.badge }))
   return (
     <header className="sticky top-0 z-40 border-b border-gray-200/70 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/80">
       <Container className="flex h-16 items-center justify-between gap-4">
@@ -47,9 +49,8 @@ export function SiteHeader() {
                 {services.map(s => (
                   <li key={s.href}>
                     <Link href={s.href} className="flex items-center gap-3 rounded-2xl p-2 text-sm font-semibold text-gora-text hover:bg-gora-soft hover:text-gora-blue focus:outline-none focus-visible:bg-gora-soft">
-                      <span className="flex h-10 w-12 items-center justify-center rounded-xl bg-gora-soft">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={s.icon} alt="" width={40} height={30} className="h-7 w-auto" loading="lazy" />
+                      <span className="flex h-11 w-14 shrink-0 items-end justify-center rounded-xl bg-gora-soft px-1.5 pb-1.5 pt-1">
+                        <ServicePhoto photo={[s.kind]} badge={s.badge} size="sm" />
                       </span>
                       {s.label}
                     </Link>

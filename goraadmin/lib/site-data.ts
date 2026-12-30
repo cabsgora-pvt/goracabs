@@ -12,6 +12,7 @@ import SubscriptionPlan from '@/models/SubscriptionPlan'
 import DocumentType from '@/models/DocumentType'
 import { getSettingsAsync } from '@/lib/settings'
 import { loadPublicInfo, type PublicInfo } from '@/lib/public-info'
+import { vehicleKind, vehicleImage, type VehicleKind } from '@/lib/site-vehicles'
 
 export const SITE_URL = 'https://goracabs.com'
 
@@ -37,18 +38,7 @@ export async function activeCities(): Promise<string[]> {
   }
 }
 
-export type SiteVehicle = { name: string; seats: number; services: string[]; tagline: string; image: string }
-
-/** Picks the website's own vehicle art for an admin vehicle type. */
-export function vehicleArt(name: string, category = ''): string {
-  const s = `${category} ${name}`.toLowerCase()
-  if (/bike|scooty|scooter|moto/.test(s)) return '/site/vehicle-bike.webp'
-  if (/auto|rickshaw|e-?rick/.test(s)) return '/site/vehicle-auto.webp'
-  if (/truck|tempo|loader|pickup/.test(s)) return '/site/vehicle-truck.webp'
-  if (/suv|xl|innova|ertiga/.test(s)) return '/site/vehicle-suv.webp'
-  if (/sedan|prime|dzire/.test(s)) return '/site/vehicle-sedan.webp'
-  return '/site/vehicle-cab.webp'
-}
+export type SiteVehicle = { name: string; seats: number; services: string[]; tagline: string; kind: VehicleKind; image: string }
 
 export async function activeVehicles(): Promise<SiteVehicle[]> {
   try {
@@ -63,7 +53,8 @@ export async function activeVehicles(): Promise<SiteVehicle[]> {
         seats: Number(v.capacity) || 0,
         services: Array.isArray(v.services) ? v.services.map(String) : [],
         tagline: String(v.tagline || '').trim(),
-        image: vehicleArt(String(v.name), String(v.category || '')),
+        kind: vehicleKind(String(v.name), String(v.category || '')),
+        image: vehicleImage(vehicleKind(String(v.name), String(v.category || ''))),
       }))
   } catch {
     return []

@@ -1,8 +1,10 @@
-import { MapPin } from 'lucide-react'
+import Link from 'next/link'
+import { MapPin, ArrowRight } from 'lucide-react'
 import { activeCities } from '@/lib/site-data'
 import { SERVICES } from '@/lib/site-content'
 import { pageMeta } from '@/lib/site-meta'
-import { Section, Heading, ButtonLink, PlayButton, NavyHero, BrandPill, ServiceTile } from '@/components/site/ui'
+import { loadSiteFares, citySlug } from '@/lib/site-fares'
+import { Section, Heading, ButtonLink, PlayButton, NavyHero, BrandPill, ServiceCard } from '@/components/site/ui'
 
 export const revalidate = 300
 
@@ -13,7 +15,14 @@ export const metadata = pageMeta({
 })
 
 export default async function CitiesPage() {
-  const cities = await activeCities()
+  const [cities, fares] = await Promise.all([activeCities(), loadSiteFares()])
+  const fareBy = new Map(fares.cities.map(c => [c.slug, c]))
+  const offers = (slug: string) => {
+    const c = fareBy.get(slug)
+    if (!c) return ''
+    return [c.taxi.length && 'City rides', c.delivery.length && 'Parcel', c.rental.length && 'Rental', c.outstation.length && 'Outstation', c.hire.length && 'Hire driver']
+      .filter(Boolean).join(' · ')
+  }
   return (
     <>
       <NavyHero art="/site/bg-fort.webp">
@@ -31,13 +40,14 @@ export default async function CitiesPage() {
         {cities.length > 0 ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {cities.map(c => (
-              <div key={c} className="flex items-center gap-4 rounded-3xl bg-white p-6 ring-1 ring-gray-200 shadow-sm">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gora-soft text-gora-blue"><MapPin className="h-6 w-6" aria-hidden /></span>
-                <div>
+              <Link key={c} href={`/cities/${citySlug(c)}`} className="group flex items-center gap-4 rounded-3xl bg-white p-6 ring-1 ring-gray-200 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg hover:ring-gora-blue/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-gora-orange">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gora-soft text-gora-blue transition group-hover:bg-gora-blue group-hover:text-white"><MapPin className="h-6 w-6" aria-hidden /></span>
+                <div className="min-w-0 flex-1">
                   <h2 className="font-display text-xl font-bold text-gora-ink">{c}</h2>
-                  <p className="text-sm text-gora-muted">Book in the Gora Cabs app</p>
+                  <p className="text-sm text-gora-muted">{offers(citySlug(c)) || 'Book in the Gora Cabs app'}</p>
                 </div>
-              </div>
+                <ArrowRight className="h-5 w-5 shrink-0 text-gora-blue transition group-hover:translate-x-0.5" aria-hidden />
+              </Link>
             ))}
           </div>
         ) : (
@@ -53,8 +63,8 @@ export default async function CitiesPage() {
       <section className="bg-gora-bg py-16 sm:py-20">
         <div className="mx-auto max-w-6xl px-5 sm:px-6 lg:px-8">
           <Heading title="What you can book" center />
-          <div className="mx-auto mt-10 grid max-w-4xl grid-cols-4 gap-x-3 gap-y-6 sm:grid-cols-7 sm:gap-x-5">
-            {SERVICES.map(s => <ServiceTile key={s.slug} href={`/${s.slug}`} icon={s.icon} label={s.label} />)}
+          <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-7">
+            {SERVICES.map(s => <ServiceCard key={s.slug} href={`/${s.slug}`} label={s.label} photo={s.photo} badge={s.badge} compact />)}
           </div>
         </div>
       </section>

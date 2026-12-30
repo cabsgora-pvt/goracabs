@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { SiteFrame } from '@/components/site/frame'
 import { SERVICES } from '@/lib/site-content'
-import { ButtonLink, Container, ServiceTile } from '@/components/site/ui'
+import { ButtonLink, Container, ServiceCard } from '@/components/site/ui'
 
 export const metadata: Metadata = { title: 'Page not found | Gora Cabs', robots: { index: false } }
 
@@ -16,8 +16,8 @@ export default function NotFound() {
           <ButtonLink href="/">Go to home</ButtonLink>
           <ButtonLink href="/contact" variant="outline">Contact us</ButtonLink>
         </div>
-        <div className="mx-auto mt-14 grid max-w-3xl grid-cols-4 gap-4 sm:grid-cols-7">
-          {SERVICES.map(s => <ServiceTile key={s.slug} href={`/${s.slug}`} icon={s.icon} label={s.label} />)}
+        <div className="mx-auto mt-14 grid max-w-4xl grid-cols-2 gap-3 text-left sm:grid-cols-4 lg:grid-cols-7">
+          {SERVICES.map(s => <ServiceCard key={s.slug} href={`/${s.slug}`} label={s.label} photo={s.photo} badge={s.badge} compact />)}
         </div>
       </Container>
     </SiteFrame>

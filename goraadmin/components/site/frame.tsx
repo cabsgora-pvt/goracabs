@@ -2,6 +2,8 @@ import { SiteHeader } from './header'
 import { SiteFooter } from './footer'
 import { ThemeReset } from './theme-reset'
 import { siteFontClass } from '@/lib/site-fonts'
+import { STORE } from '@/lib/site-data'
+import { MobileAppBar } from './mobile-app-bar'
 
 /** Header + page + footer of the public website, with its fonts. */
 export function SiteFrame({ children }: { children: React.ReactNode }) {
@@ -14,6 +16,7 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
       <SiteHeader />
       <main id="main" className="flex-1">{children}</main>
       <SiteFooter />
+      <MobileAppBar storeUrl={STORE.rider} />
     </div>
   )
 }

@@ -81,6 +81,38 @@ h1, h2, h3, h4, h5, h6 {
   color: inherit;
 }
 
+/* Website fare check: a slider in the rider app's blue. The filled part of the
+   track is painted inline (--fill) so it follows the value in every browser. */
+.gora-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 9999px;
+  background: linear-gradient(to right, #0A3CC8 var(--fill, 0%), #E3E8F5 var(--fill, 0%));
+  outline: none;
+  cursor: pointer;
+}
+.gora-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: #fff;
+  border: 6px solid #0A3CC8;
+  box-shadow: 0 2px 8px rgba(2, 8, 32, .25);
+}
+.gora-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #fff;
+  border: 6px solid #0A3CC8;
+  box-shadow: 0 2px 8px rgba(2, 8, 32, .25);
+}
+.gora-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(255, 118, 3, .45); }
+.gora-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px rgba(255, 118, 3, .45); }
+
 /* ── Dark theme ──
    Toggled from the topbar (html.dark, remembered per browser). Pages are built
    from light Tailwind utilities, so the dark look is applied here by remapping

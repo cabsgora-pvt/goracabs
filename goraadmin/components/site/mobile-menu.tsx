@@ -3,10 +3,14 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Menu, X } from 'lucide-react'
+import type { VehicleKind } from '@/lib/site-vehicles'
+import type { ServiceBadge } from '@/lib/site-content'
+import { ServicePhoto } from './vehicle-art'
 
-type Item = { href: string; label: string; icon?: string }
+type Item = { href: string; label: string }
+type ServiceItem = Item & { kind: VehicleKind; badge?: ServiceBadge }
 
-export function MobileMenu({ services, nav, storeUrl }: { services: Item[]; nav: Item[]; storeUrl: string }) {
+export function MobileMenu({ services, nav, storeUrl }: { services: ServiceItem[]; nav: Item[]; storeUrl: string }) {
   const [open, setOpen] = useState(false)
   const pathname = usePathname()
 
@@ -40,9 +44,8 @@ export function MobileMenu({ services, nav, storeUrl }: { services: Item[]; nav:
             {services.map(s => (
               <li key={s.href}>
                 <Link href={s.href} className="flex flex-col items-center gap-1.5 text-center">
-                  <span className="flex aspect-[1.2] w-full items-center justify-center rounded-2xl bg-gora-soft">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {s.icon && <img src={s.icon} alt="" width={64} height={48} className="w-[78%] h-auto" />}
+                  <span className="flex aspect-[1.2] w-full items-end justify-center rounded-2xl bg-gora-soft px-2 pb-2 pt-1.5">
+                    <ServicePhoto photo={[s.kind]} badge={s.badge} size="sm" />
                   </span>
                   <span className="font-display text-[13px] font-bold leading-tight text-gora-ink">{s.label}</span>
                 </Link>

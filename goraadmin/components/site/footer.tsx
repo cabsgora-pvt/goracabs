@@ -2,9 +2,11 @@ import Link from 'next/link'
 import { Mail, Phone, MapPin } from 'lucide-react'
 import { SERVICES } from '@/lib/site-content'
 import { activeCities, siteContact, telHref } from '@/lib/site-data'
+import { citySlug } from '@/lib/site-fares'
 import { Container, PlayButton } from './ui'
 
 const COMPANY = [
+  { href: '/fares', label: 'Fares' },
   { href: '/about', label: 'About us' },
   { href: '/captain', label: 'Drive with Gora' },
   { href: '/cities', label: 'Cities' },
@@ -36,7 +38,7 @@ export async function SiteFooter() {
   const [cities, company] = await Promise.all([activeCities(), siteContact()])
   return (
     <footer className="bg-gora-navy text-white">
-      <Container className="py-14">
+      <Container className="pb-28 pt-14 sm:pb-14">
         <div className="grid gap-10 lg:grid-cols-[1.3fr_1fr_1fr_1fr]">
           <div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -68,7 +70,9 @@ export async function SiteFooter() {
           {cities.length > 0 && (
             <div className="md:text-right">
               <p className="font-semibold text-white">Now in</p>
-              <p className="mt-2">{cities.join(' · ')}</p>
+              <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 md:justify-end">
+                {cities.map(c => <Link key={c} href={`/cities/${citySlug(c)}`} className="hover:text-white">{c}</Link>)}
+              </p>
             </div>
           )}
         </div>

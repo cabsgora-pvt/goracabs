@@ -4,6 +4,9 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { STORE } from '@/lib/site-data'
+import type { VehicleKind } from '@/lib/site-vehicles'
+import type { ServiceBadge } from '@/lib/site-content'
+import { ServicePhoto } from './vehicle-art'
 
 export function Container({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return <div className={`mx-auto w-full max-w-6xl px-5 sm:px-6 lg:px-8 ${className}`}>{children}</div>
@@ -97,16 +100,70 @@ export function PhoneFrame({ src, alt, className = '', priority = false }: { src
   )
 }
 
-/** The rider app's service tile: soft-blue rounded square, art, label below. */
-export function ServiceTile({ href, icon, label }: { href: string; icon: string; label: string }) {
+/** A service card: realistic vehicle photo on soft blue, name, Hinglish line. */
+export function ServiceCard({ href, label, photo, badge, sub, compact = false }: {
+  href: string; label: string; photo: VehicleKind[]; badge?: ServiceBadge; sub?: string; compact?: boolean
+}) {
   return (
-    <Link href={href} className="group flex flex-col items-center gap-2 rounded-3xl p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-gora-orange">
-      <span className="flex aspect-[1.2] w-full items-center justify-center rounded-3xl bg-gora-soft transition group-hover:-translate-y-0.5 group-hover:bg-[#dfe7ff] group-hover:shadow-lg group-hover:shadow-gora-blue/10">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={icon} alt="" width={320} height={242} className="w-[78%] h-auto" loading="lazy" decoding="async" />
+    <Link href={href} className="group relative flex flex-col overflow-hidden rounded-3xl bg-gradient-to-b from-gora-soft via-[#F3F6FF] to-white p-3 ring-1 ring-gora-blue/10 transition duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-gora-blue/15 hover:ring-gora-blue/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-gora-orange sm:p-4">
+      <span className={`flex w-full items-end justify-center transition duration-300 group-hover:scale-[1.03] ${compact ? 'aspect-[1.5]' : 'aspect-[1.55]'}`}>
+        <ServicePhoto photo={photo} badge={badge} />
       </span>
-      <span className="font-display text-base font-bold text-gora-ink sm:text-lg">{label}</span>
+      <span className="mt-3 flex items-center justify-between gap-2">
+        <span className={`font-display font-bold leading-tight text-gora-ink ${compact ? 'text-base' : 'text-lg sm:text-xl'}`}>{label}</span>
+        <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-gora-blue ring-1 ring-gora-blue/15 transition group-hover:bg-gora-blue group-hover:text-white sm:flex">
+          <ArrowRight className="h-4 w-4" aria-hidden />
+        </span>
+      </span>
+      {sub && !compact && <span className="mt-0.5 text-sm leading-snug text-gora-muted">{sub}</span>}
     </Link>
+  )
+}
+
+/**
+ * A promo banner in the rider app's banner style — navy to royal blue, the
+ * white GORA CABS pill, a two-line Hinglish headline, chips — with the real
+ * vehicle photos standing on a soft light glow.
+ */
+export function PromoBanner({ href, title, sub, chips, photo, badge }: {
+  href: string; title: [string, string]; sub: string; chips: string[]; photo: VehicleKind[]; badge?: ServiceBadge
+}) {
+  return (
+    <Link href={href} className="group relative grid min-h-[13.5rem] grid-cols-[1.15fr_1fr] items-center overflow-hidden rounded-3xl bg-gradient-to-br from-gora-navy via-[#0B2A8F] to-gora-blue p-5 text-white shadow-sm ring-1 ring-black/5 transition duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-gora-blue/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-gora-orange sm:p-6">
+      <div aria-hidden className="pointer-events-none absolute -bottom-16 right-[-8%] h-64 w-[62%] rounded-full bg-white/80 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -left-10 -top-16 h-40 w-40 rounded-full bg-gora-light/30 blur-2xl" />
+      <div className="relative">
+        <BrandPill />
+        <p className="mt-3 font-display text-2xl font-extrabold leading-[1.05] sm:text-[1.7rem]">
+          {title[0]}<span className="block text-gora-orange">{title[1]}</span>
+        </p>
+        <p className="mt-2 text-xs leading-snug text-[#D6E0FF] sm:text-sm">{sub}</p>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {chips.map(c => <span key={c} className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold ring-1 ring-white/20">{c}</span>)}
+        </div>
+      </div>
+      <div className="relative aspect-[1.25] w-full transition duration-300 group-hover:scale-[1.04]">
+        <ServicePhoto photo={photo} badge={badge} />
+      </div>
+    </Link>
+  )
+}
+
+/** A QR code that opens the app's Play Store listing (scanned with a phone camera). */
+export function AppQr({ app = 'rider', dark = false, className = '' }: { app?: 'rider' | 'captain'; dark?: boolean; className?: string }) {
+  const name = app === 'rider' ? 'Gora Cabs' : 'Gora Captain'
+  return (
+    <a href={STORE[app]} target="_blank" rel="noopener noreferrer"
+      className={`group inline-flex items-center gap-3 rounded-2xl p-2 pr-4 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-gora-orange ${dark ? 'bg-white/10 ring-1 ring-white/15 hover:bg-white/15' : 'bg-white ring-1 ring-gray-200 hover:ring-gora-blue/40'} ${className}`}>
+      <span className="rounded-xl bg-white p-1.5">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={app === 'rider' ? '/site/qr-rider.svg' : '/site/qr-captain.svg'} alt={`QR code: ${name} on Google Play`} width={88} height={88} className="h-[88px] w-[88px]" loading="lazy" />
+      </span>
+      <span className="leading-tight">
+        <span className={`block text-xs font-medium ${dark ? 'text-[#C9D6FF]' : 'text-gora-muted'}`}>Scan to download</span>
+        <span className={`block font-display text-lg font-bold ${dark ? 'text-white' : 'text-gora-ink'}`}>{name}</span>
+      </span>
+    </a>
   )
 }
 

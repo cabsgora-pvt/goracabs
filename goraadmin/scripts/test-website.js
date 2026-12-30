@@ -9,7 +9,7 @@ const BASE = (process.env.BASE || 'http://127.0.0.1:3200').replace(/\/$/, '')
 
 const PAGES = [
   '/', '/bike-taxi', '/auto-rickshaw', '/cab', '/rental', '/outstation', '/parcel-delivery', '/hire-a-driver',
-  '/captain', '/safety', '/cities', '/faq', '/about', '/contact', '/download',
+  '/fares', '/captain', '/safety', '/cities', '/faq', '/about', '/contact', '/download',
   '/support', '/privacy', '/terms', '/delete-account',
 ]
 // Admin pages (and the admin's support tools) must still bounce to /login.
@@ -35,6 +35,13 @@ const decode = s => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&q
 ;(async () => {
   const links = new Set()
   const images = new Set()
+
+  // One page per active city, as /cities links to them.
+  const citiesHtml = (await get('/cities')).body
+  const cityPages = Array.from(new Set(all(typeof citiesHtml === 'string' ? citiesHtml : '', /href="(\/cities\/[a-z0-9-]+)"/g)))
+  ok(cityPages.length >= 1, '/cities links to at least one city page', String(cityPages.length))
+  PAGES.push(...cityPages)
+  const fareChecks = []
 
   for (const p of PAGES) {
     const r = await get(p)
@@ -71,6 +78,15 @@ const decode = s => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&q
       try { parsed = JSON.parse(j) } catch { /* */ }
       ok(!!parsed && parsed['@context'] === 'https://schema.org', `${p} JSON-LD is valid`)
     }
+    // Fare check: every price it prints is a whole positive rupee amount
+    // ('' = the vehicle is greyed out or priced in the app only).
+    if (/data-fare-check=/.test(html)) {
+      fareChecks.push(p)
+      const fares = all(html, /data-fare="([^"]*)"/g)
+      ok(fares.length > 0, `${p} fare check lists vehicles`)
+      ok(fares.every(f => f === '' || /^[1-9]\d*$/.test(f)), `${p} fare check prices are whole rupees`, fares.join(','))
+      ok(!/₹0(?![.\d])/.test(text), `${p} never shows ₹0`)
+    }
     for (const h of all(html, /href="(\/[^"#?]*)/g)) if (!h.startsWith('/_next')) links.add(h)
     for (const s of all(html, /src="(\/site\/[^"]+)"/g)) images.add(s)
     for (const s of all(html, /url\((\/site\/[^)]+)\)/g)) images.add(s)
@@ -83,7 +99,13 @@ const decode = s => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&q
   // Page-specific content
   const home = (await get('/')).body
   ok(home.includes('ek tap mein book karo'), 'home hero headline')
-  ok(['Bike', 'Auto', 'Cab', 'Rental', 'Outstation', 'Parcel', 'Hire driver', 'Inquiry'].every(l => home.includes(`>${l}<`)), 'home shows all 8 service tiles')
+  ok(['Bike taxi', 'Auto rickshaw', 'Cab rides', 'Rentals by the hour', 'Outstation trips', 'Parcel delivery', 'Hire a driver', 'Fares'].every(l => home.includes(`>${l}<`)), 'home shows the 7 service cards and the Fares card')
+  ok(/src="\/site\/vehicles\/(bike|auto|cab|sedan|suv)\.webp"/.test(home), 'home uses the realistic vehicle photos')
+  ok(!/\/site\/(icon|vehicle)-[a-z_]+\.webp/.test(home), 'home no longer uses the cartoon icons')
+  ok(fareChecks.includes('/') && fareChecks.includes('/fares'), 'home and /fares have the fare check', fareChecks.join(' '))
+  ok(['/bike-taxi', '/auto-rickshaw', '/cab', '/parcel-delivery', '/outstation'].every(p => fareChecks.includes(p)), 'ride, parcel and outstation pages have a fare check', fareChecks.join(' '))
+  const faresPage = (await get('/fares')).body
+  ok(/rate card/i.test(faresPage) && /Base \(2 km\)/.test(faresPage), '/fares shows rate cards')
   ok(home.includes('ride PIN') || home.includes('Ride PIN'), 'home mentions the ride PIN')
   const captain = (await get('/captain')).body
   ok(/Captain Pass/.test(captain), 'captain page explains Captain Pass')
@@ -105,7 +127,7 @@ const decode = s => s.replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&q
     const okStatus = r.status === 200 || (l === '/admin' && r.status === 307)
     ok(okStatus, `link ${l} resolves`, `got ${r.status} ${r.location}`)
   }
-  ok(links.size >= 25, 'pages link to at least 25 internal URLs', String(links.size))
+  ok(links.size >= 28, 'pages link to at least 28 internal URLs', String(links.size))
 
   // Images exist and are images
   for (const s of images) {

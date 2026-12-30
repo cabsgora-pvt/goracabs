@@ -5,6 +5,10 @@
 // No prices, discounts or "fastest/cheapest" claims: prices come from the
 // admin's data (lib/site-data.ts) or are shown in the app before booking.
 
+import type { VehicleKind } from './site-vehicles'
+
+export type ServiceBadge = 'clock' | 'route' | 'package' | 'steering'
+
 export type ServiceSlug =
   | 'bike-taxi' | 'auto-rickshaw' | 'cab' | 'rental' | 'outstation' | 'parcel-delivery' | 'hire-a-driver'
 
@@ -18,11 +22,14 @@ export type ServiceInfo = {
   headline: [string, string]
   metaDescription: string
   intro: string
-  icon: string
+  /** Realistic vehicle photos (lib/site-vehicles) for this service's cards; the first leads. */
+  photo: VehicleKind[]
+  /** Small corner badge for services that share a vehicle photo. */
+  badge?: ServiceBadge
   /** Which admin service key the vehicles must offer. */
   serviceKey: 'taxi' | 'rental' | 'outstation' | 'delivery' | 'hire_driver'
-  /** For the three city-ride pages: only vehicles whose art matches. */
-  vehicleArt?: RegExp
+  /** For the three city-ride pages: only vehicles of these kinds. */
+  kinds?: VehicleKind[]
   highlights: { title: string; text: string }[]
   steps: string[]
   notes?: string[]
@@ -50,9 +57,9 @@ export const SERVICES: ServiceInfo[] = [
     headline: ['Akele jaana hai?', 'Bike se pahuncho'],
     metaDescription: 'Book a Gora bike taxi: see the fare first, ride with a verified captain, track live and pay in cash or with your Gora wallet.',
     intro: 'A bike ride is made for one person on the go. Set your pickup and drop, see the fare and a verified Gora captain comes to you.',
-    icon: '/site/icon-bike.webp',
+    photo: ['bike'],
     serviceKey: 'taxi',
-    vehicleArt: /bike/,
+    kinds: ['bike'],
     highlights: CITY_RIDE_HIGHLIGHTS,
     steps: CITY_RIDE_STEPS,
   },
@@ -63,9 +70,9 @@ export const SERVICES: ServiceInfo[] = [
     headline: ['Auto chahiye?', 'App se bulao'],
     metaDescription: 'Book an auto rickshaw on Gora: fare shown before booking, verified captains, ride PIN, live tracking and cash or wallet payment.',
     intro: 'Book an auto for short city trips, with the fare shown before you book and your captain on the map.',
-    icon: '/site/icon-auto.webp',
+    photo: ['auto'],
     serviceKey: 'taxi',
-    vehicleArt: /auto/,
+    kinds: ['auto'],
     highlights: CITY_RIDE_HIGHLIGHTS,
     steps: CITY_RIDE_STEPS,
   },
@@ -76,9 +83,9 @@ export const SERVICES: ServiceInfo[] = [
     headline: ['Family ke saath?', 'Cab mein aaram se'],
     metaDescription: 'Book a Gora cab in your city. Choose the car size, see the fare first, ask for a female captain, book for someone else, track live.',
     intro: 'Choose the car that fits your group. The app shows the seats, the fare and how far the nearest captain is before you book.',
-    icon: '/site/icon-cab.webp',
+    photo: ['sedan', 'cab', 'suv'],
     serviceKey: 'taxi',
-    vehicleArt: /cab|sedan|suv/,
+    kinds: ['cab', 'sedan', 'suv'],
     highlights: [
       ...CITY_RIDE_HIGHLIGHTS.slice(0, 2),
       { title: 'Prefer a female driver', text: 'Turn it on in the cab booking screen. If a female captain is available nearby, the ride goes to her first.' },
@@ -93,7 +100,8 @@ export const SERVICES: ServiceInfo[] = [
     headline: ['Ghanton ke liye', 'gaadi aur captain'],
     metaDescription: 'Rent a Gora vehicle with captain by the hour. Pick an hours-and-km package, stop as often as you like, price locked when you book.',
     intro: 'One vehicle and captain for as long as you need: shopping, meetings, a day of errands. Pick a package of hours and kilometres and go.',
-    icon: '/site/icon-rental.webp',
+    photo: ['cab'],
+    badge: 'clock',
     serviceKey: 'rental',
     highlights: [
       { title: 'Hours + km packages', text: 'Each package shows the hours and kilometres included. Pick the one that fits your plan.' },
@@ -115,7 +123,8 @@ export const SERVICES: ServiceInfo[] = [
     headline: ['Outstation', 'trip pe chalo'],
     metaDescription: 'Book a one-way or round-trip outstation cab with Gora. Schedule ahead; the km included, extra km rate, tolls and parking are shown in the app.',
     intro: 'Going to another city? Book a one-way drop or a round trip, now or for later, with a verified Gora captain.',
-    icon: '/site/icon-outstation.webp',
+    photo: ['suv'],
+    badge: 'route',
     serviceKey: 'outstation',
     highlights: [
       { title: 'One-way or round trip', text: 'Choose a one-way drop or a round trip that brings you back.' },
@@ -137,7 +146,8 @@ export const SERVICES: ServiceInfo[] = [
     headline: ['Parcel bhejo,', 'tension nahi'],
     metaDescription: 'Send a parcel across your city with Gora. Live tracking from pickup to drop, a delivery PIN for the receiver and a delivery photo.',
     intro: 'Send documents, a bag or a box across town. A Gora captain picks it up and you follow it live until it is delivered.',
-    icon: '/site/icon-parcel.webp',
+    photo: ['bike', 'auto'],
+    badge: 'package',
     serviceKey: 'delivery',
     highlights: [
       { title: 'Live tracking', text: 'Follow your parcel on the map from pickup to drop.' },
@@ -160,7 +170,8 @@ export const SERVICES: ServiceInfo[] = [
     headline: ['Apni gaadi,', 'Gora ka driver'],
     metaDescription: 'Hire a verified Gora driver for your own car, paid by the hour. Book now or schedule; any night or food charges are shown before you book.',
     intro: 'Have a car but no one to drive it? Hire a verified Gora driver for your own car, paid by the hour.',
-    icon: '/site/icon-hire_driver.webp',
+    photo: ['sedan'],
+    badge: 'steering',
     serviceKey: 'hire_driver',
     highlights: [
       { title: 'Your car, our driver', text: 'A verified Gora captain drives your own car.' },
