@@ -3,7 +3,7 @@ import { LegalDoc, grievanceLines } from '@/components/legal-doc'
 import { loadPublicInfo, legalDate } from '@/lib/public-info'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Privacy Policy — Gora Cabs', description: 'What Gora Cabs collects, why, who sees it, how long it is kept and your rights.' }
+export const metadata: Metadata = { title: 'Privacy Policy', description: 'What Gora Cabs collects, why, who sees it, how long it is kept and your rights.' }
 
 // Written from what the code actually does (2026-12-14 audit). When a data
 // flow changes, change this text AND raise LEGAL_TEXT_VERSIONS.privacy

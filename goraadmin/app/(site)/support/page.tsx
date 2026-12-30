@@ -3,7 +3,7 @@ import { PublicShell, grievanceLines } from '@/components/legal-doc'
 import { loadPublicInfo } from '@/lib/public-info'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Support — Gora Cabs', description: 'Contact Gora Cabs support, our Grievance Officer, and account deletion.' }
+export const metadata: Metadata = { title: 'Support', description: 'Contact Gora Cabs support, our Grievance Officer, and account deletion.' }
 
 // Public support page (no login) — the support URL in the store listings and
 // in the apps (app-config links.supportUrl). The admin's support tools are
@@ -17,8 +17,8 @@ export default async function SupportPage() {
         <h2 className="text-xl font-bold text-gray-900">Contact us</h2>
         <p className="mt-2 text-gray-700">The fastest way is <strong>Help &amp; Support</strong> inside the app: your ride details are attached automatically.</p>
         <ul className="mt-3 space-y-1 text-gray-700">
-          {company.supportEmail && <li>Email: <a className="text-[#1C2656] underline" href={`mailto:${company.supportEmail}`}>{company.supportEmail}</a></li>}
-          {company.supportPhone && <li>Phone: <a className="text-[#1C2656] underline" href={`tel:${company.supportPhone.replace(/\s/g, '')}`}>{company.supportPhone}</a></li>}
+          {company.supportEmail && <li>Email: <a className="text-gora-blue underline" href={`mailto:${company.supportEmail}`}>{company.supportEmail}</a></li>}
+          {company.supportPhone && <li>Phone: <a className="text-gora-blue underline" href={`tel:${company.supportPhone.replace(/\s/g, '')}`}>{company.supportPhone}</a></li>}
           <li>{company.name}, {company.address}</li>
         </ul>
       </section>
@@ -34,9 +34,9 @@ export default async function SupportPage() {
       <section className="mt-8">
         <h2 className="text-xl font-bold text-gray-900">Your account and data</h2>
         <ul className="mt-2 list-disc pl-6 space-y-1 text-gray-700">
-          <li><a className="text-[#1C2656] underline" href={path(links.deleteAccountUrl)}>Delete your account</a> (also available inside the app)</li>
-          <li><a className="text-[#1C2656] underline" href={path(links.privacyUrl)}>Privacy Policy</a></li>
-          <li><a className="text-[#1C2656] underline" href={path(links.termsUrl)}>Terms of Service</a></li>
+          <li><a className="text-gora-blue underline" href={path(links.deleteAccountUrl)}>Delete your account</a> (also available inside the app)</li>
+          <li><a className="text-gora-blue underline" href={path(links.privacyUrl)}>Privacy Policy</a></li>
+          <li><a className="text-gora-blue underline" href={path(links.termsUrl)}>Terms of Service</a></li>
         </ul>
       </section>
     </PublicShell>

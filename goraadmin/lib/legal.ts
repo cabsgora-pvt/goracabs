@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Legal pages and consent (store-readiness round, contracts C1 / C6).
 //
-// • Versions: the Terms and the Privacy Policy text lives in app/terms and
-//   app/privacy. Each text change bumps its version here (a date). An admin can
+// • Versions: the Terms and the Privacy Policy text lives in app/(site)/terms and
+//   app/(site)/privacy. Each text change bumps its version here (a date). An admin can
 //   raise the version from Settings → General (general.termsVersion /
 //   general.privacyVersion) to ask everyone to accept again; the later of the
 //   two wins, so an old saved value never hides a newer text.
@@ -70,12 +70,18 @@ export type CompanyInfo = {
 
 /** Company details for the public pages, from settings.general (+ the rider
  *  app's support contact when General has none). Empty → neutral fallback. */
+/** The sample number scripts/seed.js used to write into Settings → General.
+ *  It is nobody's phone, so the public pages never print it. */
+function realPhone(v: string): string {
+  return v.replace(/\D/g, '').endsWith('9876543210') ? '' : v
+}
+
 export function companyInfo(general: any, appSupport: any = {}): CompanyInfo {
   const g = general || {}
   const name = str(g.companyLegalName)
   const address = str(g.companyAddress)
   const supportEmail = str(g.supportEmail) || str(appSupport?.email)
-  const supportPhone = str(g.supportPhone) || str(appSupport?.phone)
+  const supportPhone = realPhone(str(g.supportPhone)) || realPhone(str(appSupport?.phone))
   const go = g.grievanceOfficer && typeof g.grievanceOfficer === 'object' ? g.grievanceOfficer : {}
   return {
     name: name || COMPANY_FALLBACK.name,
@@ -86,7 +92,7 @@ export function companyInfo(general: any, appSupport: any = {}): CompanyInfo {
     grievance: {
       name: str(go.name),                       // never invented: '' → the page says "Grievance Officer"
       email: str(go.email) || supportEmail,
-      phone: str(go.phone) || supportPhone,
+      phone: realPhone(str(go.phone)) || supportPhone,
     },
     nameIsFallback: !name,
     addressIsFallback: !address,

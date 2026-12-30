@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
     try { settings = (await getSettingsAsync()) || {} } catch { /* company falls back in the app */ }
     const general: any = settings?.general || {}
     const company = rideInvoiceCompany(general)
-    // Public pages served by this site (app/privacy, /terms, /support, /delete-account).
+    // Public pages served by this site (app/(site)/privacy, /terms, /support, /delete-account).
     const links = legalLinks()
     const legal = { privacyUrl: links.privacyUrl, termsUrl: links.termsUrl, ...legalVersions(settings) }
     const versions = versionsOf(cfg)

@@ -6,8 +6,8 @@
     "country": "India",
     "timezone": "Asia/Kolkata",
     "logo": "",
-    "supportEmail": "support@goracabs.com",
-    "supportPhone": "+91 98765 43210"
+    "supportEmail": "",
+    "supportPhone": ""
   },
   "payment": {
     "razorpay": { "enabled": true, "keyId": "", "keySecret": "" },

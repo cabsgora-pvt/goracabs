@@ -74,6 +74,12 @@ table tbody tr {
 h1, h2, h3, h4, h5, h6 {
   color: var(--vz-heading);
 }
+/* The public website (components/site/frame.tsx) sets its own heading colours:
+   headings there take the colour of their section. Same specificity as the rule
+   above and later, so it wins; Tailwind text-* classes still win over both. */
+:where(.gora-site) :is(h1, h2, h3, h4, h5, h6) {
+  color: inherit;
+}
 
 /* ── Dark theme ──
    Toggled from the topbar (html.dark, remembered per browser). Pages are built

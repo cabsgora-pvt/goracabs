@@ -41,9 +41,19 @@ const config: Config = {
         amber: scale('#f7b84b', 500),
         sky: scale('#299cdb', 500),
         cyan: scale('#299cdb', 500),
+        // Public website (app/(site)) — the rider app's own palette
+        // (gora_user/lib/theme/app_theme.dart). New names, so the admin's
+        // remapped blue/green/red classes above stay untouched.
+        gora: {
+          blue: '#0A3CC8', light: '#3B6BF0', navy: '#020820', night: '#0B1640',
+          orange: '#FF7603', cta: '#F26A00', ink: '#111111',
+          soft: '#EAF0FF', orangeSoft: '#FFF1E6', bg: '#FAFAFA', text: '#212121', muted: '#5F6368',
+        },
       },
       fontFamily: {
         sans: ['Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', 'Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        body: ['var(--font-body)', 'Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
     },
   },

@@ -55,7 +55,7 @@ export function DeleteAccountForm({ days }: { days: number }) {
   }
 
   const inp = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm'
-  const btn = 'px-5 py-2.5 bg-[#1C2656] text-white rounded-lg text-sm font-semibold disabled:opacity-50'
+  const btn = 'px-5 py-2.5 bg-gora-ink hover:bg-black text-white rounded-xl text-sm font-semibold disabled:opacity-50'
   const needsAck = !!deletion?.needsWalletAck
   return (
     <section className="mt-8 border rounded-xl p-5 space-y-4 max-w-md" data-delete-form data-step={step}>

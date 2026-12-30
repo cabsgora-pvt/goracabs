@@ -125,8 +125,9 @@ export function middleware(req: NextRequest) {
     return NextResponse.next()
   }
 
-  // ── Bare / → /dashboard (middleware handles auth above) ──
-  if (pathname === '/') {
+  // ── / is the public website (app/(site)). /admin is a short way into the
+  //    admin panel: → /dashboard, which sends a signed-out visitor to /login.
+  if (pathname === '/admin' || pathname === '/admin/') {
     const url = req.nextUrl.clone()
     url.pathname = '/dashboard'
     return NextResponse.redirect(url)
@@ -137,7 +138,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    // Match all paths except: _next, static files, favicon, uploads
-    '/((?!_next|favicon|uploads).*)',
+    // Match all paths except: _next, static files, favicon, uploads, website images
+    '/((?!_next|favicon|uploads|site/).*)',
   ],
 }

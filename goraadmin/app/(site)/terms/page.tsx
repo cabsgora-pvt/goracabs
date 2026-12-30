@@ -3,7 +3,7 @@ import { LegalDoc, grievanceLines } from '@/components/legal-doc'
 import { loadPublicInfo, legalDate } from '@/lib/public-info'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Terms of Service — Gora Cabs', description: 'The terms for using Gora Cabs and Gora Captain.' }
+export const metadata: Metadata = { title: 'Terms of Service', description: 'The terms for using Gora Cabs and Gora Captain.' }
 
 // When these terms change, raise LEGAL_TEXT_VERSIONS.terms (lib/legal.ts) so
 // the apps record acceptance of the new version.

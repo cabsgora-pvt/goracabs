@@ -218,7 +218,7 @@ async function seed() {
   // Default Settings
   await Settings.create({
     key: 'global',
-    general: { appName: 'Gora Cabs', currency: 'INR', currencySymbol: '₹', country: 'India', timezone: 'Asia/Kolkata', supportEmail: 'support@goracabs.com', supportPhone: '+91 98765 43210' },
+    general: { appName: 'Gora Cabs', currency: 'INR', currencySymbol: '₹', country: 'India', timezone: 'Asia/Kolkata', supportEmail: '', supportPhone: '' }, // the admin enters real ones (shown on the public pages)
     payment: { razorpay: { enabled: true, keyId: '', keySecret: '' }, stripe: { enabled: false, publishableKey: '', secretKey: '' }, cashEnabled: true, walletEnabled: true, commissionPercent: 20 },
     maps: { provider: 'google', googleMapsApiKey: '', mapboxToken: '' },
     sms: { provider: 'twilio', twilio: { accountSid: '', authToken: '', fromNumber: '' }, msg91: { authKey: '', senderId: '' } },
